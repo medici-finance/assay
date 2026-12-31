@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-billy/v5/osfs"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
@@ -157,7 +158,7 @@ func storageAt(gitDir string, objects ObjectCache) (storage.Storer, alternates) 
 	// routes each path to the right one of the two, exactly as
 	// `git.PlainOpenWithOptions(..., EnableDotGitCommonDir: true)` does internally
 	// (unexported there, so reproduced here rather than reused).
-	repoFS := osfs.New(gitDir)
+	var repoFS billy.Filesystem = osfs.New(gitDir)
 	objectsDir := filepath.Join(gitDir, "objects")
 	if commonDir, cerr := commonDirOf(gitDir); cerr == nil && commonDir != "" && commonDir != gitDir {
 		repoFS = dotgit.NewRepositoryFilesystem(osfs.New(gitDir), osfs.New(commonDir))
@@ -165,6 +166,7 @@ func storageAt(gitDir string, objects ObjectCache) (storage.Storer, alternates) 
 		// the per-worktree admin dir.
 		objectsDir = filepath.Join(commonDir, "objects")
 	}
+	repoFS = refLocksHidden{repoFS}
 	// A `git clone --shared`/`--reference` checkout stores no objects of its own: it
 	// borrows them from the directory its objects/info/alternates names. go-git resolves
 	// that file only through the filesystem it is handed, and the chroot above cannot see
@@ -617,7 +619,7 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 	if ferr != nil && ferr != git.NoErrAlreadyUpToDate {
 		return fmt.Errorf("gitcore: fetch: %w", ferr)
 	}
-	return r.applyStaged(staged, opts.Prune)
+	return r.applyStaged(stage, staged, opts.Prune)
 }
 
 // PushOpts configures an in-process Push. Same shape and same containment guarantee

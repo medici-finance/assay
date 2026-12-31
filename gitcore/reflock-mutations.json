@@ -1,0 +1,113 @@
+{
+  "test": "GOWORK=off go test . -run 'RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|StoredAs|ReadOnly' -count=1 -timeout 300s",
+  "control": {
+    "name": "CONTROL: packed-refs is rewritten without taking packed-refs.lock (#10457)",
+    "file": "reflock.go",
+    "old": "\tlock, err := acquireLock(path, time.Now().Add(packedRefsLockWait))\n\tif err != nil {\n\t\treturn err\n\t}\n",
+    "new": "\tvar lock *lockFile\n"
+  },
+  "mutations": [
+    {
+      "name": "a held lock is taken over instead of waited for",
+      "file": "reflock.go",
+      "old": "os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666",
+      "new": "os.O_RDWR|os.O_CREATE, 0o666"
+    },
+    {
+      "name": "a held lock is not waited for",
+      "file": "reflock.go",
+      "old": "\t\tif left <= 0 {",
+      "new": "\t\tif left <= time.Hour {"
+    },
+    {
+      "name": "release removes the lock file of somebody else",
+      "file": "reflock.go",
+      "old": "err == nil && os.SameFile(now, l.info)",
+      "new": "err == nil && now != nil"
+    },
+    {
+      "name": "packed-refs.lock is left behind",
+      "file": "reflock.go",
+      "old": "\tdefer lock.release()\n\tdata, records",
+      "new": "\tdefer func() { _ = lock }()\n\tdata, records"
+    },
+    {
+      "name": "a loose ref with another value is removed",
+      "file": "reflock.go",
+      "old": "(value.symbolic || value.hash != *h.old)",
+      "new": "value.symbolic"
+    },
+    {
+      "name": "a ref that became symbolic is removed",
+      "file": "reflock.go",
+      "old": "(value.symbolic || value.hash != *h.old)",
+      "new": "!value.symbolic && value.hash != *h.old"
+    },
+    {
+      "name": "a packed ref with another value is removed",
+      "file": "reflock.go",
+      "old": "&& h.old != nil && rec.hash != *h.old {",
+      "new": "&& h.old != nil && rec.hash.IsZero() {"
+    },
+    {
+      "name": "the peeled value of a removed tag stays",
+      "file": "reflock.go",
+      "old": "\t\t\trecords[len(records)-1].end = end\n",
+      "new": ""
+    },
+    {
+      "name": "a packed-refs cut in the middle of a line is rewritten",
+      "file": "reflock.go",
+      "old": "\t\t\treturn nil, errors.New(\"packed-refs ends in the middle of a line\")",
+      "new": "\t\t\treturn records, nil"
+    },
+    {
+      "name": "the mode of packed-refs is lost",
+      "file": "reflock.go",
+      "old": "fi.Mode().Perm()); err != nil {",
+      "new": "0o600); fi != nil && err != nil {"
+    },
+    {
+      "name": "a symbolic link packed-refs is replaced by a file",
+      "file": "reflock.go",
+      "old": "\tfor range 5 {",
+      "new": "\tfor range 0 {"
+    },
+    {
+      "name": "packed-refs is written with nothing to remove",
+      "file": "reflock.go",
+      "old": "\tif len(gone) > 0 {",
+      "new": "\tif len(data) > 0 {"
+    },
+    {
+      "name": "packed staged refs need a second rewrite",
+      "file": "reflock.go",
+      "old": "|| drop != \"\" && strings.HasPrefix(rec.name, drop) {",
+      "new": "|| drop != \"\" && held == nil && strings.HasPrefix(rec.name, drop) {"
+    },
+    {
+      "name": "a listing reads the lock files under refs/ as refs",
+      "file": "reflock.go",
+      "old": "return strings.HasSuffix(e.Name(), lockSuffix) })\n\t}",
+      "new": "return e == nil })\n\t}"
+    },
+    {
+      "name": "a ref kept for each worktree is looked up in the main one",
+      "file": "reflock.go",
+      "old": "\"refs/bisect/\", \"refs/rewritten/\", \"refs/worktree/\"",
+      "new": "\"refs/bisect/\", \"refs/rewritten/\""
+    },
+    {
+      "name": "the staging namespace ignores a pack in progress",
+      "file": "fetchstage.go",
+      "old": "readErr == nil && !packed && errors.Is(lockErr, os.ErrNotExist)",
+      "new": "readErr == nil && !packed && (lockErr == nil || lockErr != nil)"
+    },
+    {
+      "name": "a write does not check the current value",
+      "file": "reflock.go",
+      "old": "if now.symbolic || now.hash != *old {",
+      "new": "if now.symbolic && now.hash != *old {"
+    }
+  ]
+}

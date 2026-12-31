@@ -128,7 +128,7 @@ func (r *Repo) UpdateRemoteTracking(remote, remoteRef, hash string) (string, err
 			continue
 		}
 		dst := rs.Dst(src)
-		if serr := r.repo.Storer.SetReference(plumbing.NewHashReference(dst, h)); serr != nil {
+		if serr := r.writeRef(dst, h, nil); serr != nil {
 			return "", fmt.Errorf("gitcore: update-remote-tracking %s: %w", dst, serr)
 		}
 		return string(dst), nil
@@ -138,9 +138,12 @@ func (r *Repo) UpdateRemoteTracking(remote, remoteRef, hash string) (string, err
 
 // DeleteLocalRef removes a local reference, matching `git update-ref -d <name>`: the ref, its
 // reflog, and the directories that leaves empty. Deleting an already-absent reference is a
-// no-op success, matching real git's own `update-ref -d` on a ref that does not exist.
+// no-op success, matching real git's own `update-ref -d` on a ref that does not exist. It takes
+// no old value, so it removes the ref whatever it holds by then; a symbolic ref goes itself, not
+// its target. While another process holds the ref's lock or packed-refs.lock it waits for a
+// limited time, and then returns an error with the ref still there.
 func (r *Repo) DeleteLocalRef(name string) error {
-	if _, err := r.removeRef(plumbing.ReferenceName(name)); err != nil {
+	if err := r.removeRefs([]refRemoval{{name: plumbing.ReferenceName(name)}}, "")[0].err; err != nil {
 		return fmt.Errorf("gitcore: delete-ref %s: %w", name, err)
 	}
 	return nil

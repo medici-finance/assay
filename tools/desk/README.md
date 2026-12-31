@@ -6484,6 +6484,12 @@ so there is nothing for a pin to pin. It calls `gitcore`'s go-git fetch directly
   `TestEveryFetchLeavesUpdatesToGitcore` fails on any go-git
   `FetchOptions`/`PullOptions` literal under `tools/desk` that is not `Force: true` or that
   sets `Prune`, with a planted positive control (`TestFetchUpdateGuardFlagsPlant`).
+- **Refs are removed and written under git's own locks** (`gitcore/reflock.go`). go-git rewrites
+  `packed-refs` without `packed-refs.lock`, so a branch that a concurrent `git pack-refs` packed in
+  between was lost (#10457). `gitcore` takes `<ref>.lock` and `packed-refs.lock` as git does, removes
+  all refs of a fetch in one rewrite, and keeps a ref whose value changed. A lock that stays held is
+  never broken: the ref stays, the fetch exits with an error that names the lock file, and if a
+  killed process left that file, it has to be deleted by hand, as for git itself.
 - **A local origin tolerates local-only commits.** A checkout routinely holds commits its
   origin has never seen; the client offers them as "haves", and the local in-process session
   drops any have the origin cannot resolve before the server walks them — as `git
