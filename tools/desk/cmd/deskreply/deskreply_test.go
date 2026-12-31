@@ -358,10 +358,10 @@ func anyDesktokenCall(calls [][]string) bool {
 func assertPresentedWorkerCred(t *testing.T, rec *forgeRecorder, owner string) {
 	t.Helper()
 	want := "fake-worker-installation-token-for-" + owner
-	if len(rec.requests) == 0 {
+	if len(rec.asked()) == 0 {
 		t.Fatal("deskreply made no forge request — nothing to check the presented credential on")
 	}
-	for _, r := range rec.requests {
+	for _, r := range rec.asked() {
 		if !strings.Contains(r.Auth, want) {
 			t.Fatalf("%s %s did not present the worker credential for %s", r.Method, r.Path, owner)
 		}
@@ -458,7 +458,7 @@ func TestReplyIdempotentNoopSameBodySameHead(t *testing.T) {
 	}
 	// Reset the recorders; the SECOND identical invocation must post nothing.
 	*calls = nil
-	forgeRec(t).requests = nil
+	forgeRec(t).forgetRequests()
 	if rc := run([]string{"example-org/tracker", "7", "--body-file", body}); rc != deskkit.ExitOK {
 		t.Fatalf("duplicate reply rc = %d, want 0 (noop)", rc)
 	}
@@ -513,8 +513,8 @@ func TestReplyRepoNotAllowedRefuses(t *testing.T) {
 	if rc != deskkit.ExitRefused {
 		t.Fatalf("repo outside the set rc = %d, want 5", rc)
 	}
-	if rec := forgeRec(t); len(rec.requests) != 0 {
-		t.Fatalf("the verb reached the forge for a disallowed repo: %v", rec.requests)
+	if rec := forgeRec(t); len(rec.asked()) != 0 {
+		t.Fatalf("the verb reached the forge for a disallowed repo: %v", rec.asked())
 	}
 }
 
@@ -527,8 +527,8 @@ func TestReplyOversizeBodyRefusesNoCall(t *testing.T) {
 	if rc != deskkit.ExitRefused {
 		t.Fatalf("oversize body rc = %d, want 5", rc)
 	}
-	if rec := forgeRec(t); len(rec.requests) != 0 {
-		t.Fatalf("the verb reached the forge despite an oversize body: %v", rec.requests)
+	if rec := forgeRec(t); len(rec.asked()) != 0 {
+		t.Fatalf("the verb reached the forge despite an oversize body: %v", rec.asked())
 	}
 }
 
@@ -541,8 +541,8 @@ func TestReplySecretInBodyRefusesNoCall(t *testing.T) {
 	if rc != deskkit.ExitRefused {
 		t.Fatalf("secret in body rc = %d, want 5", rc)
 	}
-	if rec := forgeRec(t); len(rec.requests) != 0 {
-		t.Fatalf("the verb reached the forge despite a secret in the body: %v", rec.requests)
+	if rec := forgeRec(t); len(rec.asked()) != 0 {
+		t.Fatalf("the verb reached the forge despite a secret in the body: %v", rec.asked())
 	}
 }
 
@@ -575,8 +575,8 @@ func TestReplyKillSwitchDisabled(t *testing.T) {
 	if rc != deskkit.ExitDisabled {
 		t.Fatalf("kill switch rc = %d, want 3", rc)
 	}
-	if rec := forgeRec(t); len(rec.requests) != 0 {
-		t.Fatalf("the verb reached the forge while the kill switch was armed: %v", rec.requests)
+	if rec := forgeRec(t); len(rec.asked()) != 0 {
+		t.Fatalf("the verb reached the forge while the kill switch was armed: %v", rec.asked())
 	}
 }
 

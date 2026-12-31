@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/02",
+  "at": "2026-12-28T10:20:06Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "278ab6568949b7bade6714f24ad157abcd0570d7",
+        "result": "unknown",
+        "sandbox": "none",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      },
+      {
+        "id": "2",
+        "hash": "bf27b3e8be1be820e8a01f57d125e225e5d26d54",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:905acb6f7413ea902ed3f70b6995ffa3ea24d98e471ecb7f5c781c1c15ebadaf",
+        "sandbox": "none"
+      },
+      {
+        "id": "5",
+        "hash": "4b3dc96408022ea8938999f188f4d772a7955f26",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:8246c1cc315d6ab6d0fe2596f16d9e726d89781e21b1b24b9512749fdb5c513f",
+        "sandbox": "none"
+      }
+    ],
+    "started": "2026-12-28T10:08:40Z",
+    "verdict": "unknown",
+    "blocker": {
+      "kind": "environment",
+      "ref": "1: timed out"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

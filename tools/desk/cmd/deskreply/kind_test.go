@@ -187,6 +187,6 @@ func TestReplyKindMRHarmlessOnGitHub(t *testing.T) {
 		t.Fatalf("--kind mr on GitHub rc = %d, want 0", rc)
 	}
 	if !forgeRec(t).posted() {
-		t.Fatalf("--kind mr on GitHub must post the reply as the untyped path does: %v", forgeRec(t).requests)
+		t.Fatalf("--kind mr on GitHub must post the reply as the untyped path does: %v", forgeRec(t).asked())
 	}
 }
