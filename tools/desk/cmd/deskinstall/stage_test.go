@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,9 +33,65 @@ func (f *pinnedFixture) stage(dir string) error {
 	return stageRelease(dir, pins, pinnedPlatform, kept{get: f.p.fetch}, Options{Out: io.Discard, TrustedRoot: f.p.trust})
 }
 
+// upgrade is root's step of `cellctl upgrade`, which has fetched main as the user.
 func (f *pinnedFixture) upgrade(assets string) error {
-	f.p.assets = filepath.Join(assets, "assets")
+	f.git("-C", f.checkout, "fetch", "-q", "origin")
+	return f.upgradeAt(assets, f.git("-C", f.checkout, "rev-parse", "origin/main"))
+}
+
+func (f *pinnedFixture) upgradeAt(assets, commit string) error {
+	f.p.assets, f.p.commit = filepath.Join(assets, "assets"), commit
 	return f.p.run(f.checkout, false)
+}
+
+// Root's step asks no origin. It reads the pins at the commit it was given, wherever main is by then.
+func TestPinnedUpgradeNeedsNoLogin(t *testing.T) { eachOwnPrompt(t, upgradeNeedsNoLogin) }
+
+func upgradeNeedsNoLogin(t *testing.T) {
+	f := newPinnedFixture(t)
+	f.syncScript("echo \"synced $*\"\n")
+	dir := f.staged()
+	fetched := func() string {
+		f.git("-C", f.checkout, "fetch", "-q", "origin")
+		return f.git("-C", f.checkout, "rev-parse", "origin/main")
+	}
+	at := fetched()
+	f.pin("v1.0.0", f.release("v1.0.0", "v1.0.0", f.ss))
+	older := fetched()
+	f.pin("v1.0.3", f.release("v1.0.3", "v1.0.3", f.ss))
+	fetched()
+	asked := f.originNeedsLogin()
+	before := f.installed()
+	refused := func(commit, want string) {
+		t.Helper()
+		f.out.Reset()
+		if err := f.upgradeAt(dir, commit); err == nil || !strings.Contains(err.Error(), want) || !maps.Equal(before, f.installed()) {
+			t.Errorf("%q: got %v, want a refusal with %q and nothing installed", commit, err, want)
+		}
+	}
+	for _, commit := range []string{"", "origin/main", at[:12], at + "; echo"} {
+		refused(commit, "whole hash")
+	}
+	refused(strings.Repeat("a", 40), "reading .assay-versions at aaaaaaaaaaaa")
+	refused(older, "older than the installed")
+	f.out.Reset()
+	if err := f.upgradeAt(dir, at); err != nil || f.installed()["statusgen"] != string(program("v1.0.2")) {
+		t.Fatalf("%v\n%s", err, &f.out)
+	}
+	if !strings.Contains(f.out.String(), "--at "+at+"\n") {
+		t.Errorf("the sync is not that commit's:\n%s", &f.out)
+	}
+	if err := f.p.goBack(); err != nil || f.installed()["statusgen"] != before["statusgen"] {
+		t.Errorf("back: %v\n%s", err, &f.out)
+	}
+	if n := asked.Load(); n != 0 {
+		t.Errorf("the origin was asked %d times", n)
+	}
+	// Without --assets the same checkout is asked, as ever, and the refusal says why it may have failed.
+	f.p.assets, f.p.commit = "", ""
+	if err := f.p.run(f.checkout, false); err == nil || !strings.Contains(err.Error(), fetchHint) || asked.Load() == 0 {
+		t.Errorf("the plain install: %v, asked %d times", err, asked.Load())
+	}
 }
 
 // The user fetches once. What is in the folder is used only where it is the pinned file.
@@ -325,9 +382,11 @@ func TestPinnedUpgradeOfAnImage(t *testing.T) {
 }
 
 func TestStageFlags(t *testing.T) {
-	for _, args := range [][]string{{"--stage", "/a"}, {"--pins", "/a"}, {"--stage", "/a", "--pins", "/b", "--allow-older"}, {"--assets", "/a"}, {"--back"}, {"--pinned", ".", "--back"}} {
+	for _, args := range [][]string{{"--stage", "/a"}, {"--pins", "/a"}, {"--stage", "/a", "--pins", "/b", "--allow-older"}, {"--assets", "/a"}, {"--back"}, {"--pinned", ".", "--back"},
+		{"--commit", "a"}, {"--pinned", ".", "--commit", "a"}, {"--pinned", ".", "--assets", "/a"}, {"--pinned", ".", "--assets", "/a", "--commit", "a", "--back"}} {
 		var out, errOut bytes.Buffer
-		if code := run(args, &out, &errOut); code != deskkit.ExitRefused || errOut.Len() == 0 {
+		want := map[bool]string{true: "--stage", false: "--pinned"}[args[0] == "--stage" || args[0] == "--pins"]
+		if code := run(args, &out, &errOut); code != deskkit.ExitRefused || !strings.Contains(errOut.String(), want) {
 			t.Errorf("%v: exit %d, %q", args, code, &errOut)
 		}
 	}

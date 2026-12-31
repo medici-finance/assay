@@ -51,7 +51,7 @@ const upgradeStub = `#!/bin/sh
 # a program of release REL
 W=WORLD; name=$(basename "$0"); [ "$name $1" = "statusgen --version" ] && { echo REL; exit 0; }; [ "$1" = --version ] && { echo "$name releaseTag=REL"; exit 0; }
 [ "$name $1 $2" != "cellctl upgrade --help" ] || exit 0
-[ "$name $1" != "deskinstall --help" ] || { [ REL = v1.0.0 ] || echo "  --assets"; exit 0; }
+[ "$name $1" != "deskinstall --help" ] || { [ REL = v1.0.0 ] || echo "  --commit"; exit 0; }
 [ "$name $1" = "cellctl check" ] || echo "$name-REL $*" >> $W/log
 fail=$(cat $W/fail 2>/dev/null); case "$name $*" in "${fail:-none}"*) rm $W/fail; echo "planted: ${FAILS:-broken off}" >&2; exit 1 ;; esac
 D=$W/cells/acme/run/cadence; if [ "$1" != upgrade ] && [ -d "$W/ends-at-$name-$1" ]; then mkdir -p $D; rm -rf $D/worker-desk; mv "$W/ends-at-$name-$1" $D/worker-desk; fi # a desk that ends just then
@@ -72,7 +72,8 @@ case "$name $1" in
   [ -f $W/running ] || [ ! -f $W/at-stage ] || { mv $W/at-stage $W/staging; while [ -f $W/staging ]; do sleep 0.05; done; } ;;
 "deskinstall --pinned") B=$W/opt/desk-tools/bin; case "$*" in
   *--back) mv $B $B.next; mv $B.before $B; mv $B.next $B.before ;;
-  *) mkdir -p $(dirname $B); rm -rf $B.before; [ ! -d $B ] || mv $B $B.before; mkdir $B; cp $W/new/* $B/ ;; esac ;;
+  *) [ "$3 $5" = "--assets --commit" ] && git -C "$2" show "$6:.assay-versions" | grep -q '^desk-tools' || { echo "no pins at $6" >&2; exit 1; }
+    mkdir -p $(dirname $B); rm -rf $B.before; [ ! -d $B ] || mv $B $B.before; mkdir $B; cp $W/new/* $B/ ;; esac ;;
 esac
 exit 0
 `
@@ -1418,6 +1419,26 @@ func TestUpgradeWhatRootStarts(t *testing.T) {
 			t.Errorf("the release is not unpacked again after the merge:\n%s", w.read("log"))
 		}
 	})
+	t.Run("the pins of the main that was fetched", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.installed("v1.0.0")
+		euid = func() int { return 1000 }
+		begin := w.sh(w.app, "git", "rev-parse", "HEAD")
+		// While root is at work the origin lets nobody in, and the branch here is somewhere else.
+		w.write("bin/sudo", "#!/bin/sh\nshift; [ $# != 0 ] || exit 0\ncd "+w.dir+"; mv origin.git shut; echo root alone >> log\n"+
+			"git -C app update-ref refs/remotes/origin/main "+begin+"\n\"$@\"; r=$?; mv shut origin.git; exit $r\n")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		placed := releaseOf(filepath.Join(toolsDir, "deskboot"))
+		main := w.sh(w.dir, "git", "-C", "origin.git", "rev-parse", "main")
+		if placed != "v2.0.0" || !regexp.MustCompile(`--pinned `+regexp.QuoteMeta(w.app)+` --assets \S+ --commit `+main+`\b`).MatchString(w.read("log")) || !strings.Contains(w.said, " at "+main[:12]+".") {
+			t.Errorf("%s, not the commit %s:\n%s\n%s", placed, main, w.read("log"), w.said)
+		}
+		if err := w.types("y\n", true); err != nil || strings.Count(w.read("log"), "root alone") != 2 || releaseOf(filepath.Join(toolsDir, "deskboot")) != "v1.0.0" {
+			t.Errorf("back: %v\n%s", err, w.read("log"))
+		}
+	})
 	t.Run("an archive without the signature", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
 		signed = func([]byte, string, string) error { return errors.New("not signed") }
@@ -1907,27 +1928,6 @@ func TestUpgradeTakesTheNewestBoard(t *testing.T) {
 	u := &upgrade{c: &Cell{Repo: w.app}, main: w.sh(w.app, "git", "rev-parse", "HEAD")}
 	if sha, mail := u.lastBoard(); sha != want || mail != "new@h.test" {
 		t.Errorf("got %s by %s", sha, mail)
-	}
-}
-
-// Main's pins are read through a copy of the address; a name and a token in it stay where they are.
-func TestUpgradeCopiesNoToken(t *testing.T) {
-	for url, want := range map[string]string{
-		"https://me:glpat-secret@h.test/acme/app.git": "https://h.test/acme/app.git",
-		"HTTPS://glpat-secret@h.test/acme/app.git":    "HTTPS://h.test/acme/app.git",
-		"ssh://git@github.com/acme/app.git":           "ssh://git@github.com/acme/app.git",
-	} {
-		w := newUpgradeWorld(t, "gitlab")
-		w.sh(w.app, "git", "remote", "set-url", "origin", url)
-		w.write("gitconfig", w.read("gitconfig")+"[url \"/nowhere/\"]\n\tinsteadOf = "+strings.TrimSuffix(url, "acme/app.git")+"\n")
-		u := &upgrade{c: &Cell{Repo: w.app, Forge: "gitlab", Env: &Env{}}, dir: w.dir}
-		dir, err := u.pinCheckout()
-		if err != nil || dir != filepath.Join(w.dir, "main.git") {
-			t.Fatalf("%s, %v", dir, err)
-		}
-		if got := w.read("main.git/config"); !strings.Contains(got, "url = "+want+"\n") || strings.Contains(got, "secret") {
-			t.Errorf("%s gave\n%s", url, got)
-		}
 	}
 }
 

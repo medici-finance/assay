@@ -2830,7 +2830,9 @@ While an upgrade is unfinished, `cellctl up` ends with a line that names both co
 paused gives the same line as its reason when it stops.
 
 Root starts the `deskinstall` that is installed already. Where there is none yet that can do this, it starts
-the one of the release that `main` pins, out of a copy that only root can change.
+the one of the release that `main` pins, out of a copy that only root can change. Root's step fetches
+nothing from your origin, so it needs no login there: the command has fetched `main` as you, shows the commit,
+and root reads the pins at exactly that one, out of your checkout and as you.
 
 What it never does: merge, change or copy a role's token, give an account more rights, close a desk that is at work, exchange the tools
 while another cell of the machine uses them, or install a program whose hash or signature it has not

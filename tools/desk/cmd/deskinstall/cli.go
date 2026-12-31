@@ -91,7 +91,8 @@ environment, so --claude-config-dirs and --cells-root give it CLAUDE_CONFIG_DIRS
 
 "cellctl upgrade" starts mode 3 with --assets, from a copy that root alone can change. Only then
 does it make the install directory, keep the programs it replaces in /opt/desk-tools/bin.before,
-and work for root itself in a container without another account.
+and work for root itself in a container without another account. It fetches no main then: --commit
+names the one that "cellctl upgrade" fetched as you, and its pins are read out of the checkout.
 
 MODE 4 — fetch and check, for "cellctl upgrade". It runs as you, takes the release that the
 pin file names, does mode 1's two checks, and leaves the files in <dir>/assets and the programs
@@ -107,15 +108,15 @@ exit (mode 2 with --check): 0 clean · 1 drift · 2 could-not-check`
 
 // options are the typed values the command tree hands to dispatch.
 type options struct {
-	manifest, dest, platform             string
-	harness, forge, repo, bundle         string
-	release, releases, releaseHome, pack string
-	check, dryRun, fetch                 bool
-	pinned                               string
-	allowOlder                           bool
-	configDirs, cellsRoot, assets        string
-	back                                 bool
-	stage, pins                          string
+	manifest, dest, platform              string
+	harness, forge, repo, bundle          string
+	release, releases, releaseHome, pack  string
+	check, dryRun, fetch                  bool
+	pinned                                string
+	allowOlder                            bool
+	configDirs, cellsRoot, assets, commit string
+	back                                  bool
+	stage, pins                           string
 }
 
 // dispatchFn is the typed handler the command tree calls; the contract tests replace it to
@@ -187,6 +188,8 @@ func bindings() []cli.Binding {
 			Usage: "mode 3: the absolute cells directory the plugin sync works on (default: its own choice)"},
 		{Key: "assets", Kind: cli.String, Flag: "assets",
 			Usage: "mode 3, for cellctl upgrade: use the files staged in this folder where they are the pinned ones, make the install directory when it is missing or unsafe, and keep the programs it replaces"},
+		{Key: "commit", Kind: cli.String, Flag: "commit",
+			Usage: "mode 3, with --assets: read the pins at this commit of the checkout, which cellctl upgrade has fetched, and fetch nothing"},
 		{Key: "back", Kind: cli.Bool, Flag: "back",
 			Usage: "mode 3, with --assets: put the programs back that the last upgrade replaced"},
 		{Key: "stage", Kind: cli.String, Flag: "stage",
@@ -319,6 +322,6 @@ func optionsFrom(v *cli.Values) options {
 		pack: v.String("pack"), check: v.Bool("check"), dryRun: v.Bool("dry-run"), fetch: v.Bool("fetch"),
 		pinned: v.String("pinned"), allowOlder: v.Bool("allow-older"),
 		configDirs: v.String("claude-config-dirs"), cellsRoot: v.String("cells-root"),
-		assets: v.String("assets"), back: v.Bool("back"), stage: v.String("stage"), pins: v.String("pins"),
+		assets: v.String("assets"), commit: v.String("commit"), back: v.Bool("back"), stage: v.String("stage"), pins: v.String("pins"),
 	}
 }

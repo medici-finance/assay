@@ -86,14 +86,14 @@ func dispatch(o options, stdout, stderr io.Writer) int {
 		return deskkit.ExitOK
 	}
 	if o.pinned != "" {
-		if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot, assets: o.assets, back: o.back}) || o.back && o.assets == "" {
-			_, _ = fmt.Fprintln(stderr, "deskinstall: --pinned takes only --allow-older, --claude-config-dirs, --cells-root and --assets beside it, and --back only with --assets")
+		if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot, assets: o.assets, commit: o.commit, back: o.back}) || o.back && (o.assets == "" || o.commit != "") || !o.back && (o.assets == "") != (o.commit == "") {
+			_, _ = fmt.Fprintln(stderr, "deskinstall: --pinned takes only --allow-older, --claude-config-dirs, --cells-root and --assets beside it, and --assets needs either --commit or --back")
 			return deskkit.ExitRefused
 		}
 		return newPinnedInstall(stdout, stderr).exit(o)
 	}
-	if o.allowOlder || o.configDirs != "" || o.cellsRoot != "" || o.assets != "" || o.back {
-		_, _ = fmt.Fprintln(stderr, "deskinstall: --allow-older, --claude-config-dirs, --cells-root, --assets and --back require --pinned")
+	if o.allowOlder || o.configDirs != "" || o.cellsRoot != "" || o.assets != "" || o.commit != "" || o.back {
+		_, _ = fmt.Fprintln(stderr, "deskinstall: --allow-older, --claude-config-dirs, --cells-root, --assets, --commit and --back require --pinned")
 		return deskkit.ExitRefused
 	}
 	if o.harness != "" {

@@ -118,7 +118,7 @@
     {
       "name": "accepts other modes' flags beside --pinned",
       "file": "cmd/deskinstall/main.go",
-      "old": "if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot, assets: o.assets, back: o.back}) || o.back && o.assets == \"\" {",
+      "old": "if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot, assets: o.assets, commit: o.commit, back: o.back}) || o.back && (o.assets == \"\" || o.commit != \"\") || !o.back && (o.assets == \"\") != (o.commit == \"\") {",
       "new": "if false {"
     },
     {
@@ -352,7 +352,7 @@
     {
       "name": "takes the folder flags without --pinned",
       "file": "cmd/deskinstall/main.go",
-      "old": "if o.allowOlder || o.configDirs != \"\" || o.cellsRoot != \"\" || o.assets != \"\" || o.back {",
+      "old": "if o.allowOlder || o.configDirs != \"\" || o.cellsRoot != \"\" || o.assets != \"\" || o.commit != \"\" || o.back {",
       "new": "if o.allowOlder {"
     },
     {
@@ -678,6 +678,42 @@
       "file": "cmd/deskinstall/pinned.go",
       "old": "&commit, p.stderr); errors.Is(err, errInterrupted) {",
       "new": "&commit, p.stderr); false {"
+    },
+    {
+      "name": "fetches main in root's step of an upgrade",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\tif p.assets != \"\" {\n\t\tif !reCommit",
+      "new": "\tif false {\n\t\tif !reCommit"
+    },
+    {
+      "name": "takes a name or a part of a hash for the commit of an upgrade",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if !reCommit.MatchString(p.commit) {",
+      "new": "if p.commit == \"\" {"
+    },
+    {
+      "name": "looks the branch up again in root's step of an upgrade",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\t\treturn p.commit, nil",
+      "new": "\t\treturn \"refs/remotes/origin/main\", nil"
+    },
+    {
+      "name": "lets an upgrade go without the commit",
+      "file": "cmd/deskinstall/main.go",
+      "old": " || !o.back && (o.assets == \"\") != (o.commit == \"\") {",
+      "new": " {"
+    },
+    {
+      "name": "takes a commit for the way back",
+      "file": "cmd/deskinstall/main.go",
+      "old": "(o.assets == \"\" || o.commit != \"\")",
+      "new": "o.assets == \"\""
+    },
+    {
+      "name": "never fetches main for the plain install",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\tif p.assets != \"\" {\n\t\tif !reCommit",
+      "new": "\tif p.commit = strings.Repeat(\"a\", 40); true {\n\t\tif !reCommit"
     }
   ]
 }

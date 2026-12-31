@@ -477,7 +477,7 @@ shift 4; "$d/deskinstall" "$@"`
 func (u *upgrade) rootLine() ([]string, error) {
 	installed := filepath.Join(toolsDir, "deskinstall")
 	if exists(installed) && rootOwned(installed) == nil {
-		if help, _ := exec.Command(installed, "--help").CombinedOutput(); strings.Contains(string(help), "--assets") {
+		if help, _ := exec.Command(installed, "--help").CombinedOutput(); strings.Contains(string(help), "--commit") {
 			return []string{installed}, nil
 		}
 	}
@@ -558,23 +558,21 @@ func (u *upgrade) tools() error {
 	if err := errors.Join(os.WriteFile(filepath.Join(u.dir, "pins", deskkit.AssayVersionsFile), u.pins, 0o600), u.stage()); err != nil {
 		return err
 	}
-	from, err := u.pinCheckout()
-	if err != nil {
-		return err
-	}
-	args := []string{"--pinned", from, "--assets", u.assets()}
+	// Root reads the pins at this very commit, here on the disk. It fetches nothing, as its session may have no login.
+	args := []string{"--pinned", u.c.Repo, "--assets", u.assets(), "--commit", u.main}
 	if _, err := fileAt(u.c.Repo, u.main, "tools/plugin-sync.sh"); err == nil {
 		args = append(args, "--cells-root", u.c.Root, "--claude-config-dirs", u.config())
 	}
 	if err := u.still(true); err != nil {
 		return err
 	}
+	say("\nThe tools to place are %s, which the main branch of %s pins at %.12s.", u.st.To, u.slug(), u.main)
 	if err := u.asRoot(args...); err != nil {
 		return err
 	}
 	if now := releaseOf(filepath.Join(toolsDir, "deskboot")); now != u.st.To {
 		return errors.Join(plainf("The tools in %s say that they are %s and not %s, so the desks are not started and the old tools come back. Please report it at %s", toolsDir, orWord(now, "of no release"), u.st.To, reportAt),
-			u.asRoot("--pinned", from, "--assets", u.dir, "--back"))
+			u.asRoot("--pinned", u.c.Repo, "--assets", u.dir, "--back"))
 	}
 	u.programs = toolsDir
 	return nil
@@ -584,41 +582,6 @@ func (u *upgrade) tools() error {
 func (u *upgrade) placed() bool {
 	p := filepath.Join(toolsDir, "deskboot")
 	return releaseOf(p) == u.st.To && rootOwned(p) == nil
-}
-
-// webUser is a name, and often a token, in a web address. In an ssh address it is no secret, and needed.
-var webUser = regexp.MustCompile(`^(?i:(https?://))[^/]*@`)
-
-// pinCheckout is where the install reads what main pins. It fetches main itself and cannot answer a
-// question, so where the person's checkout would ask for a password, it gets an empty one that reads
-// the cell's own token file.
-func (u *upgrade) pinCheckout() (string, error) {
-	quiet := []string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "SSH_ASKPASS=true"}
-	if _, err := shEnv(u.c.Repo, quiet, "git", "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:"+mainRef); err == nil {
-		return u.c.Repo, nil
-	} else if u.c.Forge != "gitlab" {
-		return "", plainf("`git fetch origin` in %s must work without a question: %v", u.c.Repo, err)
-	}
-	dir := filepath.Join(u.dir, "main.git")
-	url, err := originURL(u.c.Repo)
-	if err != nil {
-		return "", err
-	}
-	args := [][]string{{"init", "--quiet", "--bare", dir}, {"-C", dir, "remote", "add", "origin", webUser.ReplaceAllString(url, "$1")}}
-	for _, a := range u.c.gitlabCredArgs() {
-		if k, v, ok := strings.Cut(a, "="); ok {
-			args = append(args, []string{"-C", dir, "config", "--add", k, strings.ReplaceAll(v, `"$DESKD_GITLAB_TOKEN_FILE"`, deskkit.ShellQuote(u.c.Env.Get("DESKD_GITLAB_TOKEN_FILE")))})
-		}
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		return "", err
-	}
-	for _, a := range args {
-		if _, err := sh(u.dir, "git", a...); err != nil {
-			return "", err
-		}
-	}
-	return dir, nil
 }
 
 func (u *upgrade) config() string {
@@ -914,7 +877,7 @@ func (u *upgrade) lastPath() string { return filepath.Join(u.dir, "last.json") }
 func (u *upgrade) sweep() error {
 	_, _ = sh(u.c.Repo, "git", "worktree", "remove", "--force", filepath.Join(u.dir, "repo"))
 	var err error
-	for _, name := range []string{"repo", "pins", "main.git", "back.patch"} {
+	for _, name := range []string{"repo", "pins", "back.patch"} {
 		err = errors.Join(err, os.RemoveAll(filepath.Join(u.dir, name)))
 	}
 	return err

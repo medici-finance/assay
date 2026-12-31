@@ -37,6 +37,7 @@ type pinnedInstall struct {
 	self                     func() (string, error) // the running program
 	configDirs, cellsRoot    string                 // the user's words, only ever passed on to his own sync
 	assets                   string                 // the folder of a staged release: this run is `cellctl upgrade`'s
+	commit                   string                 // the main that `cellctl upgrade` fetched
 	env                      []string               // of a caller that is root itself
 	stdout, stderr           io.Writer
 }
@@ -68,7 +69,7 @@ const fetchHint = "If git printed a message, it is above. git runs as you, but i
 
 // exit runs the install that o asks for and returns the command's exit code.
 func (p *pinnedInstall) exit(o options) int {
-	p.configDirs, p.cellsRoot, p.assets = o.configDirs, o.cellsRoot, o.assets
+	p.configDirs, p.cellsRoot, p.assets, p.commit = o.configDirs, o.cellsRoot, o.assets, o.commit
 	var err error
 	if o.back {
 		err = p.goBack()
@@ -159,19 +160,11 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 		return err
 	}
 	git := "git -C " + deskkit.ShellQuote(checkout) + " "
-	const main = "refs/remotes/origin/main"
-	var commit, body answer
-	if err := p.asUser(p.user, git+"fetch --quiet --no-tags origin +refs/heads/main:"+main+" >&2 && "+git+"rev-parse "+main, &commit, p.stderr); errors.Is(err, errInterrupted) {
-		return fmt.Errorf("nothing was installed: fetching main in %s: %w", checkout, err)
-	} else if err != nil {
-		return fmt.Errorf("nothing was installed: fetching main in %s: %w\n%s", checkout, err, fetchHint)
+	at, err := p.main(checkout, git)
+	if err != nil {
+		return fmt.Errorf("nothing was installed: %w", err)
 	}
-	// A login shell may print a greeting first; the answer is the last word.
-	words := strings.Fields(string(commit))
-	if len(words) == 0 || !reCommit.MatchString(words[len(words)-1]) {
-		return fmt.Errorf("nothing was installed: git named no commit for main in %s", checkout)
-	}
-	at := words[len(words)-1]
+	var body answer
 	if err := p.asUser(p.user, git+"show "+at+":"+deskkit.AssayVersionsFile, &body, p.stderr); err != nil {
 		return fmt.Errorf("nothing was installed: reading %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
 	}
@@ -230,6 +223,33 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 		return fmt.Errorf("%s is installed, but %w (see above); the same command tries it again: %w", tag, errNotSynced, err)
 	}
 	return nil
+}
+
+// main is the commit whose pins count. What root takes from the user is only which commit that is:
+// his account chooses the checkout and its origin, and git answers as him. The release itself has to
+// carry the hash of those pins and the release's signature, and must not be older than the installed one.
+// `cellctl upgrade` has fetched main as him, with a login that this session need not have, and names the
+// commit by its hash, so nothing is fetched here and no branch is looked up.
+func (p *pinnedInstall) main(checkout, git string) (string, error) {
+	if p.assets != "" {
+		if !reCommit.MatchString(p.commit) {
+			return "", fmt.Errorf("--commit takes the whole hash of a commit, not %q", p.commit)
+		}
+		return p.commit, nil
+	}
+	const main = "refs/remotes/origin/main"
+	var commit answer
+	if err := p.asUser(p.user, git+"fetch --quiet --no-tags origin +refs/heads/main:"+main+" >&2 && "+git+"rev-parse "+main, &commit, p.stderr); errors.Is(err, errInterrupted) {
+		return "", fmt.Errorf("fetching main in %s: %w", checkout, err)
+	} else if err != nil {
+		return "", fmt.Errorf("fetching main in %s: %w\n%s", checkout, err, fetchHint)
+	}
+	// A login shell may print a greeting first; the answer is the last word.
+	words := strings.Fields(string(commit))
+	if len(words) == 0 || !reCommit.MatchString(words[len(words)-1]) {
+		return "", fmt.Errorf("git named no commit for main in %s", checkout)
+	}
+	return words[len(words)-1], nil
 }
 
 // releasePins resolves the three assets of an install. They must be one release.
