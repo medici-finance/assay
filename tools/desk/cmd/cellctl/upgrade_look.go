@@ -699,49 +699,48 @@ func (u *upgrade) job(wt string) error {
 	}
 	dir := filepath.Join(u.dir, "jobs")
 	defer func() { _ = os.RemoveAll(dir) }()
-	writes := func(programs, in string) (string, error) {
+	writes := func(statusgen, in string) (string, []byte, error) {
 		in = filepath.Join(dir, in)
-		if err := os.MkdirAll(in, 0o700); err != nil {
-			return "", err
+		if err := errors.Join(os.RemoveAll(in), os.MkdirAll(in, 0o700)); err != nil {
+			return "", nil, err
 		}
-		_, err := sh(in, filepath.Join(programs, "statusgen"), "init", "--forge", "gitlab", "--root", ".")
-		return filepath.Join(in, name), err
+		if _, err := sh(in, statusgen, "init", "--forge", "gitlab", "--root", "."); err != nil {
+			return "", nil, err
+		}
+		raw, err := os.ReadFile(filepath.Join(in, name))
+		return filepath.Join(in, name), raw, err
 	}
-	now, err := writes(u.programs, "now")
+	now, want, err := writes(filepath.Join(u.programs, "statusgen"), "now")
 	if err != nil {
 		return err
 	}
-	for _, old := range []string{u.st.Old, toolsDir + ".before"} {
-		if r := releaseOf(filepath.Join(old, "statusgen")); r == "" || r == u.st.To {
-			continue
+	onPath, _ := exec.LookPath("statusgen")
+	for _, old := range []string{filepath.Join(u.st.Old, "statusgen"), onPath, filepath.Join(toolsDir+".before", "statusgen")} {
+		was, before, err := writes(old, "was")
+		if err != nil || string(before) == string(want) {
+			continue // none there, or the new one already
 		}
-		if was, err := writes(old, "was"); err == nil {
-			mine := filepath.Join(dir, "mine")
-			if err := os.WriteFile(mine, had, 0o600); err != nil {
+		mine := filepath.Join(dir, "mine")
+		if err := os.WriteFile(mine, had, 0o600); err != nil {
+			return err
+		}
+		_, _ = sh(dir, "git", "merge-file", "--quiet", "--diff3", mine, was, now) // it fails on a conflict too
+		both, err := os.ReadFile(mine)
+		if err != nil {
+			return err
+		}
+		if out := settled(string(both)); out != "" {
+			if err := os.WriteFile(file, []byte(out), 0o644); err != nil {
 				return err
 			}
-			_, _ = sh(dir, "git", "merge-file", "--quiet", "--diff3", mine, was, now) // it fails on a conflict too
-			both, err := os.ReadFile(mine)
-			if err != nil {
-				return err
-			}
-			if out := settled(string(both)); out != "" {
-				if err := os.WriteFile(file, []byte(out), 0o644); err != nil {
-					return err
-				}
-			}
-			break
 		}
+		break
 	}
 	has, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
 	u.jobs = string(has) != string(had)
-	want, err := os.ReadFile(now)
-	if err != nil {
-		return err
-	}
 	for l := range strings.Lines(string(want)) {
 		l = strings.TrimSpace(l)
 		command, _, project := strings.Cut(strings.TrimPrefix(l, "- "), " --repo ")

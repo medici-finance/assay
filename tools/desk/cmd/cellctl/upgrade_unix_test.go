@@ -42,7 +42,7 @@ type upgradeWorld struct {
 
 const upgradeStub = `#!/bin/sh
 # a program of release REL
-W=WORLD; name=$(basename "$0"); [ "$1" = --version ] && { echo "$name releaseTag=REL"; exit 0; }
+W=WORLD; name=$(basename "$0"); [ "$name $1" = "statusgen --version" ] && { echo REL; exit 0; }; [ "$1" = --version ] && { echo "$name releaseTag=REL"; exit 0; }
 [ "$name $1 $2" != "cellctl upgrade --help" ] || exit 0
 [ "$name $1" != "deskinstall --help" ] || { [ REL = v1.0.0 ] || echo "  --assets"; exit 0; }
 [ "$name $1" = "cellctl check" ] || echo "$name-REL $*" >> $W/log
@@ -1503,11 +1503,18 @@ func TestUpgradeBringsTheJobFileUp(t *testing.T) {
 			}
 		})
 	}
+	t.Run("statusgen is not beside the tools", func(t *testing.T) {
+		w := begin(t, "gitlab", jobFile("v1.0.0"))
+		w.sh(w.dir, "mv", "old/statusgen", "bin/statusgen")
+		if err := w.types("y\n", false); err != nil || w.read("app/.gitlab-ci.yml") != jobFile("v2.0.0") {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+	})
 	t.Run("the tools are new already", func(t *testing.T) { // another cell of this machine had its upgrade
 		w := begin(t, "gitlab", tagged("v1.0.0"))
 		w.sh(w.dir, "mkdir", "-p", "opt/desk-tools")
 		w.sh(w.dir, "cp", "-r", "new", "opt/desk-tools/bin")
-		w.sh(w.dir, "cp", "-r", "old", "opt/desk-tools/bin.before")
+		w.sh(w.dir, "mv", "old", "opt/desk-tools/bin.before")
 		w.write("cells/acme/cell.env", strings.Replace(w.read("cells/acme/cell.env"), w.dir+"/old", w.dir+"/opt/desk-tools/bin", 1))
 		if err := w.types("y\n", false); err != nil || w.read("app/.gitlab-ci.yml") != tagged("v2.0.0") {
 			t.Fatalf("%v\n%s", err, w.said)
