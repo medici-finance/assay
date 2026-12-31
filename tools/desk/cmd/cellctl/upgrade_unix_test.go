@@ -1754,6 +1754,7 @@ func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
 		"all is there":                {writer, "", deskkit.GitLabMergeText, "", false, ""},
 		"without the reference":       {writer, "", strings.TrimSuffix(deskkit.GitLabMergeText, "See merge request %{reference}"), "", false, noText},
 		"with another first line":     {writer, "", "%{title}\n\n%{description}\n\nSee merge request %{reference}", "", false, noText},
+		"the title right below":       {writer, "", strings.Replace(deskkit.GitLabMergeText, "\n\n%{title}", "\n%{title}", 1), "", false, noText},
 		"without the description":     {writer, "", strings.Replace(deskkit.GitLabMergeText, "%{description}\n\n", "", 1), "", false, noText},
 		"with lines of its own":       {writer, "", "Merge branch '%{source_branch}' into '%{target_branch}'\r\n\r\n%{title}\r\n\r\n%{description}\r\n\r\n%{co_authored_by}\r\n\r\nSee merge request %{local_reference}\r\n", "", false, ""},
 		"the cell has no such token":  {"", "", deskkit.GitLabMergeText, "", false, noName},
@@ -1790,6 +1791,9 @@ func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
 					if strings.Contains(w.said, s) != (s == c.said) {
 						t.Errorf("run %d: %q is wrong here:\n%s", again+1, s, w.said)
 					}
+				}
+				if want := deskkit.GitLabMergeTextLacks(c.text); c.said == noText && strings.Contains(w.said, want) != (c.text != "") || strings.Contains(w.said, deskkit.GitLabMergeText) != (c.said == noText && c.text == "") {
+					t.Errorf("it does not say what to do there:\n%s", w.said)
 				}
 				if strings.Contains(w.said, "  statusgen reconcile") {
 					t.Errorf("a line that no other can make place for:\n%s", w.said)

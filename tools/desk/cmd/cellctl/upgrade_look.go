@@ -978,10 +978,6 @@ func settled(merged string) string {
 	return merged
 }
 
-// recordsText is a merge commit template that the board can read: statusgen takes the title from below
-// GitLab's own first line, and the number of the request from its last.
-var recordsText = regexp.MustCompile(`(?s)^Merge branch '%\{source_branch\}' into '%\{target_branch\}'\s*\n\s*%\{title\}\s*\n.*%\{description\}.*\nSee merge request %\{(local_)?reference\}\s*$`)
-
 // tellLeft names what the person has to change in the repository himself.
 func (u *upgrade) tellLeft() {
 	if u.linked != "" {
@@ -1001,8 +997,11 @@ func (u *upgrade) tellLeft() {
 		if !u.namesWriter() {
 			say("GitLab does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it: the roster has to name the account of the board. How to get one: %s", more)
 		}
-		if set, err := u.mergeSettings(); err != nil || !recordsText.MatchString(set.Text) {
-			say("One setting of the project is yours: GitLab records what you merge only when the text of the merge request is in the merge commit. Until then a merged brief stays at `todo` and the verify desk is not offered it. Open %s: \"Merge commit message template\" has to begin and end as this one does, with %%{description} in between:\n%s", u.webBase()+"/-/settings/merge_requests", deskkit.GitLabMergeText)
+		page := u.webBase() + "/-/settings/merge_requests"
+		if set, err := u.mergeSettings(); err != nil || set.Text == "" {
+			say("One setting of the project is yours: GitLab records what you merge only when the text of the merge request is in the merge commit. Until then a merged brief stays at `todo` and the verify desk is not offered it. Open %s and put this into \"Merge commit message template\":\n%s", page, deskkit.GitLabMergeText)
+		} else if lacks := deskkit.GitLabMergeTextLacks(set.Text); lacks != "" {
+			say("One setting of the project is yours, \"Merge commit message template\" on %s: %s.", page, lacks)
 		}
 	}
 }
