@@ -158,7 +158,7 @@ func TestMirrorPageContinuationRestartAndRelease(t *testing.T) {
 			if tc.conflict {
 				f.readErr = mirror.ErrConflict
 			}
-			h := &MirrorQueryHandler{
+			h := &MirrorQueryHandler{provenance: PostgresSnapshot,
 				policy: auth.GrantScope{Scope: scope, Caller: refresh.Caller{Limits: refresh.Limits{
 					WaitTimeout: time.Second, MinFreshness: time.Second, MaxFreshness: time.Minute,
 				}}},
