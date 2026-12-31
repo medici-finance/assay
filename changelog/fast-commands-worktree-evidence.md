@@ -12,3 +12,7 @@
   batch. Files the verifier home already holds are taken from there after their
   hash is checked against the forge's listing. Which commit the branch stands at
   is still asked in the write window.
+- `deskwt add` writes a new worktree's commit identity as one file instead of six
+  `git config` runs, and leaves the shared checkout's config alone once
+  `extensions.worktreeConfig` is set there. That setting is now read from the
+  repository's own config, the only place git honours it.

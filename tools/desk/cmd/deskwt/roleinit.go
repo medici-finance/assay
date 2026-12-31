@@ -805,8 +805,15 @@ func recoverOwnStaleRegistration(guard *pathGuard, dir, rt string, p roleInitPar
 // via extensions.worktreeConfig so it never bleeds into the primary checkout. The email
 // carries the bot USER id, not the App id (#638) — the whole point of the component.
 func setCommitIdentity(target, botName, botEmail string) error {
-	if _, err := runGit(target, "config", "extensions.worktreeConfig", "true"); err != nil {
-		return deskkit.Unverifiable("cannot enable worktree-scoped config at "+target, err)
+	// Set only when it is not: the write takes the lock of the SHARED config, which adds running
+	// side by side would otherwise fail on.
+	if !worktreeConfigEnabled(target) {
+		if _, err := runGit(target, "config", "extensions.worktreeConfig", "true"); err != nil {
+			return deskkit.Unverifiable("cannot enable worktree-scoped config at "+target, err)
+		}
+	}
+	if createWorktreeIdent(target, botName, botEmail) {
+		return nil
 	}
 	if err := dropIdentityOverrides(target); err != nil {
 		return err
@@ -820,6 +827,13 @@ func setCommitIdentity(target, botName, botEmail string) error {
 // are removed, not blanked: review retirement holds a home whose own config carries any
 // identity key beyond user.* (reviewhome.DataOnlyWorktreeKey).
 func dropIdentityOverrides(target string) error {
+	// A key's section is spelled out in the file it is set in, so a file that names neither has
+	// nothing to remove.
+	if own, err := os.ReadFile(worktreeConfigFile(target)); err == nil {
+		if text := strings.ToLower(string(own)); !strings.Contains(text, "author") && !strings.Contains(text, "committer") {
+			return nil
+		}
+	}
 	for _, key := range []string{"author.name", "author.email", "committer.name", "committer.email"} {
 		if _, err := runGit(target, "config", "--worktree", "--unset-all", key); err != nil {
 			var de *deskkit.DeskError

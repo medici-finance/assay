@@ -39,8 +39,10 @@ import (
 // the branch that is not adopted also gets the safety report (holderverdict.go, #4827).
 
 // worktreeConfigEnabled confirms Git has enabled per-worktree configuration for this checkout.
+// Git takes that setting from the repository's own config alone, so it is asked of that file: one
+// in an operator's global config, or on a command line, turns nothing on.
 func worktreeConfigEnabled(dir string) bool {
-	value, err := runGit(dir, "config", "--bool", "--get", "extensions.worktreeConfig")
+	value, err := runGit(dir, "config", "--local", "--bool", "--get", "extensions.worktreeConfig")
 	return err == nil && value == "true"
 }
 
