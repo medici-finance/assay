@@ -273,13 +273,20 @@ func TestToolsLieInAFolderOfTheJob(t *testing.T) {
 func TestGitLabJobsNameTheProject(t *testing.T) {
 	named := 0
 	for l := range strings.Lines(text("gitlab.tmpl")) {
-		if l = strings.TrimSpace(l); strings.HasPrefix(l, "- statusgen ") {
-			if named++; !strings.Contains(l, `PROJECT_PATH}"`) {
-				t.Error(l)
-			}
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, "#") || strings.HasPrefix(l, "echo ") || !strings.Contains(l, "statusgen --") && !strings.Contains(l, "statusgen reconcile ") {
+			continue
+		}
+		// Only the lint job runs for a merge request. The other jobs have no such variable.
+		want := `--repo "${CI_PROJECT_PATH}"`
+		if strings.Contains(l, "CI_MERGE_REQUEST_TARGET_BRANCH_NAME") {
+			want = `--repo "${CI_MERGE_REQUEST_PROJECT_PATH}"`
+		}
+		if named++; !strings.Contains(l, want) {
+			t.Error(l)
 		}
 	}
-	if named != 2 {
+	if named != 4 {
 		t.Errorf("%d runs of statusgen", named)
 	}
 }

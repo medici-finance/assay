@@ -3071,18 +3071,67 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 		repo.Slug(), kind, gitlabMaxHardeningPage, gitlabPerPage), nil)
 }
 
-// ChangeDiff is a could-not-check REFUSAL on GitLab, naming the gap. It returns a change's raw
-// unified-diff DOCUMENT (GitHub `pr diff`) for human display. GitLab serves a change's diff as
-// a STRUCTURED per-file list (the shape ListChangedFiles already carries on both backends), not
-// as a single raw unified-diff document, so the raw-text read has no 1:1 GitLab form; it is
-// deferred to the forge-gitlab diff brief rather than assembled from the structured form here.
+// ChangeDiff returns the merge request's raw unified diff from GitLab's raw_diffs endpoint, which
+// GitLab 17.9 and later serve. It has the text of files that ListChangedFiles gives without one. An
+// older GitLab answers 404, which is returned as that error.
+//
+// GitLab streams the text, and when that fails it has said 200 already: the answer is then empty or
+// stops early, with nothing that says so. So the text is held against the list of changed files and
+// against the ids of the contents that it names, see missingFromDiff. One that is not whole is
+// could-not-check. So is one with a file name that is not UTF-8, which never matches the list.
+//
+// Each edited file that the list gives without its text costs one more request, for its old content. They
+// go one after the other and are not repeated: one that fails, or a rate limit, refuses the whole diff.
+// A moved file at the end that the list gives without its text costs three: the change, and the two folders.
 func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
-	return "", Unverifiable(fmt.Sprintf(
-		"could-not-check: the GitLab backend does not serve ChangeDiff for %s!%d — the raw unified-diff document "+
-			"(`gh pr diff`) has no 1:1 GitLab form; GitLab serves a change's diff as a structured per-file list "+
-			"(ListChangedFiles), not a single raw-text document. It is deferred to the forge-gitlab diff brief, "+
-			"never assembled here.",
-		repo.Slug(), number), nil)
+	cl, err := g.client()
+	if err != nil {
+		return "", err
+	}
+	path := fmt.Sprintf("/projects/%s/merge_requests/%d/raw_diffs", g.projectPath(repo), number)
+	raw, _, err := cl.MergeRequests.ShowMergeRequestRawDiffs(repo.Slug(), int64(number), nil)
+	if err != nil {
+		return "", g.mapErr(http.MethodGet, path, err)
+	}
+	// Plain text is not checked by any decoder, so a page from a proxy would pass for a diff.
+	if len(raw) > 0 && !bytes.HasPrefix(raw, []byte("diff --git ")) {
+		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s answered with something other than a diff", path), nil)
+	}
+	files, err := g.ListChangedFiles(repo, number)
+	if err != nil {
+		return "", err
+	}
+	lacks, err := missingFromDiff(string(raw), files, func(id string) ([]byte, error) {
+		old, _, err := cl.Repositories.RawBlobContent(repo.Slug(), id)
+		if err != nil {
+			return nil, g.mapErr(http.MethodGet, fmt.Sprintf("/projects/%s/repository/blobs/%s/raw", g.projectPath(repo), id), err)
+		}
+		return old, nil
+	}, func(from, to string) (bool, error) {
+		refs, err := g.mergeRequestDiffRefs(repo, number)
+		if err != nil {
+			return false, err
+		}
+		if refs.BaseSha == "" || refs.HeadSha == "" { // an empty name is the default branch
+			return false, Unverifiable("could-not-check: GitLab does not say between which commits the change is", nil)
+		}
+		before, err := g.glTreeEntry(cl, repo, refs.BaseSha, from)
+		if err != nil {
+			return false, err
+		}
+		after, err := g.glTreeEntry(cl, repo, refs.HeadSha, to)
+		if err != nil {
+			return false, err
+		}
+		return before.ID == after.ID, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if lacks != "" {
+		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s gave only a part of the diff: %s", path, lacks), nil)
+	}
+	return string(raw), nil
 }
 
 // --- Writes ---
@@ -4593,6 +4642,33 @@ const (
 // need the kind, while one that needs a plain record treats the read as could-not-check. It
 // never fails the ReadFile.
 func (g *GitLabForge) glTreeEntryKind(cl *gitlab.Client, repo ForgeRepo, ref, file, blobID string, executable bool) string {
+	n, err := g.glTreeEntry(cl, repo, ref, file)
+	if err != nil || !strings.EqualFold(n.ID, blobID) {
+		return FileKindUnproven
+	}
+	switch n.Mode {
+	case glModeRegular:
+		if executable {
+			return FileKindUnproven
+		}
+		return FileKindRegular
+	case glModeExecutable:
+		if !executable {
+			return FileKindUnproven
+		}
+		return FileKindRegular
+	case glModeSymlink:
+		return FileKindSymlink
+	case glModeGitlink:
+		return FileKindSubmodule
+	default:
+		return FileKindUnproven
+	}
+}
+
+// glTreeEntry reads the tree entry of a file, link or submodule from the listing of its folder. An entry
+// that is not there, or has no id, is an error.
+func (g *GitLabForge) glTreeEntry(cl *gitlab.Client, repo ForgeRepo, ref, file string) (*gitlab.TreeNode, error) {
 	file = strings.Trim(file, "/")
 	opt := &gitlab.ListTreeOptions{}
 	if i := strings.LastIndex(file, "/"); i >= 0 {
@@ -4606,41 +4682,20 @@ func (g *GitLabForge) glTreeEntryKind(cl *gitlab.Client, repo ForgeRepo, ref, fi
 		opt.ListOptions = gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}
 		nodes, resp, err := cl.Repositories.ListTree(repo.Slug(), opt)
 		if err != nil {
-			return FileKindUnproven
+			return nil, g.mapErr(http.MethodGet, fmt.Sprintf("/projects/%s/repository/tree", g.projectPath(repo)), err)
 		}
 		for _, n := range nodes {
-			if n == nil || strings.Trim(n.Path, "/") != file {
-				continue
-			}
-			if n.ID == "" || !strings.EqualFold(n.ID, blobID) {
-				return FileKindUnproven
-			}
-			switch n.Mode {
-			case glModeRegular:
-				if executable {
-					return FileKindUnproven
-				}
-				return FileKindRegular
-			case glModeExecutable:
-				if !executable {
-					return FileKindUnproven
-				}
-				return FileKindRegular
-			case glModeSymlink:
-				return FileKindSymlink
-			case glModeGitlink:
-				return FileKindSubmodule
-			default:
-				return FileKindUnproven
+			if n != nil && n.ID != "" && strings.Trim(n.Path, "/") == file {
+				return n, nil
 			}
 		}
 		if last, err := read.ends(resp, len(nodes), gitlabPerPage); err != nil {
-			return FileKindUnproven
+			return nil, err
 		} else if last {
-			return FileKindUnproven
+			break
 		}
 	}
-	return FileKindUnproven
+	return nil, Unverifiable(fmt.Sprintf("could-not-check: GitLab lists no %q at %q", file, ref), nil)
 }
 
 // WriteFile writes a file's whole content with one conditional Commit API action.

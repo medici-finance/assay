@@ -355,6 +355,10 @@ func SelfContainApplies(repo string) bool {
 	return VisibilityRiskClassed(repo)
 }
 
+// NamesSession reports whether s holds a session or agent id that the self-containment pass
+// refuses, so a tool can leave out an id it would otherwise publish by default.
+func NamesSession(s string) bool { return reSessionUUID.MatchString(s) || reAgentID.MatchString(s) }
+
 // SelfContainCheck runs the public-repo self-containment scan over content and returns a
 // Refused error (exit 5) naming the first offending span and its category, or nil.
 //
