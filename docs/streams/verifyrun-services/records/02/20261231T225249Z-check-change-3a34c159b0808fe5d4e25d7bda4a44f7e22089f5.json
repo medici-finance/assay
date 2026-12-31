@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/02",
+  "at": "2026-12-31T22:52:49.126443Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "9",
+    "old": "16d64f154cb2045595f1bf1c7eec0626bb9eb986",
+    "new": "6c66529520fdb13e1d7304b7dbc6b5b6ac0ab738",
+    "why": "The command looked for two summary lines of the old statusgen. The rebuilt one no longer prints them, so the check failed although the replayed lint passed. It looks for LINT: PASS now, which a problem that the delivery brings prevents. The old count of new notices has no counterpart and is no longer asked for."
+  }
+}
