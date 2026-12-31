@@ -414,6 +414,36 @@
       "file": "cmd/deskwt/loosefiles.go",
       "old": "name == \"node_modules\" || ",
       "new": "name == \"node_modules\" || name == \"build\" || "
+    },
+    {
+      "name": "a submodule's .git file alone holds the tree (every worktree of a repository with a submodule is immortal)",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "entries[0].Name() == \".git\" && entries[0].Type().IsRegular()",
+      "new": "false"
+    },
+    {
+      "name": "a hand-made file named like a command in the build output is deleted",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "return executableHeaders[string(head)] || string(head[:2]) == \"MZ\", nil",
+      "new": "return true, nil"
+    },
+    {
+      "name": "a program no command of the repository builds is taken as build output",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "errors.Is(err, fs.ErrNotExist) {\n\t\treturn false, nil\n\t} else if err != nil {\n\t\treturn false, err\n\t} else if !fi.IsDir()",
+      "new": "errors.Is(err, fs.ErrNotExist) {\n\t} else if err != nil {\n\t\treturn false, err\n\t} else if !fi.IsDir()"
+    },
+    {
+      "name": "core.trustctime=false hides an edit of the same size and time",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "\"-c\", \"core.trustctime=true\", ",
+      "new": ""
+    },
+    {
+      "name": "core.checkStat=minimal hides an edit of the same size and time",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": ", \"-c\", \"core.checkStat=default\"",
+      "new": ""
     }
   ],
   "select": {
