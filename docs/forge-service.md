@@ -114,6 +114,10 @@ Known limits:
   failed read. A listing without bodies would lift the second limit.
 - An issue deleted or moved to another repository stays listed until the next full walk
   (`FullInventoryInterval` in the caller policy); an updated-since walk cannot see it go.
+- The server answers eight reads at a time and queues the rest: every reader waiting on a
+  refresh polls one locked database row, so more at once makes the refresh slower.
+- When the caller authority or the database is too slow to prove access in time, the
+  answer is a refusal that reads as `permission`. No row is released either way.
 - `maxAgeMs` counts from the read of the forge, so it must also cover the time to store the
   rows and page them out.
 - The profile's `reservations` value is a lifetime count of forge requests, not a rate. When

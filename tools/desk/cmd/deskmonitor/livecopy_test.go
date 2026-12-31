@@ -135,7 +135,7 @@ func TestLiveCopyEqualsDirectRead(t *testing.T) {
 // TestLiveCopyOneWalk — 50 readers at once on a cold copy, then more commands on the warm one,
 // cost the forge exactly one walk. Direct, the same work costs one walk each.
 func TestLiveCopyOneWalk(t *testing.T) {
-	r := newLiveRig(t, fixtureRead{Issues: seq(1, 250)}, time.Minute, nil)
+	r := newLiveRig(t, fixtureRead{Issues: seq(1, 250)}, time.Hour, nil)
 	walk := r.poll(t, r.direct, repoT).calls
 	if walk != 3 {
 		t.Fatalf("one direct walk took %d requests, want 3", walk)

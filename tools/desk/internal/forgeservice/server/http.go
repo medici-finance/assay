@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"time"
@@ -16,6 +18,12 @@ const MirrorPageRoute = "/" + service.MirrorPageSchema
 // stopWait bounds how long a stopping server waits for a read already in progress.
 const stopWait = 5 * time.Second
 
+// maxReads bounds reads in progress at once. Every waiter on a fill polls the gate, and
+// each poll locks the same admission row over a four-connection pool, so letting a crowd
+// in makes the one fill they all wait for slower. The rest queue here and then find the
+// copy filled. The queue grants nothing: each read still authorizes itself.
+const maxReads = 8
+
 // ServeHTTP answers mirror page queries and nothing else. It takes the grant from
 // its header, so the query body stays a claim. Refusals carry a status and no detail.
 func (h *MirrorQueryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -26,6 +34,25 @@ func (h *MirrorQueryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	grant, err := auth.DecodeGrantHeader(r.Header.Get(auth.GrantHeader))
 	if err != nil || len(r.Header.Values(auth.GrantHeader)) != 1 {
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	// Take the body off the connection before queueing: its read deadline is short, and
+	// net/http notices a caller that has gone only once the body is read.
+	body, err := io.ReadAll(io.LimitReader(r.Body, service.MaxMessageBytes+1))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	wait := time.NewTimer(h.policy.Caller.Limits.WaitTimeout)
+	defer wait.Stop()
+	select {
+	case h.reads <- struct{}{}:
+		defer func() { <-h.reads }()
+	case <-wait.C:
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	case <-r.Context().Done():
 		return
 	}
 	data, err := h.HandlePage(r, grant)
@@ -46,7 +73,7 @@ func (h *MirrorQueryHandler) Serve(ctx context.Context, ln net.Listener) error {
 		Handler:           h,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      wait + 15*time.Second,
+		WriteTimeout:      2*wait + 15*time.Second, // the queue, then the read
 		IdleTimeout:       10 * time.Second,
 		MaxHeaderBytes:    256 << 10,
 	}

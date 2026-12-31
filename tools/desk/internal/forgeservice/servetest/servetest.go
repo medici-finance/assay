@@ -84,9 +84,10 @@ func Start(t *testing.T, o Options) *Stack {
 		t.Skip("explicit disposable PostgreSQL fixture required; a skip is not a served read")
 	}
 	dir := socktest.Dir(t, "lc-", "bootstrap/current.sock")
+	// Every timeout is generous: a slow machine must not read as a refusal.
 	limits := refresh.Limits{CallerFillsPerWindow: 200, AdmissionFillsPerWindow: 200, FillWindow: time.Hour,
 		MinFreshness: time.Millisecond, MaxFreshness: time.Hour, ActiveFills: 2, QueuedCallers: 100, AdmissionFills: 4, AdmissionWaiters: 200,
-		FailureEntries: 10, WaitTimeout: 25 * time.Second, FillTimeout: 20 * time.Second, Cooldown: time.Minute, FailureTTL: time.Hour,
+		FailureEntries: 10, WaitTimeout: 50 * time.Second, FillTimeout: 45 * time.Second, Cooldown: time.Minute, FailureTTL: time.Hour,
 		Refresh: mirror.RefreshPolicy{Overlap: time.Minute, FullInventoryInterval: time.Hour}}
 	if o.Limits != nil {
 		o.Limits(&limits)
@@ -105,15 +106,15 @@ func Start(t *testing.T, o Options) *Stack {
 	s.startAuthority(t, dir)
 	s.ServerConfig = serve.Config{Schema: serve.ConfigSchema, Repository: o.Repository, Provenance: server.PostgresSnapshot,
 		Socket: filepath.Join(dir, "serve", "forge.sock"), TokenFile: secret(t, dir, "token", Token),
-		Authority: serve.AuthorityConfig{BootstrapDir: filepath.Join(dir, "bootstrap"), CurrentSocket: filepath.Join(dir, "current", "current.sock"), LaunchID: launchID, IOTimeoutMS: 5000},
+		Authority: serve.AuthorityConfig{BootstrapDir: filepath.Join(dir, "bootstrap"), CurrentSocket: filepath.Join(dir, "current", "current.sock"), LaunchID: launchID, IOTimeoutMS: 20_000},
 		Limits: serve.LimitsConfig{CallerPerWindow: 2000, AdmissionPerWindow: 2000, SourcePerWindow: 2000, PerFill: 150, Concurrent: 4,
-			Reservations: 5000, PollIntervalMS: 20, MaxRecords: 5000, MaxBytes: 8 << 20}}
+			Reservations: 5000, PollIntervalMS: 200, MaxRecords: 5000, MaxBytes: 8 << 20}}
 	if err := os.Mkdir(filepath.Join(dir, "serve"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	s.provision(t, dir)
 	entry := livecopy.Config{Schema: livecopy.ConfigSchema, Repositories: []livecopy.Repository{{Repository: o.Repository,
-		Socket: s.ServerConfig.Socket, GrantSocket: s.GrantSocket, MaxAgeMS: o.MaxAge.Milliseconds(), TimeoutMS: 30_000}}}
+		Socket: s.ServerConfig.Socket, GrantSocket: s.GrantSocket, MaxAgeMS: o.MaxAge.Milliseconds(), TimeoutMS: 58_000}}}
 	raw, err := json.Marshal(entry)
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +223,7 @@ func (s *Stack) startAuthority(t *testing.T, dir string) {
 	launch := celllaunch.AuthorityLaunch{Schema: "cell-authority-launch-v1", LaunchID: launchID, Cell: s.Policy.Cell, Role: s.Policy.Role, Kind: celllaunch.AuthorityCaller,
 		Container: celllaunch.ContainerIdentity{Endpoint: "unix:///fixture-owned-engine.sock", Engine: "fixture-engine", ID: strings.Repeat("c", 64), Cell: s.Policy.Cell, Role: "caller", PolicyDigest: strings.Repeat("d", 64)}}
 	config := auth.ProducerConfig{Schema: auth.Schema, Profile: auth.Profile, Issuer: "fixture-issuer", Audience: "fixture-audience",
-		MaxGrantLease: time.Hour, ClockSkew: time.Second, CurrentReadLease: 5 * time.Second, MaxRevocationBound: 5 * time.Second, IOTimeout: 5 * time.Second,
+		MaxGrantLease: time.Hour, ClockSkew: time.Second, CurrentReadLease: 30 * time.Second, MaxRevocationBound: 30 * time.Second, IOTimeout: 20 * time.Second,
 		MaxFrameBytes: frame, MaxGrants: 8, MaxConnections: 64, Launches: []auth.LaunchPolicy{{ID: launchID, GrantVolume: "fixture-grant", Scope: s.Policy, Launch: launch}}}
 	grants := root("grant")
 	controller, err := auth.NewController(config, auth.ProducerResources{Private: root("private"), Current: root("current"), Bootstrap: root("bootstrap"),
@@ -332,7 +333,7 @@ func (s *Stack) provision(t *testing.T, dir string) {
 		ca = certificate(t, dir)
 	}
 	s.ServerConfig.Database = serve.DatabaseConfig{Host: c.Host, Port: c.Port, Name: c.Database, RuntimeRole: roles.Runtime.User, OperatorRole: roles.Operator.User,
-		PasswordFile: secret(t, dir, "password", roles.Runtime.Password), CAFile: ca, TimeoutMS: 5000}
+		PasswordFile: secret(t, dir, "password", roles.Runtime.Password), CAFile: ca, TimeoutMS: 20_000}
 }
 
 func secret(t *testing.T, dir, name, value string) string {

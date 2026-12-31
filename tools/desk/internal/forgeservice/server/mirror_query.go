@@ -56,6 +56,7 @@ type MirrorQueryHandler struct {
 	limits       store.MirrorLimits
 	lifetime     context.Context
 	stop         context.CancelFunc
+	reads        chan struct{} // ServeHTTP's slots
 }
 
 type wallClock struct{}
@@ -101,6 +102,7 @@ func OpenMirrorQuery(ctx context.Context, c MirrorQueryConfig) (*MirrorQueryHand
 	return &MirrorQueryHandler{
 		profile: c.Profile, verifier: c.Verifier, admission: c.Admission, source: c.Source, openSource: c.OpenSource, metadataOnly: c.MetadataOnly,
 		policy: p, db: db, mirror: observations, limits: c.Limits, lifetime: lifetime, stop: stop,
+		reads: make(chan struct{}, maxReads),
 	}, nil
 }
 

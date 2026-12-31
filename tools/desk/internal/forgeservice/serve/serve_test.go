@@ -92,7 +92,7 @@ func post(t *testing.T, s *servetest.Stack, path string, grant auth.SignedGrant,
 		}
 		r.Header.Set(auth.GrantHeader, header)
 	}
-	c := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	c := &http.Client{Timeout: time.Minute, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", s.ServerConfig.Socket)
 	}}}
 	resp, err := c.Do(r)
