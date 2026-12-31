@@ -186,6 +186,12 @@
       "file": "cmd/deskpost/forgeclient.go",
       "old": "(b B, err error) (postBackend, error) {\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn b, nil\n",
       "new": "(b B, err error) (postBackend, error) {\n\treturn b, err\n"
+    },
+    {
+      "name": "keep the backend opened before the wait (a GitLab write goes out with the token that was replaced meanwhile — reddens TestQueuedGitLabRunWritesWithTheNewToken)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.open() != nil {\n\t\treturn\n\t}\n",
+      "new": ""
     }
   ]
 }

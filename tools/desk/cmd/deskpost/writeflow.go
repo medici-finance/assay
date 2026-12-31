@@ -154,7 +154,8 @@ func (l *auditLock) release() { l.l.Release() }
 // WHAT KEEPS THAT SAFE. The body runs again under the lock, on the ledger as it stands there, so
 // a duplicate another session posted meanwhile is seen. A run that had to queue for the lock, or
 // that finds a new ledger row for its target, trusts nothing it read before, whether it was about
-// to write or to refuse: it reads everything and checks it again under the lock (attempt.refresh).
+// to write or to refuse: it makes every forge read again under the lock and decides on those, and
+// it reads a GitLab token from its file again (attempt.refresh).
 // Every run, queued or not, then makes its last reads under the lock, after all its other reads
 // have answered: a change that moved while those were on their way is seen.
 //

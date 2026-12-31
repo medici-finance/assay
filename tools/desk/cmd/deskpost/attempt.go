@@ -88,13 +88,20 @@ func (a *attempt) forge() (*evidence, error) {
 	if a.opened {
 		return a.ev, a.rawErr
 	}
-	a.opened = true
-	if a.raw, a.rawErr = newPostBackend(a.verb.owner, a.verb.name); a.rawErr != nil {
-		return nil, a.rawErr
+	if err := a.open(); err != nil {
+		return nil, err
 	}
 	a.ev = newEvidence(a.raw, prepareReads)
 	a.verb.evidence(a.ev, a.verb.head)
 	return a.ev, nil
+}
+
+// open logs in. After a failure there is neither a backend nor anything read through one, and
+// forge returns the error.
+func (a *attempt) open() error {
+	a.opened, a.ev = true, nil
+	a.raw, a.rawErr = newPostBackend(a.verb.owner, a.verb.name)
+	return a.rawErr
 }
 
 // latest is the view for the last reads before the write. While preparing it is the evidence:
@@ -168,6 +175,11 @@ func (a *attempt) readLast(rehearsing bool) {
 // process wrote while this one was preparing or queuing, so what was read before may no longer
 // hold. The change most likely still has the head preparation saw, so the reads that name a
 // commit start on that one at once; if it has moved, everything is read once more on the new one.
+//
+// The credential is one of those reads. A GitLab token is dead once the role's next one is made,
+// so it is read from its file again; if that fails the run stops, as one that first logs in under
+// the lock does. On GitHub the attempt's token is kept (reviewerToken): a newer login does not end
+// it, so a login that is down by now does not stop the run.
 func (a *attempt) refresh() {
 	seen := ""
 	if a.ev != nil && a.verb.head == "" && a.verb.lastReads != nil {
@@ -180,6 +192,9 @@ func (a *attempt) refresh() {
 	if a.raw == nil {
 		// Not opened yet, or the login failed: the body opens it when it gets there.
 		a.opened, a.rawErr = false, nil
+		return
+	}
+	if a.open() != nil {
 		return
 	}
 	a.ev = newEvidence(a.raw, landingReads)

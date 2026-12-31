@@ -6216,11 +6216,16 @@ across every forge call, so commands on one host ran one behind the other and, p
    on the ledger as it is now.
 
 What preparation found is used under the lock only if nobody was in the way. A run that found the
-lock busy, or finds a new ledger row for its change, reads everything again under the lock and
-decides again (`attempt.refresh`), so a head that moved meanwhile gets a fresh decision
+lock busy, or finds a new ledger row for its change, makes every forge read again under the lock and
+decides again (`attempt.refresh`; a `--dry-run` only as said below), so a head that moved meanwhile gets a fresh decision
 (`TestQueuedReadyDecidesOnWhatIsThereNow`), and so does a refusal: the approval that was missing
 may be what the run ahead posted (`TestQueuedRefusalIsDecidedAgain`). A login that failed before the
-wait is tried again as well (`TestQueuedRunLogsInAgainAfterAFailedLogin`).
+wait is tried again as well (`TestQueuedRunLogsInAgainAfterAFailedLogin`). A login that worked is
+handled per forge. The GitLab token is read from its file again, for the reads and the write alike,
+because `desktoken` ends the old one whenever it makes a new one
+(`TestQueuedGitLabRunWritesWithTheNewToken`); without a usable file the run refuses. On GitHub the
+run keeps the token it has, so a login that is down after the wait does not stop it
+(`TestQueuedGitHubRunKeepsItsLogin`).
 
 **The last reads start when every other read has answered.** Reads side by side are not all as old
 as each other, so what a run decides on last is never in the same batch as the rest, whether it
