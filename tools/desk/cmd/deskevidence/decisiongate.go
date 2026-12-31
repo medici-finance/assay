@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,7 +10,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -50,6 +48,8 @@ var landingCommitsFn = landingCommits
 //
 // board is the target branch's version of every board file it changed since the home's
 // commit (decisionGateBranchBoard), so the judge reads the board the write lands on.
+//
+// A clean answer leaves in options.judged what it rests on, for the write window (gateinputs.go).
 func decisionGateDiffAt(root, targetRepoPath string, replaced []byte, replacedExists bool, newContent []byte, board []boardEdit, options childOptions) (introduced []string, err error) {
 	if err := refuseLinkedHomePath(root, targetRepoPath); err != nil {
 		return nil, err
@@ -59,6 +59,19 @@ func decisionGateDiffAt(root, targetRepoPath string, replaced []byte, replacedEx
 			return nil, err
 		}
 	}
+	var pin string
+	if options.judged != nil {
+		*options.judged = judgement{}
+		if pin, err = gatePin(root, targetRepoPath, replaced, replacedExists, newContent, board, options.with); err != nil {
+			return nil, err
+		}
+		dir, err := os.MkdirTemp("", "deskevidence-gate-inputs-")
+		if err != nil {
+			return nil, deskkit.Unverifiable("cannot keep what the decision gate is judged on", err)
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		options.inputs = filepath.Join(dir, "inputs")
+	}
 	base, head, err := landingCommitsFn(root, targetRepoPath, replaced, replacedExists, newContent, board, options.with)
 	if err != nil {
 		return nil, err
@@ -67,6 +80,13 @@ func decisionGateDiffAt(root, targetRepoPath string, replaced []byte, replacedEx
 	lines, err := statusgenDecisionGateFn(root, base, options)
 	if err != nil {
 		return nil, err
+	}
+	if options.judged != nil && len(lines) == 0 {
+		receipt, err := os.ReadFile(options.inputs)
+		if err != nil {
+			return nil, deskkit.Unverifiable("statusgen did not say what the decision gate at "+root+" was judged on", err)
+		}
+		*options.judged = judgement{pin: pin, receipt: receipt}
 	}
 	seen := map[string]bool{}
 	for _, l := range lines {
@@ -615,47 +635,28 @@ const decisionGateRefusedMark = " REFUSED — "
 const decisionGateWholeChange = "(board)" + decisionGateRefusedMark
 
 // statusgenDecisionGateAt shells `statusgen --root <root> --decision-gate
-// --decision-gate-base <base> --rev <commit>` from a neutral working directory.
+// --decision-gate-base <base> --rev <commit>` from a neutral working directory, for at most
+// decisionGateLimit. With options.inputs, a clean run also writes there what it was judged on.
 //
 //   - exit 0                     → nothing refused.
 //   - exit 1 with ≥1 REFUSED line → those lines.
 //   - anything else (exit 1 with no REFUSED line, exit 2, an unknown flag from a
 //     statusgen that predates the hold) → could-not-check.
 func statusgenDecisionGateAt(root, base string, options childOptions) ([]string, error) {
-	if _, err := exec.LookPath("statusgen"); err != nil {
-		return nil, deskkit.Unverifiable("statusgen is not on PATH — cannot run the decision-gate check (lifecycle-v1 §4.5) on this landing", err)
+	args := []string{"--decision-gate-base", base}
+	if options.inputs != "" {
+		args = append(args, "--inputs", options.inputs)
 	}
-	limit := decisionGateDeadline()
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-	cmd := statusgenAudit(ctx, auditDecision, root, options, "--decision-gate-base", base)
-	cmd.Dir = os.TempDir()
-	// After the kill, stop waiting on output pipes a grandchild may still hold open.
-	cmd.WaitDelay = decisionGateWaitDelay()
-	out, cerr := cmd.CombinedOutput()
-	if ctx.Err() != nil {
-		// Checked BEFORE the output is read: a killed run's partial REFUSED lines (or their
-		// absence) are not the gate's answer.
-		return nil, deskkit.Unverifiable(fmt.Sprintf("statusgen --decision-gate at %s did not finish within %s and was killed — could-not-check", root, limit), ctx.Err())
+	out, cerr := runGate(decisionGateLimit, auditDecision, root, options, args...)
+	if deskkit.IsUnverifiable(cerr) {
+		return nil, cerr
 	}
-	refused, err := parseDecisionGateRun(root, string(out), cerr)
+	refused, err := parseDecisionGateRun(root, out, cerr)
 	if e, ok := cerr.(*exec.ExitError); ok && e.ExitCode() == 2 && err != nil && !options.acceptanceForge {
 		err = deskkit.Unverifiable(err.Error()+options.unasked(), err)
 	}
 	return refused, err
 }
-
-// decisionGateWaitDelay bounds how long a killed decision-gate child's output pipes are
-// drained after the kill: 2s, or an eighth of lockWait when that is shorter, so the drain
-// never takes most of the child's share of the window.
-func decisionGateWaitDelay() time.Duration { return min(2*time.Second, lockWait/8) }
-
-// decisionGateDeadline is how long ONE `statusgen --decision-gate` child may run before it is
-// killed. The child runs during preparation, while this run holds the per-root preparation
-// lock that other landings wait on for at most lockWait — a check allowed to outlive that
-// bound would turn every waiter's wait into a stale-lock refusal. The child's whole span, its
-// deadline PLUS the post-kill drain (decisionGateWaitDelay), is at most HALF of lockWait.
-func decisionGateDeadline() time.Duration { return lockWait/2 - decisionGateWaitDelay() }
 
 // parseDecisionGateRun reads one `statusgen --decision-gate` run (split out so the
 // exit/line reading is testable without a statusgen binary).
@@ -675,7 +676,7 @@ func parseDecisionGateRun(root, out string, cerr error) ([]string, error) {
 		return nil, deskkit.Unverifiable("could not run statusgen --decision-gate at "+root, cerr)
 	}
 	if strings.Contains(out, "flag provided but not defined") {
-		return nil, deskkit.Unverifiable("the statusgen on PATH predates the decision-gate hold (no --decision-gate flag) — upgrade statusgen to the release that ships this deskevidence; a landing is never let through unchecked", cerr)
+		return nil, deskkit.Unverifiable("the statusgen on PATH predates this deskevidence (no --decision-gate or no --inputs flag) — upgrade statusgen to the release that ships this deskevidence; a landing is never let through unchecked", cerr)
 	}
 	if ee.ExitCode() == 1 && len(refused) > 0 {
 		// A "(board)" refusal is statusgen failing closed on the whole change (the base

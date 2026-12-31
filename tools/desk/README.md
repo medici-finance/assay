@@ -6159,11 +6159,25 @@ write does not trust its reads: in `enterWriteWindow`, after the audit lock and 
 budget, every input the write relies on is re-read through the uncached forge and a change
 refuses with nothing written. These are the admission (attestation, trust, labels, the home and
 tracking checkouts), the local evidence input (pinned by SHA-256 at preparation), visibility,
-the on-behalf-of principal, the board and the decision-gate verdict; on the outcome path, the
+the on-behalf-of principal, the board and what the decision-gate verdict rests on; on the outcome path, the
 record bytes, the join facts and their redaction, visibility, the principal and (for a
 branch-tip binding) the Evidence and observation bindings. The expensive staged gates (the
 statusgen PROBLEM-diff, verdict and sidecar checks) stay in preparation, their inputs pinned
-by those re-reads (`prepwindow_test.go`). A run that ends before its write window (refusal, noop, dry-run)
+by those re-reads (`prepwindow_test.go`).
+
+**The decision gate is judged once, in preparation** (#10475). It reads the whole board at two
+commits, which takes more than a minute on a large tree and a busy computer, so it has its own limit
+there of 5 minutes (`decisionGateLimit`), while nobody waits for the audit lock. A run that is still going
+then is killed and is could-not-check. A clean run leaves what it was judged on: every answer of the forge, the
+roster, origin, and the clones and boards beside the landing home. To that `deskevidence` adds a digest of the write, the file it
+replaces, the branch's board files, the records that land with it, and the home's commit. The write window compares
+all of it (`statusgen gate-inputs`) and does not judge again. Something that changed refuses, and something that
+cannot be compared is could-not-check: run the landing again, and preparation judges what is there then.
+On a repository where pull requests or the clones beside the home change all the time, a landing can
+be refused for a change that would not have altered the verdict. `deskevidence` needs the `statusgen` of its own release for this
+(`gateinputs_test.go`).
+
+A run that ends before its write window (refusal, noop, dry-run)
 takes the audit lock only for its one audit append. `TestBudgetOnlyInWriteWindow` fails any
 budget spend or audit-lock acquisition outside that window. The two locks share ONE 60s wait
 budget per run, so a refusal never waits twice: a run whose write-window lock (or preparation
@@ -6190,23 +6204,19 @@ Two limits, so the guarantee is not read as more than it is:
   do not serialise against each other. Each also writes its own `~/.config/assay/
   audit.jsonl`, so the rate-limit ledger they are protecting is per-host too — the lock is
   exactly as wide as the thing it guards, and no wider.
-- **The holder's in-process forge requests are bounded; the decision-gate child is bounded once #6747 lands.**
+- **The holder's in-process forge requests and its decision-gate child are bounded.**
   Every forge request in the write window runs inside the critical section: the window
   rechecks' re-reads through the uncached forge (the re-admission, the board re-read, the
   visibility read and, on the outcome path, the join-fact and delivery-PR re-reads and, for a
-  branch-tip binding, the Evidence and observation binding re-reads), the decision-gate
-  judge's re-run on the re-read board, then the forge write and the attribution read. Each
+  branch-tip binding, the Evidence and observation binding re-reads), the comparison
+  of what the decision gate was judged on, then the forge write and the attribution read. Each
   in-process request gives up after 30 seconds (`deskkit.ForgeRequestTimeout`): the GitHub
   backend's REST client and its diff read, the GitLab client, and the clients `deskpost` and
   `deskrelease` use for their own forge calls all carry that per-request bound, and a client a
-  caller injects with its own non-zero timeout keeps it. The judge re-run is not an
-  in-process request: it is a `statusgen --decision-gate` child process, run twice, that reads
-  from the forge who wrote each ruling. Until #6747 lands, that child is started with
-  `context.Background()` and nothing in this process bounds it, so a hung forge connection
-  inside it can pin the *shared* `audit.lock` until the child exits, and no other desk writer
-  that needs the lock, `deskpost` and `deskrelease` included, can take it meanwhile. #6747
-  runs the child under the write-window bound, `lockWait` (60s), kills it at that deadline and
-  reads the kill as could-not-check. `TestNoUnboundedForgeClient`
+  caller injects with its own non-zero timeout keeps it. The comparison is
+  not an in-process request: it is a `statusgen gate-inputs` child process that asks the forge
+  again. It is killed after 28 seconds, and with the drain of its output that is half of `lockWait`
+  (60s), the longest that another desk writer waits for the lock. The kill is could-not-check. `TestNoUnboundedForgeClient`
   (`internal/deskkit/forgetimeout_test.go`) is a source guard behind the shared helpers: a
   pattern scan of the forge library, the credential package and the lock-holding tools for
   the common deadline-free client shapes and for an `io.ReadAll` whose error is not checked,
