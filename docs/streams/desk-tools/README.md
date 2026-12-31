@@ -232,7 +232,7 @@ signed verdict issue yet, and the lane's enactment gate cannot arm on this repo 
 | 51 | [Drive the verifier skill from the current queue and landing contract](brief-51-drive-the-verifier-skill-from-the-current-queue-and-landing-contract.md) | 5 | M | todo | — | — |
 | 52 | [Link decision and verification cards without conflating their authority](brief-52-link-decision-and-verification-cards-without-conflating-their-authority.md) | 1 | M | todo | — | — |
 | 53 | [Rename pr-review-desk to review-desk without breaking live windows or adopters](brief-53-rename-pr-review-desk-to-review-desk.md) | 1 | L | implemented | — | — |
-| 54 | [Ship one normalised claim-sweep helper and make a claim-gone verdict paste its command](brief-54-claim-sweep-helper.md) | 1 | M | todo | — | — |
+| 54 | [Ship one normalised claim-sweep helper and make a claim-gone verdict paste its command](brief-54-claim-sweep-helper.md) | 1 | M | implemented | — | — |
 | 55 | [Adopt parity-checked prune mutation selection](brief-55-adopt-parity-checked-prune-mutation-selection.md) | 1 | M | implemented | — | — |
 | 56 | [Make mutation reports resumable and measurable](brief-56-make-mutation-reports-resumable-and-measurable.md) | 1 | M | verified | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597983 (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | — |
 | 57 | [Budget concurrent mutation work across the host](brief-57-budget-concurrent-mutation-work-across-the-host.md) | 1 | M | implemented | — | — |
