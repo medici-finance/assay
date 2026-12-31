@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,7 +54,6 @@ type hubIssue struct {
 	labels      []string
 	by          hubPerson
 	closed, pr  bool
-	unlisted    bool   // open, but in no answer of the listing: it was changed between two of them
 	edited      string // when the body was edited
 	comments    []hubComment
 }
@@ -68,15 +68,17 @@ type hubRepo struct {
 
 type fakeHub struct {
 	*httptest.Server
-	mu           sync.Mutex
-	repos        map[string]*hubRepo
-	seen         []string
-	delay        time.Duration
-	ignoreLabels bool                                        // the listing does not know the labels parameter
-	noShared     bool                                        // the shared issue query is refused
-	noFiles      bool                                        // so is the shared file query
-	after        func(shared bool, repo string, data hubObj) // changes a GraphQL answer
-	before       func(what string) (status int, body string) // answers instead, when status is not 0
+	mu         sync.Mutex
+	repos      map[string]*hubRepo
+	seen       []string
+	delay      time.Duration
+	inflight   atomic.Int32
+	most       atomic.Int32                                // requests at once
+	noLabelled bool                                        // the list by label is refused
+	noShared   bool                                        // the shared issue query is refused
+	noFiles    bool                                        // so is the shared file query
+	after      func(shared bool, repo string, data hubObj) // changes a GraphQL answer
+	before     func(what string) (status int, body string) // answers instead, when status is not 0
 }
 
 const hubStamp = "2026-05-01T10:00:00Z"
@@ -131,6 +133,10 @@ func (h *fakeHub) sent() []string {
 }
 
 func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
+	now := h.inflight.Add(1)
+	defer h.inflight.Add(-1)
+	for most := h.most.Load(); now > most && !h.most.CompareAndSwap(most, now); most = h.most.Load() {
+	}
 	time.Sleep(h.delay)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -164,12 +170,12 @@ func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 	kind, arg, _ := strings.Cut(rest, "/")
 	q := r.URL.Query()
 	if kind == "issues" && arg == "" {
-		if refused("list " + repo.slug + " " + q.Get("labels") + " " + q.Get("page")) {
+		if refused("list " + repo.slug + " " + q.Get("page")) {
 			return
 		}
 		rows := []*hubIssue{}
 		for _, is := range repo.issues {
-			if !is.closed && !is.unlisted && (h.ignoreLabels || q.Get("labels") == "" || slices.ContainsFunc(is.labels, func(l string) bool { return strings.EqualFold(l, q.Get("labels")) })) {
+			if !is.closed {
 				rows = append(rows, is)
 			}
 		}
@@ -326,6 +332,56 @@ func (r *hubRepo) graph(is *hubIssue, after string) hubObj {
 		"timelineItems": hubList([]any{}, false, ""), "closedByPullRequestsReferences": hubList([]any{}, false, ""), "marks": hubList([]any{}, false, "")}
 }
 
+// labelled answers the list of the open issues that carry any of the labels asked for. A cursor is
+// the number of the issue that the page before ended with.
+func (r *hubRepo) labelled(vars map[string]any) hubObj {
+	with := func(names ...any) (rows []*hubIssue) {
+		for _, is := range r.issues {
+			if !is.closed && !is.pr && slices.ContainsFunc(is.labels, func(l string) bool {
+				return slices.ContainsFunc(names, func(n any) bool { return strings.EqualFold(l, n.(string)) })
+			}) {
+				rows = append(rows, is)
+			}
+		}
+		slices.SortFunc(rows, func(x, y *hubIssue) int { return y.number - x.number })
+		return rows
+	}
+	rows := with(vars["labels"].([]any)...)
+	total, from := len(rows), 0
+	if after, ok := vars["after"].(string); ok {
+		at, _ := strconv.Atoi(after)
+		for from < total && rows[from].number >= at {
+			from++
+		}
+	}
+	page := rows[from:min(from+100, total)]
+	nodes, end := []any{}, ""
+	for _, is := range page {
+		one := r.graph(is, "")
+		nodes = append(nodes, hubObj{"number": is.number, "title": is.title, "url": one["url"], "createdAt": one["createdAt"], "updatedAt": hubStamp, "labels": one["labels"], "author": one["author"]})
+		end = strconv.Itoa(is.number)
+	}
+	issues := hubList(nodes, from+len(page) < total, end)
+	issues["totalCount"] = total
+	out := hubObj{"issues": issues}
+	if vars["opening"] == true {
+		seen, names := map[string]bool{}, []any{}
+		for _, is := range r.issues {
+			for _, l := range is.labels {
+				if !seen[l] {
+					seen[l] = true
+					names = append(names, hubObj{"name": l})
+				}
+			}
+		}
+		out["names"] = hubList(names, false, "")
+		for i := 0; vars[fmt.Sprint("use", i)] == true; i++ {
+			out[fmt.Sprint("c", i)] = hubObj{"totalCount": len(with(vars[fmt.Sprint("l", i)]))}
+		}
+	}
+	return out
+}
+
 func (h *fakeHub) graph(r *http.Request, answer func(int, any), refused func(string) bool) {
 	var in struct {
 		Query     string
@@ -335,6 +391,7 @@ func (h *fakeHub) graph(r *http.Request, answer func(int, any), refused func(str
 	repo := h.repos[fmt.Sprint(in.Variables["owner"], "/", in.Variables["name"])]
 	data := hubObj{}
 	issues, files := strings.Contains(in.Query, "fragment item on Issue"), strings.Contains(in.Query, "isTruncated")
+	labelled := strings.Contains(in.Query, "names:labels")
 	number := func(key string) int { n, _ := in.Variables[key].(float64); return int(n) }
 	issue := func(n int, after string) any {
 		if is := repo.issues[n]; is != nil && !is.pr {
@@ -344,6 +401,11 @@ func (h *fakeHub) graph(r *http.Request, answer func(int, any), refused func(str
 	}
 	var what string
 	switch {
+	case labelled:
+		what = "list " + repo.slug + " by label"
+		if in.Variables["after"] != nil {
+			what = fmt.Sprint(what, " after ", in.Variables["after"])
+		}
 	case issues:
 		what = "shared issues " + repo.slug
 		data["nameWithOwner"] = repo.slug
@@ -372,7 +434,10 @@ func (h *fakeHub) graph(r *http.Request, answer func(int, any), refused func(str
 	if refused(what) {
 		return
 	}
-	if issues && h.noShared || files && h.noFiles {
+	if labelled {
+		data = repo.labelled(in.Variables)
+	}
+	if issues && h.noShared || files && h.noFiles || labelled && h.noLabelled {
 		answer(200, hubObj{"errors": []any{hubObj{"message": "no such query"}}})
 		return
 	}

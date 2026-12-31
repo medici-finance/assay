@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate|TestMergeWithAnEmptyRepository|TestHTMLReads'",
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate|TestMergeWithAnEmptyRepository|TestHTMLReads|TestAnIssueIsListed|TestTheQueueIsListed'",
   "control": {
     "name": "CONTROL — stop normalising a REST App login (comment authors keep the [bot] suffix)",
     "file": "cmd/deskinbox/detail.go",
@@ -94,20 +94,38 @@
     {
       "name": "batch: an issue that the shared read lost is not read alone",
       "file": "cmd/deskinbox/issuereads.go",
-      "old": "\tif r.spare == 0 || deskkit.ForgeLimitSpent(err) {",
-      "new": "\tif true || r.spare == 0 || deskkit.ForgeLimitSpent(err) {"
+      "old": "\tif r.spent != nil {",
+      "new": "\tif r.spent = err; r.spent != nil {"
     },
     {
       "name": "batch: a used-up limit is asked again for each issue",
       "file": "cmd/deskinbox/issuereads.go",
-      "old": "\tif r.spare == 0 || deskkit.ForgeLimitSpent(err) {",
-      "new": "\tif r.spare == 0 {"
+      "old": "\tif deskkit.ForgeLimitSpent(err) {\n\t\tr.spent = err\n\t}\n\tif r.spent",
+      "new": "\tif r.spent"
     },
     {
-      "name": "batch: a delivered act that the listing missed is withdrawn",
+      "name": "batch: one failed own read ends the own reads of the rest",
       "file": "cmd/deskinbox/issuereads.go",
-      "old": "\t\tif !ok || listed[id] || reads[repo] == nil {",
-      "new": "\t\tif true || !ok || listed[id] || reads[repo] == nil {"
+      "old": "\tif deskkit.ForgeLimitSpent(err) {\n\t\tr.spent = err\n\t}\n}",
+      "new": "\tif err != nil {\n\t\tr.spent = err\n\t}\n}"
+    },
+    {
+      "name": "batch: lost issues are not asked for in smaller queries",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "more && len(now) > lostFew; {",
+      "new": "false && more && len(now) > lostFew; {"
+    },
+    {
+      "name": "batch: every repository is read whole again",
+      "file": "cmd/deskinbox/query.go",
+      "old": "deskkit.OpenIssuesLabelled(l.forge, l.repo, names)",
+      "new": "l.forge.ListOpenIssues(l.repo)"
+    },
+    {
+      "name": "batch: a run sends as many requests at once as it can",
+      "file": "cmd/deskinbox/query.go",
+      "old": "\tconst width = 4",
+      "new": "\tconst width = 40"
     },
     {
       "name": "batch: the default branch is not looked at again after the cards are judged",

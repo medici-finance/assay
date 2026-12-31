@@ -14,15 +14,13 @@ package main
 import (
 	"cmp"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// ownReads is how many reads a repository may repeat alone because the shared one lost them. More
-// than a few lost items mean that the forge is in trouble, not the items.
-const ownReads = 10
+// A shared query that gives only some of its issues is mostly one that asked for too much. While
+// more than lostFew are lost, they are asked for again, lostSize at a time.
+const lostFew, lostSize = 3, 20
 
 // issueReads is one repository in one run. It is not safe for use by several goroutines.
 type issueReads struct {
@@ -30,7 +28,7 @@ type issueReads struct {
 	repo  deskkit.ForgeRepo
 	err   error // why the repository has no forge
 	items map[int]deskkit.ItemRead
-	spare int // own reads left
+	spent error // says that the forge's limit is used up: no own read is tried any more
 
 	branch string
 	files  map[deskkit.ReadFileInput]*deskkit.FileContent
@@ -55,12 +53,12 @@ func readAhead(numbers map[string][]int, observers ...deskkit.RequestObserver) m
 
 func readRepoAhead(repo string, numbers []int, observers ...deskkit.RequestObserver) *issueReads {
 	f, fr, err := forgeFor(repo, observers...)
-	r := &issueReads{Forge: f, repo: fr, err: err, spare: ownReads,
+	r := &issueReads{Forge: f, repo: fr, err: err,
 		files: map[deskkit.ReadFileInput]*deskkit.FileContent{}, cards: map[string][]byte{}}
 	if err != nil || !deskkit.CanBatchItems(f) {
 		return r
 	}
-	r.items = deskkit.ReadManyItems(f, fr, deskkit.ItemIssueThread, numbers)
+	r.items = readThreads(f, fr, numbers)
 	var bodies []string
 	for _, read := range r.items {
 		if read.Issue != nil {
@@ -73,8 +71,39 @@ func readRepoAhead(repo string, numbers []int, observers ...deskkit.RequestObser
 	return r
 }
 
+// readThreads reads the numbered issues in shared queries. Those that it could not get whole say
+// why, and held has them read alone.
+func readThreads(f deskkit.Forge, repo deskkit.ForgeRepo, numbers []int) map[int]deskkit.ItemRead {
+	const kind = deskkit.ItemIssueThread
+	items := deskkit.ReadManyItems(f, repo, kind, numbers, deskkit.BatchSize(kind))
+	whole := func(read deskkit.ItemRead) bool { return read.Err == nil && len(read.Failed) == 0 }
+	lost := func() (out []int) {
+		for n, read := range items {
+			// With the limit used up, asking again only fails again.
+			if !whole(read) && !deskkit.ForgeLimitSpent(read.Err) {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	// Where no answer gave an issue whole, or asking again gives less than half of them, the own reads
+	// are what is left.
+	now := lost()
+	for more := len(now) < len(items); more && len(now) > lostFew; {
+		for n, read := range deskkit.ReadManyItems(f, repo, kind, now, lostSize) {
+			if whole(read) {
+				items[n] = read
+			}
+		}
+		before := len(now)
+		now = lost()
+		more = 2*len(now) <= before
+	}
+	return items
+}
+
 // held gives one part of an issue as it was read ahead. It says false when the caller is to read
-// the part now: it was not read ahead, or the shared read lost it and an own read is left.
+// the part now: it was not read ahead, or the shared read lost it.
 func (r *issueReads) held(repo deskkit.ForgeRepo, n int, part deskkit.ItemKind) (deskkit.ItemRead, error, bool) {
 	read, ok := r.items[n]
 	if !ok || repo != r.repo {
@@ -84,10 +113,12 @@ func (r *issueReads) held(repo deskkit.ForgeRepo, n int, part deskkit.ItemKind) 
 	if err == nil {
 		return read, nil, true
 	}
-	if r.spare == 0 || deskkit.ForgeLimitSpent(err) {
-		return deskkit.ItemRead{}, err, true
+	if deskkit.ForgeLimitSpent(err) {
+		r.spent = err
 	}
-	r.spare--
+	if r.spent != nil {
+		return deskkit.ItemRead{}, r.spent, true
+	}
 	if part == deskkit.ItemIssue {
 		// The edit history proves a body only when it is read after the body.
 		delete(r.items, n)
@@ -95,10 +126,10 @@ func (r *issueReads) held(repo deskkit.ForgeRepo, n int, part deskkit.ItemKind) 
 	return deskkit.ItemRead{}, nil, false
 }
 
-// own notes how an own read went: once one fails too, the rest are not tried.
+// own notes that an own read found the limit used up. Any other failure is about that read alone.
 func (r *issueReads) own(err error) {
-	if err != nil {
-		r.spare = 0
+	if deskkit.ForgeLimitSpent(err) {
+		r.spent = err
 	}
 }
 
@@ -235,36 +266,6 @@ func confirmHeads(all []judged, reads map[string]*issueReads) {
 			j.inboxAction, j.err = inspectIssue(r.Forge, r.repo, j.row.Number)
 		}
 	}
-}
-
-// relisted gives the issues of ids (owner/repo#N) that are not among rows although the forge says
-// that they are open and carry a label that matches: the listing is read page by page and label by
-// label, and an issue that changes meanwhile can be in none of the answers. An id that was
-// not read ahead, or not whole, is left to the listing.
-func relisted(ids []string, rows []item, reads map[string]*issueReads, matches func([]string) bool) (out []item) {
-	listed := map[string]bool{}
-	for _, row := range rows {
-		listed[row.Repo+"#"+strconv.Itoa(row.Number)] = true
-	}
-	for _, id := range ids {
-		repo, n, ok := splitID(id)
-		if !ok || listed[id] || reads[repo] == nil {
-			continue
-		}
-		iss := reads[repo].items[n].Issue
-		if iss == nil || iss.Number != n || iss.IsPullRequest || iss.State != "open" || !matches(iss.Labels) {
-			continue
-		}
-		listed[id] = true
-		out = append(out, itemOf(repo, deskkit.IssueSummary{Number: n, Title: iss.Title, URL: iss.URL, CreatedAt: iss.CreatedAt, Labels: iss.Labels}))
-	}
-	return out
-}
-
-func splitID(id string) (repo string, n int, ok bool) {
-	repo, num, ok := strings.Cut(id, "#")
-	n, err := strconv.Atoi(num)
-	return repo, n, ok && err == nil && n > 0
 }
 
 // readDetails is fetchDetail for many issues, by row of items. An issue that is not in the answer

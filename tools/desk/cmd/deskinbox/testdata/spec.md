@@ -124,15 +124,15 @@ flags. No flag is silently accepted and no-op'd.
 2. **Issue query.** The oracle issues one `gh issue list --label <L>` call per label per
    repo (4 calls/repo), capped at `--limit` (default 500) per label, and unions the
    results. This asks `deskkit.OpenIssuesLabelled` for each repo's open issues and filters
-   to the four labels client-side. A listing of up to three pages is read whole through the
-   same route as `ListOpenIssues`; on GitHub a longer one is asked for label by label. The
-   union is identical; the truncation THRESHOLD differs (oracle: 500 per label per repo; this
-   port: the forge client's open-issue page guard — on GitHub 100 pages of 100 REST rows, of
-   one label where the labels are asked for and of the whole listing otherwise, which count
-   open pull requests as well as issues because the REST listing serves both; on GitLab 25
-   pages of 100 issues of the whole listing — past which the read is refused as
-   could-not-check, never truncated). The two mechanisms disagree only on a repo whose
-   listing fills that guard.
+   to the four labels client-side. On GitHub that is one list of the issues that carry any
+   of the labels; elsewhere, and where that list is refused or not proven whole, it is
+   `ListOpenIssues`. The union is identical; the truncation THRESHOLD differs (oracle: 500
+   per label per repo; this port: the forge client's open-issue page guard — on GitHub 100
+   pages of 100 labelled issues, and past that 100 pages of 100 REST rows of the whole
+   listing, which count open pull requests as well as issues because the REST listing serves
+   both; on GitLab 25 pages of 100 issues of the whole listing — past which the read is
+   refused as could-not-check, never truncated). The two mechanisms disagree only on a repo
+   whose listing fills that guard.
 3. **Comment bodies (walk mode's "latest desk note").** No typed `Forge` op returns
    comment BODY text (`ContentEvent`, the trust-gate read, deliberately carries only
    author+time). Rather than widen the frozen `Forge` interface — which would mean

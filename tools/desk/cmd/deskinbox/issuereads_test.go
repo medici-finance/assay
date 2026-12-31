@@ -127,7 +127,7 @@ func TestChangesReadsTheQueueTogether(t *testing.T) {
 		t.Errorf("exit %d and %.200s, want %d and %.200s", code, diag, wantCode, wantDiag)
 	}
 	t.Logf("requests: %d, on a repeat %d; with a read for each part of each issue %d", len(first), len(repeat), len(alone))
-	if len(first) >= 40 || len(repeat) > len(first) {
+	if len(first) > 30 || len(repeat) > len(first) {
 		t.Errorf("%d and %d requests:\n%s", len(first), len(repeat), strings.Join(first, "\n"))
 	}
 }
@@ -238,8 +238,7 @@ func receipt(t *testing.T, args ...string) (changeBatch, string) {
 	return b, b.Receipt
 }
 
-// An act that was delivered is withdrawn when the forge says that it is over, and not because the
-// issue was missed by a listing that is read in parts. Every run sees what changed since, whatever
+// An act that was delivered is withdrawn when the forge says that it is over. Every run sees what changed since, whatever
 // the forge's own time of the last change says.
 func TestChangesAfterADelivery(t *testing.T) {
 	h, r, repo := small(t)
@@ -259,11 +258,6 @@ func TestChangesAfterADelivery(t *testing.T) {
 	if sent := h.sent(); len(sent) != 2 {
 		t.Errorf("a repeat sent %v", sent)
 	}
-	r.issues[1].unlisted = true
-	if b, _ := receipt(t, repo); len(b.Events) != 0 {
-		t.Errorf("an issue that the listing missed: %s", kinds(b))
-	}
-	r.issues[1].unlisted = false
 	r.issues[2].closed = true
 	delete(r.issues, 3)
 	r.issues[4].labels = []string{"bug"}
@@ -289,7 +283,7 @@ func TestChangesAfterADelivery(t *testing.T) {
 	}
 }
 
-// A forge that does not know the filter of the listing is read whole, and so is a brief that is a
+// A forge that does not give the list by label is read whole, and so is a brief that is a
 // link or that the shared query does not give.
 func TestChangesWhereTheForgeGivesLess(t *testing.T) {
 	h, r, repo := small(t)
@@ -304,13 +298,13 @@ func TestChangesWhereTheForgeGivesLess(t *testing.T) {
 	if len(want.Events) != 12 || !strings.Contains(fmt.Sprint(*want.Events[0].Action), "Ruling-Subject") {
 		t.Fatalf("%d events, first %+v", len(want.Events), want.Events[0].Action)
 	}
-	if n := len(h.sent()); n > 12 {
+	if n := len(h.sent()); n > 5 {
 		t.Errorf("%d requests", n)
 	}
 	for name, set := range map[string]func(bool){
-		"no filter": func(on bool) { h.ignoreLabels = on },
-		"no files":  func(on bool) { h.noFiles = on },
-		"a link":    func(on bool) { r.links["docs/streams/s/brief-1-x.md"] = on },
+		"no list by label": func(on bool) { h.noLabelled = on },
+		"no files":         func(on bool) { h.noFiles = on },
+		"a link":           func(on bool) { r.links["docs/streams/s/brief-1-x.md"] = on },
 	} {
 		set(true)
 		got, _, _ := changes(t, repo, "--consumer", name)
@@ -419,5 +413,166 @@ func TestHTMLReadsALostThreadAlone(t *testing.T) {
 		if _, ok := got[i]; ok == (row.Number == 5) {
 			t.Errorf("#%d: read %v", row.Number, ok)
 		}
+	}
+}
+
+// An issue whose label is changed for another while the queue is listed carries one at any moment:
+// it is in the table, and its act is offered.
+func TestAnIssueIsListedWhileItsLabelChanges(t *testing.T) {
+	const repo = "example-org/tracker"
+	h := newFakeHub(t, repo)
+	for n := 1; n <= 600; n++ {
+		is := hubIssue{number: n, title: fmt.Sprint("issue ", n), by: hubWorker, body: forkBody, labels: []string{"bug"}}
+		if n%3 == 0 {
+			is.labels = []string{"needs-decision"}
+		}
+		h.add(repo, is)
+	}
+	moved := []*hubIssue{h.repos[repo].issues[3], h.repos[repo].issues[597]}
+	label := func(l string) {
+		for _, is := range moved {
+			is.labels = []string{l}
+		}
+	}
+	lists := 0
+	h.before = func(what string) (int, string) {
+		if strings.HasPrefix(what, "list") {
+			if lists++; lists == 2 {
+				label("needs-decision")
+			}
+		}
+		return 0, ""
+	}
+	label("help wanted")
+	rows, failures := fetchQueue([]string{repo})
+	if lists < 2 || len(rows) != 200 || len(failures) != 0 {
+		t.Errorf("%d rows, want 200: %v", len(rows), failures)
+	}
+	lists = 0
+	label("help wanted")
+	b, _, _ := changes(t, repo)
+	if lists < 2 || len(b.Events) != 200 || len(b.CouldNotCheck) != 0 {
+		t.Errorf("%d events and %d unchecked, want 200", len(b.Events), len(b.CouldNotCheck))
+	}
+}
+
+// However many issues the shared query does not give, those whose own reads work are judged: the
+// answer is that of the reads of each issue alone, on this poll and on the next.
+func TestChangesReadsEveryLostIssueAlone(t *testing.T) {
+	const repo = "example-org/tracker"
+	slots := func(env hubObj) (hubObj, []string) {
+		r, _ := env["data"].(hubObj)["repository"].(hubObj)
+		var out []string
+		for i := range 100 {
+			if a := fmt.Sprint("a", i); r[a] != nil {
+				out = append(out, a)
+			}
+		}
+		return r, out
+	}
+	lose := func(from int, path ...any) func(hubObj) {
+		return func(env hubObj) {
+			r, all := slots(env)
+			errs := []any{}
+			for _, a := range all[min(from, len(all)):] {
+				if len(path) == 0 {
+					r[a] = nil
+				}
+				errs = append(errs, hubObj{"type": "RESOURCE_LIMITS_EXCEEDED", "message": "internal", "path": append([]any{"repository", a}, path...)})
+			}
+			env["errors"] = errs
+		}
+	}
+	for name, tc := range map[string]struct {
+		change func(hubObj)
+		before func(string) (int, string)
+		most   int
+	}{
+		"nothing":                         {most: 2},
+		"every issue after the twentieth": {change: lose(20), most: 6},
+		"the threads after the twentieth": {change: lose(20, "comments"), most: 6},
+		"every thread":                    {change: lose(0, "comments"), most: 90},
+		"every issue":                     {change: lose(0), most: 250},
+		"an entry of every thread is missing": {change: func(env hubObj) {
+			r, all := slots(env)
+			for _, a := range all {
+				r[a].(hubObj)["comments"].(hubObj)["nodes"] = []any{nil}
+			}
+		}, most: 90},
+		"the shared query gets no answer": {before: func(what string) (int, string) {
+			return map[bool]int{true: 502}[strings.HasPrefix(what, "shared")], "bad gateway"
+		}, most: 400},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newFakeHub(t, repo)
+			for n := 1; n <= 80; n++ {
+				h.add(repo, hubIssue{number: n, title: fmt.Sprint("issue ", n), by: hubWorker, body: forkBody, labels: []string{"needs-decision"}, comments: []hubComment{{by: hubWorker, body: "CI refreshed."}}})
+			}
+			h.before = tc.before
+			h.after = func(shared bool, _ string, env hubObj) {
+				if shared && tc.change != nil {
+					tc.change(env)
+				}
+			}
+			for range 2 {
+				got, _, code := changes(t, repo)
+				if sent := h.sent(); code != 0 || len(got.Events) != 80 || len(got.CouldNotCheck) != 0 || len(sent) > tc.most {
+					t.Errorf("exit %d, %d events, %d unchecked, %d requests", code, len(got.Events), len(got.CouldNotCheck), len(sent))
+				}
+			}
+		})
+	}
+}
+
+// One issue whose own reads fail is named, and those after it are still read.
+func TestChangesOneFailedOwnReadIsNotTheRest(t *testing.T) {
+	h, _, repo := small(t)
+	h.noShared = true
+	h.before = func(what string) (int, string) {
+		for _, n := range []string{" 9", " 10", " 11", " 12"} {
+			if strings.HasSuffix(what, n) {
+				return 502, "bad gateway"
+			}
+		}
+		return 0, ""
+	}
+	got, _, code := changes(t, repo)
+	if code != 0 || len(got.Events) != 8 || len(got.CouldNotCheck) != 4 {
+		t.Errorf("exit %d, %d events, %d unchecked", code, len(got.Events), len(got.CouldNotCheck))
+	}
+}
+
+// Every repository costs the table one request for each hundred issues of the queue, and never more
+// than the whole listing did. A run keeps to eight requests at once.
+func TestTheQueueIsListedInFewRequests(t *testing.T) {
+	var repos []string
+	for i := range 10 {
+		repos = append(repos, fmt.Sprint("example-org/r", i))
+	}
+	h := newFakeHub(t, repos...)
+	plain, queue, most := 0, 0, 0
+	for i, repo := range repos {
+		total := 40 + 110*i // one to eleven pages
+		for n := 1; n <= total; n++ {
+			l := "bug"
+			if n%5 == 0 {
+				l = "question"
+			}
+			h.add(repo, hubIssue{number: n, by: hubWorker, body: forkBody, labels: []string{l}})
+		}
+		plain, queue, most = plain+(total+99)/100, queue+total/5, most+(total/5+99)/100
+	}
+	rows, failures := fetchQueue(repos)
+	sent := h.sent()
+	if len(rows) != queue || len(failures) != 0 {
+		t.Errorf("%d rows, want %d: %v", len(rows), queue, failures)
+	}
+	if len(sent) > most || most > plain/3 {
+		t.Errorf("%d requests, and %d pages of the whole listings: %v", len(sent), plain, sent)
+	}
+	h.delay = 20 * time.Millisecond
+	h.most.Store(0)
+	if _, _, code := changes(t, repos...); code != 0 || h.most.Load() > 8 || h.most.Load() < 2 {
+		t.Errorf("exit %d, %d requests at once", code, h.most.Load())
 	}
 }

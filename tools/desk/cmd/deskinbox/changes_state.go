@@ -42,18 +42,6 @@ type changeState struct {
 	LastAck   string
 }
 
-// offered lists every issue that a consumer was, or may have been, told of.
-func (s *changeState) offered() []string {
-	ids := slices.Collect(maps.Keys(s.Delivered))
-	for id := range s.Pending {
-		if _, ok := s.Delivered[id]; !ok {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	return ids
-}
-
 type changeEvent struct {
 	ID     string        `json:"id"`
 	Kind   string        `json:"kind"`

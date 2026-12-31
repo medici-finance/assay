@@ -85,7 +85,7 @@ func runChanges(out, stderr io.Writer, args []string, now time.Time, opts change
 		if opts.ack != "" {
 			return acknowledgeChanges(path, state, opts.ack, now)
 		}
-		snap, err := actionableSnapshot(repos, state.offered(), observer)
+		snap, err := actionableSnapshot(repos, observer)
 		if err != nil {
 			return err
 		}
@@ -148,9 +148,7 @@ func (s changeSnapshot) held(id string) bool {
 // actionableSnapshot fails per item: one issue or repository that cannot be
 // verified is reported as could-not-check and never suppresses the verified
 // remainder. Only a scope in which no repository could be read is an error.
-// offered names the acts that a consumer was told of: when the listing does not
-// show one, the issue itself is asked before the act is withdrawn.
-func actionableSnapshot(repos, offered []string, observer deskkit.RequestObserver) (changeSnapshot, error) {
+func actionableSnapshot(repos []string, observer deskkit.RequestObserver) (changeSnapshot, error) {
 	matches := func(names []string) bool { return hasEscalationLabel(names) || hasVerifyGateLabel(names) }
 	rows, failures := fetchQueueMatching(repos, append(slices.Clone(labels), deskkit.VerifyGateLabel), matches, observer)
 	if len(failures) > 0 && len(failures) >= len(repos) {
@@ -166,16 +164,7 @@ func actionableSnapshot(repos, offered []string, observer deskkit.RequestObserve
 	for _, row := range rows {
 		numbers[row.Repo] = append(numbers[row.Repo], row.Number)
 	}
-	for _, id := range offered {
-		if repo, n, ok := splitID(id); ok && slices.Contains(repos, repo) && !snap.held(id) {
-			numbers[repo] = append(numbers[repo], n)
-		}
-	}
 	reads := readAhead(numbers, observer)
-	if more := relisted(offered, rows, reads, matches); len(more) > 0 {
-		rows = append(rows, more...)
-		sortQueue(rows)
-	}
 	all := make([]judged, len(rows))
 	for i, row := range rows {
 		all[i].row = row

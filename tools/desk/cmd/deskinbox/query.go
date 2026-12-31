@@ -8,15 +8,14 @@ package main
 // `gh issue list --label <L>` call per label per repo (4 calls/repo) and unions the
 // results. This asks deskkit.OpenIssuesLabelled for each repo's OPEN issues and filters to the
 // same four labels client-side: the same union, since an issue is included iff it carries at
-// least one of LABELS. A repo with a short listing (three pages) is read whole, in fewer calls than
-// the oracle's; on GitHub a longer one is asked for label by label, so its cost follows the queue
-// and not the backlog. The one observable difference is the truncation THRESHOLD: the oracle caps
-// each label query at --limit (default 500) and warns per label; this refuses (could-not-check) a
-// listing that goes on past the forge client's page guard. On GitHub that guard is 100 pages of
-// 100 REST rows, of one label where the labels are asked for and of the whole listing otherwise
-// (the rows include open pull requests, which the client drops only after reading the page); on
-// GitLab it is 25 pages of 100 issues of the whole listing. testdata/spec.md records this as a
-// deliberate, bounded divergence.
+// least one of LABELS. On GitHub that is one list of the issues that carry any of the labels, so
+// its cost follows the queue and not the backlog; elsewhere, and where that list is not proven
+// whole, it is the forge's whole open listing. The one observable difference is the truncation
+// THRESHOLD: the oracle caps each label query at --limit (default 500) and warns per label; this
+// refuses (could-not-check) a listing that goes on past the forge client's page guard. On GitHub
+// that guard is 100 pages of 100 REST rows of the whole listing, open pull requests among them,
+// and it counts only when the list by label also goes on past 100 pages of 100 issues; on GitLab
+// it is 25 pages of 100 issues. testdata/spec.md records this as a deliberate, bounded divergence.
 
 import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -75,19 +74,22 @@ func fetchQueue(repos []string, observers ...deskkit.RequestObserver) (sorted []
 // The repositories are read side by side; the answer does not depend on which one ends first.
 func fetchQueueMatching(repos, names []string, matches func([]string) bool, observers ...deskkit.RequestObserver) (sorted []item, failures []queryFailure) {
 	type listing struct {
+		forge  deskkit.Forge
+		repo   deskkit.ForgeRepo
 		issues []deskkit.IssueSummary
 		err    error
 	}
 	got := make([]listing, len(repos))
+	// One after the other: the first to ask for a token leaves it for the rest.
+	for i, repo := range repos {
+		if strings.TrimSpace(repo) != "" {
+			got[i].forge, got[i].repo, got[i].err = forgeFor(repo, observers...)
+		}
+	}
 	eachAtOnce(len(repos), func(i int) {
-		if strings.TrimSpace(repos[i]) == "" {
-			return
+		if l := &got[i]; l.forge != nil && l.err == nil {
+			l.issues, l.err = deskkit.OpenIssuesLabelled(l.forge, l.repo, names)
 		}
-		f, fr, err := forgeFor(repos[i], observers...)
-		if err == nil {
-			got[i].issues, err = deskkit.OpenIssuesLabelled(f, fr, names)
-		}
-		got[i].err = err
 	})
 	for i, repo := range repos {
 		if got[i].err != nil {
@@ -95,9 +97,18 @@ func fetchQueueMatching(repos, names []string, matches func([]string) bool, obse
 			continue
 		}
 		for _, is := range got[i].issues {
-			if matches(is.Labels) {
-				sorted = append(sorted, itemOf(repo, is))
+			if !matches(is.Labels) {
+				continue
 			}
+			sorted = append(sorted, item{
+				Repo:      repo,
+				Number:    is.Number,
+				Title:     is.Title,
+				URL:       is.URL,
+				CreatedAt: is.CreatedAt,
+				Labels:    append([]string(nil), is.Labels...),
+				Rank:      rankOf(is.Labels),
+			})
 		}
 	}
 
@@ -116,34 +127,20 @@ func fetchQueueMatching(repos, names []string, matches func([]string) bool, obse
 	}
 	sorted = deduped
 
-	sortQueue(sorted)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if sorted[i].Rank != sorted[j].Rank {
+			return sorted[i].Rank < sorted[j].Rank
+		}
+		return sorted[i].CreatedAt < sorted[j].CreatedAt
+	})
 	return sorted, failures
 }
 
-func itemOf(repo string, is deskkit.IssueSummary) item {
-	return item{
-		Repo:      repo,
-		Number:    is.Number,
-		Title:     is.Title,
-		URL:       is.URL,
-		CreatedAt: is.CreatedAt,
-		Labels:    append([]string(nil), is.Labels...),
-		Rank:      rankOf(is.Labels),
-	}
-}
-
-func sortQueue(rows []item) {
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].Rank != rows[j].Rank {
-			return rows[i].Rank < rows[j].Rank
-		}
-		return rows[i].CreatedAt < rows[j].CreatedAt
-	})
-}
-
-// eachAtOnce calls do for 0 to n-1, a few at a time, and returns when all are done.
+// eachAtOnce calls do for 0 to n-1, a few at a time, and returns when all are done. With the two
+// shared queries that a repository may have under way, a run keeps to eight requests at once:
+// GitHub allows a hundred, and all desks share them.
 func eachAtOnce(n int, do func(int)) {
-	const width = 8
+	const width = 4
 	slots := make(chan struct{}, width)
 	var wg sync.WaitGroup
 	for i := range n {
