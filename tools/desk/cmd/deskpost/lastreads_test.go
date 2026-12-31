@@ -270,6 +270,21 @@ func TestLastReadsStartAfterEveryOtherRead(t *testing.T) {
 	}
 }
 
+// A read whose answer the verb turns out not to need is waited for all the same: the last reads
+// start after it. A stamped verdict does not look at the files it asked for early.
+func TestLastReadsWaitForAnUnusedRead(t *testing.T) {
+	f, errBuf := setupFake(t)
+	f.stamp(strongStampBy(deskDispatcherLogin(t))...)
+	s := &slowRead{suffix: "/files", change: func(f *fakeGH) { f.pullHeads = []string{testNewHead} }}
+	s.serve(t, f)
+	s.arm()
+	args := reviewArgs(exampleRepo, "1", "approve", testHead, writeBody(t, "rev.md", okReviewBody))
+	if code := run(args); !s.fired || code != deskkit.ExitRefused || f.postedReview != 0 {
+		t.Fatalf("slow read made = %t, exit = %d, posted = %d, want true, %d and none:\n%s",
+			s.fired, code, f.postedReview, deskkit.ExitRefused, errBuf)
+	}
+}
+
 // --- a refusal found before the lock ---
 
 // logApproval is the ledger row the run that posted the approval leaves.

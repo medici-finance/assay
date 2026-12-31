@@ -150,6 +150,36 @@
       "file": "cmd/deskpost/ready.go",
       "old": "\tstart(e, keyClaim, readClaim(repo, pr))\n\tatHead :=",
       "new": "\tstart(e, keyClaim, readClaim(repo, pr))\n\tstart(e, keyComments, readComments(pr))\n\tatHead :="
+    },
+    {
+      "name": "prepare without a slot when none is free (every waiting process on the host reads the forge at once — reddens TestNoPreparationSlotIsNotARefusal)",
+      "file": "cmd/deskpost/writeflow.go",
+      "old": "\tif !ok {\n\t\treturn notPrepared, 0\n\t}\n\tdefer release()",
+      "new": "\tif ok {\n\t\tdefer release()\n\t}"
+    },
+    {
+      "name": "let go of the label lock before labelling (two verdicts at once each post the surface comment — reddens TestVerdictsLabelledAtOnceCommentOnce)",
+      "file": "cmd/deskpost/label.go",
+      "old": "\tdefer release()\n\tfiles := func()",
+      "new": "\trelease()\n\tfiles := func()"
+    },
+    {
+      "name": "go on to the last reads while an earlier read is still open (a head that moves meanwhile gets the verdict — reddens TestLastReadsWaitForAnUnusedRead)",
+      "file": "cmd/deskpost/evidence.go",
+      "old": "\te.wg.Wait()\n",
+      "new": ""
+    },
+    {
+      "name": "report the outbound check in the pass that only prepares (a run that gives up on the lock leaves a second audit row — reddens TestLockTimeoutReportsNothingAboutTheText)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.checking {\n",
+      "new": "\tif false && a.checking {\n"
+    },
+    {
+      "name": "decide the outbound check again in every pass (each refusal by the callout is several rows, so the circuit breaker opens early — reddens TestCalloutRefusalIsReportedOnce)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.outbound == nil {\n",
+      "new": "\tif true {\n"
     }
   ]
 }

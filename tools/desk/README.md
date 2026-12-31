@@ -6199,6 +6199,13 @@ reviews are read once more. This costs a request's time or two per run under the
 these reads back into the batch flips a change whose head moved, or that got a hold, while its CI
 was being read.
 
+The outbound-write check of the caller's text is decided once per attempt, so the house callout is
+asked once for it however often the body runs. Its notices, messages and audit rows are written by
+the pass under the lock (`deskkit.DecideOutbound`): a refusal by the callout is one
+`outbound_callout` row, as the circuit breaker counts them (`TestCalloutRefusalIsReportedOnce`), and
+a run that gives up on the lock leaves only its own row. The text that goes out is checked again at
+the write.
+
 A `--dry-run` makes no request under the lock, unless its answer is more than five seconds old by
 the time it gets the lock or its change has a new ledger row.
 

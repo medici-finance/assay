@@ -495,15 +495,14 @@ func TestTwentyReadyAtOnceAllLand(t *testing.T) {
 	}
 }
 
-// With every preparation slot taken, a run does its reads under the audit lock: slower, never
-// refused.
-func TestNoPreparationSlotIsNotARefusal(t *testing.T) {
-	f, errBuf := setupFake(t)
-	f.status = greenStatus()
-	f.reviews = []reviewInfo{appReview("APPROVED", testHead, okReviewBody)}
-	shortenLockWait(t)
+// takeAllPrepareSlots leaves the run under test no slot to prepare in.
+func takeAllPrepareSlots(t *testing.T) {
+	t.Helper()
 	dir, err := deskDir()
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for i := range prepareSlots {
@@ -513,8 +512,24 @@ func TestNoPreparationSlotIsNotARefusal(t *testing.T) {
 		}
 		t.Cleanup(release)
 	}
+}
+
+// With every preparation slot taken, a run does its reads under the audit lock: slower, never
+// refused, and never one more process reading beside those that have the slots.
+func TestNoPreparationSlotIsNotARefusal(t *testing.T) {
+	f, errBuf := setupFake(t)
+	f.status = greenStatus()
+	f.reviews = []reviewInfo{appReview("APPROVED", testHead, okReviewBody)}
+	shortenLockWait(t)
+	takeAllPrepareSlots(t)
+	seen := watchLock(t, f)
 	if code := run(readyArgs(exampleRepo)); code != deskkit.ExitOK || f.flips != 1 {
 		t.Fatalf("exit = %d, flips = %d: %s", code, f.flips, errBuf)
+	}
+	for _, q := range seen() {
+		if q.free {
+			t.Errorf("%s was sent without a slot and without the audit lock", q.what)
+		}
 	}
 	if n := len(auditEntries(t)); n != 1 {
 		t.Fatalf("audit rows = %d, want 1", n)

@@ -45,6 +45,9 @@ type attempt struct {
 	// preparing is true while the body runs without the audit lock and must stop, with
 	// prepared(), at its first write or last read.
 	preparing bool
+	// checking is true while check runs the body: nothing that pass finds is reported yet.
+	checking bool
+	outbound *deskkit.OutboundDecision
 
 	raw     postBackend
 	rawErr  error
@@ -63,6 +66,21 @@ func newAttempt(v writeVerb) *attempt {
 const resultPrepared = "prepared"
 
 func prepared() writeResult { return writeResult{result: resultPrepared} }
+
+// outboundCheck is the outbound-write check of the text the caller gave. It is decided once per
+// attempt, and the deployment's own callout asked once, because its refusal writes an audit row
+// that the circuit breaker counts. The row and the messages are written by the pass that reports
+// the outcome, so a run that never got past the lock or the budget leaves neither. The write
+// itself checks the text again as it goes out (deskkit.OutboundChecked, ghClient.outboundCheck).
+func (a *attempt) outboundCheck(w deskkit.OutboundWrite) error {
+	if a.outbound == nil {
+		a.outbound = deskkit.DecideOutbound(w)
+	}
+	if a.checking {
+		return a.outbound.Err()
+	}
+	return a.outbound.Report()
+}
 
 // forge opens the backend on first use, starts the verb's reads, and returns the evidence view.
 // Opening it logs in, so a body calls it only after the checks that need no network.
@@ -93,6 +111,8 @@ func (a *attempt) latest() *evidence {
 // are the last.
 func (a *attempt) check(entries []deskkit.Entry, opts postOpts) preparation {
 	ran := preparedStop
+	a.checking = true
+	defer func() { a.checking = false }()
 	quietly(func() {
 		a.preparing = true
 		wr := a.verb.body(entries, opts, a)
