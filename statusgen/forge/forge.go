@@ -107,8 +107,15 @@ func (n Need) reader(used *usage) *reader {
 		if r.Workflow {
 			args = append(args, "--ci-workflow-token")
 		}
+		if raw := r.none.answer(r.Repo, args); raw != nil {
+			used.add(raw)
+			return raw, nil
+		}
 		raw, err := do(ctx, name, args...)
 		used.add(raw)
+		if err == nil {
+			r.none.heard(r.Repo, raw)
+		}
 		return raw, err
 	}
 	return r
@@ -300,9 +307,11 @@ func plain(why string) string {
 
 type reader struct {
 	Need
-	f    *tree.Forge
-	seen map[string]listing      // the pull requests, by the state that was asked for
-	held map[string]map[int]item // what a record gave already, by kind, flag and number
+	f     *tree.Forge
+	seen  map[string]listing      // the pull requests, by the state that was asked for
+	held  map[string]map[int]item // what a record gave already, by kind, flag and number
+	none  refusal
+	whole []int // of Issues, those of which every kind is asked
 }
 
 // lost notes that a whole read failed, and not only the answer about one thing.
@@ -344,6 +353,7 @@ func (r *reader) all(ctx context.Context) {
 	signOffs := r.signOffs(ctx)
 	signOffs = slices.Concat(signOffs, r.Edits)
 	r.Issues = append(slices.Clone(r.Issues), signOffs...)
+	r.whole = signOffs
 	r.record(ctx, "issue-record", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended))
 	r.items(ctx, "issue", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended), r.issue)
 	r.pulls(ctx, slices.Concat(r.Issues, r.Ended))
@@ -777,7 +787,7 @@ var records = map[string][]string{
 // answer holds, so that such a kind fails as a whole read does.
 func (r *reader) record(ctx context.Context, kind, flag string, nums []int) {
 	nums = slices.Compact(slices.Sorted(slices.Values(nums)))
-	if len(nums) < 2 {
+	if len(nums) == 0 || len(nums) == 1 && !r.wanted(kind, nums[0]) {
 		return
 	}
 	args := []string{kind}
@@ -791,6 +801,9 @@ func (r *reader) record(ctx context.Context, kind, flag string, nums []int) {
 	}
 	if r.ask(ctx, &env, &env.Schema, args...) != nil {
 		return
+	}
+	if len(nums) == 1 && (len(env.Items) != 1 || len(env.Items[0].Failed) > 0) {
+		return // its own reads say what is wrong with it, or that it is of the other kind
 	}
 	if r.held == nil {
 		r.held = map[string]map[int]item{}
@@ -816,6 +829,12 @@ func (r *reader) record(ctx context.Context, kind, flag string, nums []int) {
 			r.held[k+flag][it.Number] = one
 		}
 	}
+}
+
+// wanted says that most of what a record holds is asked of n, so that one read for all of it is worth
+// it for a single item too.
+func (r *reader) wanted(kind string, n int) bool {
+	return kind == "change-record" && !r.either(n) || kind == "issue-record" && slices.Contains(r.Issues, n) && (r.History || slices.Contains(r.whole, n))
 }
 
 // asksAlone says that only the read of the label events tells the history: the record left it out, or
