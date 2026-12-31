@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -171,6 +173,64 @@ func TestBoardReadFromTheHomesObjects(t *testing.T) {
 	}
 }
 
+// slowForge serves a branch that changed files board files, counts the reads it is asked for at
+// once, and refuses every read after the first refuseAfter.
+type slowForge struct {
+	deskkit.Forge
+	files, refuseAfter   int
+	inFlight, most, read atomic.Int64
+}
+
+func (f *slowForge) GetCommit(deskkit.ForgeRepo, string) (*deskkit.RepoCommit, error) {
+	return &deskkit.RepoCommit{SHA: boardTip}, nil
+}
+
+func (f *slowForge) CompareRefs(deskkit.ForgeRepo, string, string) (*deskkit.RefComparison, error) {
+	var names []string
+	for i := range f.files {
+		names = append(names, fmt.Sprintf("docs/streams/other/brief-%03d-x.md", i))
+	}
+	return &deskkit.RefComparison{Status: "ahead", CommitsComplete: true, Files: freshFiles(names...)}, nil
+}
+
+func (f *slowForge) ReadFile(_ deskkit.ForgeRepo, in deskkit.ReadFileInput) (*deskkit.FileContent, error) {
+	now := f.inFlight.Add(1)
+	defer f.inFlight.Add(-1)
+	for m := f.most.Load(); now > m && !f.most.CompareAndSwap(m, now); m = f.most.Load() {
+	}
+	n := f.read.Add(1)
+	time.Sleep(2 * time.Millisecond)
+	if f.refuseAfter > 0 && n > int64(f.refuseAfter) {
+		return nil, &deskkit.ForgeAPIError{Status: 403, Method: "GET", Path: in.File, Message: "You have exceeded a secondary rate limit", RateLimited: true}
+	}
+	return &deskkit.FileContent{Content: []byte(in.File), Exists: true, Kind: deskkit.FileKindRegular}, nil
+}
+
+// TestBoardReadsAskInTurn: the forge limits what is asked at once on the token that all runs
+// share, so a run has one read under way, however many files it needs, and the first refusal is
+// the last request.
+func TestBoardReadsAskInTurn(t *testing.T) {
+	root, _ := freshHome(t)
+	fr := deskkit.ForgeRepo{Owner: "example-org", Name: "tracker"}
+	ask := func(f *slowForge) ([]boardEdit, error) {
+		return decisionGateBranchBoard(f, fr, root, "main", "docs/streams/x/README.md")
+	}
+	f := &slowForge{files: 40}
+	if edits, err := ask(f); err != nil || len(edits) != 40 || f.read.Load() != 40 {
+		t.Fatalf("%d edits after %d reads, %v", len(edits), f.read.Load(), err)
+	}
+	if got := f.most.Load(); got != 1 {
+		t.Errorf("one run had %d reads under way at once, want 1", got)
+	}
+	f = &slowForge{files: 40, refuseAfter: 5}
+	if _, err := ask(f); !deskkit.IsForgeRateLimited(err) {
+		t.Errorf("a forge that refused the sixth read: %v", err)
+	}
+	if got := f.read.Load(); got != 6 {
+		t.Errorf("a forge that refused the sixth read was asked %d times, want 6", got)
+	}
+}
+
 // TestBoardReadFailureIsNotKept: a read that failed is made again, never answered from memory.
 func TestBoardReadFailureIsNotKept(t *testing.T) {
 	r := newBoardReads()
@@ -182,11 +242,11 @@ func TestBoardReadFailureIsNotKept(t *testing.T) {
 		}
 		return &deskkit.FileContent{Exists: true}, nil
 	}
-	if _, err := kept(r, r.files, key, ask); err == nil {
+	if _, err := kept(r.files, key, ask); err == nil {
 		t.Fatal("the first read's error was lost")
 	}
 	for range 2 {
-		if got, err := kept(r, r.files, key, ask); err != nil || !got.Exists {
+		if got, err := kept(r.files, key, ask); err != nil || !got.Exists {
 			t.Fatalf("%v %v", got, err)
 		}
 	}
@@ -195,7 +255,7 @@ func TestBoardReadFailureIsNotKept(t *testing.T) {
 	}
 	// A branch name, or a short id, may mean another commit next time.
 	for range 2 {
-		_, _ = kept(r, r.files, boardKey{"example-org/tracker", "main", "x"}, ask)
+		_, _ = kept(r.files, boardKey{"example-org/tracker", "main", "x"}, ask)
 	}
 	if asked != 4 {
 		t.Errorf("an answer at a branch name was kept (asked %d times, want 4)", asked)

@@ -27,9 +27,8 @@ import (
 //
 // Only answers are kept. A read that failed is made again by the next one that needs it.
 
-// boardReads holds one run's answers at full commit ids.
+// boardReads holds one run's answers at full commit ids. A run reads the board on one goroutine.
 type boardReads struct {
-	mu       sync.Mutex
 	files    map[boardKey]*deskkit.FileContent
 	compares map[boardKey]*deskkit.RefComparison
 	trees    map[boardKey][]deskkit.TreeEntry
@@ -67,21 +66,16 @@ func boardReadsOf(fg deskkit.Forge) *boardReads {
 
 // kept returns the answer for key, or asks and keeps what it is told. A commit that is not a full
 // id could name another one next time, so nothing asked about it is kept.
-func kept[T any](r *boardReads, in map[boardKey]T, key boardKey, ask func() (T, error)) (T, error) {
+func kept[T any](in map[boardKey]T, key boardKey, ask func() (T, error)) (T, error) {
 	if !deskkit.IsFullSHA(key.commit) {
 		return ask()
 	}
-	r.mu.Lock()
-	got, ok := in[key]
-	r.mu.Unlock()
-	if ok {
+	if got, ok := in[key]; ok {
 		return got, nil
 	}
 	got, err := ask()
 	if err == nil {
-		r.mu.Lock()
 		in[key] = got
-		r.mu.Unlock()
 	}
 	return got, err
 }
@@ -90,45 +84,43 @@ func (r *boardReads) compare(fg deskkit.Forge, fr deskkit.ForgeRepo, head, tip s
 	if !deskkit.IsFullSHA(tip) {
 		return fg.CompareRefs(fr, head, tip)
 	}
-	return kept(r, r.compares, boardKey{fr.Slug(), head, tip}, func() (*deskkit.RefComparison, error) { return fg.CompareRefs(fr, head, tip) })
+	return kept(r.compares, boardKey{fr.Slug(), head, tip}, func() (*deskkit.RefComparison, error) { return fg.CompareRefs(fr, head, tip) })
 }
 
 func (r *boardReads) tree(fg deskkit.Forge, fr deskkit.ForgeRepo, commit, dir string) ([]deskkit.TreeEntry, error) {
-	return kept(r, r.trees, boardKey{fr.Slug(), commit, dir}, func() ([]deskkit.TreeEntry, error) { return decisionGateTreeFn(fg, fr, commit, dir) })
+	return kept(r.trees, boardKey{fr.Slug(), commit, dir}, func() ([]deskkit.TreeEntry, error) { return decisionGateTreeFn(fg, fr, commit, dir) })
 }
 
 func (r *boardReads) file(fg deskkit.Forge, fr deskkit.ForgeRepo, tip, name string) (*deskkit.FileContent, error) {
-	return kept(r, r.files, boardKey{fr.Slug(), tip, name}, func() (*deskkit.FileContent, error) {
+	return kept(r.files, boardKey{fr.Slug(), tip, name}, func() (*deskkit.FileContent, error) {
 		return fg.ReadFile(fr, deskkit.ReadFileInput{File: name, Ref: tip})
 	})
 }
 
-const (
-	// boardListAbove is how many unread files make the listing of the board (two requests a
-	// directory) cheaper than reading each.
-	boardListAbove = 6
-	// boardReaders bounds how many files are read from the forge at once.
-	boardReaders = 6
-)
+// boardListAbove is how many unread files make the listing of the board (two requests a
+// directory) cheaper than reading each.
+const boardListAbove = 6
 
-// preload fetches the named files at tip ahead of the loop that judges them one by one. It
-// reports nothing: whatever it could not get is read again there, where the error is worded.
+// fromHome answers ahead of the loop that judges the files one by one, as far as the home can.
+// It reports nothing: whatever it leaves open is read there, where the error is worded.
 //
 // The forge's listing of the board says which blob, with which mode, stands at each path. A blob
 // that the home's object store holds is then taken from there, once its bytes are shown to hash
 // to the id the forge named: that is the same content the forge would serve, without asking for it.
-func (r *boardReads) preload(fg deskkit.Forge, fr deskkit.ForgeRepo, root, tip string, names []string) {
+//
+// What the home lacks is left to the loop, which asks for one file at a time and stops at the
+// first refusal. The token is shared by every run on the machine, and the forge limits how much
+// is asked on it at once (deskkit.DefaultTokenConcurrencyTrip), so a run adds one read, not several.
+func (r *boardReads) fromHome(fg deskkit.Forge, fr deskkit.ForgeRepo, root, tip string, names []string) {
 	if !deskkit.IsFullSHA(tip) {
 		return
 	}
 	var left []string
-	r.mu.Lock()
 	for _, n := range names {
 		if r.files[boardKey{fr.Slug(), tip, n}] == nil {
 			left = append(left, n)
 		}
 	}
-	r.mu.Unlock()
 	if len(left) <= boardListAbove {
 		return
 	}
@@ -151,37 +143,11 @@ func (r *boardReads) preload(fg deskkit.Forge, fr deskkit.ForgeRepo, root, tip s
 		}
 	}
 	local := homeBlobs(root, asked)
-	var remote []string
-	r.mu.Lock()
 	for _, n := range left {
 		if body, ok := local[ids[n]]; ok {
 			r.files[boardKey{fr.Slug(), tip, n}] = &deskkit.FileContent{Content: body, SHA: ids[n], Exists: true, Kind: deskkit.FileKindRegular}
-		} else {
-			remote = append(remote, n)
 		}
 	}
-	r.mu.Unlock()
-	if len(remote) == 0 {
-		return
-	}
-	// The first is read alone: a forge that refuses is asked once, not six times at once.
-	if _, err := r.file(fg, fr, tip, remote[0]); err != nil {
-		return
-	}
-	next := make(chan string)
-	var wg sync.WaitGroup
-	for range min(boardReaders, len(remote)-1) {
-		wg.Go(func() {
-			for n := range next {
-				_, _ = r.file(fg, fr, tip, n)
-			}
-		})
-	}
-	for _, n := range remote[1:] {
-		next <- n
-	}
-	close(next)
-	wg.Wait()
 }
 
 // homeBlobs reads blobs from the object store of the home at root and returns those whose bytes

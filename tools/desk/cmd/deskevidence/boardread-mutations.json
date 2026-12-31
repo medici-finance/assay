@@ -3,15 +3,15 @@
   "control": {
     "name": "CONTROL — an answer read at a commit is never found again (every entry reads the whole board twice)",
     "file": "cmd/deskevidence/boardread.go",
-    "old": "\tif ok {\n\t\treturn got, nil\n\t}",
-    "new": "\tif false && ok {\n\t\treturn got, nil\n\t}"
+    "old": "\tif got, ok := in[key]; ok {\n\t\treturn got, nil\n\t}",
+    "new": "\tif got, ok := in[key]; false && ok {\n\t\treturn got, nil\n\t}"
   },
   "mutations": [
     {
       "name": "an answer asked for at a branch name is kept (the board of a branch that moved is answered from memory)",
       "file": "cmd/deskevidence/boardread.go",
-      "old": "\tif !deskkit.IsFullSHA(key.commit) {\n\t\treturn ask()\n\t}\n\tr.mu.Lock()",
-      "new": "\tr.mu.Lock()"
+      "old": "\tif !deskkit.IsFullSHA(key.commit) {\n\t\treturn ask()\n\t}\n\tif got, ok := in[key]; ok {",
+      "new": "\tif got, ok := in[key]; ok {"
     },
     {
       "name": "a read that failed is kept as an empty answer",

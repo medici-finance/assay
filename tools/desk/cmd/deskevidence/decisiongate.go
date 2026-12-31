@@ -358,7 +358,7 @@ func decisionGateBranchBoard(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branc
 			names = append(names, f.Filename)
 		}
 	}
-	reads.preload(fg, fr, root, tip, names)
+	reads.fromHome(fg, fr, root, tip, names)
 	var edits []boardEdit
 	seen := map[string]bool{}
 	for _, f := range files {
