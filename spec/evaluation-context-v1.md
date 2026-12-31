@@ -72,13 +72,14 @@ still bind work/candidate/acceptance/generation and the actual witness tree.
 
 Offline evaluation retains its cutoff and missing coverage and cannot assert current
 unspent authority. Restoring a receipt does not renew its cutoff, epoch, generation
-or expiry. Planned graph-execution/14 obtains fresh authority and uses this contract
-at dispatch/result/effect admission; /19 persists and reloads the complete receipt
+or expiry. graph-execution/14 obtains fresh authority and uses this contract
+at dispatch/result/effect admission, for a configured cohort only; /19 persists and reloads the complete receipt
 without replacing expiry with restore time. /21 consumes admission through /14.
 Forge source/index cache owners remain separate and gain no permissions here.
 
-Conformance: no code implements this contract now. The library that did was removed in
-December 2026 because no program used it. The schema supplies the shape; an implementation
+Conformance: `statusgen/domain` (`context.go`) reads this contract and checks its validity;
+`CheckApplicability` gives the reuse answer. Its one caller is the dispatch binding of
+graph-execution/14, which no command turns on yet. The schema supplies the shape; the reader
 adds calendar validity, set uniqueness, required lease/access kinds and cross-field/digest
 consistency. The contract does not authenticate observations or implement a production
 gate cache.

@@ -58,8 +58,8 @@ import (
 //     safety, suitability or compliance score (GEA-11 keeps AssayScore,
 //     AgenticAssessment and ControlAssurance separate products).
 //
-// Activation is NOT part of this file. Nothing here is consulted by dispatch; binding the
-// result at the dispatch boundary is a separate change, behind its own human gate.
+// Activation is NOT part of this file. graphadmission.go calls the evaluator at the dispatch
+// boundary, for a configured cohort only, and no command configures one.
 
 // AdmissionDisposition is the closed admission vocabulary (GEA-10). These are admission
 // dispositions, not replacements for graph risk classes or desk roles.

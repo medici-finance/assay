@@ -61,8 +61,8 @@ distinct, owned step, not a side effect of merge.
 
 [`verification-domain-v1`](../spec/verification-domain-v1.md) and
 [`evaluation-context-v1`](../spec/evaluation-context-v1.md) are formats. No program assesses
-a brief with the first yet, and none reads the second; the gate of statusgen judges a brief's
-checks.
+a brief with the first yet. The second is read by the dispatch binding, which no command turns on
+yet. The gate of statusgen judges a brief's checks.
 
 The first holds shared pure records for qualified work, a frozen candidate, its acceptance
 definition, required facts and reevaluation generation. For whoever writes an assessment, a
