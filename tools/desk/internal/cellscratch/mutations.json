@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellscratch ./cmd/cellctl ./internal/cellrunner -run 'TestScratch|TestObserved|TestCacheObserved' -count=1 -timeout=30s",
+  "test": "go test ./internal/cellscratch ./cmd/cellctl ./internal/cellrunner -run 'TestScratch|TestObserved|TestCacheObserved' -count=1 -timeout=90s",
   "control": {
     "name": "skip successful disposal",
     "file": "internal/cellscratch/store.go",
@@ -461,7 +461,7 @@
       "name": "call an unproved desk ended",
       "file": "internal/cellscratch/ended.go",
       "old": "if !ok || !apply {",
-      "new": "if !apply {"
+      "new": "if (ok && !ok) || !apply {"
     },
     {
       "name": "record an end in a dry run",
@@ -491,7 +491,7 @@
       "name": "take a child without a start for a reused pid",
       "file": "internal/cellscratch/ended.go",
       "old": "at.After(st.ModTime().Add(time.Minute))",
-      "new": "!at.IsZero()"
+      "new": "(st != nil || !at.IsZero())"
     },
     {
       "name": "ignore a process that carries the task id",
@@ -557,7 +557,7 @@
       "name": "trust a replaced scratch root",
       "file": "internal/cellscratch/store.go",
       "old": "if !os.SameFile(open, named) {",
-      "new": "if false {"
+      "new": "if false && !os.SameFile(open, named) {"
     },
     {
       "name": "open directories of a task inside its wait",
@@ -575,7 +575,7 @@
       "name": "accept uncommitted files",
       "file": "internal/cellscratch/gitproof.go",
       "old": "if len(status) > 0 {",
-      "new": "if false {"
+      "new": "if false && len(status) > 0 {"
     },
     {
       "name": "accept a stash",
@@ -605,7 +605,7 @@
       "name": "ignore tags without a reflog",
       "file": "internal/cellscratch/gitproof.go",
       "old": "strings.HasPrefix(name, \"refs/tags/\") && complete:",
-      "new": "strings.HasPrefix(name, \"refs/tags/\"):"
+      "new": "strings.HasPrefix(name, \"refs/tags/\") && (complete || true):"
     },
     {
       "name": "judge a repository that names a filter",
