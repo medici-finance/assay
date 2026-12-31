@@ -156,11 +156,11 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	go func() {
 		if o.Repo == "" {
 			// Local, or a variable could name another repository, whose comments would then count as approvals.
-			out, err := git(ctx, root, "config", "--local", "--get", "remote.origin.url")
+			out, err := originAddress(ctx, root)
 			if err != nil && !absent(err) { // no origin is normal
 				t.failed.note("the origin of this repository", err)
 			}
-			origin <- string(out)
+			origin <- out
 			return
 		}
 		origin <- ""

@@ -220,11 +220,11 @@ func cloneOf(ctx context.Context, root string, c *Config, repo string, registere
 	if up, err := git(ctx, dir, "rev-parse", "--show-prefix"); err != nil || strings.TrimSpace(string(up)) != "" {
 		return "" // git would search upwards and answer for a repository around it
 	}
-	origin, err := git(ctx, dir, "config", "--local", "--get", "remote.origin.url")
+	origin, err := originAddress(ctx, dir)
 	if err != nil && !absent(err) {
 		return ""
 	}
-	if of := c.repoOf(string(origin)); !strings.EqualFold(of, repo) && (of != "" || !registered) {
+	if of := c.repoOf(origin); !strings.EqualFold(of, repo) && (of != "" || !registered) {
 		return ""
 	}
 	return dir

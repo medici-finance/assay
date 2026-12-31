@@ -82,9 +82,9 @@ func (t *Tree) OriginDigest() string { return digest(t.origin) }
 
 // OriginNow is the same of root as it is now.
 func OriginNow(ctx context.Context, root string) (string, error) {
-	raw, err := git(ctx, root, "config", "--local", "--get", "remote.origin.url")
+	raw, err := originAddress(ctx, root)
 	if err != nil && !absent(err) {
 		return "", err
 	}
-	return digest(string(raw)), nil
+	return digest(raw), nil
 }
