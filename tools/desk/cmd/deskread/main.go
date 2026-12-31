@@ -220,6 +220,11 @@ the set could be read. A trust read's "complete": false means the thread overflo
 bounded page — the caller fails that issue closed; it is an answer, not a partial. The same holds
 for every "complete": false and "incomplete": true the other kinds carry.
 
+issues, changes, issue-list --label and label-events use what earlier reads kept on this machine, where
+the forge's answer to this read confirms it. --live reads all of it from the forge. Without it, a new
+label or title in a list that the forge served more than 20 minutes late can be missing for up to 12
+hours, so a caller that decides by a label in a list what is dispatched or trusted gives --live.
+
 Absent is never a value: an empty "authorType", "updatedAt", "closedBy", "mergeCommitSha",
 "crossRepo" or "headRepo" is could-not-check for the consumer, never "User", "unedited", "no
 closer", "no merge commit" or "same repository". A file with "patchAbsent": true has a patch
@@ -352,6 +357,7 @@ func bindings() []cli.Binding {
 		{Key: "sha", Kind: cli.StringArray, Flag: "sha", Usage: "a full commit `sha` (commit: repeatable; commit-changes: exactly one)"},
 		{Key: "ci-workflow-token", Kind: cli.Bool, Flag: strings.TrimPrefix(ciWorkflowTokenFlag, "--"),
 			Usage: "read as the CI job's own workflow token instead of an App role (CI only)"},
+		{Key: "live", Kind: cli.Bool, Flag: "live", Usage: "read every list and history from the forge, and nothing kept on this machine"},
 		{Key: "max-parallel", Kind: cli.String, Flag: "max-parallel", Default: "6", Usage: "read at most `N` of the set concurrently"},
 	}
 }
@@ -627,6 +633,7 @@ type readOpts struct {
 	labelSet    bool
 	shas        []string
 	maxParallel int
+	live        bool // use nothing that is kept on this machine
 
 	target deskkit.TargetKind
 	items  []issueTarget
@@ -686,7 +693,7 @@ func optsFrom(v *cli.Values) (readOpts, error) {
 	for _, raw := range v.Strings("sha") {
 		o.shas = append(o.shas, strings.ToLower(strings.TrimSpace(raw)))
 	}
-	o.ci = v.Bool("ci-workflow-token")
+	o.ci, o.live = v.Bool("ci-workflow-token"), v.Bool("live")
 	raw := v.String("max-parallel")
 	n := 0
 	if _, serr := fmt.Sscanf(raw, "%d", &n); serr != nil || n < 1 {
@@ -899,7 +906,11 @@ func readRepo(kind, repo string, o readOpts) (*RepoResult, error) {
 	res := &RepoResult{Repo: repo}
 	switch kind {
 	case "issues":
-		sums, lerr := deskkit.KeptOpenIssues(f, fr)
+		list := deskkit.KeptOpenIssues
+		if o.live {
+			list = deskkit.Forge.ListOpenIssues
+		}
+		sums, lerr := list(f, fr)
 		if lerr != nil {
 			return nil, lerr
 		}
@@ -917,7 +928,11 @@ func readRepo(kind, repo string, o readOpts) (*RepoResult, error) {
 			})
 		}
 	case "issue-list":
-		l, lerr := deskkit.KeptIssueList(f, fr, deskkit.IssueListQuery{State: o.state, Label: o.label})
+		list := deskkit.KeptIssueList
+		if o.live {
+			list = deskkit.Forge.ListIssues
+		}
+		l, lerr := list(f, fr, deskkit.IssueListQuery{State: o.state, Label: o.label})
 		if lerr != nil {
 			return nil, lerr
 		}
@@ -937,7 +952,11 @@ func readRepo(kind, repo string, o readOpts) (*RepoResult, error) {
 	case "changes":
 		states := changeStates(o.state)
 		states.LargePages = o.ci // the jobs of a repository share one budget of requests
-		cl, lerr := deskkit.KeptChanges(f, fr, states)
+		list := deskkit.KeptChanges
+		if o.live {
+			list = deskkit.Forge.ListChanges
+		}
+		cl, lerr := list(f, fr, states)
 		if lerr != nil {
 			return nil, lerr
 		}
@@ -1295,7 +1314,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 // keptHistories asks, by repository, which of the label histories are still as they were read before.
 // Every other one is read by itself.
 func keptHistories(kind string, o readOpts) map[string]*deskkit.KeptLabels {
-	if kind != "label-events" {
+	if kind != "label-events" || o.live {
 		return nil
 	}
 	numbers := map[string][]int{}
@@ -1372,6 +1391,9 @@ func readItem(kind string, tgt issueTarget, o readOpts, kept *deskkit.KeptLabels
 	switch kind {
 	case "label-events":
 		if kept != nil {
+			if err := kept.Limit(); err != nil {
+				return nil, err
+			}
 			if lh := kept.Of(tgt.Number); lh != nil {
 				res.LabelEvents = labelEventsJSON(lh)
 				return res, nil

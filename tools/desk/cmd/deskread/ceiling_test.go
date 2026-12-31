@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/forge"
@@ -135,5 +136,46 @@ func TestDeskreadListCeilings(t *testing.T) {
 		if said[0] != said[1] {
 			t.Errorf("%v: the answers differ", c.args[:3])
 		}
+	}
+}
+
+// A label that the forge serves with an update time that stands is not in the kept list until the next
+// whole walk. What decides by labels does not read that list.
+func TestLabelsThatDecideAreReadLive(t *testing.T) {
+	h := newFakeHub(t)
+	ciSetup(t, &recSrv{Server: h.Server})
+	t.Setenv("HOME", t.TempDir())
+	for n := 1; n <= 30; n++ {
+		h.issues[n] = hubIssue(n, obj{"labels": []any{obj{"name": "needs-decision"}}, "comments": []any{}})
+	}
+	h.issues[7]["labels"] = []any{obj{"name": "bug"}}
+	lists := map[string][]string{
+		"issues":     {"issues", "--repo", ciRepo},
+		"issue-list": {"issue-list", "--repo", ciRepo, "--state", "all", "--label", "needs-decision"},
+	}
+	said := func(args ...string) string {
+		var out, errs bytes.Buffer
+		if code := run(args, &out, &errs); code != deskkit.ExitOK {
+			t.Fatalf("%v: %s", args, &errs)
+		}
+		return usageRE.ReplaceAllString(out.String(), "")
+	}
+	for _, args := range lists {
+		said(args...)
+	}
+	h.issues[7]["labels"], h.issues[8]["labels"] = h.issues[8]["labels"], h.issues[7]["labels"] // so that no count tells
+	for name, args := range lists {
+		kept, live := said(args...), said(append(args, "--live")...)
+		if kept == live {
+			t.Errorf("%s: the kept list has the change, so this test shows nothing", name)
+		}
+	}
+	f, _ := statusgenReads(t, forge.Need{OpenAll: true, Labelled: true})
+	if got := f.Issues[7].Labels; !reflect.DeepEqual(got, []string{"needs-decision"}) {
+		t.Errorf("statusgen reads the labels of #7 as %q", got)
+	}
+	asked, _ := f.Decisions.All()
+	if !slices.Contains(asked, 7) || slices.Contains(asked, 8) {
+		t.Errorf("statusgen reads as the questions to a person: %v", asked)
 	}
 }

@@ -526,7 +526,8 @@ func (r *reader) toldBy(ctx context.Context) {
 }
 
 func (r *reader) openIssues(ctx context.Context) {
-	raw, err := r.Run(ctx, "deskread", "issues", "--repo", r.Repo)
+	// The labels say what is work, and what waits for a person.
+	raw, err := r.live(ctx, "issues", "--repo", r.Repo)
 	if err != nil {
 		r.lost("issues", "issues", err.Error())
 		return
@@ -697,6 +698,25 @@ func (r *reader) ask(ctx context.Context, env any, schema *int, args ...string) 
 	}
 	return decode(raw, env, schema)
 }
+
+// live runs one read of a list whose labels decide what is dispatched or trusted. deskread may
+// otherwise answer from a list that it keeps, in which a label that the forge served late can be
+// missing for up to 12 hours. The lists of pull requests, which carry no label here, and the label
+// histories, whose last event each read confirms, are asked for without it. A job keeps nothing.
+func (r *reader) live(ctx context.Context, args ...string) ([]byte, error) {
+	if r.Workflow {
+		return r.Run(ctx, "deskread", args...)
+	}
+	raw, err := r.Run(ctx, "deskread", append(slices.Clone(args), "--live")...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == exitRefused {
+		return r.Run(ctx, "deskread", args...) // one that is too old to know the word keeps nothing either
+	}
+	return raw, err
+}
+
+// exitRefused is how deskread ends when it refuses its command line, before it reads anything.
+const exitRefused = 5
 
 func decode(raw []byte, env any, schema *int) error {
 	if err := json.Unmarshal(raw, env); err != nil {
