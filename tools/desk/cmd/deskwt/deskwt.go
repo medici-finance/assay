@@ -335,7 +335,11 @@ func strandedAfterDeregister(guard *pathGuard, dir string, paths []string) ([]st
 		return nil, nil
 	}
 	gitDir := survivingGitDir(guard, dir, paths)
-	if _, prErr := pruneRegistrations(guard, gitDir, paths, false); prErr != nil {
+	_, saved, prErr := pruneRegistrations(guard, gitDir, paths, false)
+	if len(saved) > 0 {
+		fmt.Fprintln(os.Stderr, "deskwt: "+savedCommitsLine(gitDir, len(saved), false))
+	}
+	if prErr != nil {
 		return nil, deskkit.Unverifiable("git worktree prune failed after removing "+strings.Join(paths, ", "), prErr)
 	}
 	set, lerr := worktreePathsFn(guard, gitDir)

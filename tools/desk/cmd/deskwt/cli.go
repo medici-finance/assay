@@ -554,13 +554,14 @@ the identity lands in the NEW worktree's own config, and the one shared-config w
 enabling extensions.worktreeConfig (once, idempotent) so that scoping takes effect.
 --no-fetch cuts from the local origin/main as-is.`
 
-	pruneLong = `prune first runs ` + "`git worktree prune`" + ` (drops entries for dirs already gone), then handles
+	pruneLong = `prune first runs ` + "`git worktree prune`" + ` (drops entries for dirs already gone, after it has
+given a ref under refs/assay/saved-worktrees/ to every commit that only such an entry names), then handles
 stale registrations whose directory survives but whose .git gitdir file is gone (the shape
 ` + "`git worktree remove`" + ` refuses and a lock makes ` + "`git worktree prune`" + ` keep forever). It
 clears the REGISTRATION only — the directory is left on disk — and only behind three
 gates: the scope gates every arm enforces (never the shared checkout, the current
 worktree, or outside the sanctioned prefixes), an admin-HEAD target retained by a branch that positively resolves to a commit,
-or by a detached commit already on refs/remotes/origin/main,
+or a detached commit, which gets a ref as above unless a branch, tag or remote has it,
 and the lock rule — the default sweep never retires a lock, so a locked husk clears only
 when --reclaim-stale-locks has proven its lock stale this sweep. Then it removes
 ONLY worktrees it can prove safe: tracked-clean, holding no loose file, AND fully merged

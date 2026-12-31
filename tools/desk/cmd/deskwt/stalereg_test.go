@@ -398,59 +398,6 @@ func TestPruneStaleRegOutOfPrefixUntouched(t *testing.T) {
 	assertExists(t, outside)
 }
 
-// --- Step A1's content gate (review finding S1/F3) -------------------------------------
-//
-// Clearing a registration deletes its admin dir (.git/worktrees/<id>/), and for a
-// DETACHED HEAD that admin dir's HEAD file is the only ref to the commit. A detached husk
-// whose commit is not on the remote mainline is HELD — clearing it would strand
-// possibly-unpushed work — even across --reclaim-stale-locks: the reclaim pass must not
-// unlock what the content gate holds (the post-reclaim bookkeeping prune would drop it).
-// regression: #2660
-func TestPruneHoldsStaleRegWithUnpushedDetachedHead(t *testing.T) {
-	work := newRepo(t)
-	withEnv(t, work)
-	target := addWorktree(t, "stale-unpushed")
-	// An unpushed commit, then DETACH onto it and delete the branch, so the commit is
-	// reachable from no ref but the worktree's admin HEAD.
-	writeFile(t, filepath.Join(target, "unpushed.txt"), "unpushed\n")
-	mustGit(t, target, "add", "unpushed.txt")
-	mustGit(t, target, "commit", "-m", "unpushed husk work")
-	sha := mustGit(t, target, "rev-parse", "HEAD")
-	mustGit(t, target, "checkout", "--detach", "HEAD")
-	mustGit(t, work, "branch", "-D", "stale-unpushed")
-	// POSITIVE CONTROL: the commit really is reachable from no branch and not from the
-	// mainline — only the husk's admin HEAD will name it.
-	if branches := mustGit(t, work, "branch", "--contains", sha); branches != "" {
-		t.Fatalf("positive control void: unpushed commit is on a branch: %s", branches)
-	}
-	mustGit(t, work, "worktree", "lock", "--reason",
-		"worker-desk live session (deskwt role-init session=dead-4)", target)
-	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
-		t.Fatalf("remove .git file: %v", err)
-	}
-	plantBeacon(t, "dead-4", time.Now().Add(-6*time.Hour)) // provably stale lock
-
-	rc, errout := runCapErr(t, []string{"prune", "--reclaim-stale-locks"})
-	if rc != deskkit.ExitOK {
-		t.Fatalf("prune rc = %d, want 0; stderr:\n%s", rc, errout)
-	}
-	list := mustGit(t, work, "worktree", "list", "--porcelain")
-	if !strings.Contains(list, target) {
-		t.Fatalf("a sweep cleared a stale registration whose detached HEAD is unpushed (commit %s stranded):\n%s", sha, list)
-	}
-	if !strings.Contains(list, "locked") {
-		t.Fatalf("the reclaim pass unlocked a husk the content gate must hold:\n%s", list)
-	}
-	assertExists(t, target)
-	if !strings.Contains(errout, "is on no branch, tag or remote-tracking ref") {
-		t.Fatalf("expected the unpushed-detached-HEAD hold reason; got:\n%s", errout)
-	}
-	// The commit must still be recoverable — the admin HEAD is intact.
-	if catErr := mustGit(t, work, "cat-file", "-t", sha); catErr != "commit" {
-		t.Fatalf("the unpushed commit is gone from the object store: %v", catErr)
-	}
-}
-
 // A husk whose admin HEAD points at a BRANCH loses nothing when its registration is
 // cleared: the branch ref holds the commits. This one is cleared once its lock is proven
 // stale.
