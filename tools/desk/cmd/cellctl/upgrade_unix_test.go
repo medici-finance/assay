@@ -2084,7 +2084,7 @@ func TestUpgradeSaysWhichDesksRun(t *testing.T) {
 		w := world(t, "DESK 300 </dev/null >/dev/null 2>&1 &\necho $! > $W/orphan; echo '[up] the-desk  failed  no model'; sleep 1; exit 1\n")
 		t.Cleanup(func() { _ = syscall.Kill(w.orphan(), syscall.SIGKILL) })
 		err := w.types("y\n", false)
-		if err == nil || !strings.HasPrefix(err.Error(), "No desk runs:\n  the-desk  failed  no model") && !strings.HasPrefix(err.Error(), "Only worker-desk runs. These desks do not:\n  the-desk  failed  no model") {
+		if err == nil || !strings.HasPrefix(err.Error(), "No desk runs:\n  the-desk  failed  no model") && !strings.HasPrefix(err.Error(), "Not every desk runs, only worker-desk. These do not:\n  the-desk  failed  no model") {
 			t.Errorf("%v\n%s", err, w.said)
 		}
 	})

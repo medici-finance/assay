@@ -117,7 +117,11 @@ func (u *upgrade) rest() error {
 				}
 			}
 			if now != busy {
-				say("Still at work:%s. I wait as long as that takes. To stay with the old version instead: Ctrl-C, and then the same command with --back at its end.", now)
+				instead := " To stay with the old version instead: Ctrl-C, and then the same command with --back at its end."
+				if u.st.Back {
+					instead = ""
+				}
+				say("Still at work:%s. I wait as long as that takes.%s", now, instead)
 			}
 			busy = now
 			continue
@@ -163,14 +167,25 @@ func (u *upgrade) closeDesks() error {
 	told := false
 	for end := time.Now().Add(upgradeGrace); u.running(); time.Sleep(upgradePoll / 4) {
 		if time.Now().After(end) {
-			return plainf("%s still runs after `cellctl down`, so the tools stay as they are. Close its window yourself, then type `cellctl upgrade` again.", orWord(listed(u.working()), "The tmux session "+u.c.Session))
+			return plainf("%s after `cellctl down`, so the tools stay as they are. Close what is left yourself, then type `cellctl upgrade` again.", u.stillRun())
 		}
-		if working := u.working(); !told && len(working) > 0 && time.Until(end) < upgradeGrace-upgradePoll/2 {
+		if !told && len(u.working()) > 0 && time.Until(end) < upgradeGrace-upgradePoll/2 {
 			told = true
-			say("%s\nI closed the desks, but %s still runs. If its window is open, close it now; I look again for %.0f minutes.", ending(out, 6), listed(working), time.Until(end).Minutes())
+			say("%s\n`cellctl down` ran, but %s. If a window is open, close it now; I look again until %s.", ending(out, 6), u.stillRun(), end.Format("15:04"))
 		}
 	}
 	return nil
+}
+
+func (u *upgrade) stillRun() string {
+	switch desks := u.working(); len(desks) {
+	case 0:
+		return "The tmux session " + u.c.Session + " still runs"
+	case 1:
+		return desks[0] + " still runs"
+	default:
+		return listed(desks) + " still run"
+	}
 }
 
 func (u *upgrade) requestText() string {
@@ -767,7 +782,7 @@ func (u *upgrade) up(bin, want string) error {
 	if failed != nil || len(gone) > 0 {
 		msg, look := "No desk runs:", ""
 		if u.closed = len(alive) == 0; !u.closed {
-			msg = "Only " + listed(alive) + " runs. These desks do not:"
+			msg = "Not every desk runs, only " + listed(alive) + ". These do not:"
 		}
 		for _, f := range failed {
 			msg += "\n  " + f[1]
