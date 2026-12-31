@@ -180,7 +180,12 @@ together. Standalone Store Apply remains available without granting refresh owne
 source identity, including fully observed attempts. Reaching the cap holds new work
 even after a window rollover or process restart; runtime has no pruning/reset/repair
 API. This storage bound is distinct from per-window usage and concurrent attempts.
-`DB.RefreshAllowance` reads how much of it is left; it reserves and grants nothing.
+`DB.RefreshAllowance` reads how much of it is left and names the rule that has stopped the
+source for good, if one has; it reserves and grants nothing. `RefreshGate.AttemptRecord`
+tells the process that made a reservation whether an unacknowledged write landed, so that it
+can keep trying to record an outcome it knows. `MirrorStore.Usage` counts the stored rows
+that `MirrorLimits` bounds, and `ErrMirrorFull` refuses a snapshot larger than those limits.
+Rows are never deleted, so a closed issue counts for as long as the copy is kept.
 Future archival/reconstruction requires a separate canonical accounting contract.
 Held/done bookkeeping fences the scope version without decoding observations.
 Canonical lock order is admission, source budget, caller, fill, waiter/attempt, then

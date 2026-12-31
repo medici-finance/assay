@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"time"
@@ -18,6 +19,10 @@ type MirrorLimits struct {
 	MaxRecords int
 	MaxBytes   int
 }
+
+// ErrMirrorFull refuses a snapshot larger than MirrorLimits. Rows are never deleted, so a
+// closed or deleted issue keeps its place and only a larger limit ends this.
+var ErrMirrorFull = fmt.Errorf("%w: the stored snapshot exceeds its limits", mirror.ErrInvalid)
 
 // MirrorStore is scoped durable observation storage. Naked Apply has no refresh-
 // generation fence: a future joined gate transaction is required before production
@@ -150,7 +155,7 @@ func (s *MirrorStore) readMirrorRecords(ctx context.Context, tx *sql.Tx, key []b
 		budget -= len(field)
 	}
 	if count > int64(s.limits.MaxRecords) || total > int64(budget) || max > int64(budget) {
-		return mirror.ErrInvalid
+		return ErrMirrorFull
 	}
 	if len(h.snapshot.Coverage.Validator) > s.limits.MaxBytes || len(h.snapshot.Coverage.Revision) > s.limits.MaxBytes-len(h.snapshot.Coverage.Validator) {
 		return mirror.ErrInvalid
@@ -205,6 +210,26 @@ func readMirrorRecordRows(rows *sql.Rows, h *mirrorHeader, maxRecords, maxBytes 
 	u := mirror.ScanUpdate{Scope: h.snapshot.Scope, Coverage: h.snapshot.Coverage, Upsert: h.snapshot.Records, CompleteScan: h.complete, FullInventory: h.full, RetentionDecisionRequired: h.retention}
 	return u.Validate()
 }
+
+// Usage counts the stored rows of a scope and their payload bytes, which MirrorLimits
+// bounds. It reads no row.
+func (s *MirrorStore) Usage(ctx context.Context, a mirror.Admission, scope mirror.Scope) (records, bytes int64, err error) {
+	if s == nil || s.database == nil || scope.Validate() != nil {
+		return 0, 0, mirror.ErrInvalid
+	}
+	if err := admitMirror(ctx, a, scope); err != nil {
+		return 0, 0, err
+	}
+	key, err := scopeIndex(scope, s.limits.MaxBytes)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := s.database.db.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(octet_length(payload)),0) FROM public.mirror_records WHERE scope_key=$1", key).Scan(&records, &bytes); err != nil {
+		return 0, 0, mirrorFailure(ctx, "mirror-usage", err)
+	}
+	return records, bytes, nil
+}
+
 func (s *MirrorStore) Read(ctx context.Context, a mirror.Admission, scope mirror.Scope) (result mirror.Snapshot, err error) {
 	if err := scope.Validate(); err != nil {
 		return mirror.Snapshot{}, err
@@ -248,7 +273,7 @@ const mirrorCAS = `UPDATE public.mirror_scopes SET version=version+1,state=$3,re
 
 func (s *MirrorStore) Apply(ctx context.Context, a mirror.Admission, u mirror.ScanUpdate) (result mirror.Snapshot, err error) {
 	if len(u.Upsert) > s.limits.MaxRecords || len(u.NotInInventory) > s.limits.MaxRecords {
-		return mirror.Snapshot{}, mirror.ErrInvalid
+		return mirror.Snapshot{}, ErrMirrorFull
 	}
 	if err := u.Validate(); err != nil {
 		return mirror.Snapshot{}, err
@@ -270,7 +295,7 @@ func (s *MirrorStore) Apply(ctx context.Context, a mirror.Admission, u mirror.Sc
 		return mirror.Snapshot{}, mirror.ErrInvalid
 	}
 	if len(u.Upsert) > s.limits.MaxRecords || len(u.NotInInventory) > s.limits.MaxRecords {
-		return mirror.Snapshot{}, mirror.ErrInvalid
+		return mirror.Snapshot{}, ErrMirrorFull
 	}
 	for _, record := range u.Upsert {
 		if !record.InInventory {
@@ -330,11 +355,11 @@ func (s *MirrorStore) Apply(ctx context.Context, a mirror.Admission, u mirror.Sc
 		payloads[r.ID] = payload
 	}
 	if len(payloads) > s.limits.MaxRecords {
-		return mirror.Snapshot{}, mirror.ErrInvalid
+		return mirror.Snapshot{}, ErrMirrorFull
 	}
 	for _, payload := range payloads {
 		if len(payload) > budget {
-			return mirror.Snapshot{}, mirror.ErrInvalid
+			return mirror.Snapshot{}, ErrMirrorFull
 		}
 		budget -= len(payload)
 	}

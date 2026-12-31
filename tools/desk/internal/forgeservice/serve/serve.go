@@ -89,11 +89,20 @@ func Run(ctx context.Context, c Config, status io.Writer, fixture Fixture) error
 		return fmt.Errorf("forgeserve: open: %w", err)
 	}
 	defer func() { _ = handler.Close() }()
-	left, err := handler.Allowance(ctx)
+	standing, err := handler.Standing(ctx)
 	if err != nil {
 		return fmt.Errorf("forgeserve: this source has no provisioned request allowance: %w", err)
 	}
-	_, _ = fmt.Fprintf(status, "forgeserve: %d of %d lifetime forge requests left for this source; at 0 every refresh is held until an operator acts\n", left.Left, left.Limit)
+	_, _ = fmt.Fprintf(status, "forgeserve: %d of %d lifetime forge requests left for this source; at 0 every refresh is held until an operator acts\n", standing.Left, standing.Limit)
+	if why, lasting := standing.Cause.Text(); lasting {
+		_, _ = fmt.Fprintf(status, "forgeserve: STOPPED: this source will not be refreshed until an operator acts: %s\n", why)
+	}
+	records, bytes, err := handler.Usage(ctx)
+	if err != nil {
+		return fmt.Errorf("forgeserve: stored copy: %w", err)
+	}
+	_, _ = fmt.Fprintf(status, "forgeserve: the copy holds %d of at most %d issues, closed ones included, in %d of at most %d bytes; past either limit every refresh fails\n",
+		records, c.Limits.MaxRecords, bytes, c.Limits.MaxBytes)
 	if err := commstransport.RemoveStale(c.Socket); err != nil {
 		return fmt.Errorf("forgeserve: socket: %w", err)
 	}

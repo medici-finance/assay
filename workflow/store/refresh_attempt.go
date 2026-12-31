@@ -13,6 +13,10 @@ func attemptHeld(h mirror.AttemptHold) error { return &mirror.AttemptError{Hold:
 func grantKey(grant mirror.AttemptGrant) refresh.FillKey {
 	return refresh.FillKey{Scope: grant.Scope, SourceID: grant.SourceID, AccessEpoch: grant.AccessEpoch, ConfigEpoch: grant.ConfigEpoch, PolicyClass: grant.PolicyClass, PolicyEpoch: grant.PolicyEpoch}
 }
+
+// BeforeAttempt authorizes and debits one request. Only a nil error permits it. When a
+// reservation comes with an error, its commit may have landed although no permit left:
+// the owner may report zero work for it, and until it does the slot holds the source.
 func (g *RefreshGate) BeforeAttempt(ctx context.Context, grant mirror.AttemptGrant) (mirror.AttemptReservation, error) {
 	if g == nil || ctx == nil {
 		return mirror.AttemptReservation{}, attemptHeld(mirror.AttemptUnknownHeld)
@@ -83,20 +87,30 @@ func (g *RefreshGate) BeforeAttempt(ctx context.Context, grant mirror.AttemptGra
 	if g.current(ctx, grant.CallerID, grant.Scope) != nil {
 		return mirror.AttemptReservation{}, attemptHeld(mirror.AttemptCallerHeld)
 	}
-	if e = tx.Commit(); e != nil {
-		return mirror.AttemptReservation{}, attemptHeld(mirror.AttemptUnknownHeld)
-	}
 	reservation := mirror.AttemptReservation{ID: id, Grant: grant}
+	if e = tx.Commit(); e != nil {
+		return reservation, attemptHeld(mirror.AttemptUnknownHeld)
+	}
 	if g.current(ctx, grant.CallerID, grant.Scope) != nil {
 		// Commit was acknowledged but no permit has escaped this function. Record
 		// certain zero-entry work without refunding the charged reservation. If this
 		// bounded bookkeeping is uncertain, its unresolved slot continues to hold.
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), g.config.Limits.WaitTimeout)
-		_ = g.ObserveAttempt(cleanup, reservation, mirror.AttemptObservation{HTTP: mirror.WorkCount{Known: true}, DecodedBytes: mirror.WorkCount{Known: true}, Retry: mirror.RetryEvidence{Knowledge: mirror.RetryNoConstraint}, ObservedAt: time.Now().UTC()})
+		e = g.ObserveAttempt(cleanup, reservation, UnsentAttempt(time.Now().UTC()))
 		stop()
+		if e != nil {
+			return reservation, attemptHeld(mirror.AttemptCallerHeld)
+		}
 		return mirror.AttemptReservation{}, attemptHeld(mirror.AttemptCallerHeld)
 	}
 	return reservation, nil
+}
+
+// UnsentAttempt is the report for a reservation whose permit never left BeforeAttempt, so
+// no request was made under it.
+func UnsentAttempt(at time.Time) mirror.AttemptObservation {
+	return mirror.AttemptObservation{HTTP: mirror.WorkCount{Known: true}, DecodedBytes: mirror.WorkCount{Known: true},
+		Retry: mirror.RetryEvidence{Knowledge: mirror.RetryNoConstraint}, ObservedAt: at}
 }
 
 // ceilRefreshTime preserves a lower retry bound when PostgreSQL rounds its

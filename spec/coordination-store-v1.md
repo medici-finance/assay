@@ -265,7 +265,9 @@ qualified zero-entry observation (permit never returned, or lower pre-base refus
 closes only its own slot with known zero HTTP; its budget charge remains consumed.
 It is distinct from a known entered transport with no response and from unknown
 commit/report. Postcommit caller refusal records this bounded bookkeeping before
-returning no permit; uncertain bookkeeping retains its hold. Explicit
+returning no permit; uncertain bookkeeping retains its hold. When that bookkeeping or the
+reservation's own commit is uncertain, the refusal carries the reservation, so its owner can
+look up what landed and record the zero-entry observation later. Explicit
 finite source concurrency permits already-authorized in-flight work; a published
 floor applies to every later reservation. Missing/unknown timing is a hold.
 

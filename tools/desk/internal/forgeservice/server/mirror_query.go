@@ -58,6 +58,9 @@ type MirrorQueryHandler struct {
 	lifetime     context.Context
 	stop         context.CancelFunc
 	reads        chan struct{} // ServeHTTP's slots
+	reports      reports
+	reporting    context.Context // outlives lifetime until Close has let reports finish
+	stopReports  context.CancelFunc
 }
 
 type wallClock struct{}
@@ -101,10 +104,11 @@ func OpenMirrorQuery(ctx context.Context, c MirrorQueryConfig) (*MirrorQueryHand
 		return nil, auth.ErrConfig
 	}
 	lifetime, stop := context.WithCancel(ctx)
+	reporting, stopReports := context.WithCancel(context.WithoutCancel(ctx))
 	return &MirrorQueryHandler{
 		profile: c.Profile, verifier: c.Verifier, admission: c.Admission, source: c.Source, openSource: c.OpenSource, metadataOnly: c.MetadataOnly, provenance: c.Provenance,
 		policy: p, db: db, mirror: observations, limits: c.Limits, lifetime: lifetime, stop: stop,
-		reads: make(chan struct{}, maxReads),
+		reads: make(chan struct{}, maxReads), reports: reports{idle: make(chan struct{})}, reporting: reporting, stopReports: stopReports,
 	}, nil
 }
 
@@ -120,8 +124,16 @@ func presentAdmission(a mirror.Admission) bool {
 	return true
 }
 
+// Close ends background work. It first gives requests already made a short time to be
+// recorded: one that never is holds the source for good.
 func (h *MirrorQueryHandler) Close() error {
+	idle := h.reports.close()
 	h.stop()
+	select {
+	case <-idle:
+	case <-time.After(stopWait):
+	}
+	h.stopReports()
 	return h.db.Close()
 }
 
@@ -199,7 +211,11 @@ func (h *MirrorQueryHandler) readMirrorQuery(ctx context.Context, grant auth.Sig
 		return refresh.Result{}, err
 	}
 	query := refresh.Query{Query: mirror.Query{Scope: p.Scope, MaxAge: maxAge}}
-	return coordinator.Read(ctx, h.admission, query, p.Caller)
+	result, err := coordinator.Read(ctx, h.admission, query, p.Caller)
+	if errors.Is(err, store.ErrMirrorFull) { // the limits are below what is stored already
+		h.reports.noteFull()
+	}
+	return result, err
 }
 
 // WarmMetadata is an in-process entry point for the trusted background runner.
@@ -222,10 +238,11 @@ func (h *MirrorQueryHandler) WarmMetadata(ctx context.Context, grant auth.Signed
 
 func (h *MirrorQueryHandler) mirrorCoordinator(authority refresh.CallerAuthority) (*refresh.Coordinator, error) {
 	clock := wallClock{}
-	gate, err := h.db.Refresh(h.mirror, h.profile, authority, clock)
+	canonical, err := h.db.Refresh(h.mirror, h.profile, authority, clock)
 	if err != nil {
 		return nil, auth.ErrConfig
 	}
+	gate := servedGate{canonicalGate: canonical, h: h}
 	openSource := deskkit.NewMirrorIngestSource
 	if h.metadataOnly {
 		openSource = deskkit.NewGitHubMetadataMirrorIngestSource
@@ -243,7 +260,7 @@ func (h *MirrorQueryHandler) mirrorCoordinator(authority refresh.CallerAuthority
 	if err != nil {
 		return nil, auth.ErrConfig
 	}
-	return refresh.New(h.lifetime, h.mirror, source, gate, clock, p.SourceID, authority)
+	return refresh.New(h.lifetime, h.mirror, servedSource{source, h}, gate, clock, p.SourceID, authority)
 }
 
 func deniedRead(result refresh.Result, err error) bool {

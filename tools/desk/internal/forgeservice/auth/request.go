@@ -13,6 +13,45 @@ const GrantHeader = "Assay-Forge-Grant"
 // unavailable answer. It is information for a message, never permission to retry.
 const AllowanceHeader = "Assay-Forge-Requests-Left"
 
+// CauseHeader carries one Cause beside an unavailable answer. Like AllowanceHeader it is
+// information for a message only.
+const CauseHeader = "Assay-Forge-Cause"
+
+// Cause names why the server could not refresh its copy.
+type Cause string
+
+const (
+	CauseSpent       Cause = "spent"
+	CauseAnswer      Cause = "retry-unknown"
+	CauseUnreported  Cause = "unreported"
+	CauseUnsettled   Cause = "unsettled"
+	CauseFull        Cause = "full"
+	CauseClock       Cause = "clock-behind"
+	CauseRefusedWalk Cause = "walk-refused"
+)
+
+// Text explains a cause in words, and says whether it lasts until an operator acts. An
+// unknown cause has no text.
+func (c Cause) Text() (text string, lasting bool) {
+	switch c {
+	case CauseSpent:
+		return "it has used its lifetime allowance of forge requests", true
+	case CauseAnswer:
+		return "the forge once refused a request without saying when to ask again, as with a plain 403", true
+	case CauseUnreported:
+		return "it stopped or lost its database during a forge request and never recorded how the request ended", true
+	case CauseUnsettled:
+		return "a refresh ended with its request count in doubt", true
+	case CauseFull:
+		return "the copy has reached limits.maxRecords or limits.maxBytes, which count closed and deleted issues too", true
+	case CauseClock:
+		return "an issue's update time is later than the server's clock", false
+	case CauseRefusedWalk:
+		return "the forge's list contradicts the copy, for example an issue whose update time went back", false
+	}
+	return "", false
+}
+
 // EncodeGrantHeader renders a grant for GrantHeader. The value authenticates its
 // bearer: never log it or put it in an error.
 func EncodeGrantHeader(g SignedGrant) (string, error) {

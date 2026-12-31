@@ -12,7 +12,6 @@ import (
 
 	"github.com/medici-finance/assay/forgeread/service"
 	"github.com/medici-finance/assay/tools/desk/internal/forgeservice/auth"
-	"github.com/medici-finance/assay/workflow/store"
 )
 
 // MirrorPageRoute is the one route the query server mounts.
@@ -64,10 +63,14 @@ func (h *MirrorQueryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if held(data) {
-		// The one lasting cause a reader cannot tell from an outage. It is a request
-		// count, not repository data, and a permission refusal never carries it.
-		if a, err := h.Allowance(r.Context()); err == nil {
+		// What a reader cannot tell from an outage, above all a stop that only an operator
+		// ends. It is accounting, not repository data, and a permission refusal never
+		// carries it.
+		if a, err := h.Standing(r.Context()); err == nil {
 			w.Header().Set(auth.AllowanceHeader, fmt.Sprintf("%d/%d", a.Left, a.Limit))
+			if a.Cause != "" {
+				w.Header().Set(auth.CauseHeader, string(a.Cause))
+			}
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -82,11 +85,6 @@ func held(data []byte) bool {
 		} `json:"metadata"`
 	}
 	return json.Unmarshal(data, &reply) == nil && reply.Metadata.State == service.Unavailable
-}
-
-// Allowance is what is left of the source's lifetime request count.
-func (h *MirrorQueryHandler) Allowance(ctx context.Context) (store.RefreshAllowance, error) {
-	return h.db.RefreshAllowance(ctx, h.policy.SourceID)
 }
 
 // Serve answers on ln until ctx ends. The caller owns the choice of listener; this

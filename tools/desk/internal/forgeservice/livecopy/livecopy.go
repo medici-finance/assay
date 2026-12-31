@@ -161,9 +161,12 @@ func (r *Reader) OpenIssues(ctx context.Context, repo string) (OpenIssues, error
 		}
 		if !restart || attempt == maxTraversals {
 			why := "the server gave no complete, current answer"
-			if left := transport.allowance; strings.HasPrefix(left, "0/") {
-				why = "the server has used its lifetime allowance of forge requests (0 of " + left[2:] + " left) and an operator must act"
-			} else if used, limit, ok := strings.Cut(left, "/"); ok {
+			if text, lasting := transport.cause.Text(); lasting {
+				why = "the server has stopped refreshing its copy and an operator must act: " + text
+			} else if text != "" {
+				why += ": " + text
+			}
+			if used, limit, ok := strings.Cut(transport.allowance, "/"); ok {
 				why += " (" + used + " of " + limit + " lifetime forge requests left)"
 			}
 			return OpenIssues{}, unavailable(repo, why, err)
@@ -223,6 +226,7 @@ type transport struct {
 	base      *http.Transport
 	grant     string
 	allowance string // the last answer's AllowanceHeader; one reader uses one transport
+	cause     auth.Cause
 }
 
 func newTransport(socket string, timeout time.Duration, grant auth.SignedGrant) (*transport, error) {
@@ -242,9 +246,12 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set(auth.GrantHeader, t.grant)
 	resp, err := t.base.RoundTrip(r)
-	t.allowance = ""
-	if err == nil && allowanceShape.MatchString(resp.Header.Get(auth.AllowanceHeader)) {
-		t.allowance = resp.Header.Get(auth.AllowanceHeader)
+	t.allowance, t.cause = "", ""
+	if err == nil {
+		t.cause = auth.Cause(resp.Header.Get(auth.CauseHeader)) // only a known one has a text
+		if left := resp.Header.Get(auth.AllowanceHeader); allowanceShape.MatchString(left) {
+			t.allowance = left
+		}
 	}
 	return resp, err
 }

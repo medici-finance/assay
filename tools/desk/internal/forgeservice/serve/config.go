@@ -65,7 +65,8 @@ type DatabaseConfig struct {
 }
 
 // LimitsConfig holds the native budget an operator provisioned with the profile and
-// the largest snapshot this process reads. The budget must equal the stored one.
+// the largest snapshot this process reads. The budget must equal the stored one. MaxRecords
+// and MaxBytes count closed and deleted issues too, which the copy never drops.
 type LimitsConfig struct {
 	CallerPerWindow    int64 `json:"callerPerWindow"`
 	AdmissionPerWindow int64 `json:"admissionPerWindow"`
