@@ -299,7 +299,7 @@ func decisionGateBranchBoard(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branc
 	// The branch tip is resolved ONCE, and both the compare and every read below are made
 	// at that commit, so a push to the branch between them cannot pair one tip's file list
 	// with another tip's bytes.
-	tipCommit, err := fg.GetCommit(fr, branch)
+	tipCommit, err := reads.tip(fg, fr, branch)
 	if err != nil || tipCommit == nil || strings.TrimSpace(tipCommit.SHA) == "" {
 		return nil, deskkit.Unverifiable(fmt.Sprintf("cannot resolve the tip of %s on %s, so the board the write lands on cannot be judged (decision-gate hold, lifecycle-v1 §4.5)", branch, fr.Slug()), err)
 	}

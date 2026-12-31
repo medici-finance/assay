@@ -22,8 +22,9 @@ import (
 // judged and again in the write window; a batch does both for each entry. On a busy branch that
 // is hundreds of files, at two requests a file, and nearly all of it is the same files at the
 // same commit. What a full commit id names never changes, so an answer read at one is good for
-// the whole run. What does change, which commit the branch stands at, is never kept: it is asked
-// each time, and a branch that moved brings its own reads.
+// the whole run. What does change is which commit the branch stands at. While the entries of a
+// batch are prepared, one answer to that serves them all; the write window asks again for each
+// entry, and a branch that moved brings its own reads.
 //
 // Only answers are kept. A read that failed is made again by the next one that needs it.
 
@@ -32,6 +33,10 @@ type boardReads struct {
 	files    map[boardKey]*deskkit.FileContent
 	compares map[boardKey]*deskkit.RefComparison
 	trees    map[boardKey][]deskkit.TreeEntry
+
+	// tips is where each branch stood when an entry of the batch was first prepared, and nil
+	// outside the preparation of a batch: then nothing about a branch is remembered.
+	tips map[string]*deskkit.RepoCommit
 }
 
 // boardKey is a repository, a full commit id, and the path or the second commit asked about.
@@ -76,6 +81,18 @@ func kept[T any](in map[boardKey]T, key boardKey, ask func() (T, error)) (T, err
 	got, err := ask()
 	if err == nil {
 		in[key] = got
+	}
+	return got, err
+}
+
+// tip is the commit branch stands at.
+func (r *boardReads) tip(fg deskkit.Forge, fr deskkit.ForgeRepo, branch string) (*deskkit.RepoCommit, error) {
+	if got := r.tips[branch]; got != nil {
+		return got, nil
+	}
+	got, err := fg.GetCommit(fr, branch)
+	if err == nil && got != nil && got.SHA != "" && r.tips != nil {
+		r.tips[branch] = got
 	}
 	return got, err
 }

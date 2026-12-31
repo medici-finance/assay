@@ -67,6 +67,9 @@ func lintDiffAt(root, targetRepoPath string, newContent []byte, options childOpt
 		written = append(written, e.Path)
 	}
 	introduced, excused := attributeIntroduced(before, after, landingScopeOf(written...))
+	if len(introduced)+len(excused) > 0 && options.befores.takeBack() {
+		return lintDiffAt(root, targetRepoPath, newContent, options) // see lintbefore.go
+	}
 	printExcused(lintDiffStderr, targetRepoPath, excused)
 	if len(introduced) > 0 {
 		printBeforeSet(targetRepoPath, before, introduced)
@@ -85,7 +88,7 @@ func lintPair(root string, edits []boardEdit, options childOptions, between func
 	if options.rev, err = landingHead(root); err != nil || options.rev == "" {
 		return nil, nil, deskkit.Unverifiable("cannot resolve HEAD in "+root+" for the statusgen PROBLEM-diff check", err)
 	}
-	if before, err = statusgenLintFn(root, options); err != nil {
+	if before, err = options.befores.ask(root, options); err != nil {
 		return nil, nil, err
 	}
 	if options.rev, err = landingCommit(root, options.rev, slices.Concat(edits, options.with)); err != nil {

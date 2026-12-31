@@ -84,9 +84,12 @@ func TestBatchReadsTheBoardOnce(t *testing.T) {
 	if got := ten.boardReads(board); got != 40 {
 		t.Errorf("ten runs read board files %d times, want 40: once each", got)
 	}
+	if got := ten.f.getCommitCalls - one.f.getCommitCalls; got != 9 {
+		t.Errorf("nine more runs asked where the branch stands %d more times, want 9: once each, in the write window", got)
+	}
 	t.Logf("reads: one run %d, ten runs %d", single, ten.calls())
-	if extra := ten.calls() - single; extra > 9*7 {
-		t.Errorf("nine more runs cost %d more reads (%d against %d), want at most 7 each", extra, ten.calls(), single)
+	if extra := ten.calls() - single; extra > 9*4 {
+		t.Errorf("nine more runs cost %d more reads (%d against %d), want at most 4 each", extra, ten.calls(), single)
 	}
 }
 

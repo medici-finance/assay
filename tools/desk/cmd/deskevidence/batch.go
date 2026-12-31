@@ -163,6 +163,9 @@ func landBatch(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, owner, name str
 		}
 	}()
 
+	ac.reads = newBoardReads()
+	ac.reads.tips = map[string]*deskkit.RepoCommit{}
+	ac.options.befores = &lintBefores{said: map[string][]string{}}
 	var runs []*runLanding
 	about := map[fact.ID]bool{}
 	for _, e := range entries {
@@ -185,6 +188,7 @@ func landBatch(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, owner, name str
 			runs = append(runs, l)
 		}
 	}
+	ac.reads.tips = nil
 	newestLast(runs)
 	runs = judgeTogether(runs, func(l *runLanding, err error) {
 		fail(l.target, &deskkit.DeskError{Code: deskkit.ExitCodeOf(err), Msg: "it passes alone, but not together with the entries before it", Err: err})
@@ -291,9 +295,6 @@ func openRecords(fg deskkit.Forge, fr deskkit.ForgeRepo) (func(*runLanding) int,
 // prepareEntry checks one entry as its own landing would be. The locks it takes stay with the
 // run of the tool, and what names it is its place in the repository once that is known.
 func prepareEntry(e batchEntry, repoSlug, owner, name string, ac *auditCtx) (l *runLanding, what string, err error) {
-	if ac.reads == nil {
-		ac.reads = newBoardReads()
-	}
 	own := &auditCtx{verb: ac.verb, repo: repoSlug, options: ac.options, draftRoute: true, prepKeys: ac.prepKeys, lockWaited: ac.lockWaited, reads: ac.reads}
 	defer func() {
 		ac.prep, ac.prepKeys, ac.lockWaited = append(ac.prep, own.prep...), own.prepKeys, own.lockWaited
