@@ -529,7 +529,7 @@ func TestFailureIsSharedOnceAndNeverEmpty(t *testing.T) {
 func TestConnectionFailureIsShared(t *testing.T) {
 	h := newHost(t)
 	a, b := h.program("app1-a", true), h.program("app1-a", true)
-	in := make(chan bool)
+	in := make(chan bool, 10)
 	h.forge.set(func() {
 		h.forge.answer = func(http.ResponseWriter, *http.Request) bool {
 			in <- true
