@@ -154,6 +154,10 @@ func TestKeptLabelHistoriesReadOnlyWhatMoved(t *testing.T) {
 	if _, single := h.read(t, "an issue is gone", 250); single != 1 {
 		t.Errorf("%d requests, want 1", single)
 	}
+	h.people["ada"] = 99
+	if _, single := h.read(t, "the name is somebody else's now", 250); single < 240 {
+		t.Errorf("%d requests: a kept name was believed", single)
+	}
 	delete(h.people, "ada")
 	if _, single := h.read(t, "somebody has another name", 250); single < 240 {
 		t.Errorf("%d requests: a kept name was believed", single)

@@ -92,10 +92,10 @@
       "new": " || k.now.Sub(at) < 0 {"
     },
     {
-      "name": "a person's old name in a label history is believed",
+      "name": "a name in a label history that is somebody else's now is believed",
       "file": "internal/deskkit/keptlabels.go",
       "old": "same[name] = id != 0 && id == people[name]",
-      "new": "same[name] = true"
+      "new": "same[name] = id != 0"
     },
     {
       "name": "a label history is kept for ever",

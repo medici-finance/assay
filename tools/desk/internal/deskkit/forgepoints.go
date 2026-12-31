@@ -19,7 +19,6 @@ var ghPointQueries = [...]string{
 	verifierIssueBatchQuery, verifierHistoryBatchQuery, verifierLabelsBatchQuery,
 	issueCommentBatchQuery,
 	pendingChangeBatchQuery, pendingFilesBatchQuery,
-	ghKeptIssuesQuery, ghKeptChangesQuery,
 }
 
 func ghPointQuery(query string) string {
@@ -28,7 +27,7 @@ func ghPointQuery(query string) string {
 			return withPoints(query)
 		}
 	}
-	if query == ghKeptLabelsQuery {
+	if query == ghKeptIssuesQuery || query == ghKeptChangesQuery || query == ghKeptLabelsQuery {
 		return withPoints(query)
 	}
 	for kind := range itemBatchKinds {

@@ -537,7 +537,7 @@ func TestKeptListFailuresAreThePlainReads(t *testing.T) {
 			h.answer = answer
 			h.sameAll("later")
 			h.answer = nil
-			if n, _ := h.same("and after it", "open issues"); n > 3 {
+			if n, _ := h.same("and after it", "open issues"); n > 1 && name != "an empty list" { // which leaves it to the plain read for a while
 				t.Errorf("%d requests: the kept list was lost", n)
 			}
 		})
