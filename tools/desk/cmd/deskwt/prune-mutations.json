@@ -491,13 +491,13 @@
       "name": "a tracked file under another case is taken for a loose one (a renamed file on a disk that ignores case holds its tree for ever)",
       "file": "cmd/deskwt/loosefiles.go",
       "old": "os.SameFile(own, other)",
-      "new": "false"
+      "new": "os.SameFile(own, other) && false"
     },
     {
       "name": "a .git file that points into another repository is followed",
       "file": "cmd/deskwt/looseconfig.go",
-      "old": "if resolvePath(filepath.Dir(admin)) != filepath.Join(common, \"worktrees\") {",
-      "new": "if false {"
+      "old": "if resolvePath(shared) != common {",
+      "new": "if false && resolvePath(shared) != common {"
     }
   ],
   "select": {

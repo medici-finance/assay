@@ -93,23 +93,20 @@ func worktreeConfigHold(rt, admin string) error {
 	return nil
 }
 
-// linkedAdminDir is the admin directory rt's .git file names, required to be an entry of the
-// registry of common. A .git file that points at another repository would lend that
+// linkedAdminDir is the admin directory rt's .git file names. It must use the common Git
+// directory common and point back at rt. A .git file that points at another repository would lend that
 // repository's configuration to every read.
 func linkedAdminDir(common, rt string) (string, error) {
 	admin, err := gitcore.GitDir(rt)
 	if err != nil {
 		return "", err
 	}
-	if resolvePath(filepath.Dir(admin)) != filepath.Join(common, "worktrees") {
-		return "", errors.New("its .git file does not name an entry of this repository's worktree registry")
-	}
 	shared, err := gitcore.CommonDir(rt)
 	if err != nil {
 		return "", err
 	}
 	if resolvePath(shared) != common {
-		return "", errors.New("its admin directory belongs to another repository")
+		return "", errors.New("its .git file or its admin directory names another repository")
 	}
 	back, err := os.ReadFile(filepath.Join(admin, "gitdir"))
 	if err != nil {
