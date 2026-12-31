@@ -3,8 +3,8 @@
   "control": {
     "name": "raw commit requests automatic tracking",
     "file": "cmd/deskwt/deskwt.go",
-    "old": "\"worktree\", \"add\", \"--no-track\", \"-b\", br, target, *base",
-    "new": "\"worktree\", \"add\", \"--track\", \"-b\", br, target, *base"
+    "old": "addCheckout(dir, \"--no-track\", \"-b\", br, target, *base",
+    "new": "addCheckout(dir, \"--track\", \"-b\", br, target, *base"
   },
   "mutations": [
     {
@@ -16,8 +16,8 @@
     {
       "name": "checkout follows moving ref",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "\"worktree\", \"add\", \"--no-track\", \"-b\", br, target, *base",
-      "new": "\"worktree\", \"add\", \"--no-track\", \"-b\", br, target, *upstream"
+      "old": "addCheckout(dir, \"--no-track\", \"-b\", br, target, *base",
+      "new": "addCheckout(dir, \"--no-track\", \"-b\", br, target, *upstream"
     },
     {
       "name": "tracking setup omitted",
