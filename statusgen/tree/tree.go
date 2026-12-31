@@ -47,6 +47,9 @@ type Tree struct {
 	owners   func() (*lineHistory, error)
 	nextDoor func() (map[fact.ID][]Landing, []string)
 	nearby   func(repo string) *neighbour
+	beheld   func() []Beside
+	boards   bool   // Options.Boards
+	origin   string // the address of origin as it was read, when nobody named the repository
 	around   Around
 	pageAt   func(b *Brief, commit string) (string, error)
 	wasHere  func(b *Brief, landing string) (string, error)
@@ -271,6 +274,7 @@ type Alias struct {
 	ByID        map[fact.ID]*Brief
 	Why         string // why Streams is empty
 	tree        *Tree
+	board       *Board // the checkout it was read from, when Options.Boards asks
 }
 
 // Doc is a markdown file seen only as links and anchors.
@@ -508,4 +512,5 @@ type Config struct {
 	file      string            // where they were read, when that was a file
 	Unread    bool              // the file that says who is trusted is not there or cannot be read
 	Bad       bool              // there is a roster and an entry of it does not read, so nobody is trusted
+	digest    string
 }

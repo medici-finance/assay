@@ -63,6 +63,8 @@ type Need struct {
 	Now      time.Time
 	Workflow bool // in a CI job: read with the job's own token, which reaches this repository only
 
+	Receipt *Receipt // keep here what each read was answered; nil keeps nothing
+
 	// Run reads one envelope; nil runs the installed read verb.
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
 }
@@ -102,13 +104,16 @@ func (n Need) reader(used *usage) *reader {
 	do := r.Run
 	r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		if name != "deskread" {
-			return do(ctx, name, args...)
+			raw, err := do(ctx, name, args...)
+			n.Receipt.add(ctx, name, args, raw, err)
+			return raw, err
 		}
 		if r.Workflow {
 			args = append(args, "--ci-workflow-token")
 		}
 		raw, err := do(ctx, name, args...)
 		used.add(raw)
+		n.Receipt.add(ctx, name, args, raw, err)
 		return raw, err
 	}
 	return r

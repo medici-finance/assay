@@ -11,7 +11,7 @@ import (
 // Options is every flag. One command reads a few of them; its row says which.
 type Options struct {
 	Roots                                                              []string
-	Repo, Rev, Base, Onto, Snapshot, By                                string
+	Repo, Rev, Base, Onto, Inputs, Snapshot, By                        string
 	JSON, Forge, Claims, DryRun, Check, AllowEmpty                     bool
 	Workflow                                                           bool
 	Since, Until, Cadence, Slug, Format                                string
@@ -92,6 +92,7 @@ func (c *Call) flags(table []Command) *flag.FlagSet {
 
 	str(&o.Base, "base diff-base base-ref", "compare with the merge base of this ref")
 	str(&o.Onto, "decision-gate-base", "judge what --rev, or the branch here, adds to exactly this commit")
+	str(&o.Inputs, "inputs", "the file with what a clean decision-gate was judged on, for gate-inputs")
 	yes(&o.JSON, "json", "answer in JSON")
 	yes(&o.DryRun, "dry-run", "say what would be written and write nothing")
 	yes(&o.Check, "check", "compare instead of writing; with --auto-flip-model, exit 2 when a brief is held")

@@ -158,6 +158,11 @@ func (c *Call) judge(word string) int {
 	if c.Onto != "" {
 		c.Base = c.Onto
 	}
+	if c.set["inputs"] {
+		if err := c.startInputs(); err != nil {
+			return c.fail("%v", err)
+		}
+	}
 	t, err := c.one(want{base: c.base(c.Roots[0]), change: true})
 	if err != nil {
 		return c.fail("%v", err)
@@ -207,6 +212,11 @@ func (c *Call) judge(word string) int {
 	for _, d := range t.Reg.Decisions { // one that comes in now is judged now, whichever brief cites it
 		if !shown[d.ID] && t.Base != nil && !slices.ContainsFunc(t.Base.Reg.Decisions, func(o tree.Record) bool { return o.ID == d.ID && reflect.DeepEqual(o.Fields, d.Fields) }) {
 			c.words(cards.Rulings(t, &tree.Brief{Design: d.ID}))
+		}
+	}
+	if code == Yes && c.receipt != nil {
+		if err := c.writeInputs(t); err != nil {
+			return c.fail("what this was judged on could not be kept: %v", err)
 		}
 	}
 	return code
