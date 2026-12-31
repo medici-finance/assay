@@ -1059,8 +1059,10 @@ offered it. The job reads no merge requests. It finds the `Brief:` line in the m
 project needs a merge commit template with `%{description}` in it. The provisioning script sets one
 when the project has none, and leaves one of your own as it is.
 
-**In a project that you have already**, change its `.gitlab-ci.yml` first. No tool does it for you, and
-with the template alone nothing is recorded.
+**In a project that you have already**, change its `.gitlab-ci.yml` first: with the template alone nothing is
+recorded. `cellctl upgrade` does it as long as the project's own changes are not in the same lines. It also asks
+for the roster's line where that lacks the `board-writer`, and at its end it says whether the template is still
+to do. By hand:
 
 - Nobody edited the file since `init` wrote it: remove it, run `statusgen init --forge gitlab`, review the
   diff and commit.

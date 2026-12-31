@@ -2776,6 +2776,8 @@ What you do:
    old version is whole. A repository that has all of it already gets no request. On GitLab the request also
    brings the lines in `.gitlab-ci.yml` that Assay wrote up to the new version. Your own lines stay. Where
    both changed the same line, the file stays as it is, and the last lines on the screen say what to put in.
+   The job for the board now also records what you merge. The look before names the line of the roster that it
+   needs, and the last lines on the screen name the one setting of the project that is left, with its page.
 3. Type your password when `sudo` asks for it: only root may place the tools in `/opt/desk-tools/bin`. The
    password counts for that step alone.
    In a container where you are root nothing is asked.

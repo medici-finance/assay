@@ -171,10 +171,10 @@ checks:
     text: a request of a fork, one that goes elsewhere, and one with a commit that the upgrade did not push are not taken for its own, before the merge as after it; only the upgrade opens a request that is ready without a reviewer, and only from its own branch to main
   - id: U11
     class: host
-    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBringsTheJobFileUp|TestUpgradeSeesAnAccountWithTooFewRights' -count=1 -v
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBringsTheJobFileUp|TestUpgradeSeesAnAccountWithTooFewRights|TestUpgradeLetsTheBoardRecordMerges' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: on GitLab the request also changes what Assay wrote in the job file, keeps the project's own lines there and leaves a file alone where both changed the same line; an account of the issue or intake desk that may not open a merge request is named before the question. `--back` takes these changes out again, keeps what the project changed since, and names the lines where both changed the same one
+    text: on GitLab the request also changes what Assay wrote in the job file, keeps the project's own lines there and leaves a file alone where both changed the same line; an account of the issue or intake desk that may not open a merge request is named before the question, and so is the line of the roster that the job needs to record merges; the merge commit template that it also needs is named at the end, until it is set. `--back` takes these changes out again, keeps what the project changed since, and names the lines where both changed the same one
   - id: U12
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeClearsADeskThatEnded|TestUpgradeNamesWhatItEnds|TestUpgradeEndsNoProgramThatLives|TestUpgradeWaitsForAProgramThatLives|TestUpgradeClosesTheDesksOfAK8sCell|TestK8sDeskFinishesBeforeItIsClosed|TestUpgradeWithoutGitHubAfterTheLook|TestUpgradeTakesNoSilenceForIdle|TestUpgradeWaitsWhile|TestUpgradeNamesTheProgramsInADesk|TestDownOnlyDesks|TestUpNamesAnUnfinishedUpgrade|TestUpgradeNamesTheWindowOfOldDesks|TestUpgradeNamesOnlyTheDesksAtWork|TestUpgradeSays' -count=1 -v
@@ -244,6 +244,7 @@ facts:
 - **One request** holds the pins and the conversion of the briefs. `statusgen/convert/landed_test.go` shows that the landing counts as the conversion however it is merged.
 - **GitLab's job file** belongs to the project, and `statusgen init` never writes over it. The upgrade lets the installed release and the new one each write the file, and merges the difference into the project's with `git merge-file`. On a conflict the file stays, and the last lines on the screen say which lines it needs.
 - **Rights** are looked at and never changed. The issue and intake desks open merge requests now, so their GitLab accounts have to be Developers.
+- **What was merged** is recorded by GitLab's job for the board. It needs the account of the board in the roster, which the look asks for, and the description in the merge commit. That setting has to come after the new job file, so the last lines on the screen name it.
 - **Pins come from the forge**, fetched in this run, never from a working tree or a local `origin/main`. Where main already pins a newer release than the one installed, that is the target.
 - **The new release does its own upgrade**: an older `cellctl` fetches and checks the release and hands over to the `cellctl` in it. `scripts/upgrade.sh` is the same for a machine that has no `cellctl upgrade` yet.
 - **The plugin** comes from the marketplace at the release's tag. The digest in `paired-versions.yaml` that this brief planned is not built: the plugin manager of Claude Code installs from a git tag and offers no place to check a digest before.
