@@ -276,10 +276,10 @@ func (w *Watch) signal(r row, sig syscall.Signal, protect func() []int) bool {
 	if err != nil || !slices.ContainsFunc(stop, func(c row) bool { return c.pid == r.pid && c.start == r.start }) {
 		return false
 	}
-	return signalStarted(r.pid, r.start, sig) == nil
+	return signalWatched(r.pid, r.start, sig) == nil
 }
 
-func signalStarted(pid int, start string, sig syscall.Signal) error {
+func signalWatched(pid int, start string, sig syscall.Signal) error {
 	p, err := os.FindProcess(pid)
 	if err != nil {
 		return err

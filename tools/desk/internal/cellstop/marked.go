@@ -56,6 +56,9 @@ type Marked struct {
 	Identity    string // start time and command, as the process table reports them
 	Start       string // the kernel's start time, re-checked immediately before any signal
 	Role        string
+	// Watched is true when the ownership proof is not the marker but its dead supervisor's own
+	// record of having watched this process, pid and start time, descend from the desk (KeptStrays).
+	Watched bool
 	// Orphan is true when the process was re-parented to pid 1 (its launching
 	// harness is gone), or descends from such a process through marked parents.
 	Orphan bool
@@ -63,9 +66,6 @@ type Marked struct {
 	// listed so that its role's record can never be classed dead while it runs, and it is
 	// never a signal target.
 	Shielded bool
-	// Watched is true when the ownership proof is not the marker but its dead supervisor's own
-	// record of having watched this process, pid and start time, descend from the desk (KeptStrays).
-	Watched bool
 }
 
 // Unattributed is a live process in a dead role child's process group that does not carry a

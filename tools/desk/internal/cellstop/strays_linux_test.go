@@ -75,7 +75,7 @@ func (d *strayDesk) pid(name string) int {
 		if err != nil {
 			d.t.Fatal(err)
 		}
-		d.t.Cleanup(func() { _ = signalStarted(pid, start, syscall.SIGKILL) })
+		d.t.Cleanup(func() { _ = signalWatched(pid, start, syscall.SIGKILL) })
 		return pid
 	}
 	d.t.Fatalf("%s never started", name)
@@ -252,7 +252,7 @@ func TestStraysOfOthersUntouched(t *testing.T) {
 	d.end()
 	d.wantAlive("other")
 	d.wantGone("mine")
-	if err := signalStarted(d.pidOf("other"), "1", syscall.SIGKILL); !errors.Is(err, os.ErrProcessDone) {
+	if err := signalWatched(d.pidOf("other"), "1", syscall.SIGKILL); !errors.Is(err, os.ErrProcessDone) {
 		t.Errorf("signalled a reused pid: %v", err)
 	}
 	d.wantAlive("other")
