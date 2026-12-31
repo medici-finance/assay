@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/11",
+  "at": "2026-12-31T17:33:39.537649Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "7115fe83aea72598b799a57590ac99d7eaa20382",
+    "new": "",
+    "why": "it builds the command desktick, which is deleted (#9760); a test still compares the grammar in Go with the one of the script, and its pass counts as proof of the delivery"
+  }
+}

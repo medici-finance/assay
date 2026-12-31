@@ -129,7 +129,7 @@ func corroborate(c *Call) int {
 		return c.judge("MISSING-CORROBORATION")
 	}
 	c.Forge = true
-	t, b, err := c.about(want{}, c.Brief)
+	t, b, err := c.about(want{briefs: []string{c.Brief}}, c.Brief)
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -198,8 +198,8 @@ func (c *Call) judge(word string) int {
 		c.say("clean: nothing in this change needs a decision it does not have")
 	}
 	g, shown := gate.New(t), map[string]bool{}
-	for b := range t.Rows() {
-		if g.Hinges(b) {
+	for b := range t.All() {
+		if (b.InTable || b.Placeholder) && (!b.Archived || t.Base != nil) && g.Hinges(b) {
 			c.rulings(t, b)
 			shown[b.Design] = true
 		}

@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"reflect"
 	"sync"
 )
@@ -19,40 +17,6 @@ const manifestLimit = 1 << 20
 
 // Test observer includes work before performance wrappers. No runtime collector.
 var activationWork = func(event string) {}
-
-// One membership policy, shared by reference enumeration and independent validation.
-// Neither HEAD, ignore rules nor a remembered path list proves complete membership.
-func walkManifestTree(root, event string, visit func(string, bool) error) error {
-	info, err := os.Stat(root)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("root %s is not a directory", root)
-	}
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			activationWork(event)
-			if d.Name() == ".git" {
-				return filepath.SkipDir
-			}
-			if path != root && hasGitEntry(path) {
-				if err := visit(path, true); err != nil {
-					return err
-				}
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Name() == "component.yaml" {
-			return visit(path, false)
-		}
-		return nil
-	})
-}
 
 type manifestSource struct {
 	hash  hash.Hash

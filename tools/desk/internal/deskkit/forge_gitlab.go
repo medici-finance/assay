@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -1508,7 +1507,7 @@ type glGQLTrustEnvelope struct {
 // too (some fixtures and older schemas render the numeric id directly); anything else is an
 // error, never a defaulted 0 — an id-less human event fails closed in trustedContentAuthor,
 // but silently manufacturing that state from a schema surprise would hide the surprise.
-var gitlabGlobalIDRe = regexp.MustCompile(`^gid://gitlab/[A-Za-z]+/([0-9]+)$`)
+var gitlabGlobalIDRe = lazyRegexp(`^gid://gitlab/[A-Za-z]+/([0-9]+)$`)
 
 func gitlabGlobalUserID(gid string) (int64, error) {
 	gid = strings.TrimSpace(gid)
@@ -3079,7 +3078,8 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 // GitLab streams the text, and when that fails it has said 200 already: the answer is then empty or
 // stops early, with nothing that says so. So the text is held against the list of changed files and
 // against the ids of the contents that it names, see missingFromDiff. One that is not whole is
-// could-not-check. So is one with a file name that is not UTF-8, which never matches the list.
+// could-not-check. So is one with a file name that is not UTF-8, which never matches the list. The list is held
+// against GitLab's own count of the changed files, which costs one request.
 //
 // Each edited file that the list gives without its text costs one more request, for its old content. They
 // go one after the other and are not repeated: one that fails, or a rate limit, refuses the whole diff.
@@ -3112,9 +3112,9 @@ func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	if mr == nil || mr.IID != int64(number) {
 		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s answered with another change", change), nil)
 	}
-	if count, ok := gitlabChangedFileCount(mr.ChangesCount); !ok || len(files) < count {
-		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s lists %d changed files and the count is %q, so nobody can tell whether the diff is whole",
-			path, len(files), StripControl(mr.ChangesCount)), nil)
+	if count, ok := gitlabChangedFileCount(mr.ChangesCount); !ok || len(files) != count {
+		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s/diffs lists %d changed files and the count is %q, so nobody can tell whether the diff is whole",
+			change, len(files), StripControl(mr.ChangesCount)), nil)
 	}
 	lacks, err := missingFromDiff(string(raw), files, func(id string) ([]byte, error) {
 		old, _, err := cl.Repositories.RawBlobContent(repo.Slug(), id)
@@ -3179,7 +3179,7 @@ func gitlabCreateMRBackoff(attempt int) time.Duration {
 // exist"]}}`, which renders as `{message: {source_branch: [does not exist]}}` (issue #6281).
 // The `[^\]]*` keeps the match inside the source_branch key's own message list, so a
 // "does not exist" that belongs to another key (target_branch) never satisfies it.
-var reGitLabKeyedMissingSource = regexp.MustCompile(`\{source_branch: \[[^\]]*does not exist`)
+var reGitLabKeyedMissingSource = lazyRegexp(`\{source_branch: \[[^\]]*does not exist`)
 
 // gitlabIsTransientMissingSourceBranch reports whether err is GitLab's transient
 // "source branch does not exist" refusal on the create-MR endpoint immediately after a

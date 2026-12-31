@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -95,6 +97,65 @@ func TestRunChecks(t *testing.T) {
 			})
 			if !slices.Equal(tiers, []string{"ASSAY_TIER=any", "ASSAY_MODEL=small", "ASSAY_DISPATCHER=assay-desk-app[bot]"}) {
 				t.Error(tiers)
+			}
+		})
+	}
+}
+
+// Every option of --run-checks reaches statusgen: one that is taken and dropped changes the run
+// without a word.
+// regression: #10454
+func TestRunChecksForwards(t *testing.T) {
+	const brief = "docs/streams/example-stream/brief-14-x.md"
+	root, home := t.TempDir(), t.TempDir()
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plantFixtureRoster(t, home)
+	t.Setenv("HOME", home)
+	t.Setenv(deskkit.RootsEnv, "example-org/agents="+home)
+	if err := os.MkdirAll(filepath.Join(root, "docs/streams/example-stream/records"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldCheck, oldPath, oldExec := checkVerifierFn, lookPath, execCommand
+	t.Cleanup(func() { checkVerifierFn, lookPath, execCommand = oldCheck, oldPath, oldExec })
+	checkVerifierFn = func(string, string) (deskkit.VerifierReceipt, error) {
+		return deskkit.VerifierReceipt{SourceHome: root, Binding: deskkit.VerifierBinding{Version: 1, Repo: "example-org/tracker", Brief: brief}}, nil
+	}
+	lookPath = func(n string) (string, error) { return n, nil }
+	var argv []string
+	execCommand = func(_ string, args ...string) *exec.Cmd {
+		argv = args
+		return exec.Command("true")
+	}
+	values := map[string][2]string{ // what is typed, and what statusgen gets
+		"rows": {"1,2", "1,2"}, "sandbox": {"container", "container"}, "image": {"example@sha256:0", "example@sha256:0"},
+		"answers": {"answers.json", here + "/answers.json"}, "input-root": {"inputs", here + "/inputs"},
+		"delivering-commit": {"abc123", "abc123"}, "timeout": {"35m", "35m"},
+	}
+	for _, must := range []string{"delivering-commit", "input-root", "timeout"} {
+		if !slices.ContainsFunc(dispatchBindings("--run-checks"), func(b cli.Binding) bool { return b.Flag == must }) {
+			t.Errorf("--run-checks does not take --%s", must)
+		}
+	}
+	for _, b := range dispatchBindings("--run-checks") {
+		if b.Kind != cli.String || b.Flag == "root" || b.Flag == "brief" { // TestRunChecks has these
+			continue
+		}
+		t.Run(b.Flag, func(t *testing.T) {
+			v, ok := values[b.Flag]
+			if !ok {
+				t.Fatalf("say here what statusgen gets for --%s", b.Flag)
+			}
+			argv = nil
+			env := dispatchCLI{handle: func(_ string, o dispatchOpts, _ string) error { return executeRunChecks(o) }}
+			var out bytes.Buffer
+			if code := parseDispatchCLI([]string{"--run-checks", "--root", root, "--brief", brief, "--" + b.Flag, v[0]}, env, cli.IO{Out: &out, Err: &out}); code != 0 {
+				t.Fatalf("exit %d: %s", code, &out)
+			}
+			if at := slices.Index(argv, "--"+b.Flag); at < 0 || at+1 == len(argv) || argv[at+1] != v[1] {
+				t.Errorf("statusgen got %q, without --%s %s", argv, b.Flag, v[1])
 			}
 		})
 	}

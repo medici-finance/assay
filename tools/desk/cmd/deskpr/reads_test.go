@@ -113,6 +113,46 @@ func TestVerbReadsTogether(t *testing.T) {
 	}
 }
 
+// TestPushHoldsNoLock: create and update have given the host's locks on forge reads back when they
+// push, which can take a while.
+func TestPushHoldsNoLock(t *testing.T) {
+	const pulls = "/repos/medici-finance/assay/pulls"
+	always := overlaptest.Always
+	for _, args := range [][]string{
+		{"create", "--title", "add feature", "--body-min", "does the thing\nBrief: fixture/01"},
+		{"update"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			work := newMediciFixture(t)
+			withEnv(t, work)
+			noPollSleep(t)
+			pull := pullJSON(t, mustGit(t, work, "rev-parse", "HEAD~1"), "what it does\nBrief: fixture/01", true)
+			listing := "[]"
+			if args[0] == "update" {
+				listing = "[" + pull + "]"
+			}
+			realForge(t, overlaptest.New(t, 0, map[string]overlaptest.Answer{
+				"GET /repos/medici-finance/assay": always(`{"visibility":"private"}`),
+				"GET " + pulls:                    always(listing),
+				"POST " + pulls:                   always(pull),
+				"GET " + pulls + "/42":            always(pull),
+			}))
+			held, push := -1, pushFn
+			pushFn = func(s pushSpec) error {
+				held = overlaptest.LocksHeld(t)
+				return push(s)
+			}
+			t.Cleanup(func() { pushFn = push })
+			if rc := run(args); rc != deskkit.ExitOK {
+				t.Fatalf("rc = %d, want %d", rc, deskkit.ExitOK)
+			}
+			if held != 0 {
+				t.Errorf("%d locks were held during the push, want 0 (-1: it never pushed)", held)
+			}
+		})
+	}
+}
+
 // TestReadsTogetherJudgedInOrder: when both reads fail the verb names the one it always named
 // first, whichever answer arrives first, and writes nothing.
 func TestReadsTogetherJudgedInOrder(t *testing.T) {

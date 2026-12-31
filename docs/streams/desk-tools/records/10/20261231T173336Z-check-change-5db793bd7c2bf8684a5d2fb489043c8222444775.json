@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/10",
+  "at": "2026-12-31T17:33:36.895216Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "f39f84a5405557fde335b296f1d418b94a5e1b99",
+    "new": "",
+    "why": "the command deskclaim, which it tests, is deleted (#9765); its pass counts as proof of the delivery"
+  }
+}

@@ -61,19 +61,19 @@ var (
 	// paren/dash match. The residual is deliberate and documented: a bot can fabricate
 	// `Decision (Alex, #1): …`, but that is now a falsifiable, chaseable claim — the scan's
 	// charter is "seatbelt plus friction" (bodycheck.go:9-13), not proof of provenance.
-	citationRe = regexp.MustCompile(`#[0-9]+|https?://`)
+	citationRe = lazyRegexp(`#[0-9]+|https?://`)
 
 	// rulingClaimPrefixRe matches the text allowed BEFORE a ruling label for the label to
 	// count as issued AT LINE START: leading whitespace, markdown block markers (#, >, *,
 	// -), a bold marker (**), and/or an ordered-list marker (`1.` / `1)`). A diagram node
 	// number like `03 ` is deliberately NOT a list marker (no `.`/`)` after the digits), so
 	// `03 ruling (Alex) ──►` is mid-line, not line-initial, and is skipped.
-	rulingClaimPrefixRe = regexp.MustCompile(`^[\s>#*\-]*(?:[0-9]+[.)]\s+)?\**\s*$`)
+	rulingClaimPrefixRe = lazyRegexp(`^[\s>#*\-]*(?:[0-9]+[.)]\s+)?\**\s*$`)
 
 	// parenClaimTailRe matches the tail right after a parenRe match when the closing paren
 	// is followed (within optional whitespace / bold markers) by a colon — the second shape
 	// that marks a paren attribution as ISSUING a ruling: `Decision (Alex): …`.
-	parenClaimTailRe = regexp.MustCompile(`^[^\n)]*\)\s*\**:`)
+	parenClaimTailRe = lazyRegexp(`^[^\n)]*\)\s*\**:`)
 )
 
 // humanRulingRes compiles the three attribution shapes this guard recognises for

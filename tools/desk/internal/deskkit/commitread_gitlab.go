@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +18,7 @@ const (
 	gitlabDeletedAccount = "ghost"
 )
 
-var gitlabPrivateAddressRe = regexp.MustCompile(`^([0-9]+)-[^@]+@users\.noreply\.(.+)$`)
+var gitlabPrivateAddressRe = lazyRegexp(`^([0-9]+)-[^@]+@users\.noreply\.(.+)$`)
 
 func (g *GitLabForge) readCommits(repo ForgeRepo, shas []string, parallel int) []CommitRead {
 	if g.onlyRepo != "" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {

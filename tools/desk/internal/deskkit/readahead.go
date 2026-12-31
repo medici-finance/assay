@@ -208,17 +208,20 @@ func (r *ReadAhead) permit() readPermit {
 	return p
 }
 
-// extra takes room for up to n requests beside one that is already being made.
+// extra takes room for up to n requests beside one that is already being made. That one may have been
+// started without a permit (a command calling a read of Forge directly), so the request a command may
+// always send counts as spent on it, and each one here needs a lock of the host.
 func (r *ReadAhead) extra(n int) []readPermit {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var got []readPermit
 	for len(got) < n && !r.stopped {
-		p := r.permit()
-		if !p.ok {
+		slot, ok := r.slots.takeExtra()
+		if !ok {
 			break
 		}
-		got = append(got, p)
+		r.inFlight++
+		got = append(got, readPermit{ok: true, slot: slot})
 	}
 	return got
 }
