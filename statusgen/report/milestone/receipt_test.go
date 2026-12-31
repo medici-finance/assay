@@ -583,12 +583,104 @@ func TestMilestoneRevocation(t *testing.T) {
 			}
 		})
 	}
+	// A lost file hides what it says itself and nothing else: a fault that can still be seen counts.
+	noAuthority := func(f *msFixture) { f.s.missing[f.m.Authority] = true }
+	again := func(f *msFixture) { f.publish(); f.decision(170, "accept", nil, msDriver) }
+	late := "2026-11-09T12:00:01Z"
+	for name, c := range map[string]struct {
+		code   string
+		needs  string // the file without which nobody can see it
+		change func(*msFixture)
+	}{
+		"contributor-uuid": {"contributor-binding", "", func(f *msFixture) {
+			f.s.briefs[0].Contributor.UUID = "00000000-0000-4000-8000-000000000099"
+		}},
+		"brief-candidate":    {"brief-subject", "", func(f *msFixture) { f.s.briefs[0].Record.Candidate.Commit = strings.Repeat("7", 40) }},
+		"brief-name":         {"brief-subject", "", func(f *msFixture) { f.s.briefs[0].Record.Work.Brief = "build/99" }},
+		"brief-generation":   {"stale-generation", "", func(f *msFixture) { f.s.briefs[0].Assessment.Generation++ }},
+		"claim-forged":       {"provenance-not-selected", "", func(f *msFixture) { f.s.briefs[0].Claims[0].Responsible = "principal:forged" }},
+		"duty-twice":         {"duty-ambiguous", "", func(f *msFixture) { f.s.briefs[0].Claims = append(f.s.briefs[0].Claims, f.s.briefs[0].Claims[0]) }},
+		"prerequisite-never": {"prerequisite-receipt", "", func(f *msFixture) { f.s.prerequisites[0].Historical = false }},
+		"prerequisite-other": {"prerequisite-receipt", "", func(f *msFixture) { f.s.prerequisites[0].Receipt.Manifest = domain.ContentDigest([]byte("x")) }},
+		"prerequisite-profile": {"prerequisite-profile", "", func(f *msFixture) {
+			f.m.Prerequisites[0].Profile = "staging"
+			f.s.prerequisites[0].Receipt = f.m.Prerequisites[0]
+			again(f)
+		}},
+		"criterion-late":      {"criterion-after-receipt", "", func(f *msFixture) { f.m.Criteria[0].ObservedAt = late; again(f) }},
+		"criterion-verifier":  {"criterion-provenance", "", func(f *msFixture) { f.m.Criteria[0].Verifier.ID = "human:outsider"; again(f) }},
+		"criterion-missing":   {"criterion-missing", "contract", func(f *msFixture) { f.m.Criteria = f.m.Criteria[:1]; again(f) }},
+		"contributor-missing": {"contributor-missing", "contract", func(f *msFixture) { f.m.Contributors = f.m.Contributors[:1]; again(f) }},
+		"contributor-name":    {"contributor-missing", "", func(f *msFixture) { f.m.Contributors[0].Brief = "example:gone:build:b-07"; again(f) }},
+		"contributor-revision": {"contributor-revision", "contract", func(f *msFixture) {
+			f.m.Contributors[0].Revision++
+			f.s.briefs[0].Contributor = f.m.Contributors[0]
+			again(f)
+		}},
+		"prerequisite-missing": {"prerequisite-missing", "contract", func(f *msFixture) { f.m.Prerequisites = f.m.Prerequisites[:0]; again(f) }},
+		"proof-of-another": {"criterion-provenance", "contract", func(f *msFixture) {
+			f.m.Criteria[1].Provenance, f.m.Criteria[1].Evidence = f.m.Criteria[0].Provenance, f.m.Criteria[0].Evidence
+			again(f)
+		}},
+		"coverage": {"contract-coverage", "contract", func(f *msFixture) { delete(f.s.paths, "src.go") }},
+		"author-is-verifier": {"principal-overlap", "authority", func(f *msFixture) {
+			f.s.briefs[0].Claims[0].Responsible = f.s.briefs[0].Claims[1].Responsible
+			f.s.briefs[0].Selector = msSelector(f.s.briefs[0].Claims)
+		}},
+	} {
+		for file, lose := range map[string]func(*msFixture){"nothing": func(*msFixture) {}, "authority": noAuthority, "contract": noContract} {
+			if file == c.needs {
+				continue
+			}
+			t.Run("seen-"+name+"-lost-"+file, func(t *testing.T) {
+				f := msSetup(t)
+				c.change(f)
+				lose(f)
+				a := f.run(t)
+				msReason(t, a, c.code)
+				if len(a.History) != 0 || !a.AcceptanceOutstanding {
+					t.Fatalf("an acceptance that never held is in the history: %+v", a)
+				}
+			})
+		}
+	}
+	t.Run("seen-coverage-lost-manifest", func(t *testing.T) {
+		f := msSetup(t)
+		delete(f.s.paths, "src.go")
+		noManifest(f)
+		a := f.run(t)
+		msReason(t, a, "contract-coverage")
+		if len(a.History) != 0 {
+			t.Fatalf("the contract is not whole: %+v", a)
+		}
+	})
+	t.Run("seen-proof-not-listed-unseen-contributor", func(t *testing.T) {
+		f := msSetup(t)
+		f.m.Criteria[0].Evidence = f.m.Criteria[1].Evidence
+		again(f)
+		f.s.briefs = f.s.briefs[1:]
+		a := f.run(t)
+		msReason(t, a, "criterion-provenance")
+		if len(a.History) != 0 {
+			t.Fatalf("the criterion does not list its own proof: %+v", a)
+		}
+	})
+	t.Run("not-done-revoked", func(t *testing.T) {
+		f := msSetup(t)
+		f.decision(171, "revoke", &ptr, msDriver)
+		f.s.briefs[0].Status = "verified"
+		a := f.run(t)
+		msReason(t, a, "work-remaining")
+		if said, _ := Accepted(a); said.State != "revoked" || a.State != "blocked" {
+			t.Fatalf("everything was read and it is revoked, yet %+v of %+v", said, a)
+		}
+	})
 	t.Run("unchecked-revoked", func(t *testing.T) {
 		f := msSetup(t)
 		f.decision(171, "revoke", &ptr, msDriver)
 		f.s.missing[f.m.Authority] = true
 		a := f.run(t)
-		if len(a.History) != 1 || !a.History[0].Revoked || !a.History[0].Unchecked || a.State != "blocked" {
+		if len(a.History) != 1 || !a.History[0].Revoked || !a.History[0].Unchecked || a.State != "unknown" || !slices.Contains(a.Unknowns, "receipt-revoked") {
 			t.Fatalf("the revocation is gone: %+v", a)
 		}
 		if said, ok := Accepted(a); ok {
