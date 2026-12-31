@@ -149,7 +149,7 @@ refuses.
   add to the one already open) that names the brief, the check, the recorded result and the
   change you propose. The request changes no result: an amended check counts only once it is
   approved and run again. One stricter step stands: a non-discriminating risk-bearing row still
-  makes the verdict `VERIFY: FAIL`, with the reason beside its unchanged grade.
+  makes the verdict `**VERIFY: FAIL**`, with the reason beside its unchanged grade.
 - The verifier is NOT the item's implementer. A fresh agent, always.
 - Report back the Evidence rows plus one clear line, BOLD exactly as shown:
   `**VERIFY: PASS**`, `**VERIFY: FAIL**` or `**VERIFY: BLOCKED**`. Any qualifier — a row count, the failure
