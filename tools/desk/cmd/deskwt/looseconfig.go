@@ -94,8 +94,8 @@ func worktreeConfigHold(rt, admin string) error {
 }
 
 // linkedAdminDir is the admin directory rt's .git file names. It must use the common Git
-// directory common and point back at rt. A .git file that points at another repository would lend that
-// repository's configuration to every read.
+// directory common and point back at rt. A .git file that points at another repository would
+// lend that repository's configuration to every read.
 func linkedAdminDir(common, rt string) (string, error) {
 	admin, err := gitcore.GitDir(rt)
 	if err != nil {
