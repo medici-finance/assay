@@ -522,13 +522,13 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 			if err := c.recoverComms(comms); err != nil {
 				return err
 			}
-			fmt.Fprintln(out, "[reconcile] comms: recovery recorded")
+			_, _ = fmt.Fprintln(out, "[reconcile] comms: recovery recorded")
 			continue
 		}
 		if err := c.clearCadence(e.Role, true); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "[reconcile] %s: recovery recorded\n", e.Role)
+		_, _ = fmt.Fprintf(out, "[reconcile] %s: recovery recorded\n", e.Role)
 	}
 	if after := c.reconcileInventory(roles, comms); after.actionable() {
 		return fmt.Errorf("stale state remains after recovery")
