@@ -191,14 +191,33 @@ func dedupeQueries(tokens []string) []string {
 // keeps closed issues from filling that page. An empty result from every search is a definite
 // "no hits" (nil, nil), which the backend distinguishes from an unanswerable search (an error).
 func dedupeSearch(fg deskkit.Forge, fr deskkit.ForgeRepo, title string) ([]candidate, error) {
+	reads := deskkit.NewReadAhead(fg)
+	defer reads.Stop()
+	return startDedupe(reads, fr, title)()
+}
+
+// startDedupe asks for dedupeSearch's searches together and returns the getter of its answer. The
+// answers are taken in dedupeQueries' order, so the hits, and the search whose failure is
+// reported, are the same as when each search waited for the one before it.
+func startDedupe(reads *deskkit.ReadAhead, fr deskkit.ForgeRepo, title string) func() ([]candidate, error) {
 	qtokens := tokenize(title)
 	if len(qtokens) == 0 {
-		return nil, errNoScorableTokens
+		return func() ([]candidate, error) { return nil, errNoScorableTokens }
 	}
+	var searches []func() ([]deskkit.IssueSearchResult, error)
+	for _, q := range dedupeQueries(qtokens) {
+		searches = append(searches, deskkit.Ahead(reads, 1, func() ([]deskkit.IssueSearchResult, error) {
+			return reads.Forge().SearchIssues(fr, deskkit.SearchIssuesInput{Query: q, OpenOnly: true})
+		}))
+	}
+	return func() ([]candidate, error) { return scoreHits(qtokens, searches) }
+}
+
+func scoreHits(qtokens []string, searches []func() ([]deskkit.IssueSearchResult, error)) ([]candidate, error) {
 	var hits []deskkit.IssueSearchResult
 	seen := map[int]bool{}
-	for _, q := range dedupeQueries(qtokens) {
-		got, err := fg.SearchIssues(fr, deskkit.SearchIssuesInput{Query: q, OpenOnly: true})
+	for _, search := range searches {
+		got, err := search()
 		if err != nil {
 			return nil, err
 		}
@@ -303,7 +322,14 @@ func classMarker(hasClass bool) string {
 // "no issues": the caller files nothing on it. A hit whose author the trust gate does not admit
 // is NOT the case's filing: it comes back in untrusted, reported by the caller and never obeyed.
 func filedCases(fg deskkit.Forge, fr deskkit.ForgeRepo, key, role string) (found, untrusted []deskkit.IssueSearchResult, err error) {
-	hits, err := fg.SearchIssues(fr, deskkit.SearchIssuesInput{FilingKey: key})
+	return matchFiled(func() ([]deskkit.IssueSearchResult, error) {
+		return fg.SearchIssues(fr, deskkit.SearchIssuesInput{FilingKey: key})
+	}, key, role)
+}
+
+// matchFiled is filedCases over a search that may already have been asked for.
+func matchFiled(search func() ([]deskkit.IssueSearchResult, error), key, role string) (found, untrusted []deskkit.IssueSearchResult, err error) {
+	hits, err := search()
 	if err != nil {
 		return nil, nil, err
 	}

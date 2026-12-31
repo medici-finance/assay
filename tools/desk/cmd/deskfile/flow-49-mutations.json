@@ -10,8 +10,8 @@
     {
       "name": "the exact lookup is skipped, so only the title matcher runs",
       "file": "cmd/deskfile/deskfile.go",
-      "old": "\t\tif filingKey != \"\" {\n\t\t\tfound, untrusted, ferr := filedCases(",
-      "new": "\t\tif false && filingKey != \"\" {\n\t\t\tfound, untrusted, ferr := filedCases("
+      "old": "\t\tif filingKey != \"\" {\n\t\t\tfound, untrusted, ferr := matchFiled(",
+      "new": "\t\tif false && filingKey != \"\" {\n\t\t\tfound, untrusted, ferr := matchFiled("
     },
     {
       "name": "the repository is dropped from the key (cross-root suppression)",
