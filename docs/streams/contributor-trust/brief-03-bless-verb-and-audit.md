@@ -35,6 +35,7 @@ sources:
   - "freshness-checked 2026-12-31 @ 2a715eee87 (origin/main) — still so. The two copies of the evaluator are now one shared rule with two callers; the desk tools' reads do not fetch comment bodies; nothing looks at where the ledger file lies."
 design: DR-bless-verb-audit
 decision-trigger: creation
+decision-issue: 10516
 exec-tier: strong
 exec-tier-why: >-
   (c) this is the admission gate itself — an error that widens it admits untrusted content
