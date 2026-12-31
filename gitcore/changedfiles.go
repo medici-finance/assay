@@ -25,11 +25,15 @@ type ChangedFile struct {
 // ChangedFiles returns every path that differs between from and to, renames detected as in DiffNameStatus. It is
 // for a check of names and text: unlike Diff, it reads a file whatever its name is, and no name has to be read back
 // from the text of a diff. For an error see PartRead: a file whose text could not be read is in the part too, without hunks. A folder that is the same on both
-// sides is not looked into, so it is no error when that one cannot be loaded.
+// sides is not looked into, so it is no error when that one cannot be loaded. An empty from is the empty tree, which a
+// root commit is compared with.
 func (r *Repo) ChangedFiles(from, to string, contextLines int) ([]ChangedFile, error) {
-	fromTree, err := r.treeAt(from)
-	if err != nil {
-		return nil, err
+	fromTree := &object.Tree{}
+	if from != "" {
+		var err error
+		if fromTree, err = r.treeAt(from); err != nil {
+			return nil, err
+		}
 	}
 	toTree, err := r.treeAt(to)
 	if err != nil {

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1541,10 +1543,15 @@ func cmdNew(args []string) (err error) {
 	return nil
 }
 
+// runConfirmation is the comment with which the account that ran a brief's checks says so. On GitLab
+// nothing else proves who ran them. A brief without an open decision issue or sign-off card can only be
+// confirmed on the change that delivered the work, which has merged by then.
+var runConfirmation = regexp.MustCompile(`^approve [0-9A-Za-z._-]+/[0-9A-Za-z._-]+ run [0-9a-f]{40}$`)
+
 // cmdAttach implements `deskfile attach -R <repo> --to <N> --body-file <f> [--kind issue|mr]`.
 // Posts the observation as a comment on issue N (a class issue or a duplicate target). Never
 // budgeted (attach is the motion the gate encourages). Refuses (exit 5) if N is CLOSED
-// with the reopen-or-new guidance. Flow: repo allowed → body scan → verify target
+// with the reopen-or-new guidance, except for a runConfirmation on a change. Flow: repo allowed → body scan → verify target
 // OPEN (fail closed exit 6 on an API error; refuse exit 5 if closed) → outward-write
 // budget → `gh issue comment` → audit.
 //
@@ -1613,6 +1620,9 @@ func cmdAttach(args []string) (err error) {
 	if berr != nil {
 		return berr
 	}
+	if line := bytes.TrimSpace(body); runConfirmation.Match(line) {
+		body = line // an indented one is code to the forge, and statusgen does not count it
+	}
 	// Pre-flight of the outbound-write check (see cmdNew); PostComment re-runs it at the seam.
 	if serr := deskkit.OutboundCheck(deskkit.OutboundWrite{Repo: *repo, Kind: deskkit.OutboundKindComment, NumberHint: *to,
 		Fields: []deskkit.OutboundField{{Name: "body", Text: string(body)}}}); serr != nil {
@@ -1626,7 +1636,8 @@ func cmdAttach(args []string) (err error) {
 	if verr != nil {
 		return deskkit.Unverifiable("cannot read issue state — refuse rather than guess", verr)
 	}
-	if !strings.EqualFold(view.State, "OPEN") {
+	confirms := kind == deskkit.TargetChange && runConfirmation.Match(body)
+	if !strings.EqualFold(view.State, "OPEN") && !confirms {
 		return deskkit.Refused(fmt.Sprintf(
 			"refused: issue #%d is %s, not OPEN — reopen it first (a human action) or file a new issue via "+
 				"`deskfile new -R %s --title ... --body-file ...`. Target: %s",
