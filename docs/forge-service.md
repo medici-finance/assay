@@ -104,9 +104,11 @@ Rules a reader can rely on:
 - The age of the copy, and of the last check for deleted issues, is printed on stderr.
   stdout is unchanged.
 - The first walk lists open issues only, without bodies, a hundred to a request. It is
-  complete only when the rows add up to the total GitHub reports on every page. If an
-  issue opens or closes during the walk it starts over, at most three times and within the
-  refresh's request budget; a list that never settles is a failed read.
+  complete only when the rows add up to the total GitHub reports on every page. A walk of
+  more than one page then takes one more request, for everything updated since it began, so
+  that one issue closing while another reopens is seen too. If the rows still do not add up
+  it starts over, at most three times and within the refresh's request budget; a list that
+  never settles is a failed read.
 - A later refresh asks for issues of either state updated since the start of the last walk,
   which is how a close is seen. It sends no ETag: GitHub honours one only for the exact
   token that fetched it, so a validator would stop working at each token renewal.
@@ -116,7 +118,31 @@ Rules a reader can rely on:
 - The database profile's `reservations` value is a lifetime count of forge requests for the
   source (a rule of forge-neutral/54: it never resets, and nothing at run time prunes it).
   The server prints what is left when it starts, and an unavailable answer tells the reader
-  what is left. At 0 every refresh is held until an operator acts.
+  what is left. At 0 the source stops.
+
+What stops a source for good. After any of these no refresh starts, waiting and restarting
+change nothing, and direct reads are not affected. The reader's message then says that an
+operator must act and why, and the server prints a `STOPPED` line when it starts:
+
+- one 403 or 429 from GitHub that does not say when to ask again: no `Retry-After`, and not
+  a used-up quota with a reset time. An ordinary "Resource not accessible by integration" is
+  one. The rule is forge-neutral/53's and /54's: unknown retry timing holds. A used-up quota
+  with a reset time only pauses the source until then;
+- a forge request whose outcome was never recorded, because the server was killed, or was
+  stopped while its database was away. While the server runs it keeps trying to record the
+  outcome, so a database restart or an answer slower than the refresh may take only costs
+  the reads in between. A clean stop waits up to five seconds for it;
+- the lifetime count at 0;
+- a refresh that ended with its request count in doubt for any other reason.
+
+There is no repair command. After finding the cause, an operator provisions a new source and
+admission identity for the repository (`DB.ProvisionRefresh`) and issues the caller
+authority's launch policy for them. That is a new, empty copy with a new allowance.
+
+`limits.maxRecords` and `limits.maxBytes` also end refreshes, but raising them and starting
+the server again is enough. They count every issue the copy ever held: a closed or deleted
+issue keeps its row. Set `maxRecords` above the number of issues the repository will ever
+have, not above the number open today. The server prints how full the copy is when it starts.
 
 Known limits:
 
@@ -125,7 +151,14 @@ Known limits:
 - The copy holds open issues, and closed ones only if they closed while it was kept. It
   names itself `postgres-mirror-open-issues-v1`; a reader that needs every closed issue
   cannot use it. It holds no body, label, creation time or page link.
-- At most 10,000 open issues: a refresh takes no more than 100 requests.
+- At most 9,900 open issues: a refresh takes no more than 100 requests, one of them the
+  check at the end.
+- The server's clock must not be behind GitHub's. An issue whose update time is later than
+  the server's clock fails the read, and the message says so. A direct read has no such
+  rule. It passes when the clock has caught up and the refresh cooldown is over.
+- An update time that goes back fails each full walk that lists the issue, and the message
+  says that the list contradicts the copy. It passes when the issue is next updated. This has
+  not been seen on GitHub.
 - The issue query is checked against GitHub's published GraphQL schema and a fake forge. It
   has not been run against GitHub.
 - The server answers eight reads at a time and queues the rest: every reader waiting on a
