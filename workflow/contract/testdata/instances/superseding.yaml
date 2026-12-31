@@ -7,7 +7,7 @@ instance:
   id: inst-example-07-b
   supersedes:
     id: inst-example-07-a
-    contract-digest: sha256:df2b1a6f66fbda8cef9e4a39cc40acfc259a53b07b0fb613da335e75ed20bc00
+    contract-digest: sha256:601810df1dbaea454598eb177051867325fe41d683db44f0261111e501d09475
 work:
   id: example-stream/07
   cell: example-cell
@@ -15,7 +15,7 @@ work:
 pattern:
   name: implementation
   version: 2
-  digest: sha256:d9b81b3d15963b374714fc1cf408e6c867be33f9c0b7ab99a05d99e3e985a57b
+  digest: sha256:eb622221793005dc09c5b5b6cdec4a0f808ba8cf5649ee836916704d6fe59689
 acceptance:
   version: 3
   ref: docs/streams/example-stream/brief-07-seven.md@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

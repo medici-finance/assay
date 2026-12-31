@@ -1,7 +1,6 @@
 package deskkit
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -19,7 +18,7 @@ const RoleSecretEnvPrefix = "ASSAY_ROLE_SECRET_"
 
 // roleSecretServiceRe is the `<name>` grammar of a `service:<name>` Verify-row Env cell
 // (docs/brief-rules.md rule 45): lower-case letters, digits, `.`, `_` and `-`.
-var roleSecretServiceRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+var roleSecretServiceRe = lazyRegexp(`^[a-z0-9][a-z0-9._-]*$`)
 
 // ValidRoleSecretService reports whether name is a well-formed service name.
 func ValidRoleSecretService(name string) bool { return roleSecretServiceRe.MatchString(name) }

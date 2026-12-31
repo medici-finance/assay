@@ -27,7 +27,6 @@ package deskkit
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 )
 
@@ -48,13 +47,13 @@ const DeskDecidedMarkerExpr = `(?i)<!--\s*desk-r3-decision v1\s*-->`
 
 // DeskDecidedMarkerRe is DeskDecidedMarkerExpr compiled: it matches every spelling a reader
 // accepts as the marker.
-var DeskDecidedMarkerRe = regexp.MustCompile(DeskDecidedMarkerExpr)
+var DeskDecidedMarkerRe = lazyRegexp(DeskDecidedMarkerExpr)
 
 // deskDecidedMarkerClaimRe is deliberately BROADER than DeskDecidedMarkerRe: an HTML comment
 // OPENING with `desk-r3-decision`, any case, any whitespace, any version, closed or not.
 // HasDeskDecidedMarkerClaim uses it for refusals, so everything a reader would take as the
 // marker — and anything that looks like an attempt at it — is refused.
-var deskDecidedMarkerClaimRe = regexp.MustCompile(`(?i)<!--\s*desk-r3-decision`)
+var deskDecidedMarkerClaimRe = lazyRegexp(`(?i)<!--\s*desk-r3-decision`)
 
 // HasDeskDecidedMarkerClaim reports whether text carries anything a caller may not write
 // itself: any spelling of the desk-r3-decision marker, a superset of what DeskDecidedMarkerRe
@@ -90,13 +89,13 @@ type DecidedItem struct {
 // decidedItemStart matches the start of one numbered item: "N. decision: <text>". Every
 // other field of the item (alternative:, cost:) is read from the text between this item's
 // start and the next one (or end of input).
-var decidedItemStart = regexp.MustCompile(`(?m)^[ \t]*(\d+)\.[ \t]*decision:[ \t]*(.*)$`)
+var decidedItemStart = lazyRegexp(`(?m)^[ \t]*(\d+)\.[ \t]*decision:[ \t]*(.*)$`)
 
 // decidedAltRe / decidedCostRe read the other two fields, anywhere in an item's chunk —
 // the same indentation-tolerant, line-anchored shape decidedItemStart uses.
 var (
-	decidedAltRe  = regexp.MustCompile(`(?im)^[ \t]*alternative:[ \t]*(.*)$`)
-	decidedCostRe = regexp.MustCompile(`(?im)^[ \t]*cost:[ \t]*(.*)$`)
+	decidedAltRe  = lazyRegexp(`(?im)^[ \t]*alternative:[ \t]*(.*)$`)
+	decidedCostRe = lazyRegexp(`(?im)^[ \t]*cost:[ \t]*(.*)$`)
 )
 
 // ParseDecidedItems parses a `--decided` input FILE (or the list portion of an already
@@ -166,7 +165,7 @@ func RenderDecidedBlock(items []DecidedItem) string {
 
 // headingLineRe matches ANY Markdown ATX heading line (one to six `#`s, a space, then
 // text) — the boundary findDeskDecidedSection stops at.
-var headingLineRe = regexp.MustCompile(`^#{1,6}[ \t]`)
+var headingLineRe = lazyRegexp(`^#{1,6}[ \t]`)
 
 // findDeskDecidedSection locates the "## Desk-decided" section within body: from the start
 // of the heading LINE through, but excluding, the next heading line of any level, or end of
@@ -280,7 +279,7 @@ func ParseDeskDecidedBlockInBody(body string) (items []DecidedItem, found bool, 
 // `Undeclared-desk-decision: <one line>`. It is a BLOCK-direction marker — like
 // `Security-Review: fail` and the correctness `Verdict: request-changes` line — so it is
 // read with ReadFenced: a finding must not be hideable inside a code fence.
-var undeclaredDeskDecisionRe = regexp.MustCompile(`(?im)^[ \t]*Undeclared-desk-decision:[ \t]*(.*?)[ \t\r]*$`)
+var undeclaredDeskDecisionRe = lazyRegexp(`(?im)^[ \t]*Undeclared-desk-decision:[ \t]*(.*?)[ \t\r]*$`)
 
 // undeclaredNoneRe matches a marker VALUE that records the reviewer looked and found
 // nothing: `none`, `none found`, `none observed` or `none identified`, case-insensitive,
@@ -288,7 +287,7 @@ var undeclaredDeskDecisionRe = regexp.MustCompile(`(?im)^[ \t]*Undeclared-desk-d
 // hyphen with a space after it) and free explanation. Anything else names a decision:
 // `none of the above, but X was chosen` and `nonexistent-default` do not match, because
 // the word after `none` is not a separator.
-var undeclaredNoneRe = regexp.MustCompile(`(?i)^none(?:[ \t]+(?:found|observed|identified))?(?:[ \t]*(?:[.,;:(…—–]|-[ \t]).*)?$`)
+var undeclaredNoneRe = lazyRegexp(`(?i)^none(?:[ \t]+(?:found|observed|identified))?(?:[ \t]*(?:[.,;:(…—–]|-[ \t]).*)?$`)
 
 // UndeclaredEmptyValue stands in for a marker line with no value. An empty value is
 // ambiguous, so it holds the gate like a named decision does.

@@ -72,7 +72,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -122,7 +121,7 @@ var forgeSSHHosts = map[string]bool{
 // literal never sits in this source for the stage to find.
 type shapeRule struct {
 	shape     LeakShape
-	re        *regexp.Regexp
+	re        matcher
 	group     int
 	hostGroup int
 	prefilter []string // the body must contain one of these (lower-cased) for the regexp to run
@@ -142,7 +141,7 @@ var shapeRuleHome = shapeRule{
 	// the default macOS filesystem resolve it case-insensitively, and Windows tooling often
 	// prints it in lower case. The left boundary keeps a URL path segment (a "home" segment
 	// deep in a web URL's path) from matching, while still matching a file:// URL.
-	re:        regexp.MustCompile(`(?:^|[^A-Za-z0-9_.-])((?i:/(?:users|home)/|[a-z]:\\{1,2}users\\{1,2})[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)`),
+	re:        lazyRegexp(`(?:^|[^A-Za-z0-9_.-])((?i:/(?:users|home)/|[a-z]:\\{1,2}users\\{1,2})[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)`),
 	group:     1,
 	prefilter: []string{"/users/", "/home/", "users\\"},
 	canary:    "cd " + "/us" + "ers/" + "example-user" + "/src",
@@ -156,7 +155,7 @@ var shapeRuleHomeTilde = shapeRule{
 	// account's home directory, so it names the account as surely as the absolute form. The
 	// left boundary keeps a URL path segment (a slash, then the tilde) from matching. The
 	// bare tilde-slash form is the tilde-root rule's, not this one's.
-	re:        regexp.MustCompile(`(?:^|[^A-Za-z0-9_~/.$-])(~[A-Za-z_][A-Za-z0-9_.-]*)/`),
+	re:        lazyRegexp(`(?:^|[^A-Za-z0-9_~/.$-])(~[A-Za-z_][A-Za-z0-9_.-]*)/`),
 	group:     1,
 	prefilter: []string{"~"},
 	canary:    "cd " + "~" + "example-user" + "/src",
@@ -167,7 +166,7 @@ var shapeRuleNoreply = shapeRule{
 	shape: ShapeNoreplyMail,
 	// Digits, a plus sign, a login (an optional bot suffix), then the forge noreply
 	// domain, case-insensitively on the domain.
-	re:        regexp.MustCompile(`([0-9]+\+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?@(?i:users\.noreply\.github\.com))`),
+	re:        lazyRegexp(`([0-9]+\+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?@(?i:users\.noreply\.github\.com))`),
 	group:     1,
 	prefilter: []string{"noreply"},
 	canary:    "author " + "1234567" + "+" + "example-login" + "@" + "users.noreply" + ".github.com",
@@ -179,7 +178,7 @@ var shapeRuleSSHScp = shapeRule{
 	// scp form with the git user (any case): the user, an at sign, a host, then a colon. The
 	// value is user@host. The git user is the scp convention, so a colon after the host is
 	// read as an scp remote whatever follows it.
-	re:        regexp.MustCompile(`(?:^|[^A-Za-z0-9._-])((?i:git)@([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)):`),
+	re:        lazyRegexp(`(?:^|[^A-Za-z0-9._-])((?i:git)@([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)):`),
 	group:     1,
 	hostGroup: 2,
 	prefilter: []string{"git@"},
@@ -197,7 +196,7 @@ var shapeRuleSSHScpUser = shapeRule{
 	// colon or an at sign before the user (so the user@host:port authority of a URL with a
 	// scheme stays clean). A git-user remote this rule also matches is the same occurrence
 	// as shapeRuleSSHScp's and is counted once.
-	re:        regexp.MustCompile(`(?:^|[^A-Za-z0-9._/:@-])([A-Za-z0-9._-]+@([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)):(?:[^\s/]*/|[^\s/]*(?i:\.git)(?:[^A-Za-z0-9_]|$))`),
+	re:        lazyRegexp(`(?:^|[^A-Za-z0-9._/:@-])([A-Za-z0-9._-]+@([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)):(?:[^\s/]*/|[^\s/]*(?i:\.git)(?:[^A-Za-z0-9_]|$))`),
 	group:     1,
 	hostGroup: 2,
 	prefilter: []string{"@"},
@@ -217,7 +216,7 @@ var shapeRuleSSHScpBare = shapeRule{
 	// clean). The host is at least two characters, so a Windows drive-relative path stays
 	// clean. The left boundary refuses a slash, colon, at sign, dot or tilde before the host,
 	// so a URL's authority and the user form are not read twice.
-	re:        regexp.MustCompile(`(?:^|[^A-Za-z0-9._/:@~-])([A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]):[A-Za-z0-9_.~-]*[A-Za-z_.~-][A-Za-z0-9_.~-]*/(?:[A-Za-z0-9_.~-]+/)*[A-Za-z0-9_.~-]*(?i:\.git)(?:[^A-Za-z0-9_]|$)`),
+	re:        lazyRegexp(`(?:^|[^A-Za-z0-9._/:@~-])([A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]):[A-Za-z0-9_.~-]*[A-Za-z_.~-][A-Za-z0-9_.~-]*/(?:[A-Za-z0-9_.~-]+/)*[A-Za-z0-9_.~-]*(?i:\.git)(?:[^A-Za-z0-9_]|$)`),
 	group:     1,
 	hostGroup: 1,
 	prefilter: []string{".git"},
@@ -229,7 +228,7 @@ var shapeRuleSSHURL = shapeRule{
 	shape: ShapeSSHAlias,
 	// URL form: the ssh scheme (any case), an optional user, a host (a name or a bracketed
 	// IPv6 literal), an optional port, then the path.
-	re:        regexp.MustCompile(`((?i:ssh)://(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\]))`),
+	re:        lazyRegexp(`((?i:ssh)://(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\]))`),
 	group:     1,
 	hostGroup: 2,
 	prefilter: []string{"ssh://"},
@@ -240,7 +239,7 @@ var shapeRuleSSHURL = shapeRule{
 var shapeRuleTilde = shapeRule{
 	shape: ShapeTildeRoot,
 	// A tilde-prefixed home-relative root whose first segment is not a dot entry.
-	re:        regexp.MustCompile(`(?:^|[^A-Za-z0-9_~/.-])(~/[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)`),
+	re:        lazyRegexp(`(?:^|[^A-Za-z0-9_~/.-])(~/[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)`),
 	group:     1,
 	prefilter: []string{"~/"},
 	canary:    "cd " + "~" + "/" + "example-work" + "/repo",
@@ -299,7 +298,7 @@ type ShapeAllowList struct {
 	Entries []ShapeAllow
 }
 
-var reSHA256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var reSHA256Hex = lazyRegexp(`^[0-9a-f]{64}$`)
 
 type shapeAllowFile struct {
 	Allow []ShapeAllow `yaml:"allow"`

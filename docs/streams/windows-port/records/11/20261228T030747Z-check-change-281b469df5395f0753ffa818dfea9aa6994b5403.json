@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/11",
+  "at": "2026-12-28T03:07:47.347606Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "10",
+    "old": "d55a4d65fee9617faa73a571b23fdbab73ff2977",
+    "new": "56ac4a222a0fd3334222bff3249e668a5550c2df",
+    "why": "The number to reach was read as words, so the check could never pass. It also counted every line that names one of the four, also outside the table. Each of the four added rows is asked for by name now."
+  }
+}

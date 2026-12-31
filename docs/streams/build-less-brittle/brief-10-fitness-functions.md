@@ -81,9 +81,18 @@ checks:
     text: (the committed allow-list equals the compiler's view)
   - id: "7"
     class: host
-    run: cd tools/desk && d=$(mktemp -d) && cp -R . "$d/desk" && cd "$d/desk" && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 -v | grep -c 'could-not-check (no semantic index)'
+    run: |-
+      d=$(mktemp -d) || exit 3
+      trap 'rm -rf "$d"' 0
+      git archive HEAD | tar -x -C "$d" || exit 3
+      rm "$d/docs/contracts.md" || exit 1
+      cd "$d/tools/desk" && go test ./internal/arch/ -run TestOneImplementationPerMeaning -count=1 -v
     expect:
-      - {kind: stdout, op: ==, value: "1"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '3'}
+      - {kind: output, op: regex, value: '(?m)^--- SKIP: TestOneImplementationPerMeaning \('}
+      - {kind: output, op: contains, value: could-not-check (no semantic index)}
+      - {kind: output, op: excludes, value: '--- PASS:'}
     text: (a checkout without docs/contracts.md is could-not-check, never a pass)
   - id: "8"
     class: host

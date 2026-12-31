@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "verification-handoff/03",
+  "at": "2026-12-30T17:03:42Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "01836458b992aeeac1f8677c29851477a79c26a2",
+  "basis": "recorded",
+  "run": {
+    "tree": "e3fa4caae67baa41b7a4906b74da2e4186bf2452",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "b1acef0d487448ff72a17ceddad00fcd72804086",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "4a27ef40e3dc5218c97382825b0a433b2f21728a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:339d7f17e6f36378dc12ebe6c7945a278f1375b3fa0c3afc92ec7ca76caf02a1",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "F2",
+        "hash": "ead085ddc9b7b5468d82fec83f67bd3caa4146b4",
+        "result": "pass",
+        "answer": {
+          "asked": "b7525895806b5b63aacced9042b9f7da65b43d1d",
+          "path": "statusgen/cli/judgedissue_test.go",
+          "lines": "10-56",
+          "reason": "Each fault alone in a copy fails check 2, clean passes. Unjudged issue scheduled (board/queue.go:152, or tree/brief.go:219): judgedissue_test.go:49 'nobody judged it: exit 0, want it offered false'. Address ignored in the queue (tree/brief.go:269): judgedissue_test.go:49 'for the worker: exit 0, want it offered false'. Address ignored in the scan (intake/scan.go:199): scan_test.go:256 lists issue-12, 13, 14, which it must not."
+        }
+      }
+    ],
+    "started": "2026-12-30T16:51:27Z",
+    "verdict": "pass",
+    "base_commit": "7445d569bbe9c9e07e1ed90804530e99c88ab50d",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

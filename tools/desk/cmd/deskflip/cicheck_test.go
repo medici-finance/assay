@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -101,6 +102,9 @@ func TestFlip_LeavesCICheckRecords(t *testing.T) {
 			if !reflect.DeepEqual(on.mutated, off.mutated) {
 				t.Errorf("mutations differ with recording:\n on: %v\noff: %v", on.mutated, off.mutated)
 			}
+			// Sorted: reads that do not need each other are sent together, in no fixed order.
+			slices.Sort(on.requests)
+			slices.Sort(off.requests)
 			if !reflect.DeepEqual(on.requests, off.requests) {
 				t.Errorf("forge requests differ with recording:\n on: %v\noff: %v", on.requests, off.requests)
 			}

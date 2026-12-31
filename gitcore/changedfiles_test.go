@@ -97,6 +97,16 @@ func TestChangedFiles(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+	// Against no revision every file is an added one: that is what a root commit brings.
+	all, err := r.ChangedFiles("", "HEAD", 0)
+	if head, herr := r.Files("HEAD"); err != nil || herr != nil || len(all) != len(head) || len(all) == 0 {
+		t.Errorf("%v, %v, %v", all, err, herr)
+	}
+	for _, f := range all {
+		if f.Status != "A" || !strings.Contains(f.Hunks, "+seed") {
+			t.Errorf("%+v", f)
+		}
+	}
 	// A list of files names an odd one too, but still with an error.
 	names, err := r.Files("to")
 	if part := PartRead(names, err); err == nil || names != nil || !slices.Contains(part, "edited\t") || !slices.Contains(part, "same folder/x") || !slices.Contains(part, "was a file/..") {
