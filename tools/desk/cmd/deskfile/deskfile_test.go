@@ -734,8 +734,8 @@ func TestClosedTargetAttachRefuses(t *testing.T) {
 	assertNoIssueComment(t, *calls)
 }
 
-// TestClosedChangeTakesARunConfirmationOnly: statusgen looks for this one line on the merged change, so
-// a verifier has to be able to put it there. Everything else about a closed change stays refused.
+// TestClosedChangeTakesARunConfirmationOnly: without a decision issue or a sign-off card the merged change
+// is the only place for this line, so a verifier has to be able to put it there. Everything else about a closed change stays refused.
 func TestClosedChangeTakesARunConfirmationOnly(t *testing.T) {
 	line := "approve polls/01 run " + strings.Repeat("a1", 20)
 	for name, c := range map[string]struct {
@@ -749,6 +749,10 @@ func TestClosedChangeTakesARunConfirmationOnly(t *testing.T) {
 		"an approval of work":    {"mr", "approve polls/01 delivery", deskkit.ExitRefused},
 		"without a whole digest": {"mr", "approve polls/01 run a1a1", deskkit.ExitRefused},
 		"two of them":            {"mr", line + "\n" + line, deskkit.ExitRefused},
+		"indented":               {"mr", "    " + line, deskkit.ExitOK},
+		"another word, whole":    {"mr", strings.Replace(line, " run ", " delivery ", 1), deskkit.ExitRefused},
+		"a longer digest":        {"mr", line + "a", deskkit.ExitRefused},
+		"a hidden space":         {"mr", strings.Replace(line, "01", "01\u200b", 1), deskkit.ExitRefused},
 	} {
 		t.Run(name, func(t *testing.T) {
 			withEnv(t)
@@ -756,6 +760,9 @@ func TestClosedChangeTakesARunConfirmationOnly(t *testing.T) {
 			rc, out := runCapture([]string{"attach", "-R", allowedRepo, "--to", "4", "--kind", c.kind, "--body-file", bodyFileWith(t, c.body)})
 			if rc != c.rc || len(curForge.comments) != map[bool]int{true: 1}[rc == deskkit.ExitOK] {
 				t.Fatalf("rc = %d with %d comments, want rc %d; out=%s", rc, len(curForge.comments), c.rc, out)
+			}
+			if rc == deskkit.ExitOK && curForge.said != line && !strings.HasPrefix(curForge.said, line+"\n") {
+				t.Errorf("posted %q", curForge.said)
 			}
 		})
 	}
