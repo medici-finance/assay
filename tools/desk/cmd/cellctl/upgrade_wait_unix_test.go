@@ -241,6 +241,15 @@ func TestUpgradeNamesTheProgramsInADesk(t *testing.T) {
 			go func() {
 				w.said1(fmt.Sprintf("kill %d\n  - sleep, pid %d, since ", program, program))
 				time.Sleep(3 * upgradeGrace)
+				var st upgradeState // what a way back would find, if this were broken off now
+				cell := w.cell()
+				cell.Config = filepath.Join(w.dir, "cells/acme/home/.config/assay")
+				if err := json.Unmarshal([]byte(w.read("cells/acme/upgrade/state.json")), &st); err != nil || (&upgrade{c: cell, st: st}).reopened() {
+					t.Errorf("a desk that worked before the pause is taken for a refused one: %v, %q", err, st.Known)
+				}
+				if on, err := cell.lifecycle().Paused("worker-desk"); !on || err != nil {
+					t.Errorf("not paused: %v", err)
+				}
 				closed <- strings.Contains(w.steps(), "down")
 				_ = syscall.Kill(program, syscall.SIGKILL)
 				if kind == "house" {
