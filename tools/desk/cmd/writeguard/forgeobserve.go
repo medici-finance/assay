@@ -170,6 +170,9 @@ func (b *walkBudget) links(w writepolicy.ForgeWalk) writepolicy.ForgeWalked {
 			}
 			return nil
 		}
+		if strings.HasPrefix(d.Name(), "-") || strings.ContainsAny(d.Name(), " \t\n'\"\\") {
+			out.Whole = false // xargs would split the name, or a reader take it for a flag
+		}
 		if d.Type()&os.ModeSymlink == 0 {
 			return nil
 		}
@@ -228,7 +231,7 @@ func globLinks(pattern string) ([]string, bool) {
 	links := []string{}
 	for _, m := range matches {
 		fi, err := os.Lstat(m)
-		if err != nil {
+		if err != nil || strings.HasPrefix(filepath.Base(m), "-") {
 			return nil, false
 		}
 		if fi.Mode()&os.ModeSymlink == 0 {

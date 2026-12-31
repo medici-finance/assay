@@ -768,3 +768,23 @@ EOF
 cat /tmp/r.md
 %% notes
 echo '{"token": 1}' > /tmp/t.json && jq . /tmp/t.json
+%% search
+git ls-files | xargs grep -ln token
+%% search
+git ls-files '*.go' | grep -v _test | xargs grep -n token | head -20
+%% search
+rg -l token src | xargs wc -l
+%% search
+grep -rl token docs | sort | head -5 | xargs -n 1 head -3
+%% search
+find docs -name '*.md' -print0 | xargs -0 grep -l token
+%% search
+find docs -name '*.md' | xargs -I {} grep -n token {}
+%% search
+find docs -name '*.md' -exec grep -l token {} \;
+%% search
+find . -type f -name '*.go' -exec grep -n 'auth' {} +
+%% search
+ps aux | grep token
+%% search
+rg --files docs | xargs sed -n '/token/p'

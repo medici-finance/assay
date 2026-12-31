@@ -275,6 +275,7 @@ type forgeClearer struct {
 	final  bool // every value is known: judge
 	frames []fframe
 	chain  map[string]fsure // sure within the current && chain
+	before []shCmd          // the commands piped into the one being judged
 	last   string           // the name the previous command assigned
 	failed string           // the name whose assignment failed, if this command runs at all
 	steady bool             // the previous command always ran, and only a mint in owes could fail it
@@ -342,12 +343,11 @@ func forgeMentions(s string) bool {
 	if forgeMention.MatchString(s) || forgeMention.MatchString(strings.NewReplacer("'", "", `"`, "", `\`, "").Replace(s)) {
 		return true
 	}
-	for _, w := range []string{"gh", "oauth_token", "git-credential"} {
-		if forgeHasWord(s, w, w == "gh") {
-			return true
-		}
+	if forgeHasWord(s, "oauth_token", false) || forgeHasWord(s, "git-credential", false) {
+		return true
 	}
-	return false
+	// gh behind an escape counts beside any mark, as gh written out does above.
+	return forgeHasWord(strings.NewReplacer("-", " ", ".", " ", ":", " ", ",", " ", "@", " ", "+", " ", "=", " ", "/", " ", "%", " ").Replace(s), "gh", true)
 }
 
 // forgeEnvOK refuses an environment that points gh at another host, where GH_TOKEN
@@ -369,7 +369,12 @@ func forgeEnvOK(env map[string]string) bool {
 
 // run judges cmds in order.
 func (c *forgeClearer) run(cmds []shCmd) bool {
-	for _, cmd := range cmds {
+	start := 0
+	for i, cmd := range cmds {
+		if cmd.join != "|" {
+			start = i
+		}
+		c.before = cmds[start:i]
 		first := cmd.join == "" || cmd.join == ";"
 		if cmd.join != "&&" && cmd.join != "|" {
 			c.chain = map[string]fsure{}
@@ -823,7 +828,7 @@ func (c *forgeClearer) write(a farg) bool {
 		c.need.Writes = append(c.need.Writes, f)
 	}
 	base := pathSyntax{POSIX}.Base(a.s)
-	if forgeTools[base].judge != nil || base == "desktoken" {
+	if forgeTools[base].judge != nil || base == "desktoken" || strings.HasPrefix(base, "-") {
 		return false
 	}
 	c.writes = append(c.writes, base)

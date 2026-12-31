@@ -291,6 +291,9 @@ func (p *shParser) lines() {
 // token returns the text up to the next blank or operator.
 func (p *shParser) token() string {
 	t := p.s[p.i:]
+	if strings.HasPrefix(t, `\;`) && (len(t) == 2 || strings.IndexByte(" \t\n;|)", t[2]) >= 0) {
+		return t[:2]
+	}
 	if n := strings.IndexAny(t, " \t\n;&|<>()"); n >= 0 {
 		t = t[:n]
 	}
@@ -414,10 +417,11 @@ func (p *shParser) word(value bool) shWord {
 		w.segs = append(w.segs, g)
 	}
 	switch t := p.token(); t {
-	case "=", "==", "!=", "!", "[", "]", "[[", "]]":
+	case "=", "==", "!=", "!", "[", "]", "[[", "]]", "{}", `\;`:
+		// `{}` and `\;`, each a word of its own, are find's and xargs' marks.
 		if !value {
 			p.i += len(t)
-			lit(t, false)
+			lit(strings.TrimPrefix(t, `\`), t == `\;`)
 			w.end = p.i
 			return w
 		}

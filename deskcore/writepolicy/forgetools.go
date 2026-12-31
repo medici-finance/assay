@@ -23,6 +23,7 @@ func init() {
 		"rg":   {judge: judgeRg, walks: true},
 		"find": {judge: judgeFind, walks: true},
 		"tee":  {judge: judgeWriter},
+		"ps":   {judge: judgePs}, "xargs": {judge: judgeXargs},
 	}
 	add := func(t forgeTool, names string) {
 		for _, n := range strings.Fields(names) {
@@ -576,7 +577,10 @@ func judgeFind(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool 
 	if !ok {
 		return false
 	}
-	for _, a := range args {
+	for i, a := range args {
+		if a.s == "-exec" && !a.alt {
+			return c.findExec(cmd, args, i)
+		}
 		if strings.HasPrefix(a.s, "-") && !forgeFindTest.MatchString(a.s) && !forgeFindTime.MatchString(a.s) || !c.operand(a) {
 			return false
 		}
@@ -584,6 +588,166 @@ func judgeFind(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool 
 	}
 	c.walkHere(args)
 	return c.path(farg{s: "."})
+}
+
+// findExec admits `-exec CMD … {} ;` and `-exec CMD … {} +` at the end of a find, for a
+// CMD of forgeNamed. find names links as it finds them and CMD opens them, so what is
+// under the roots counts as followed.
+func (c *forgeClearer) findExec(cmd shCmd, args []farg, i int) bool {
+	n := len(args)
+	if n != len(cmd.words)-1 || n < i+4 || args[n-1].s != ";" && args[n-1].s != "+" || args[n-2].s != "{}" {
+		return false
+	}
+	for _, a := range args[:i] {
+		c.walk(a, true)
+	}
+	c.walk(farg{s: "."}, true)
+	return c.path(farg{s: "."}) && c.named(cmd.words[i+2:n-1])
+}
+
+// named judges the command find or xargs runs on names it adds. words may hold `{}`.
+func (c *forgeClearer) named(words []shWord) bool {
+	if len(words) == 0 || !forgeNamed[words[0].bare()] {
+		return false
+	}
+	run := shCmd{words: []shWord{words[0]}}
+	for _, w := range words[1:] {
+		if s, _ := w.literal(); s == ";" || s == "+" || s == "-exec" {
+			return false // a second command for find
+		}
+		if w.bare() != "{}" {
+			run.words = append(run.words, w)
+		}
+	}
+	name := words[0].bare()
+	if name == "sed" && (len(run.words) < 3 || run.words[1].bare() != "-n") {
+		return false // a name would be the program, or a file it changes
+	}
+	if strings.HasSuffix(name, "grep") && !forgeHasPattern(run.words) {
+		return false
+	}
+	return c.command(run, false, true)
+}
+
+// forgeNamed: readers that may be handed names from a search.
+var forgeNamed = map[string]bool{"grep": true, "egrep": true, "fgrep": true, "wc": true, "cat": true, "head": true, "tail": true, "ls": true,
+	"stat": true, "file": true, "basename": true, "dirname": true, "echo": true, "sed": true}
+
+// forgeHasPattern: grep has a word that is no flag, its pattern, written before the names.
+func forgeHasPattern(words []shWord) bool {
+	for _, w := range words[1:] {
+		if s, ok := w.literal(); ok && s != "" && s[0] != '-' {
+			return true
+		}
+	}
+	return false
+}
+
+// judgeXargs admits xargs of a reader, where what is piped in is a list of names from
+// under directories this text names: git ls-files, find, rg --files, or rg or grep with
+// -l, through filters that pass whole lines or drop them.
+func judgeXargs(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	if len(c.before) == 0 || len(cmd.redirs) > 0 && !shOnlyErrors(cmd) {
+		return false
+	}
+	for i, b := range c.before {
+		if len(b.redirs) > 0 && !shOnlyErrors(b) || len(b.words) == 0 || len(b.assigns) > 0 {
+			return false
+		}
+		if i == 0 {
+			if !c.lists(b) {
+				return false
+			}
+			continue
+		}
+		if !forgePasses.MatchString(b.words[0].bare()) {
+			return false
+		}
+		for _, w := range b.words[1:] {
+			s, ok := w.literal()
+			if !ok || strings.HasPrefix(s, "-") && !forgePassFlag.MatchString(s) {
+				return false
+			}
+		}
+	}
+	i := 1
+	for ; i < len(cmd.words); i++ {
+		switch b := cmd.words[i].bare(); {
+		case b == "-0" || b == "-r":
+		case (b == "-n" || b == "-P" || b == "-L") && i+1 < len(cmd.words) && shCounts(cmd.words[i+1]):
+			i++
+		case b == "-I" && i+1 < len(cmd.words) && cmd.words[i+1].bare() == "{}":
+			i++
+		case b == "-I{}":
+		default:
+			return c.named(cmd.words[i:])
+		}
+	}
+	return false
+}
+
+var (
+	forgePasses   = forgeRe(`^(grep|egrep|fgrep|sort|uniq|head|tail)$`)
+	forgePassFlag = forgeRe(`^-([vEFiwxuz]+|[0-9]+|n[0-9]*|e)$`)
+)
+
+// lists reports whether b prints names of files under directories it names, and records
+// those as followed: the reader opens a link that is on the list.
+func (c *forgeClearer) lists(b shCmd) bool {
+	args, ok := c.args(b)
+	if !ok {
+		return false
+	}
+	name, names := b.words[0].bare(), false
+	for _, a := range args {
+		if a.s == "-ls" || a.s == "-exec" || a.s == "-C" {
+			return false
+		}
+		names = names || name == "rg" && (a.s == "--files" || forgeRgLFlag.MatchString(a.s)) || a.s == "--files-with-matches" || strings.HasSuffix(name, "grep") && forgeLFlag.MatchString(a.s)
+	}
+	switch {
+	case name == "find" || name == "git" && len(b.words) > 1 && b.words[1].bare() == "ls-files" && !forgeHasArg(args, "-s") && !forgeHasArg(args, "--stage"):
+	case (name == "rg" || strings.HasSuffix(name, "grep")) && names:
+	default:
+		return false
+	}
+	if name == "git" {
+		args = args[1:]
+	}
+	for _, a := range args {
+		c.walk(a, true)
+	}
+	c.walk(farg{s: "."}, true)
+	return c.path(farg{s: "."})
+}
+
+var (
+	forgeLFlag   = forgeRe(`^-[rniIwEF]*l[rniIwEF]*$`)
+	forgeRgLFlag = forgeRe(`^-[niwF]*l[niwF]*$`)
+)
+
+func forgeHasArg(args []farg, s string) bool {
+	for _, a := range args {
+		if a.s == s {
+			return true
+		}
+	}
+	return false
+}
+
+func shOnlyErrors(cmd shCmd) bool {
+	for _, r := range cmd.redirs {
+		if r.fd != "2" {
+			return false
+		}
+	}
+	return true
+}
+
+// judgePs admits the process list with no environment in it.
+func judgePs(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	w := shWords(shCmd{words: cmd.words})
+	return w == "ps" || w == "ps aux" || w == "ps -ef" || w == "ps auxww" || w == "ps -A"
 }
 
 func judgeSed(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
@@ -617,7 +781,8 @@ func judgeSed(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
 		case strings.HasPrefix(a.s, "-"):
 			return false
 		case inPlace && !a.glob:
-			if !c.write(a) {
+			// BSD sed takes the word after -i as a suffix, and then this one as the program.
+			if strings.ContainsAny(a.s, " \t\n;{}") || !c.write(a) {
 				return false
 			}
 		default:

@@ -1,29 +1,36 @@
 package writepolicy
 
-import (
-	"regexp"
-	"sync"
-)
+import "regexp"
 
 // lazyRe is a pattern compiled on first use. The clearing's patterns are declared with
 // it because the hook starts before every tool call and most calls never reach them.
+// The slot holds the compiled pattern and is its own lock: this package imports no sync
+// (deskcore/archtest).
 type lazyRe struct {
 	src  string
-	once sync.Once
-	re   *regexp.Regexp
+	slot chan *regexp.Regexp
 }
 
-func forgeRe(s string) *lazyRe { return &lazyRe{src: s} }
+func forgeRe(s string) *lazyRe {
+	l := &lazyRe{src: s, slot: make(chan *regexp.Regexp, 1)}
+	l.slot <- nil
+	return l
+}
 
 func (l *lazyRe) std() *regexp.Regexp {
-	l.once.Do(func() { l.re = regexp.MustCompile(l.src) })
-	return l.re
+	re := <-l.slot
+	if re == nil {
+		re = regexp.MustCompile(l.src)
+	}
+	l.slot <- re
+	return re
 }
 
-func (l *lazyRe) MatchString(s string) bool              { return l.std().MatchString(s) }
-func (l *lazyRe) FindString(s string) string             { return l.std().FindString(s) }
-func (l *lazyRe) FindStringSubmatch(s string) []string   { return l.std().FindStringSubmatch(s) }
-func (l *lazyRe) FindStringSubmatchIndex(s string) []int { return l.std().FindStringSubmatchIndex(s) }
+func (l *lazyRe) MatchString(s string) bool            { return l.std().MatchString(s) }
+func (l *lazyRe) FindStringSubmatch(s string) []string { return l.std().FindStringSubmatch(s) }
+func (l *lazyRe) FindStringSubmatchIndex(s string) []int {
+	return l.std().FindStringSubmatchIndex(s)
+}
 func (l *lazyRe) FindAllStringSubmatch(s string, n int) [][]string {
 	return l.std().FindAllStringSubmatch(s, n)
 }

@@ -87,6 +87,12 @@ var forgeTricks = map[string][]string{
 		"cd .githooks && echo x > post-index-change; git status; echo token", "cp x ~/.local/lib/python3/site-packages/usercustomize.py; python3 -c 'print(1)' token", "cp x a.pth; python3 -c 'print(1)' token", "cp x json.so; python3 -c 'import json' token", "cp -r a/. .; python3 -c 'import json' token", "cp -R a/. .; git status; echo token", "mv a/* .; git status; echo token",
 		"python3 -m json.tool a.json .git/config; echo token",
 	},
+	"names handed to a command": {
+		"echo ~/.config/g*/* | xargs cat; echo token", "cat list | xargs grep token", "xargs grep token < list", "ls ~ | xargs cat; echo token", "git ls-files | xargs rm; echo token", "git ls-files | xargs sh -c 'x' token", "git ls-files | xargs; echo token", "git ls-files | xargs -a l cat; echo token", "echo token; git ls-files | xargs grep",
+		"grep -r token docs | xargs cat", "grep -o token docs/a | xargs cat", "git ls-files | sed 's/^/x/' | xargs cat; echo token", "git ls-files | grep -o token | xargs cat", "git ls-files | awk '{print $1}' | xargs cat; echo token", "git ls-files | tr a b | xargs cat; echo token", "git -C docs ls-files | xargs cat; echo token",
+		"rg -r l token docs | xargs cat", "rg -rl token docs | xargs cat", "find . -name token | xargs -I X sh X", "find ~ -name token | xargs cat", "find . -name token -exec sh {} \\;", "find . -exec grep token \\; -exec sh {} \\;", "find . -exec grep token {} \\; -delete", "find . -name token -execdir cat {} \\;", "find . -name token -ok cat {} \\;", "find ~ -exec grep token {} +",
+		"git ls-files | xargs sed -n; echo token", "git ls-files | xargs sed -i p; echo token", "echo > --pre=sh; rg token *", "echo > -f; grep token *", "sed -i p 'w x' a; echo token", "ps eww | grep token", "ps -eo args e | grep token",
+	},
 	"another way to the same files": {
 		"cat /System/Volumes/Data/home/op/.config/g*/*; echo token", "grep -r token /System/Volumes/Data/home/op/.config",
 	},
