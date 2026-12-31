@@ -99,10 +99,10 @@ selection and classification remain with their existing policy owners.
 The reader shares client and credential setup within that repository's current
 invocation. No observation survives that repository's current collection, crosses
 repository boundaries, or grants success to a later invocation. There is no
-process-global client. Required trust and label-history reads retain their original operations and
-order through the original wrapped forge. Positive closure reads retain their
-existing typed batch contract. Selected trusted escalation-comment threads may
-share the bounded read described below; every thread retains its own history. Outbound checks,
+process-global client. Trust, label-history and escalation-comment reads of many
+issues may share the bounded reads described under "Reads shared by many issues";
+every issue retains its own answer. Positive closure reads retain their
+existing typed batch contract. Outbound checks,
 transport errors, pagination caps, quarantine and row-level degradation retain
 their existing behavior. An expired or rejected credential stays a read failure;
 there is no alternate identity or transparent retry path.
@@ -186,8 +186,8 @@ repository's current invocation. A chunk may read up to twenty independent
 positive states before an open issue is detected; no later chunk is read after
 that refusal. This read batching grants no write, admission or lifecycle power.
 
-Trust, comment and label histories keep their original independent read plans,
-numeric actor/edit checks, completeness rules and hard bounds. Earlier projection
+Trust, comment and label histories are planned apart from it (next section), with
+their numeric actor/edit checks, completeness rules and hard bounds unchanged. Earlier projection
 selection and repository-scoped client reuse remain unchanged. The state adapter
 does not move authenticated adapters or credentials into statusgen; its online
 read boundary remains `deskread`, with pure/offline contracts linked in-process.
@@ -206,37 +206,70 @@ mutants in total for envelope errors, identity, batch bounds, request regression
 repository scope, unknown wrapper guards and live-issue misclassification. It is local qualification;
 it does not claim enforcement by an unmodified CI truth-suite matrix.
 
-## Bounded escalation-comment reads
+## Reads shared by many issues
 
-Issueboard plans comment reads only for already-trusted authors whose selected
-rows require an escalation clock. On the explicitly capable GitHub composition,
-up to five independent issue threads share one fixed, read-only GraphQL document.
-Each alias binds the requested issue number and retains its own cursor, original
-100-comment page selection and twenty-page bound. A completed alias is removed
-from subsequent pages. A missing cursor or history still open at the cap leaves
-only that row incomplete, with the original conservative escalation behavior.
+Three facts are not in the listing: the trust events of an untrusted author's
+issue, the comments of a decision-owed or addressed issue, and the label history
+of un-briefed work. On the explicitly capable GitHub composition the board plans
+these from the listing and asks for many issues at once, each time with one fixed,
+read-only GraphQL document: up to 100 issues for trust and for label histories, up
+to 50 for comments. The rows are still judged one by one in the order of the
+listing, and a shared read is sent only when the first of its issues is reached.
+An unknown decorator, another provider (GitLab included), and a listing that names
+an issue twice keep the single reads. Nothing is kept for another repository or
+invocation.
 
-The response envelope is decoded incrementally by alias and reduced with the
-same comment-to-event function as the serial reader. Five original bounded
-histories are retained at most; no aggregate byte limit rejects a combination
-of individually valid legacy histories. Missing, null, repeated or mismatched
-aliases, missing page provenance, GraphQL errors even alongside data, truncated
-JSON, trailing JSON and transport cancellation refuse the sweep without fallback.
-The existing request/credential/observer path owns every send and same-operation
-optional cost observation; no parallel client or retry policy is introduced.
-Malformed, truncated or trailing wire data retains failed cost coverage. A
-complete valid query response may retain its actual scalar cost even when its
-business observation is refused; no clean metadata envelope hides a wire failure.
+Comments and label histories of an untrusted author's issue are planned only
+after its trust answer blesses it. Nothing more is read of a quarantined issue.
 
-Untrusted authors retain their original independent trust-then-history sequence.
-A singleton, duplicate listing identity, unknown decorator or other provider
-keeps its serial reads. Results belong only to this repository's collection and
-are consumed in issue order, never reused in another invocation. Full, intake,
-work-ready and inbox still select their original populations. REST label history,
-its deleted-label holds, pagination and order are unchanged. This introduces no
-recorder migration, profile/consent change, release, installation or consumer pin.
+A shared answer is used only for an issue that it gives whole. Each alias binds
+the requested number and repository. An issue is read by itself, with the original
+operation, when its alias is missing, null or in error, when its list goes on after
+the page, when an actor is not fully described, or, for label histories, when a
+label was changed after the event: the shared query gives a label's name of today,
+and only the REST history has the name that it had then. So the saving depends on
+labels that are not edited. In a repository where every label was edited after its
+events, almost every label history is a single read again, with the same answer.
+How often live labels are in that state has not been measured. Comments are the
+exception to one page: each thread keeps its own cursor, the original 100-comment
+pages and the twenty-page bound. A history still open at that cap leaves only its
+row incomplete, with the original conservative escalation behavior.
+
+A shared query without a usable answer is halved and asked again, and after a
+bounded number of misses the rest are single reads. An error is therefore always
+about one issue, and fails or marks the board as it did when each issue was read by
+itself. There are two limits:
+
+- When the forge says to wait (a secondary rate limit or a 429), the board stops
+  there with could-not-check. It does not go on with single reads, which would be
+  many times the requests that were just refused.
+- When the allowance for GraphQL is used up, trust and comments are could-not-check,
+  because their single reads use the same allowance. Label histories go on as REST
+  reads.
+
+The comment envelope is decoded incrementally by alias and reduced with the same
+comment-to-event function as the serial reader. At most one batch of bounded
+histories is retained; no aggregate byte limit rejects a combination of
+individually valid histories. A repeated or mismatched alias, missing page
+provenance, a GraphQL error beside data, truncated or trailing JSON and a cancelled
+transport each spoil that query as a whole, and it is halved. The existing
+request/credential/observer path owns every send and same-operation optional cost
+observation; no parallel client is introduced. Malformed, truncated or trailing wire
+data retains failed cost coverage. A complete valid query response may retain its
+actual scalar cost even when its business observation is refused; no clean metadata
+envelope hides a wire failure.
+
+Full, intake, work-ready and inbox still select their original populations. This
+introduces no recorder migration, profile/consent change, release, installation or
+consumer pin.
+
+The listing itself is walked by GitHub's cursor, or by page number in pages that
+overlap, so an issue that closes during the walk hides no other
+([forgeread](../forgeread/README.md)).
 
 The issueboard history-batch tests plant both default and addressed-inbox callers;
+`TestReadAhead*` hold every view to the board of single reads, to its number of
+requests, and to the rules above;
 the native adapter controls cover per-thread pagination, near-limit histories,
 row-local overflow, identity/provenance faults, unknown wrappers and actual
 request/cost observation. The canonical local mutation specification is
