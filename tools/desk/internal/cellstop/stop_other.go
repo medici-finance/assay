@@ -23,4 +23,8 @@ func signalMarked(process, Marker, signalKind) error {
 	return fmt.Errorf("cell process termination is unsupported on this platform")
 }
 
+func signalStarted(Descendant, signalKind) error {
+	return fmt.Errorf("cell process termination is unsupported on this platform")
+}
+
 func inventoryAll() (map[int]process, error) { return inventory() }

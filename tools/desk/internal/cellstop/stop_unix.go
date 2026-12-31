@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -126,6 +127,25 @@ func signalMarked(p process, m Marker, sig syscall.Signal) error {
 	}
 	if err := syscall.Kill(p.pid, sig); err != nil && err != syscall.ESRCH {
 		return fmt.Errorf("cannot signal owned process %d: %w", p.pid, err)
+	}
+	return nil
+}
+
+// signalStarted sends sig to d only while its pid still has d's kernel start time. A changed one
+// is a different process, and an unreadable one is could-not-check: neither is signalled.
+func signalStarted(d Descendant, sig syscall.Signal) error {
+	start, gone, err := deskkit.ProcessStart(d.PID)
+	v := cellcadence.JudgeProcess(d.Start, cellcadence.ProcessProbe{Start: start, Gone: gone, Err: err})
+	switch {
+	case d.PID <= 1 || d.PID == os.Getpid() || d.Start == "":
+		return fmt.Errorf("refusing to signal pid %d: not a recorded session process", d.PID)
+	case v.Departed():
+		return nil
+	case !v.Alive():
+		return fmt.Errorf("could-not-check pid %d's start time before signalling: %w", d.PID, err)
+	}
+	if err := syscall.Kill(d.PID, sig); err != nil && err != syscall.ESRCH {
+		return fmt.Errorf("cannot signal session process %d: %w", d.PID, err)
 	}
 	return nil
 }

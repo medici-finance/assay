@@ -322,6 +322,10 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 		if m.Shielded {
 			why = "is still running and is shielded (it is, sits above, or is hosted alongside something live)"
 		}
+		if m.TopPID > 0 {
+			// The loop that respawns it may carry no readable marker itself (#7095).
+			why += fmt.Sprintf("; its top-level parent is pid %d (%s), so check that one and stop it with: kill -TERM %d", m.TopPID, m.TopCommand, m.TopPID)
+		}
 		e.Evidence = append(e.Evidence, fmt.Sprintf("marked process pid %d (%s) %s; the record cannot be dead while it runs, and it is never signalled", m.PID, m.Identity, why))
 	}
 	// Orphans join their role's record only after the scan: a live marked process above may create
@@ -595,6 +599,14 @@ func (p *reconcilePlan) printCommands(w io.Writer, c *Cell) {
 	fmt.Fprintln(w, "[reconcile] to recover by hand, first confirm every process named above has stopped, then run:")
 	for _, o := range p.Orphans {
 		fmt.Fprintf(w, "  kill -TERM %d    # orphan role=%s started %s — check it is still that process first\n", o.PID, o.Role, o.Identity)
+	}
+	tops := map[int]bool{}
+	for _, m := range p.Live {
+		if m.TopPID <= 0 || tops[m.TopPID] {
+			continue
+		}
+		tops[m.TopPID] = true
+		fmt.Fprintf(w, "  kill -TERM %d    # top-level parent (%s) of marked pid %d role=%s — check it is still that process first\n", m.TopPID, m.TopCommand, m.PID, m.Role)
 	}
 	for _, e := range p.Entries {
 		if e.Class == reconcileOwned {

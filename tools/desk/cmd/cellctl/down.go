@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 )
@@ -78,28 +79,48 @@ func cmdDown(cell string, v *cli.Values, extra []string, given bool) {
 // downOwnerWait bounds down's wait for the interactive owners its cockpit close signalled.
 var downOwnerWait = cadenceStopWait
 
+// settleFloor is the least time settling is given once a teardown's shared wait has been spent.
+const settleFloor = 2 * time.Second
+
 // downRoles stops the cell's roles around closeCockpit, which closes the cockpit surfaces and
 // reports whether it closed any. Cadence supervisors are stopped first (their STOP file), so a
 // close never kills a supervisor before it reaps its harness. The interactive owners are named
 // before anything is signalled: the hangup the close delivers is what stops them, and each is
 // then waited for, with one bound for them all, so the next `up` finds its checkpoint finished
 // (#6116). Surfaces left for the operator to close by hand signalled nobody, and nothing is
-// waited for. It returns one line per interactive owner left unsettled.
+// waited for.
+//
+// What each role session had started is listed before anything is signalled, and what is left of
+// it is ended once that session is over (#7095); a session that is still live keeps it. It
+// returns one line per interactive owner left unsettled and per role whose leftovers survived.
 func (c *Cell) downRoles(closeCockpit func() bool) ([]string, error) {
 	owners, err := c.interactiveOwners()
 	if err != nil {
 		return nil, err
 	}
+	sessions := c.recordRoleSessions(knownRoles)
 	if err := c.stopCadences(); err != nil {
+		for _, line := range sessions.end(time.Time{}) {
+			fmt.Fprintf(os.Stderr, "[cell] %s\n", line)
+		}
 		return nil, err
 	}
-	if !closeCockpit() {
-		if len(owners) > 0 {
-			fmt.Println("[cell] no cockpit surface was closed by down; the interactive roles stop when their surfaces are closed by hand")
-		}
-		return nil, nil
+	closed := closeCockpit()
+	deadline := time.Now()
+	if closed {
+		deadline = deadline.Add(downOwnerWait)
 	}
-	return c.settleInteractiveOwners(owners, downOwnerWait), nil
+	// Leftovers are ended before the owners are settled: a marked process still running would
+	// keep its owner's checkpoint unfinished.
+	left := sessions.end(deadline)
+	switch {
+	case closed:
+		left = append(left, c.settleInteractiveOwners(owners, max(time.Until(deadline), settleFloor))...)
+	case len(owners) > 0:
+		fmt.Println("[cell] no cockpit surface was closed by down; the interactive roles stop when their surfaces are closed by hand")
+	}
+	c.reportLeftRunning(knownRoles)
+	return left, nil
 }
 
 // closeCockpits closes what `up` opened: the tmux session whichever cockpit resolves now, then

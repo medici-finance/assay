@@ -63,6 +63,11 @@ type Marked struct {
 	// listed so that its role's record can never be classed dead while it runs, and it is
 	// never a signal target.
 	Shielded bool
+	// TopPID and TopCommand name the top-level process (parent pid 1) a marked process that is
+	// neither orphan nor shielded runs under: on macOS a detached shell loop carries no readable
+	// marker, and ending it is what ends its marked children. Zero otherwise.
+	TopPID     int
+	TopCommand string
 }
 
 // Unattributed is a live process in a dead role child's process group that does not carry a
@@ -226,10 +231,34 @@ func markedIn(all map[int]process, m Marker, excluded map[int]bool, protect []in
 		if p.foreign || !m.carries(p) {
 			continue
 		}
-		out = append(out, Marked{PID: pid, Parent: p.parent, Identity: p.identity, Role: p.env[EnvCellRole], Orphan: orphan[pid], Shielded: shielded[pid]})
+		x := Marked{PID: pid, Parent: p.parent, Identity: p.identity, Role: p.env[EnvCellRole], Orphan: orphan[pid], Shielded: shielded[pid]}
+		if !x.Orphan && !x.Shielded {
+			x.TopPID, x.TopCommand = topLevel(all, pid)
+		}
+		out = append(out, x)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
 	return out, nil
+}
+
+// topLevel is the ancestor of pid whose parent is pid 1, or zero when pid is that itself or
+// the chain does not reach pid 1. It is only asked of an unshielded process, whose ancestors
+// are unshielded too: shielding runs down the tree.
+func topLevel(all map[int]process, pid int) (int, string) {
+	for top, seen := pid, 0; seen <= len(all); seen++ {
+		p, ok := all[top]
+		switch {
+		case !ok || p.parent < 1:
+			return 0, ""
+		case p.parent > 1:
+			top = p.parent
+		case top == pid:
+			return 0, ""
+		default:
+			return top, p.comm
+		}
+	}
+	return 0, ""
 }
 
 // StopMarked ends the given marked processes: SIGTERM to each, a bounded

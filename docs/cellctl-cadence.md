@@ -139,6 +139,12 @@ that owner's role child and every process carrying the role's marker gone. Other
 down finishes the teardown, exits 1 and names `cellctl up <cell> --plan`. So `down`
 then `up` needs no recovery in between.
 
+`cellctl down`, for the cell or for one role, also ends the processes a session it stops had
+started and left running, such as a detached background loop. It lists them under the role's
+lease holder before it signals anything; a process it cannot tie to that session is reported and
+left running ([`down`](cellctl.md)). `cadence stop` only writes the stop request and ends nothing
+else.
+
 A supervisor crash during a pass or interactive session is ambiguous: the agent might still be running.
 An unfinished checkpoint therefore refuses all replacement launches, even when the
 supervisor lock is free. Inspect and stop the prior harness and its descendants first.
@@ -205,7 +211,10 @@ one answer instead of one recovery per role. The preflight:
    can then be cleared while it runs. On a Linux host where orphans re-parent to a child
    subreaper rather than pid 1, a real orphan is shielded (the subreaper is an ancestor of the
    invoking process) and is never signalled, but it is still listed: the record is `alive`
-   and the preflight refuses, the safe direction.
+   and the preflight refuses, the safe direction. When a refused process runs under a live
+   parent, the refusal also names the top-level process (the one re-parented to pid 1) above it
+   and the `kill -TERM` that stops it: the loop that respawns it may carry no readable marker
+   itself. That command is for you to check and run; the preflight never signals it.
 4. **Asks once, on a terminal:** it prints the plan and asks
    `Clear stale state and stop N orphaned processes? [y/N]`. On `y` it sends SIGTERM to
    each orphan, waits a bounded five seconds, sends SIGKILL to survivors, and re-checks
