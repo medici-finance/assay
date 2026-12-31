@@ -94,6 +94,7 @@ checks:
     run: cd tools/desk && go test ./... -count=1
     expect:
       - {kind: exit, op: ==, value: "0"}
+    timeout: 45m
     text: the whole suite, including the untouched accountable-human and blessing tests
   - id: "7"
     class: ci
