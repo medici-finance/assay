@@ -54,7 +54,7 @@ type hookOutput struct {
 }
 
 func main() {
-	os.Exit(deskkit.PerfRun("writeguard", nil, os.Args[1:], func([]string) int {
+	os.Exit(hookExit(deskkit.PerfRun("writeguard", nil, os.Args[1:], func([]string) int {
 		// The roster class is an EXPLICIT declaration, never the zero value by accident.
 		// ClassWrite is the only defensible class for a GUARD: it reads the config-home
 		// file and NEVER the environment, so a steered session cannot hand this process
@@ -65,7 +65,7 @@ func main() {
 		// before the echo and the activation check, and a refusal denies on exit 0 — the only
 		// outcome that blocks. Neither the fail-open error path nor exit 6 is reachable then.
 		if reason := cellIdentityGate(); reason != "" {
-			return emitDeny(reason)
+			return block(ruleCellIdentity, reason)
 		}
 		// P3: echo the effective roster once per run, like every other tool that reads a
 		// configured control surface. It goes to stderr, which a PreToolUse hook exiting 0
@@ -88,10 +88,10 @@ func main() {
 			return 0
 		}
 		if v.Block {
-			return emitDeny(v.Reason)
+			return block(v.Rule, v.Reason)
 		}
 		return 0
-	}))
+	})))
 }
 
 // emitDeny prints the PreToolUse deny envelope for reason and returns exit 0, the code on
@@ -138,19 +138,19 @@ func run(stdin io.Reader) (Verdict, error) {
 		if bash.Command != "" && deskSession() {
 			classified = classifyCall(in.ToolName, bash.Command, in.Cwd)
 			if v, refused := ambientTokenRefusal(classified); refused {
-				return v, nil
+				return v.by(ruleForgeCredential), nil
 			}
 			if v, refused := ghFilterRefusal(classified); refused {
-				return v, nil
+				return v.by(ruleGhFilter), nil
 			}
 		}
 	}
 
 	if v, refused := strongModelsRefusal(in, bash.Command, classified); refused {
-		return v, nil
+		return v.by(ruleStrongModels), nil
 	}
 	if v, refused := automergeRefusal(bash.Command); refused {
-		return v, nil
+		return v.by(ruleMergeSettings), nil
 	}
 
 	projectDir := os.Getenv("CLAUDE_PROJECT_DIR")
@@ -167,7 +167,7 @@ func run(stdin io.Reader) (Verdict, error) {
 
 	cfg, err := observeConfig(sharedRoot, projectDir, in.Cwd)
 	if err != nil {
-		return Verdict{Block: true, Reason: "writeguard: cannot resolve desk hooks configuration"}, nil
+		return Verdict{Block: true, Reason: "writeguard: cannot resolve desk hooks configuration", Rule: ruleHooksConfig}, nil
 	}
 
 	// What the tool call targets: a file path, or a Bash command string.
@@ -191,8 +191,8 @@ func run(stdin io.Reader) (Verdict, error) {
 		return Verdict{}, nil
 	}
 
-	v, _, _ := cfg.evaluateWith(classified, in.ToolName, target)
-	return v, nil
+	v, out, _ := cfg.evaluateWith(classified, in.ToolName, target)
+	return v.by(string(out.Reason)), nil
 }
 
 func observeConfig(sharedRoot, projectDir, cwd string) (Config, error) {

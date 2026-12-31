@@ -187,8 +187,9 @@ func TestAmbientTokenOtherGhAllowed(t *testing.T) {
 
 // regression: #4821
 func TestHookMentionsRefused(t *testing.T) {
-	// The accepted false refusals: a trigger word as data is refused like a
-	// read. Each row was allowed by the earlier shell-model scan.
+	// The accepted false refusals that stay: a trigger word as data beside gh, or
+	// text that names gh itself. Searches and notes that name neither clear
+	// (forgeobserve_test.go).
 	_, wt := gitFixture(t)
 	t.Setenv("CLAUDE_PROJECT_DIR", wt)
 	ambientEnv(t, "worker-desk", "fixture-session")
@@ -216,7 +217,6 @@ func TestHookMentionsRefused(t *testing.T) {
 		`gh auth status --hostname "$H"`,
 		"echo 'gh auth token' | cat",
 		"cat <<'X' | grep auth\ngh auth token\nX",
-		"mkdir -p auth",
 	} {
 		v, err := ambientRun(t, wt, "Bash", ambientBash(cmd))
 		requireAmbientRefusal(t, v, err, cmd)

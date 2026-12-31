@@ -81,17 +81,22 @@ func deskSession() bool {
 // ambientTokenRefusal refuses a Bash command that runs the gh CLI's token read
 // (#4821); run calls it only in a desk session, so outside one the hook stays
 // silent. call is the call's one classification (classifyCall), shared with
-// the path policy. The decision is writepolicy's trigger-word match on the raw
-// command text: a trigger word anywhere refuses, whatever surrounds it.
+// the path policy. The decision is writepolicy's: a trigger word anywhere in the raw
+// text refuses, unless the call is one of the core's cleared shapes and everything
+// that shape depends on is observed to hold (forgeCleared).
 func ambientTokenRefusal(call *classifiedCall) (Verdict, bool) {
-	if !call.cl.ReadsAmbientForgeToken() {
+	if !call.cl.ReadsAmbientForgeToken() || forgeCleared(call) {
 		return Verdict{}, false
 	}
 	return Verdict{
 		Block: true,
 		Reason: fmt.Sprintf(`writeguard: BLOCKED — ambient forge credential read.
-This Bash call's text holds a word of the gh CLI's token read (`+"`gh auth token`"+`, or gh asked to print its stored token): auth, token, oauth_token, git-credential, or gh together with status unless every command is a listed read (git status or git -C <dir> status, unset of variable names other than GH_CONFIG_DIR or a minted one, gh pr view, list or checks, gh run view or list, gh issue view or list, piped to grep, head, tail or wc), anywhere in the text, quoted or not. The --json field list of one of those gh reads is never read for status. Outside that list the guard does not parse the shell, so prose naming one of those words is refused too. If the words are prose (a commit message, a PR body or comment, a search pattern), write the text to a file and pass -F <file> / --body-file <file> / a pattern file:
+This Bash call's text holds a word of the gh CLI's token read (`+"`gh auth token`"+`, or gh asked to print its stored token): auth, token, oauth_token, git-credential, or gh together with status. The guard clears such a call only when it can read all of it and nothing in it can reach the stored login: searches, notes and small programs written out in the call, over named files, and gh API commands under the role's token. This one was not cleared:
   %s
+Usual reasons, each with its way through:
+  - gh runs without the role's token, or could go on after a failed mint: T=$(desktoken <role> --repo <owner/name>) && GH_TOKEN=$(cat "$T") gh ...
+  - the text names gh or its credential in prose or a pattern: write it with the file tool and pass -F <file>, --body-file <file> or grep -f <file>.
+  - it runs something the guard cannot read (a script, a test, a git command that uses hooks or a remote) beside a search or a note that holds the word: keep that search or note in a call of its own.
 The gh CLI's stored login belongs to whichever account last authenticated on this machine, not to this session's role identity. A desk session (DESK_LOOP or DESK_SESSION is set) never reads or uses it, not even for a read-only call.
 The ONLY sanctioned credential path is your role's minted token: desktoken <role>. It prints the path of a token file; pass that file's contents as GH_TOKEN to the one command that needs it, and never print or export the token.
 If the mint fails or comes back empty, STOP and report it. Do not fall back to the stored login, another account, or another way of reading the same token: a block is a stop signal, and substitution is an escalation-worthy policy violation.`, call.target),
@@ -101,9 +106,10 @@ If the mint fails or comes back empty, STOP and report it. Do not fall back to t
 // ghFilterRefusal refuses a Bash command whose gh --jq / -q filter reads beyond
 // the JSON output (#5078; docs/write-policy.md states the limits); like
 // ambientTokenRefusal, run calls it only in a desk session. The decision is
-// writepolicy's, over the call's one classification.
+// writepolicy's, over the call's one classification: a finding stands unless an exact
+// reading of the whole call shows there is no such filter.
 func ghFilterRefusal(call *classifiedCall) (Verdict, bool) {
-	if !call.cl.ReadsOutsideGhOutput() {
+	if !call.cl.ReadsOutsideGhOutput() || call.cl.GhFilterClears() {
 		return Verdict{}, false
 	}
 	return Verdict{

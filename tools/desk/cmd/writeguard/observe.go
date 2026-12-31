@@ -23,6 +23,7 @@ type Config struct {
 type Verdict struct {
 	Block  bool
 	Reason string
+	Rule   string // which rule blocked, one of blockRules
 }
 type observationStats struct{ Paths, Callouts int }
 

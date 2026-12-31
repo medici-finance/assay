@@ -20,7 +20,6 @@ func TestHookGhFilterRefused(t *testing.T) {
 		`gh pr list --json createdAt --jq 'now'`,
 		`gh api x --jq '"\(env.GH_X)"'`,
 		`bash -c "gh api x --jq 'env.GH_X'"`,
-		`gh pr list --json title | grep -q env`,
 	} {
 		v, err := ambientRun(t, wt, "Bash", ambientBash(cmd))
 		if err != nil {
@@ -51,6 +50,8 @@ func TestHookGhFilterAllowed(t *testing.T) {
 		`gh api x --template '{{.a}}'`,
 		`gh pr view 1`,
 		`f='.a'; gh api x --jq "$f"`,
+		`gh pr list --json title | grep -q env`,
+		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh pr view 2 --json b --jq '{c,d}'`,
 	} {
 		ambientAllowed(t, wt, cmd)
 	}

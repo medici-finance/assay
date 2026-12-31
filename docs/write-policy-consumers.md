@@ -41,6 +41,8 @@ decision sites and stale listed consumers.
 |---|---|---|---|
 | `tools/desk/cmd/writeguard/guard.go` | Denial rendering from core outcome details | Policy moved to `deskcore/writepolicy`; denial text remains in the adapter | All inherited regression cases plus independently expected core/built-hook parity pass; old command-local decision implementations removed |
 | `tools/desk/cmd/writeguard/observe.go` | Explicit observation collector and direct evaluator import | Hook adapter under /66 | Built-hook parity and observation request validation |
+| `tools/desk/cmd/writeguard/forgeobserve.go` | Observes the files, mints and token files a cleared credential shape depends on | Hook adapter; the core names the needs and judges the answers | `TestHookFollowsLinksToTheLogin`, `TestHookConfirmsMint` |
+| `tools/desk/cmd/writeguard/blockrecord.go` | Names the core's refusal codes in the block records | Hook adapter; records only, no decision | `TestHookRecordsBlocks` |
 | `tools/desk/cmd/writeguard/strongmodels.go` | Asks the shared evaluator whether a command writes the roster file | Hook adapter; the refusal itself is about one roster key and stays here | `TestStrongModelsAreTheOwners` |
 | `tools/desk/cmd/writeguard/main.go` | Hook input/output, activation, Git discovery, configuration, sentinel file/time observations and ordered composition | Retained adapter; decision order and exemption semantics now live in the core | Actual built binary preserves tool names, no-decision paths, denial JSON and exit status |
 | `tools/desk/cmd/writeguard/callout.go` | Trusted callout execution, request/answer protocol and diagnostics | Retain effects/protocol under /66; provide explicit callout observations to the core | A configured failure refuses; an allow answer cannot clear any core deny; invocation order/counts retained |
@@ -103,6 +105,11 @@ These identify source contracts, not published versions or qualified deployments
   `ReadsOutsideGhOutput()` reports whether that text holds gh and an output filter,
   written out in the call, that reads beyond the JSON output, within the stated limits and gated the same way
   ([write-policy.md](write-policy.md#gh-output-filter-check)).
+  `ForgeClearing()` reports whether a call the first check refuses is one of the shapes
+  that cannot reach the stored gh login, with the `ForgeNeeds` the adapter must observe,
+  and `ForgeCleared(ForgeObservation)` judges the answers; a need with no answer does not
+  clear ([write-policy.md](write-policy.md#cleared-shapes)). `GhFilterClears()` does the
+  same for the second check and needs nothing observed.
 - `Evaluate(Evaluation) Outcome` accepts that classification and its matching ID,
   policy roots, path/claim/context/callout observations. It returns `allow`, `deny`
   or `unknown`, a stable reason code, schema revision and rendering details.
