@@ -95,11 +95,21 @@ func (b forgeBench) judge(t *testing.T, shell, text string) {
 func forgeBenchShells(t *testing.T) []string {
 	t.Helper()
 	var out []string
-	for _, s := range []string{"bash", "dash", "zsh"} {
+	for _, s := range []string{"bash", "dash", "zsh", "mksh"} {
 		if p, err := exec.LookPath(s); err == nil {
 			out = append(out, p)
 		}
 	}
+	if p, err := exec.LookPath("busybox"); err == nil {
+		ash := filepath.Join(t.TempDir(), "ash") // busybox is the shell of this name
+		if err := os.Symlink(p, ash); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, ash)
+	}
+	// A shell that is on no PATH, such as an old bash, can be named here.
+	out = append(out, filepath.SplitList(os.Getenv("WRITEPOLICY_TEST_SHELLS"))...)
+	t.Logf("shells: %v", out)
 	if len(out) == 0 {
 		t.Skip("could not check: no shell on PATH")
 	}
@@ -109,7 +119,7 @@ func forgeBenchShells(t *testing.T) []string {
 func TestForgeClearedInRealShells(t *testing.T) {
 	b := newForgeBench(t)
 	shapes, _ := forgeCorpus(t, "false-alarms.txt")
-	routed := 0
+	shells, routed := forgeBenchShells(t), 0
 	for _, mint := range []string{"works", "fails"} {
 		if mint == "fails" {
 			if err := os.WriteFile(filepath.Join(b.dir, "mint-fails"), nil, 0o600); err != nil {
@@ -122,7 +132,7 @@ func TestForgeClearedInRealShells(t *testing.T) {
 			if !ok || mint == "fails" && len(need.Mints) > 0 {
 				continue // the adapter would not have confirmed this mint
 			}
-			for _, sh := range forgeBenchShells(t) {
+			for _, sh := range shells {
 				b.judge(t, sh, s)
 			}
 			if strings.Contains(s, "desktoken") {
@@ -143,12 +153,17 @@ func TestForgeRandomTexts(t *testing.T) {
 	pieces := []string{"evil", "evil", "evil token", "\nevil\n", "gh auth token", "gh pr view 1", "gh api x", "$c auth token", "c=g", "h=h", "$c$h auth token", "$c$h api x", "security x token", "cat", "cat $f", `cat "$f"`, "grep -r token",
 		"echo token", "echo", "token", "auth", "'", "\"", "\\", "\n", "\n", ";", "&&", "||", "|", "&", "(", ")", "{", "}", "$(", "`", "#", " # ", "<<'E'", "<<E", "\nE\n", "E", "> out", "< notes.md",
 		"if", "then", "else", "fi", "for x in a b", "do", "done", "while", "!", "true", "false", "exit 1", "exit", "x=1", "f=notes.md", "f=$HOME/.config", "cd ..", "cd ../home", "cd docs", "..", "../home", "$HOME", "~", ".", "*", "../home/.c*",
-		"T=$(desktoken worker)", `export GH_TOKEN=$(cat "$T")`, `GH_TOKEN=$(cat "$T")`, "export GH_TOKEN", "unset T", "unset GH_TOKEN", "T=", "read -r T", "$T", "'it'", `"$x"`, "$x", "a'b'", " ", " ", " ", "python3 - <<'E'\nprint('token')\nE\n"}
+		"T=$(desktoken worker)", `export GH_TOKEN=$(cat "$T")`, `GH_TOKEN=$(cat "$T")`, "export GH_TOKEN", "unset T", "unset GH_TOKEN", "T=", "read -r T", "$T", "'it'", `"$x"`, "$x", "a'b'", "'a[$(evil)]'", "x='a[$(evil)]'", "printf '%d'", "printf '%s'", "exit", "[", "]", "-eq", "-t", "test", "sleep 0", "wait", "break", "date", "sort", "diff", "cp notes.md", "-r", "-f", " ", " ", " ", "python3 - <<'E'\nprint('token')\nE\n"}
 	r := rand.New(rand.NewSource(7))
 	shells := forgeBenchShells(t)
 	ran, routed, evil := 0, 0, 0
-	deadline := time.Now().Add(10 * time.Second)
-	for i := 0; i < 3000000 && time.Now().Before(deadline); i++ {
+	span := 10 * time.Second
+	if d, err := time.ParseDuration(os.Getenv("WRITEPOLICY_TEST_SPAN")); err == nil {
+		span = d
+		r = rand.New(rand.NewSource(time.Now().UnixNano()))
+	}
+	deadline := time.Now().Add(span)
+	for time.Now().Before(deadline) {
 		var s strings.Builder
 		for k := 2 + r.Intn(9); k > 0; k-- {
 			s.WriteString(pieces[r.Intn(len(pieces))])

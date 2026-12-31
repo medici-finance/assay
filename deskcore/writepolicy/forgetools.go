@@ -1,22 +1,18 @@
 package writepolicy
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
 // forgeTool judges one command of a text forgeClear reads. The commands listed are
 // the ones that only read named files, write named files or print. None runs another
 // program named in its arguments, once the flags that would are off the table.
 type forgeTool struct {
 	judge func(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool
-	deny  *regexp.Regexp // arguments that take the tool outside its shape
-	walks bool           // reads the current directory when no file is named
+	deny  *lazyRe // arguments that take the tool outside its shape
+	walks bool    // reads the current directory when no file is named
+	links bool    // reads a directory's files through the symlinks in it
 }
 
 var forgeTools map[string]forgeTool
-
-func forgeRe(s string) *regexp.Regexp { return regexp.MustCompile(s) }
 
 func init() {
 	forgeTools = map[string]forgeTool{
@@ -34,16 +30,18 @@ func init() {
 		}
 	}
 	// These print their arguments, or nothing: no file is opened.
-	add(forgeTool{judge: judgePrinter, deny: forgeRe(`^-[a-zA-Z]*[vf]`)}, `echo printf true false : exit sleep pwd date seq
-		uname whoami basename dirname which type wait test [ [[ break continue nproc`)
-	add(forgeTool{judge: judgeReader, deny: forgeRe(`^--files0-from|^--(filter|compress-program|to-program)`)}, `cat head tail wc ls stat du df
-		nl tac rev fold paste cut tr cmp comm diff readlink realpath shasum sha256sum md5 md5sum cksum od strings column`)
+	add(forgeTool{judge: judgePrinter}, `echo true false : pwd seq uname whoami basename dirname which type test [ [[ nproc`)
+	add(forgeTool{judge: judgeNumber}, `exit sleep wait break continue`)
+	forgeTools["printf"], forgeTools["date"] = forgeTool{judge: judgePrintf}, forgeTool{judge: judgeDate}
+	add(forgeTool{judge: judgeReader}, `cat head tail wc ls stat du df
+		nl tac rev fold paste cut tr cmp comm readlink realpath shasum sha256sum md5 md5sum cksum od strings column`)
+	add(forgeTool{judge: judgeReader, links: true}, `diff`)
 	// file -z runs a decompressor; tree -o writes; sort can name a program.
-	add(forgeTool{judge: judgeReader, deny: forgeRe(`^-[a-zA-Z]*[zZCS]|^--(uncompress|compile)`)}, `file`)
-	add(forgeTool{judge: judgeReader, walks: true, deny: forgeRe(`^-[a-zA-Z]*[ol]|^--(fromfile|output)`)}, `tree`)
-	add(forgeTool{judge: judgeReader, deny: forgeRe(`^-[a-zA-Z]*[oT]|^--(output|temporary|compress|files0)`)}, `sort`)
-	add(forgeTool{judge: judgeReader, walks: true, deny: forgeRe(`^-[a-zA-Z]*[RSzZd]|^--(dereference|decompress|directories|devices)`)}, `grep egrep fgrep`)
-	add(forgeTool{judge: judgeReader, walks: true, deny: forgeRe(`^-[a-zA-Z]*w|^--?(cpuprofile|w)`)}, `gofmt`)
+	add(forgeTool{judge: judgeReader, deny: forgeRe(`^-[a-zA-Z]*[zZCS]`)}, `file`)
+	add(forgeTool{judge: judgeReader, walks: true, deny: forgeRe(`^-[a-zA-Z]*[ol]`)}, `tree`)
+	add(forgeTool{judge: judgeReader, deny: forgeRe(`^-[a-zA-Z]*[oT]`)}, `sort`)
+	add(forgeTool{judge: judgeReader, walks: true, deny: forgeRe(`^-[a-zA-Z]*[RSzZdD]`)}, `grep egrep fgrep`)
+	add(forgeTool{judge: judgeReader, walks: true, links: true, deny: forgeRe(`^--?[a-zA-Z]*w|^--?cpuprofile`)}, `gofmt`)
 	add(forgeTool{judge: judgeWriter}, `mkdir touch rm rmdir cp mv chmod uniq`)
 	// This repository's own verbs that read and write the forge as the role. The
 	// forge-CLI ban (tools/desk/internal/forgeban) lists every site that starts gh, and
@@ -79,7 +77,7 @@ func (c *forgeClearer) command(cmd shCmd, first, piped bool) bool {
 
 // forgeSettings: variables a text may set for the commands after it, each with the
 // values it may take.
-var forgeSettings = map[string]*regexp.Regexp{
+var forgeSettings = map[string]*lazyRe{
 	"LC_ALL": forgeRe(`^[A-Za-z0-9_.-]*$`), "LANG": forgeRe(`^[A-Za-z0-9_.-]*$`), "LC_CTYPE": forgeRe(`^[A-Za-z0-9_.-]*$`),
 	"TZ": forgeRe(`^[A-Za-z0-9_+-]*$`), "NO_COLOR": forgeRe(`^1?$`), "COLUMNS": forgeRe(`^[0-9]*$`),
 	"PAGER": forgeRe(`^(cat)?$`), "GH_PAGER": forgeRe(`^(cat)?$`), "GIT_PAGER": forgeRe(`^(cat)?$`),
@@ -117,8 +115,12 @@ func (c *forgeClearer) operand(a farg) bool {
 		if i := strings.IndexByte(s, '='); i >= 0 {
 			return c.operand(farg{s: s[i+1:], glob: strings.ContainsAny(s[i+1:], "*?") && a.glob})
 		}
-		if len(s) > 2 && s[1] != '-' && strings.ContainsAny(s, "/.~") {
-			return c.path(farg{s: s[2:]})
+		if len(s) > 2 && s[1] != '-' {
+			// What is joined to a short flag may be a file, as in -fNAME.
+			if i := strings.IndexByte(s, 'f'); i > 0 && i+1 < len(s) && !c.path(farg{s: s[i+1:]}) {
+				return false
+			}
+			return !strings.ContainsAny(s, "/.~") || c.path(farg{s: s[2:]})
 		}
 		return true
 	}
@@ -153,7 +155,81 @@ func judgePrinter(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bo
 		if forgeArith.MatchString(s) && (name == "[" || name == "[[" || name == "test") && !(shCounts(cmd.words[i]) && i+2 < len(cmd.words) && shCounts(cmd.words[i+2])) {
 			return false // zsh evaluates the operands, and can run what a value names
 		}
-		if (name == "printf" || name == "date") && i == 0 && (!lit || t.deny.MatchString(s)) && !strings.HasPrefix(s, "+") {
+		if s == "-t" && (name == "[" || name == "[[" || name == "test") && !(i+2 < len(cmd.words) && shCounts(cmd.words[i+2])) {
+			return false // zsh evaluates the descriptor
+		}
+	}
+	return true
+}
+
+// judgeNumber admits a builtin that takes a number: zsh evaluates anything else, and can
+// run what it names. sleep takes a unit too.
+func judgeNumber(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	name := cmd.words[0].bare()
+	for _, w := range cmd.words[1:] {
+		b := w.bare()
+		sleep := name == "sleep" && b != "" && strings.Trim(b, forgeDigits+".smh") == ""
+		wait := name == "wait" && len(w.segs) == 1 && w.segs[0].name == "!"
+		if !shCounts(w) && !sleep && !wait {
+			return false
+		}
+	}
+	if name == "sleep" && (c.loops > 0 || len(cmd.words) != 2 || len(cmd.words[1].bare()) > 2) || name == "wait" {
+		c.waits = true
+	}
+	return true
+}
+
+var (
+	// forgeFormat: a printf format whose conversions print text. %n assigns a variable,
+	// and zsh evaluates the value of a number or of a `*`.
+	forgeFormat    = forgeRe(`^([^%]|%%|%[-+ #0]*[0-9]*(\.[0-9]+)?[sbqc])*$`)
+	forgeFormatNum = forgeRe(`^([^%]|%%|%[-+ #0]*[0-9]*(\.[0-9]+)?[sbqcdiuxXof])*$`)
+	forgeDateArg   = forgeRe(`^(\+.*|-u|-R|-j|-n|-I[a-z]*|--utc|--iso-8601(=[a-z]+)?|--rfc-3339=[a-z]+|-v[-+]?[0-9]+[ymwdHMS])$`)
+)
+
+func judgePrintf(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	if len(cmd.words) < 2 || !c.args1(cmd, 2) {
+		return false
+	}
+	f, ok := cmd.words[1].literal()
+	if !ok || strings.HasPrefix(f, "-") {
+		return false
+	}
+	if forgeFormat.MatchString(f) {
+		return true
+	}
+	for _, w := range cmd.words[2:] {
+		if !shCounts(w) {
+			return false
+		}
+	}
+	return forgeFormatNum.MatchString(f)
+}
+
+// args1 reports whether every word from the nth on is known.
+func (c *forgeClearer) args1(cmd shCmd, n int) bool {
+	for _, w := range cmd.words[n:] {
+		if !c.known(w) {
+			return false
+		}
+	}
+	return true
+}
+
+// judgeDate admits date with a format and a time written in the call. GNU date reads
+// times from a file with -f, and prints the lines it cannot read.
+func judgeDate(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	for i := 1; i < len(cmd.words); i++ {
+		s, ok := cmd.words[i].literal()
+		if ok && (s == "-d" || s == "--date" || s == "-r") && i+1 < len(cmd.words) {
+			i++
+			if !shWhole(cmd.words[i]) || !c.known(cmd.words[i]) {
+				return false
+			}
+			continue
+		}
+		if !ok || !forgeDateArg.MatchString(s) && !strings.HasPrefix(s, "--date=") {
 			return false
 		}
 	}
@@ -194,14 +270,40 @@ func judgeReader(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) boo
 		return false
 	}
 	for _, a := range args {
-		if t.deny != nil && t.deny.MatchString(a.s) || !c.operand(a) {
+		if t.deny != nil && t.deny.MatchString(a.s) || strings.HasPrefix(a.s, "--") && !forgeLong.MatchString(a.s) && t.judgeLong(cmd) || !c.operand(a) {
 			return false
 		}
 	}
-	if !t.walks || strings.HasSuffix(cmd.words[0].bare(), "grep") && !forgeRecurses(args) {
+	if grep := strings.HasSuffix(cmd.words[0].bare(), "grep"); !t.links && (!t.walks || grep && !forgeRecurses(args)) {
 		return true
 	}
-	return c.path(farg{s: "."})
+	for _, a := range args {
+		c.walk(a, t.links)
+	}
+	if t.walks {
+		c.walkHere(args)
+		return c.path(farg{s: "."})
+	}
+	return true
+}
+
+// forgeLong lists the long options a reader may have. It is a list of what may stand, not
+// of what may not: GNU tools take any unambiguous start of an option's name, so `sort
+// --files=x` is --files0-from.
+var forgeLong = forgeRe(`^--$|^--(all|almost-all|apparent-size|after-context|basic-regexp|before-context|binary-files|block-size|brief|bytes|changed-group-format|chars|characters|check|color|colour|complement|context|count|delimiter|directory|exclude|exclude-dir|exclude-from|expand-tabs|extended-regexp|field-separator|fields|file|files-with-matches|files-without-match|fixed-strings|format|full-time|general-numeric-sort|group-directories-first|human-numeric-sort|human-readable|ignore-all-space|ignore-blank-lines|ignore-case|ignore-leading-blanks|ignore-space-change|ignore-trailing-space|include|inode|invert-match|key|label|line-number|line-regexp|lines|max-count|max-depth|max-line-length|mime|mime-type|month-sort|new-file|no-filename|no-ignore-case|no-messages|null|number|number-nonblank|numeric-sort|only-matching|output-delimiter|perl-regexp|printf|quiet|random-sort|recursive|regexp|report-identical-files|reverse|serial|show-all|show-ends|show-tabs|side-by-side|silent|size|sort|squeeze-blank|stable|strip-trailing-cr|summarize|suppress-common-lines|terse|text|time|time-style|total|unified|unique|version-sort|width|with-filename|word-regexp|words|zero-terminated)(=|$)`)
+
+// judgeLong is false for a desk verb, whose options have one spelling and are its own.
+func (t forgeTool) judgeLong(cmd shCmd) bool {
+	return !strings.HasPrefix(cmd.words[0].bare(), "desk") && cmd.words[0].bare() != "issueboard"
+}
+
+// walkHere records a walk of the current directory, unless the last two arguments are
+// words: then the last is a path, and the search starts there.
+func (c *forgeClearer) walkHere(args []farg) {
+	if n := len(args); n > 1 && !strings.HasPrefix(args[n-1].s, "-") && !strings.HasPrefix(args[n-2].s, "-") {
+		return
+	}
+	c.walk(farg{s: "."}, false)
 }
 
 func forgeRecurses(args []farg) bool {
@@ -218,9 +320,14 @@ func judgeWriter(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) boo
 	if !ok {
 		return false
 	}
+	name := cmd.words[0].bare()
 	for i, a := range args {
-		if a.open || i == 0 && !a.alt && cmd.words[0].bare() == "chmod" {
+		if a.open || i == 0 && !a.alt && name == "chmod" {
 			continue
+		}
+		if name == "cp" || name == "mv" {
+			c.walk(a, true)
+			c.copied = c.copied || a.glob || name == "cp" && strings.HasPrefix(a.s, "-") && strings.ContainsAny(a.s, "rRa")
 		}
 		if strings.HasPrefix(a.s, "-") {
 			if strings.ContainsAny(a.s, "=/") || strings.ContainsAny(a.s, "sSlLH") && !strings.HasPrefix(a.s, "--") {
@@ -229,8 +336,11 @@ func judgeWriter(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) boo
 			continue
 		}
 		if a.glob {
-			if cmd.words[0].bare() == "chmod" || !c.path(a) {
+			if name == "chmod" || !c.path(a) {
 				return false
+			}
+			if name == "rm" || name == "mv" {
+				c.need.Writes = append(c.need.Writes, c.fulls(a)...)
 			}
 			continue
 		}
@@ -367,6 +477,7 @@ func judgeExport(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) boo
 		if re := forgeSettings[name]; re == nil || !lit || !re.MatchString(val+rest) {
 			return false
 		}
+		c.turned = c.turned || strings.HasPrefix(name, "DESK_")
 	}
 	return true
 }
@@ -454,7 +565,9 @@ func judgeRg(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
 		if strings.HasPrefix(a.s, "-") && !forgeRgLong.MatchString(a.s) && !forgeRgShort.MatchString(a.s) || !c.operand(a) {
 			return false
 		}
+		c.walk(a, false)
 	}
+	c.walkHere(args)
 	return c.path(farg{s: "."})
 }
 
@@ -467,7 +580,9 @@ func judgeFind(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool 
 		if strings.HasPrefix(a.s, "-") && !forgeFindTest.MatchString(a.s) && !forgeFindTime.MatchString(a.s) || !c.operand(a) {
 			return false
 		}
+		c.walk(a, false)
 	}
+	c.walkHere(args)
 	return c.path(farg{s: "."})
 }
 
@@ -590,20 +705,34 @@ var forgeGitReads = map[string]bool{"status": true, "log": true, "diff": true, "
 // forgeGitTwo: subcommands admitted only with the word after them.
 var forgeGitTwo = map[string]bool{"worktree list": true, "stash list": true, "stash show": true, "remote -v": true, "remote get-url": true}
 
-var forgeGitBad = forgeRe(`^--(ext-diff|textconv|filters|output|open-files|exec|upload-pack|receive-pack|no-index|git-dir|work-tree|config|batch|edit|interactive|patch$)|^-O`)
+// forgeGitLong lists the long options git may have, whole: git too takes any unambiguous
+// start of a name, so `git grep --open=./x` is --open-files-in-pager. Off the list is what
+// runs a program, writes a file, signs, or reads outside the checkout.
+var forgeGitLong = forgeRe(`^--$|^--(abbrev|abbrev-commit|abbrev-ref|absolute-git-dir|after|ahead-behind|all|all-match|ancestry-path|and|author|before|boundary|branch|branches|break|breaking-change|cached|cc|cherry-mark|cherry-pick|check|color|color-words|column|combined|committer|contains|count|cumulative|date|date-order|decorate|deleted|diff-algorithm|diff-filter|directory|dirstat|dry-run|error-unmatch|exclude|exclude-standard|exit-code|extended-regexp|files-with-matches|files-without-match|find-copies|find-renames|first-parent|fixed-strings|follow|force|fork-point|format|full-history|full-index|full-name|function-context|graph|grep|heading|heads|histogram|ignore-all-space|ignore-blank-lines|ignore-case|ignore-space-at-eol|ignore-space-change|ignored|independent|indent-heuristic|intent-to-add|invert-grep|is-ancestor|is-inside-work-tree|left-only|left-right|line-number|list|local|long|max-count|max-depth|merge-base|merged|merges|minimal|modified|name-only|name-status|no-abbrev|no-abbrev-commit|no-color|no-contains|no-decorate|no-ext-diff|no-merged|no-merges|no-notes|no-patch|no-prefix|no-renames|no-textconv|no-walk|not|null|numbered|numstat|octopus|oneline|only-matching|or|others|patch|patch-with-stat|path-format|patience|perl-regexp|pickaxe-all|pickaxe-regex|points-at|porcelain|pretty|quiet|raw|refresh|refs|regexp-ignore-case|relative|remotes|reverse|right-only|root|shortstat|short|show-current|show-function|show-prefix|show-toplevel|show-cdup|simplify-by-decoration|since|skip|sort|stage|staged|stat|staged|summary|symbolic|symbolic-full-name|tags|text|threads|topo-order|unified|unmerged|until|untracked|untracked-files|update|verbose|verify|word-diff|word-regexp)(=|$)`)
 
 func judgeGit(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
 	args, ok := c.args(cmd)
 	if !ok {
 		return false
 	}
-	i := 0
+	i, dirs := 0, c.cwds
+	if len(dirs) == 0 {
+		return false
+	}
 	for i < len(args) && strings.HasPrefix(args[i].s, "-") && !args[i].alt {
 		switch args[i].s {
 		case "-C":
 			if i+1 >= len(args) || args[i+1].open || args[i+1].glob || args[i+1].alt || !c.path(args[i+1]) {
 				return !c.final
 			}
+			var next []string
+			for _, d := range dirs {
+				if strings.HasPrefix(args[i+1].s, "/") {
+					d = ""
+				}
+				next = append(next, d+"/"+args[i+1].s)
+			}
+			dirs = next
 			i += 2
 		case "--no-pager", "--no-optional-locks":
 			i++
@@ -616,16 +745,32 @@ func judgeGit(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
 	}
 	sub := args[i].s
 	if !forgeGitReads[sub] {
-		if i+1 >= len(args) || !forgeGitTwo[sub+" "+args[i+1].s] {
-			return false
+		if i+1 >= len(args) || !forgeGitTwo[sub+" "+args[i+1].s] || args[i+1].s == "-v" && len(args) > i+2 {
+			return false // `git remote -v update` fetches
 		}
 	}
 	for _, a := range args[i+1:] {
-		if forgeGitBad.MatchString(a.s) || sub == "add" && (a.s == "-e" || a.s == "-i" || a.s == "-p") || !c.operand(a) {
+		if strings.HasPrefix(a.s, "--") {
+			prints := sub == "rev-parse" && (a.s == "--git-dir" || a.s == "--git-common-dir")
+			if !prints && !forgeGitLong.MatchString(a.s) || sub == "add" && a.s == "--patch" {
+				return false
+			}
+		} else if strings.HasPrefix(a.s, "-") && (strings.Contains(a.s, "O") || sub == "add" && strings.ContainsAny(a.s, "eip")) {
+			return false // git grep -O starts a pager it is given; add -e, -i and -p start an editor or a filter
+		}
+		if !c.operand(a) {
 			return false
 		}
 	}
-	return true
+	if c.copied {
+		return false // a copied tree can hold a repository with orders of its own
+	}
+	for _, d := range dirs {
+		if !forgeHasString(c.need.GitDirs, d) {
+			c.need.GitDirs = append(c.need.GitDirs, d)
+		}
+	}
+	return len(c.need.GitDirs) <= 16
 }
 
 // --- gh under the role's App token ---
@@ -680,6 +825,7 @@ func judgeGh(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
 	if !runs {
 		return false
 	}
+	c.waits = c.waits || verb == "watch"
 	head, repo := false, group == "api" || group == "search"
 	for i := from; i < len(cmd.words); i++ {
 		flag := cmd.words[i].bare()
@@ -698,6 +844,10 @@ func judgeGh(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
 		}
 		prev := cmd.words[i-1].bare()
 		for _, a := range vals {
+			if group != "search" && (a.s == "auth" || a.s == "token") {
+				return false // the words of the login's own commands are no name of a pull request or a path
+			}
+			c.waits = c.waits || a.s == "--watch"
 			if forgeGhBad.MatchString(a.s) && !(group == "run" && verb == "list" && (a.s == "-w" || a.s == "-e")) {
 				return false
 			}

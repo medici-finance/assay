@@ -69,6 +69,27 @@ var forgeTricks = map[string][]string{
 		"cat <<E\n$(./x) token\nE", "cat <<E\ntoken `./x`\nE", "cat <<'E'\ntoken\n E", "cat <<'E' <<'F'\ntoken\nE\nF", "cat <<'E' \"a\nE\n\" token\nE", "case token in *) ./x;; esac", "echo token >| f", "echo token &> f", "echo token 12> f", "echo =cat token", "echo a^b token", "echo !! token", "echo a[1] token", "a[1]=x; echo token", "a=(token)", "a+=x; echo token", "x=1 echo token", "IFS=x echo token",
 		"echo token }", "if echo token; done", "echo token; fi", "then echo token", "for x; do echo token; done", "echo 'a''b' token", "echo \"$x[1]\" token", "echo $x:h token", "noglob echo token", "- echo token", "time echo token", "! ! echo token", "echo <(cat token)", "echo token > >(cat)",
 	},
+	"a flag spelled short, joined or at another place": {
+		"echo token; date +%s -f ~/.config/g?/h*", "echo token; date +%s -f $HOME/.config/g*/*", "date -d x --file=l; echo token", "git grep -nO./x token", "git grep --open=./x token", "git diff --ext-d token", "git diff --outp=.githooks/x token", "git log --textc token",
+		"git remote -v update; echo token", "git remote -v show origin; echo token", "git add -Ap token", "git add -ui token", "sort --fil=l token", "sort --files=l token", "sort --comp=./x token", "sort --ou=x token", "wc --fi=l token", "grep --deref -r token .", "grep --dereference-rec token .",
+		"grep --direct=recurse token docs", "file --unc token", "diff --pag a token", "git -C docs diff --no-ind a b; echo token", "git blame --contents a token",
+	},
+	"a value the shell evaluates": {
+		"printf '%d' 'a[$(x)]' token", "printf '%*s' 'a[$(x)]' token", "exit 'a[$(x)]' token", "echo token; exit 'a[$(x)]'", "test -t 'a[$(x)]'; echo token", "[ -t 'a[$(x)]' ]; echo token", "echo token; break 'a[$(x)]'", "n=$(cat f); echo token; exit $n", "echo token; wait -p T",
+	},
+	"a mint undone before its token is read": {
+		`T=$(desktoken worker) && printf '%n' T && GH_TOKEN=$(cat "$T") gh api x; echo token`, `T=$(desktoken worker) && printf 'ab%n' T; GH_TOKEN=$(cat "$T") gh api x; echo token`, `T=$(desktoken worker) && wait -n -p T; GH_TOKEN=$(cat "$T") gh api x; echo token`,
+		`export DESK_LOOP=x; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh api x; echo token`, `export DESK_SESSION=x; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh api x; echo token`,
+		`sleep 3600; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh api x; echo token`, `while sleep 60; do T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh api x; done; echo token`, forgeRoute + `gh run watch 1; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh api x; echo token`,
+	},
+	"a file git or python would obey": {
+		"cd .git && echo x > config; git status; echo token", "cd /work/repo/.git; tee config < x; git log --grep token", "cp x ~/.config/git/config; git status; echo token", "mkdir b; cp x b/config; git -C b status; echo token", "echo x > b/HEAD; git -C b log --grep token", "echo x > b/commondir; git -C b log --grep token",
+		"cd .githooks && echo x > post-index-change; git status; echo token", "cp x ~/.local/lib/python3/site-packages/usercustomize.py; python3 -c 'print(1)' token", "cp x a.pth; python3 -c 'print(1)' token", "cp x json.so; python3 -c 'import json' token", "cp -r a/. .; python3 -c 'import json' token", "cp -R a/. .; git status; echo token", "mv a/* .; git status; echo token",
+		"python3 -m json.tool a.json .git/config; echo token",
+	},
+	"another way to the same files": {
+		"cat /System/Volumes/Data/home/op/.config/g*/*; echo token", "grep -r token /System/Volumes/Data/home/op/.config",
+	},
 }
 
 func TestForgeTricksStayRefused(t *testing.T) {

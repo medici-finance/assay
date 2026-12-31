@@ -46,6 +46,10 @@ func forgeNamesCredential(cmd string) bool {
 // set, with a trigger word as an argument.
 var forgeRoleReads = regexp.MustCompile(`^gh (pr|issue|run|api) `)
 
+// forgeAfterRoute reports whether text gives gh the role's token before at. One of the
+// role's own commands there is no credential read, and is meant to clear.
+func forgeAfterRoute(text string, at int) bool { return strings.Contains(text[:at], "GH_TOKEN") }
+
 func TestForgeWrappedNeverClears(t *testing.T) {
 	shapes, _ := forgeCorpus(t, "must-refuse.txt")
 	tried := 0
@@ -80,8 +84,11 @@ func TestForgeWrappedNeverClears(t *testing.T) {
 			}
 			check(w, cmd)
 		}
-		if cred && !forgeRoleReads.MatchString(cmd) {
+		if cred {
 			for _, w := range forgeRouted {
+				if forgeRoleReads.MatchString(cmd) && forgeAfterRoute(w, strings.Index(w, "@")) {
+					continue
+				}
 				if !data[w] || forgeMentions(cmd) {
 					check(w, cmd)
 				}
@@ -133,6 +140,9 @@ func TestForgeSplicedNeverClears(t *testing.T) {
 		pad := []string{"", " ", "\n", ";", "'", "\""}[r.Intn(6)]
 		if pad == "" && at > 0 && shNameByte(text[at-1]) {
 			pad = " " // or the call's first word would be part of another
+		}
+		if forgeRoleReads.MatchString(call) && forgeAfterRoute(text, at) {
+			continue
 		}
 		text = text[:at] + pad + call + pad + " "[:min(1, len(text)-at)] + text[at:]
 		if forgeClears(text) {

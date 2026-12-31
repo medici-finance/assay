@@ -34,11 +34,18 @@ var forgeTestLex = LexicalContext{Platform: POSIX, Cwd: "/work/repo", Home: "/ho
 // written, nothing shadows a module, every mint and token file is good.
 func forgeAnswers(n ForgeNeeds) ForgeObservation {
 	o := ForgeObservation{Resolved: map[string]string{}, Globs: map[string][]string{}, Absent: map[string]bool{},
-		Mints: map[ForgeMint]bool{}, TokenFiles: map[string]bool{}, GhHost: true, Repos: map[string]bool{}}
+		Mints: map[ForgeMint]bool{}, TokenFiles: map[string]bool{}, GhHost: true, Repos: map[string]bool{},
+		Walked: map[string]ForgeWalked{}, GitTops: map[string]string{}, TokenDirs: []string{"/home/op/.config/assay"}}
+	for _, w := range n.Walks {
+		o.Walked[w.Path] = ForgeWalked{Whole: true}
+	}
+	for _, d := range n.GitDirs {
+		o.GitTops[d] = pathSyntax{POSIX}.Clean(d)
+	}
 	for _, d := range n.Repos {
 		o.Repos[d] = true
 	}
-	for _, p := range append(append([]string(nil), n.Paths...), n.Protected...) {
+	for _, p := range append(append(append([]string(nil), n.Paths...), n.Protected...), n.Writes...) {
 		o.Resolved[p] = pathSyntax{POSIX}.Clean(p)
 	}
 	for _, g := range n.Globs {

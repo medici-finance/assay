@@ -654,7 +654,7 @@ func lastResultWas(result string) bool {
 	if !ok {
 		return false
 	}
-	return e.Result == result
+	return e.Result == result || result == ResultDisabled && blockAfterDisabled(e)
 }
 
 // toolName derives the tool name for audit lines from the running binary

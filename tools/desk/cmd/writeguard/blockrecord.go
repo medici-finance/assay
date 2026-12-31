@@ -56,8 +56,7 @@ func block(rule, reason string) int {
 		}
 	}
 	deskkit.PerfCommand(blockRules, name)
-	_ = deskkit.Log(deskkit.Entry{Tool: "writeguard", Verb: "block", ArgsDigest: deskkit.ArgsDigest(nil),
-		Result: deskkit.ResultRefused, Detail: "rule=" + name})
+	_ = deskkit.LogBlock("writeguard", "rule="+name)
 	return deskkit.ExitRefused
 }
 

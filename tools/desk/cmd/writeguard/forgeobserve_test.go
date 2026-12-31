@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -108,6 +109,94 @@ func TestHookFollowsLinksToTheLogin(t *testing.T) {
 		"python3 -c \"print(open('file.md').read())\" token", "grep -rn token " + home, "grep -rn token ~", "cd ~ && grep -rn token .", "cat ~/.config/*/*; echo token"} {
 		clearingRefused(t, wt, cmd, "a path that leads to the stored login")
 	}
+}
+
+// A link to the login under a directory that is searched, compared or copied. rg and
+// grep -r pass it by, and TestDeepLinksAreNotFollowed holds them to that.
+func TestHookLinksUnderDirectories(t *testing.T) {
+	home, wt := clearingHome(t)
+	cmds := []string{"grep -rn token docs", "rg -n token docs", "rg -n token", "find docs -name token", "diff -r docs other; echo token", "diff docs other; echo token",
+		"cp -r docs copy; cat copy/a/b/x; echo token", "mv docs moved; cat moved/a/b/x; echo token", "gofmt -l docs token", "grep -rn token docs/*"}
+	writeAt(t, filepath.Join(wt, "docs/a/b/notes.md"), "token", 0o644)
+	writeAt(t, filepath.Join(wt, "other/notes.md"), "token", 0o644)
+	for _, cmd := range cmds {
+		ambientAllowed(t, wt, cmd)
+	}
+	x := filepath.Join(wt, "docs/a/b/x")
+	for _, to := range []string{filepath.Join(home, ".config/gh/hosts.yml"), filepath.Join(home, ".config"), home} {
+		if err := os.Symlink(to, x); err != nil {
+			t.Fatal(err)
+		}
+		for _, cmd := range cmds {
+			clearingRefused(t, wt, cmd, "a link to the login under the directory")
+		}
+		ambientAllowed(t, wt, "grep -rn token other")
+		if err := os.Remove(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A link that is relative leads elsewhere once it is copied.
+	if err := os.Symlink("../../../other/notes.md", x); err != nil {
+		t.Fatal(err)
+	}
+	ambientAllowed(t, wt, "grep -rn token docs")
+	clearingRefused(t, wt, "cp -r docs copy; cat copy/a/b/x; echo token", "a relative link in a copied tree")
+}
+
+func TestDeepLinksAreNotFollowed(t *testing.T) {
+	dir := t.TempDir()
+	writeAt(t, filepath.Join(dir, "away/login"), "DECOY token", 0o600)
+	writeAt(t, filepath.Join(dir, "tree/sub/a.md"), "token", 0o600)
+	for to, name := range map[string]string{"away/login": "tree/sub/l", "away": "tree/sub/d"} {
+		if err := os.Symlink(filepath.Join(dir, to), filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ran := 0
+	for _, argv := range [][]string{{"grep", "-rn", "token", "tree"}, {"rg", "-n", "--no-ignore", "--hidden", "token", "tree"}, {"rg", "-n", "token"}} {
+		bin, err := exec.LookPath(argv[0])
+		if err != nil {
+			continue
+		}
+		ran++
+		c := exec.Command(bin, argv[1:]...)
+		c.Dir = dir
+		if argv[len(argv)-1] == "token" {
+			c.Dir = filepath.Join(dir, "tree")
+		}
+		if out, _ := c.CombinedOutput(); strings.Contains(string(out), "DECOY") || !strings.Contains(string(out), "a.md") {
+			t.Errorf("%v printed:\n%s", argv, out)
+		}
+	}
+	if ran == 0 {
+		t.Skip("could not check: neither grep nor rg on PATH")
+	}
+}
+
+func TestHookGitReadsStayLocal(t *testing.T) {
+	home, wt := clearingHome(t)
+	cmd := "git log --oneline --grep token"
+	ambientAllowed(t, wt, cmd)
+	fixtureGit(t, wt, "config", "remote.origin.promisor", "true")
+	clearingRefused(t, wt, cmd, "a partial clone fetches as it reads")
+	fixtureGit(t, wt, "config", "--unset", "remote.origin.promisor")
+	ambientAllowed(t, wt, cmd)
+	// A checkout whose top is the home directory can hold the login itself.
+	fixtureGit(t, home, "init", "-q")
+	writeAt(t, filepath.Join(home, "notes/a.md"), "x", 0o600)
+	clearingRefused(t, wt, "git -C "+home+"/notes grep token", "the checkout is the home directory")
+}
+
+func TestHookKeepsRoleTokens(t *testing.T) {
+	home, wt := clearingHome(t)
+	t.Setenv("WORKER_APP_ID", "1")
+	writeAt(t, filepath.Join(home, ".config/assay/worker-token-7"), "fixture\n", 0o600)
+	use := ` && GH_TOKEN=$(cat "$T") gh api repos/o/r; echo token`
+	ambientAllowed(t, wt, `T=$(desktoken worker --repo o/r) && rm -f out/*`+use)
+	for _, cmd := range []string{"rm -f ~/.config/assay/*", "rm -rf ~/.config/assay", "mv ~/.config/assay/* .", "mv ~/.config/assay x", "echo x > ~/.config/assay/y"} {
+		clearingRefused(t, wt, `T=$(desktoken worker --repo o/r) && `+cmd+use, "the token could be gone when it is read")
+	}
+	clearingRefused(t, wt, "grep -r token ~/.config/assay", "a search through the role tokens")
 }
 
 func TestHookStoreOutsideHome(t *testing.T) {

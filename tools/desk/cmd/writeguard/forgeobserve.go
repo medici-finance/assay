@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"os/user"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/deskcore/writepolicy"
@@ -27,6 +30,10 @@ const (
 	// mintMargin keeps a token that is about to be renewed from counting: the mint
 	// that renews it can fail.
 	mintMargin = 5 * time.Minute
+	// A walk stops here. For a command that follows no link that is only a second look
+	// at what the command itself passes by; for one that does, the refusal stands.
+	maxWalkEntries = 20000
+	maxWalkTime    = 400 * time.Millisecond
 )
 
 // forgeCleared reports whether a call the credential rule refuses is one of the
@@ -41,10 +48,28 @@ func forgeCleared(call *classifiedCall) bool {
 
 func observeForge(need writepolicy.ForgeNeeds) writepolicy.ForgeObservation {
 	o := writepolicy.ForgeObservation{Resolved: map[string]string{}, Globs: map[string][]string{},
-		Absent: map[string]bool{}, Mints: map[writepolicy.ForgeMint]bool{}, TokenFiles: map[string]bool{}, Repos: map[string]bool{}}
-	for _, p := range append(append([]string(nil), need.Paths...), need.Protected...) {
-		if r, ok := physicalPath(p); ok {
-			o.Resolved[p] = r
+		Walked: map[string]writepolicy.ForgeWalked{}, GitTops: map[string]string{}, Absent: map[string]bool{}, Mints: map[writepolicy.ForgeMint]bool{}, TokenFiles: map[string]bool{}, Repos: map[string]bool{}}
+	for _, ps := range [][]string{need.Paths, need.Protected, need.Writes} {
+		for _, p := range ps {
+			if r, ok := physicalPath(p); ok {
+				o.Resolved[p] = r
+			}
+		}
+	}
+	budget := walkBudget{entries: maxWalkEntries, until: time.Now().Add(maxWalkTime)}
+	for _, w := range need.Walks {
+		if seen, ok := o.Walked[w.Path]; !ok || w.Follows && !seen.Whole {
+			o.Walked[w.Path] = budget.links(w)
+		}
+	}
+	for _, d := range need.GitDirs {
+		if top, ok := localCheckout(d); ok {
+			o.GitTops[d] = top
+		}
+	}
+	for _, d := range deskkit.CredentialPaths().Dirs {
+		if r, ok := physicalPath(d); ok {
+			o.TokenDirs = append(o.TokenDirs, r)
 		}
 	}
 	for _, g := range need.Globs {
@@ -53,12 +78,10 @@ func observeForge(need writepolicy.ForgeNeeds) writepolicy.ForgeObservation {
 		}
 	}
 	for _, p := range need.Absent {
-		if _, err := os.Lstat(p); os.IsNotExist(err) {
-			o.Absent[p] = true
-		}
+		o.Absent[p] = noModule(p)
 	}
 	for _, m := range need.Mints {
-		o.Mints[m] = mintReuses(m)
+		o.Mints[m] = mintReusesFrom(need.MintDirs, m)
 	}
 	o.GhHost = need.Gh && ghDefaultsToGitHub()
 	for _, d := range need.Repos {
@@ -104,6 +127,96 @@ func physicalPath(p string) (string, bool) {
 		cur = next
 	}
 	return cur, true
+}
+
+// noModule reports whether nothing is at p, nor, for p.py, a compiled module of that name.
+func noModule(p string) bool {
+	names := []string{p}
+	if stem, py := strings.CutSuffix(p, ".py"); py {
+		names = append(names, stem+".pyc", stem+".so", stem+".abi3.so")
+	}
+	for _, n := range names {
+		if _, err := os.Lstat(n); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
+}
+
+type walkBudget struct {
+	entries int
+	until   time.Time
+}
+
+// links finds the symlinks under w and where they lead. It enters no linked directory
+// but the one w names. For a command that follows links, a link that leads nowhere or is
+// written relative to its own place leaves the answer incomplete: a copy of it would lead
+// somewhere else.
+func (b *walkBudget) links(w writepolicy.ForgeWalk) writepolicy.ForgeWalked {
+	root, ok := physicalPath(w.Path)
+	if !ok {
+		return writepolicy.ForgeWalked{}
+	}
+	out := writepolicy.ForgeWalked{Whole: true}
+	stop := errors.New("budget")
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if b.entries--; b.entries < 0 || b.entries%256 == 0 && time.Now().After(b.until) {
+			b.entries = 0
+			return stop
+		}
+		if err != nil {
+			if !os.IsNotExist(err) {
+				out.Whole = false
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink == 0 {
+			return nil
+		}
+		if to, err := os.Readlink(p); err != nil || !filepath.IsAbs(to) {
+			out.Whole = false
+		}
+		if r, ok := physicalPath(p); ok {
+			out.Links = append(out.Links, r)
+		} else {
+			out.Whole = false
+		}
+		return nil
+	})
+	if err != nil {
+		out.Whole = false
+	}
+	return out
+}
+
+// localCheckout returns the physical top of the checkout git would use at dir, when every
+// object is on disk. A partial clone fetches what is missing as it is read, and the fetch
+// can ask git's credential helper for the login. Where there is no checkout git stops, and
+// dir answers for itself.
+func localCheckout(dir string) (string, bool) {
+	at, ok := physicalPath(dir)
+	if !ok {
+		return "", false
+	}
+	for d := at; ; d = filepath.Dir(d) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			common, err := gitcore.CommonDir(d)
+			if err != nil {
+				return "", false
+			}
+			b, err := os.ReadFile(filepath.Join(common, "config"))
+			low := strings.ToLower(string(b))
+			return d, err == nil && !strings.Contains(low, "promisor") && !strings.Contains(low, "partialclone")
+		} else if !os.IsNotExist(err) {
+			return "", false
+		}
+		if _, err := os.Lstat(filepath.Join(d, "HEAD")); err == nil {
+			return "", false // a repository with no working tree
+		}
+		if d == filepath.Dir(d) {
+			return at, true
+		}
+	}
 }
 
 // globLinks returns where the symlinks among a pattern's matches lead.
@@ -157,7 +270,7 @@ func ghDefaultsToGitHub() bool {
 	return len(hosts) != 1 || hosts[0] == "github.com"
 }
 
-var remoteURLRe = regexp.MustCompile(`(?im)^\s*(?:push)?url\s*=\s*"?(\S+)`)
+var remoteURLRe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?im)^\s*(?:push)?url\s*=\s*"?(\S+)`) })
 
 // githubRemotes reports whether every remote of the checkout at dir is on github.com or
 // is a local path. gh takes its host from them when no repository is named.
@@ -170,7 +283,10 @@ func githubRemotes(dir string) bool {
 	if err != nil {
 		return false
 	}
-	for _, m := range remoteURLRe.FindAllStringSubmatch(string(b), -1) {
+	if strings.Contains(strings.ToLower(string(b)), "insteadof") {
+		return false // the address git and gh use is not the one written here
+	}
+	for _, m := range remoteURLRe().FindAllStringSubmatch(string(b), -1) {
 		u := strings.ToLower(m[1])
 		if i := strings.Index(u, "://"); i >= 0 {
 			u = u[i+3:]
@@ -185,13 +301,13 @@ func githubRemotes(dir string) bool {
 	return true
 }
 
-var mintedNameRe = regexp.MustCompile(`^([a-z][a-z-]*)-token-[0-9]+$`)
+var mintedNameRe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^([a-z][a-z-]*)-token-[0-9]+$`) })
 
 // mintedTokenFile reports whether f is a token desktoken cached: a private regular
 // file of its name for a known role, in its own directory, and not blank. The
 // contents are looked at only to see that there are some.
 func mintedTokenFile(f string) bool {
-	m := mintedNameRe.FindStringSubmatch(filepath.Base(f))
+	m := mintedNameRe().FindStringSubmatch(filepath.Base(f))
 	if m == nil || !credential.KnownRole(m[1]) {
 		return false
 	}
@@ -205,6 +321,22 @@ func mintedTokenFile(f string) bool {
 	}
 	b, err := os.ReadFile(f)
 	return err == nil && len(bytes.TrimSpace(b)) > 0
+}
+
+// mintReusesFrom asks mintReuses in each directory desktoken may run in: a stop can be
+// set for one worktree's run alone. The hook answers one call and exits, so it may move.
+func mintReusesFrom(dirs []string, m writepolicy.ForgeMint) bool {
+	back, err := os.Getwd()
+	if err != nil || len(dirs) == 0 {
+		return false
+	}
+	defer func() { _ = os.Chdir(back) }()
+	for _, d := range dirs {
+		if os.Chdir(d) != nil || !mintReuses(m) {
+			return false
+		}
+	}
+	return true
 }
 
 // mintReuses reports whether `desktoken <role> [--repo o/n]` would hand back a token

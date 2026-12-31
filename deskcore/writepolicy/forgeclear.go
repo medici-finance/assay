@@ -1,9 +1,6 @@
 package writepolicy
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
 // --- clearing a credential refusal ---
 //
@@ -40,19 +37,43 @@ type ForgeNeeds struct {
 	Protected  []string    // the credential stores they are judged against
 	Absent     []string    // files that must not exist: they would shadow a module
 	Mints      []ForgeMint // mints whose failure the text does not catch
+	Writes     []string    // files a call that runs gh creates, changes or removes
+	Walks      []ForgeWalk // files and directories read with what is under them
+	GitDirs    []string    // directories git runs in
+	MintDirs   []string    // directories desktoken may run in, when Mints is not empty
 	Gh         bool        // gh runs: its default host must be github.com, where GH_TOKEN counts
 	Repos      []string    // directories whose git remotes gh takes its host from
 	TokenFiles []string    // literal token files: each must be desktoken's own, and not blank
 }
 
+// ForgeWalk is a path a command reads with everything under it. Follows says the
+// command opens what a symlink under it leads to (diff, cp, mv, gofmt); the others
+// (rg, grep -r, find) pass such a link by.
+type ForgeWalk struct {
+	Path    string
+	Follows bool
+}
+
+// ForgeWalked is what the adapter found under a ForgeWalk: where its symlinks lead,
+// and whether it saw all of them.
+type ForgeWalked struct {
+	Links []string
+	Whole bool
+}
+
 // ForgeObservation answers ForgeNeeds. An item missing here did not hold.
 // Resolved maps a path of Paths or Protected to its physical path, every symlink
 // followed. Globs maps a pattern to the physical paths of the matches that are
-// symlinks. Protected adds stores the lexical context could not name.
+// symlinks. Protected adds stores the lexical context could not name. GitTops maps a
+// directory to the physical top of its checkout, for a checkout whose objects are all
+// local. TokenDirs are desktoken's own directories, physical.
 type ForgeObservation struct {
 	Resolved   map[string]string
 	Globs      map[string][]string
 	Protected  []string
+	Walked     map[string]ForgeWalked
+	GitTops    map[string]string
+	TokenDirs  []string
 	Absent     map[string]bool
 	Mints      map[ForgeMint]bool
 	GhHost     bool
@@ -116,9 +137,31 @@ func (c Classification) ForgeCleared(o ForgeObservation) bool {
 			return false
 		}
 		for _, p := range links {
-			if forgeStorePath(p, stores) {
+			if forgeStorePath(p, stores) || forgeOverlaps(p, o.TokenDirs) {
 				return false
 			}
+		}
+	}
+	for _, w := range need.Walks {
+		r, ok := o.Resolved[w.Path]
+		seen, walked := o.Walked[w.Path]
+		if !ok || !walked || w.Follows && !seen.Whole || forgeOverlaps(r, o.TokenDirs) {
+			return false
+		}
+		for _, p := range seen.Links {
+			if forgeStorePath(p, stores) || forgeOverlaps(p, o.TokenDirs) {
+				return false
+			}
+		}
+	}
+	for _, p := range need.Writes {
+		if r, ok := o.Resolved[p]; !ok || len(o.TokenDirs) == 0 || forgeOverlaps(r, o.TokenDirs) {
+			return false
+		}
+	}
+	for _, d := range need.GitDirs {
+		if top, ok := o.GitTops[d]; !ok || forgeStorePath(top, stores) {
+			return false
 		}
 	}
 	return true
@@ -127,16 +170,16 @@ func (c Classification) ForgeCleared(o ForgeObservation) bool {
 var (
 	// forgeMention: a word that names the credential, a store that holds it or a tool
 	// that prints it. gh itself is any run of letters `gh` that is not part of a name.
-	forgeMention = regexp.MustCompile(`(?i)(^|[^a-z0-9_])gh([^a-z0-9_]|$)` +
+	forgeMention = forgeRe(`(?i)(^|[^a-z0-9_])gh([^a-z0-9_]|$)` +
 		`|oauth_?token|git[- \t]+credential|credential[-.](osxkeychain|helper|manager|store|cache)` +
 		`|hosts\.yml|gh_config_dir|\.config/gh|github cli|gh/config` +
 		`|keychain|keyring|find-(generic|internet)-password|secret-tool|kwallet|libsecret` +
 		`|\.netrc|git-credentials` +
 		`|(\$[a-z0-9_]+|\$\{[a-z0-9_]+\}|\x60)["']?[ \t]+["']?auth([^a-z0-9_]|$)`)
 	// forgeStoreName: a path component that is a credential store wherever it sits.
-	forgeStoreName = regexp.MustCompile(`(?i)(^|/)(hosts\.yml|[._]netrc|\.git-credentials|keychains|keyrings|github cli|\.config/gh|\.password-store|\.gnupg|\.ssh)(/|$)`)
+	forgeStoreName = forgeRe(`(?i)(^|/)(hosts\.yml|[._]netrc|\.git-credentials|keychains|keyrings|github cli|\.config/gh|\.password-store|\.gnupg|\.ssh)(/|$)`)
 	// forgeTokenName: a token file or App key, which a cleared text may use only as GH_TOKEN.
-	forgeTokenName = regexp.MustCompile(`(?i)(-token-[0-9]+|\.pem|\.token)$`)
+	forgeTokenName = forgeRe(`(?i)(-token-[0-9]+|\.pem|\.token)$`)
 )
 
 // forgeStorePath reports whether p, or anything under it, is a credential store, a
@@ -151,7 +194,14 @@ func forgeStorePath(p string, stores []string) bool {
 			return c != "/dev/null" && c != "/dev/stdin" && c != "/dev/stdout" && c != "/dev/stderr"
 		}
 	}
-	for _, s := range stores {
+	// macOS shows every home a second time under here, with no symlink to follow.
+	return strings.HasPrefix(c, "/system/volumes") || forgeOverlaps(c, stores)
+}
+
+// forgeOverlaps reports whether p is one of dirs, is under one, or holds one.
+func forgeOverlaps(p string, dirs []string) bool {
+	c := strings.ToLower(pathSyntax{POSIX}.Clean(p))
+	for _, s := range dirs {
 		s = strings.ToLower(pathSyntax{POSIX}.Clean(s))
 		if c == s || strings.HasPrefix(c, s+"/") || strings.HasPrefix(s, c+"/") {
 			return true
@@ -232,6 +282,9 @@ type forgeClearer struct {
 	loops  int      // loops open here
 	cwds   []string // every directory the text may be in
 	writes []string // base names of the files it writes
+	copied bool     // it copies or moves files the text does not name one by one
+	turned bool     // it changes what desktoken itself reads
+	waits  bool     // it can run long enough for a token on disk to age
 	need   ForgeNeeds
 }
 
@@ -255,6 +308,15 @@ func forgeClear(s string, lex LexicalContext) (ForgeNeeds, bool) {
 			if forgeMentions(string(c.mask)) {
 				return ForgeNeeds{}, false
 			}
+			if len(c.need.Mints) > 0 {
+				if c.turned || c.waits {
+					return ForgeNeeds{}, false // what the adapter sees now is not what the mint will meet
+				}
+				c.need.MintDirs = c.cwds
+			}
+			if !c.need.Gh {
+				c.need.Writes = nil
+			}
 			c.need.Protected = c.stores
 			return c.need, true
 		}
@@ -268,6 +330,7 @@ func (c *forgeClearer) reset() {
 	c.frames, c.chain, c.last = []fframe{{names: map[string]fsure{}}}, map[string]fsure{}, ""
 	c.steady, c.owes, c.failed = false, nil, ""
 	c.loops, c.cwds, c.writes, c.need = 0, nil, nil, ForgeNeeds{}
+	c.copied, c.turned, c.waits = false, false, false
 	if (pathSyntax{POSIX}).IsAbs(c.lex.Cwd) {
 		c.cwds = []string{c.lex.Cwd}
 	}
@@ -296,7 +359,7 @@ func forgeEnvOK(env map[string]string) bool {
 	if r := env["GH_REPO"]; r != "" && !forgeOwnerRepo.MatchString(r) {
 		return false
 	}
-	for _, k := range []string{"RIPGREP_CONFIG_PATH", "GREP_OPTIONS", "GIT_EXTERNAL_DIFF", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} {
+	for _, k := range []string{"RIPGREP_CONFIG_PATH", "GREP_OPTIONS", "GIT_EXTERNAL_DIFF", "GIT_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} {
 		if env[k] != "" && env[k] != "0" {
 			return false
 		}
@@ -753,17 +816,59 @@ func (c *forgeClearer) write(a farg) bool {
 	if a.open || a.glob || !c.path(a) {
 		return false
 	}
-	for _, part := range strings.Split(strings.ToLower(a.s), "/") {
-		if part == ".git" || part == "hooks" || part == ".githooks" || part == ".gitattributes" || part == ".gitconfig" {
+	for _, f := range c.fulls(a) {
+		if forgeObeyed.MatchString(f) {
 			return false
 		}
+		c.need.Writes = append(c.need.Writes, f)
 	}
 	base := pathSyntax{POSIX}.Base(a.s)
 	if forgeTools[base].judge != nil || base == "desktoken" {
 		return false
 	}
 	c.writes = append(c.writes, base)
-	return true
+	return len(c.need.Writes) <= 4*forgeMaxPaths
+}
+
+// forgeObeyed: files a later git or python command would take orders from. A directory
+// with a HEAD and a config of its own is a repository to git, wherever it is.
+var forgeObeyed = forgeRe(`(?i)(^|/)(\.git|hooks|\.githooks)(/|$)|(^|/)(\.git(attributes|config|modules)[^/]*|config|config\.worktree|head|commondir|gitdir|alternates|usercustomize[^/]*|sitecustomize[^/]*|[^/]*\.(pth|pyc|so))/*$`)
+
+// fulls returns the full paths a may name, one for each directory the text may be in. A
+// pattern counts as the directory it starts in.
+func (c *forgeClearer) fulls(a farg) []string {
+	p := a.s
+	if a.glob {
+		i := strings.IndexAny(p, "*?")
+		if p = p[:strings.LastIndexByte(p[:i], '/')+1]; p == "" {
+			p = "."
+		}
+	}
+	if strings.HasPrefix(p, "/") {
+		return []string{p}
+	}
+	var out []string
+	for _, b := range c.cwds {
+		out = append(out, b+"/"+p)
+	}
+	return out
+}
+
+// walk records that a command reads a and what is under it.
+func (c *forgeClearer) walk(a farg, follows bool) {
+	if a.open || strings.HasPrefix(a.s, "-") || a.s == "" {
+		return
+	}
+	for _, p := range c.fulls(a) {
+		w := ForgeWalk{Path: p, Follows: follows}
+		had := false
+		for _, h := range c.need.Walks {
+			had = had || h == w
+		}
+		if !had {
+			c.need.Walks = append(c.need.Walks, w)
+		}
+	}
 }
 
 // redirs judges a command's redirections.
@@ -880,7 +985,7 @@ func (c *forgeClearer) mint(sub []shCmd) (ms []ForgeMint, piped, ok bool) {
 }
 
 // forgeRole is a role name as desktoken spells one.
-var forgeRole = regexp.MustCompile(`^[a-z][a-z-]*$`)
+var forgeRole = forgeRe(`^[a-z][a-z-]*$`)
 
 // shWords is a command's words when every one is written bare, else "".
 func shWords(cmd shCmd) string {
@@ -1025,7 +1130,7 @@ var forgeNames = func() map[string]bool {
 }()
 
 // forgeNamePrefix: families of such variables.
-var forgeNamePrefix = regexp.MustCompile(`^(BASH|ZSH|GIT|GH_|GITHUB|GITLAB|GLAB|LD_|DYLD|LC_|PYTHON|PERL|RUBY|NODE|NPM|GO[A-Z]|CGO|RIPGREP|GREP|LESS|SSH|XDG|ASSAY|DESK|CELL|JQ|AWK|POSIX|HIST|TRY|CLAUDE|ANTHROPIC|CODEX|ZLS|DIRSTACK|dis_|zsh|zle|HTTP|HTTPS|NO_PROXY|http|https|SSL|CURL|MAKE)`)
+var forgeNamePrefix = forgeRe(`^(BASH|ZSH|GIT|GH_|GITHUB|GITLAB|GLAB|LD_|DYLD|LC_|PYTHON|PERL|RUBY|NODE|NPM|GO[A-Z]|CGO|RIPGREP|GREP|LESS|SSH|XDG|ASSAY|DESK|CELL|JQ|AWK|POSIX|HIST|TRY|CLAUDE|ANTHROPIC|CODEX|ZLS|DIRSTACK|dis_|zsh|zle|HTTP|HTTPS|NO_PROXY|http|https|SSL|CURL|MAKE)`)
 
 // forgeNameOK reports whether a text may assign name: a variable of its own, that
 // no shell or tool reads and that the session does not already export.

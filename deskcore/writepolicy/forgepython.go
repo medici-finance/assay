@@ -1,9 +1,6 @@
 package writepolicy
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
 // --- a python program written out in the call ---
 //
@@ -37,16 +34,17 @@ var forgePyShadows = strings.Fields(`abc argparse ast base64 bisect calendar cod
 const forgePyLit = `[rR]?(?:'([^'\\\n{}]*)'|"([^"\\\n{}]*)")`
 
 var (
-	forgePyImport = regexp.MustCompile(`(^|[\n;:])[ \t]*(import|from)[ \t]+([^\n;#]*)`)
-	forgePyFrom   = regexp.MustCompile(`^([a-z0-9]+)[ \t]+import[ \t]+\(?([A-Za-z_, \t]+)\)?[ \t]*$`)
-	forgePyPlain  = regexp.MustCompile(`^[a-z0-9]+([ \t]*,[ \t]*[a-z0-9]+)*[ \t]*$`)
-	forgePyBad    = regexp.MustCompile(`(^|[^A-Za-z0-9_])(__[A-Za-z0-9_]*|eval|exec|getattr|setattr|delattr|globals|locals|vars|breakpoint|attrgetter|methodcaller|open_code|FileIO|Formatter|get_field|PosixPath|WindowsPath|PurePath|PurePosixPath|PureWindowsPath|environ|getenv|subprocess|Popen|popen|importlib|builtins|ctypes)([^A-Za-z0-9_]|$)` +
+	forgePyImport = forgeRe(`(^|[\n;:])[ \t]*(import|from)[ \t]+([^\n;#]*)`)
+	forgePyFrom   = forgeRe(`^([a-z0-9]+)[ \t]+import[ \t]+\(?([A-Za-z_, \t]+)\)?[ \t]*$`)
+	forgePyPlain  = forgeRe(`^[a-z0-9]+([ \t]*,[ \t]*[a-z0-9]+)*[ \t]*$`)
+	forgePyBad    = forgeRe(`(^|[^A-Za-z0-9_])(__[A-Za-z0-9_]*|eval|exec|getattr|setattr|delattr|globals|locals|vars|breakpoint|attrgetter|methodcaller|open_code|FileIO|Formatter|get_field|PosixPath|WindowsPath|PurePath|PurePosixPath|PureWindowsPath|environ|getenv|subprocess|Popen|popen|importlib|builtins|ctypes)([^A-Za-z0-9_]|$)` +
 		`|(^|[^A-Za-z0-9_.])(compile|input)[ \t]*\(|(^|[^A-Za-z0-9_.'"])(compile)([^A-Za-z0-9_]|$)` +
 		`|\.[ \t\n\\]*(_[A-Za-z0-9_]*|os|sys|io|codecs|modules|system|open|enum|types|warnings|linecache|operator|abc|shutil|glob|rglob|iterdir|walk|scandir|home|cwd|expanduser|joinpath|parent|parents|absolute|resolve|with_name|with_suffix|symlink_to|hardlink_to|link_to|spawn[a-z]*|exec[a-z]*|fork[a-z]*|posix[a-z_]*|tool|meta_path|path_hooks|path|setprofile|settrace|addaudithook|displayhook|excepthook|unraisablehook)([^A-Za-z0-9_]|$)`)
-	forgePyOpen  = regexp.MustCompile(`(^|[^A-Za-z0-9_])(open|Path)([^A-Za-z0-9_]|$)`)
-	forgePyArg   = regexp.MustCompile(`^\([ \t\n]*(?:` + forgePyLit + `|([A-Za-z_][A-Za-z0-9_]*)|sys\.argv\[[0-9]+\])[ \t\n]*(,|\))`)
-	forgePyAfter = regexp.MustCompile(`^\.(read_text|write_text|read_bytes|write_bytes|exists|is_file|is_dir|stat|name|stem|suffix|unlink|touch|mkdir)([^A-Za-z0-9_]|$)`)
-	forgePyLits  = regexp.MustCompile(`^` + forgePyLit)
+	forgePyEscape = forgeRe(`\\([xuUN]|[0-7])`)
+	forgePyOpen   = forgeRe(`(^|[^A-Za-z0-9_])(open|Path)([^A-Za-z0-9_]|$)`)
+	forgePyArg    = forgeRe(`^\([ \t\n]*(?:` + forgePyLit + `|([A-Za-z_][A-Za-z0-9_]*)|sys\.argv\[[0-9]+\])[ \t\n]*(,|\))`)
+	forgePyAfter  = forgeRe(`^\.(read_text|write_text|read_bytes|write_bytes|exists|is_file|is_dir|stat|name|stem|suffix|unlink|touch|mkdir)([^A-Za-z0-9_]|$)`)
+	forgePyLits   = forgeRe(`^` + forgePyLit)
 )
 
 func judgePython(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
@@ -63,7 +61,7 @@ func judgePython(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) boo
 		return false
 	}
 	var progs, argv []string
-	isolated := false
+	isolated, tool := false, false
 	i := 0
 flags:
 	for ; i < len(args); i++ {
@@ -86,6 +84,7 @@ flags:
 				return false
 			}
 			i++
+			tool = true
 			progs = append(progs, "")
 			i++
 			break flags
@@ -110,6 +109,9 @@ flags:
 		if args[i].open || !c.operand(args[i]) {
 			return !c.final
 		}
+		if tool && len(argv) == 1 && !c.write(args[i]) {
+			return false // json.tool's second file is its output
+		}
 		argv = append(argv, args[i].s)
 	}
 	for _, p := range progs {
@@ -123,8 +125,11 @@ flags:
 				c.need.Absent = append(c.need.Absent, d+"/"+m+".py", d+"/"+m+"/__init__.py")
 			}
 		}
+		if c.copied {
+			return false
+		}
 		for _, w := range c.writes {
-			w = strings.TrimSuffix(w, ".py")
+			w, _, _ = strings.Cut(w, ".")
 			if w == "__init__" || forgeHasString(forgePyShadows, w) {
 				return false
 			}
@@ -139,6 +144,10 @@ func (c *forgeClearer) python(p string, argv []string) bool {
 		if r >= 0x80 && !(r >= 0x2010 && r <= 0x2027 || r >= 0x2190 && r <= 0x27bf || r >= 0x1f300 && r <= 0x1faff) {
 			return false // python folds some letters outside ASCII into ASCII names
 		}
+	}
+	// A format can look names up, and an escape would hide them.
+	if strings.Contains(p, "format") && forgePyEscape.MatchString(p) {
+		return false
 	}
 	if forgePyBad.MatchString(p) || strings.Contains(p, "pathlib") && strings.Contains(p, "type(") {
 		return false
