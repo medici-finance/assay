@@ -2181,9 +2181,9 @@ type Forge interface {
 	// listWorkflowFiles, the zero-CI probe (freeze rule).
 	ListWorkflowFiles(repo ForgeRepo, ref string) ([]string, error)
 	// ChangeDiff returns a change's raw unified diff TEXT (GitHub `pr diff`). It is the human-
-	// display read behind `deskboard diff`; the STRUCTURED file list is ListChangedFiles. A
-	// forge that does not serve a single raw unified-diff document for a change returns
-	// could-not-check naming the gap. Consumer: cmd/deskboard's cmdDiff (freeze rule).
+	// display read behind `deskboard diff`; the STRUCTURED file list is ListChangedFiles. Both
+	// forges serve it. Consumers: cmd/deskboard's cmdDiff, cmd/deskpathguard's check and
+	// cmd/deskdispatch's packets (freeze rule).
 	ChangeDiff(repo ForgeRepo, number int) (string, error)
 	// RefExists reports whether one git ref is PRESENT in repo. The ref is a REF PATH inside
 	// the repo's own ref namespace ("heads/topic", "heads/dispatch/<key>"), never an API path:
