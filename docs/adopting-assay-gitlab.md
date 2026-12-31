@@ -475,7 +475,8 @@ the default forge or refuses could-not-check — the symptom this key exists to 
 **The owner PAT.** Use a **legacy** personal access token with scope `api` (and only
 `api`), issued by a group Owner, expiring in 30–90 days, stored `0600` in the same
 config-home (for example `gitlab-owner.token`) and exported into `GITLAB_TOKEN` only for
-the duration of the run. GitLab's fine-grained tokens are not yet proven against this
+the duration of the run. `cellctl` drops `GITLAB_TOKEN` when it starts, so no desk gets this
+token from the shell. A desk that you start in another way does: unset it first. GitLab's fine-grained tokens are not yet proven against this
 script — it needs owner-level calls on four surfaces (service accounts and their token
 minting, group members, protected branches, approval settings) and a missing granular
 permission fails mid-run with a half-provisioned fleet. Proving the script on a
