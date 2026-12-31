@@ -124,12 +124,19 @@ checks:
   - id: "5"
     class: ci
     tags: [mutation]
-    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestVerifyOutcomesSingleReader$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b24-r5-1.out" 2>&1 && grep -F -e ''--- PASS: TestVerifyOutcomesSingleReader'' "${TMPDIR:-/tmp}/b24-r5-1.out" && cd ../../statusgen && go test . -run ''^TestVerifyOutcomesSingleReader$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b24-r5-2.out" 2>&1 && grep -F -e ''--- PASS: TestVerifyOutcomesSingleReader'' "${TMPDIR:-/tmp}/b24-r5-2.out"'
+    run: |-
+      o=$(mktemp -d) || exit 1; trap 'rm -rf "$o"' 0
+      (cd tools/desk && go test ./internal/deskkit/ -run '^TestVerifyOutcomesSingleReader$' -count=1 -v -timeout 180s) > "$o/desk" 2>&1 || { cat "$o/desk"; exit 1; }
+      (cd statusgen && go test ./tree/ -run '^TestSoleReaders$' -count=1 -v -timeout 180s) > "$o/statusgen" 2>&1 || { cat "$o/statusgen"; exit 1; }
+      grep -h -e '^--- ' "$o/desk" "$o/statusgen"
+      find statusgen -maxdepth 1 -name '*.go' ! -name '*_test.go' -exec cat {} + > "$o/root" && test -s "$o/root" || exit 1
+      echo "root package of statusgen: $(grep -c verify-outcomes "$o/root") lines name the outcome files"
     expect:
       - {kind: stdout, op: contains, value: '--- PASS: TestVerifyOutcomesSingleReader'}
+      - {kind: stdout, op: contains, value: '--- PASS: TestSoleReaders'}
+      - {kind: lines, op: contains, value: 'root package of statusgen: 0 lines name the outcome files'}
       - {kind: exit, op: ==, value: "0"}
-    waits: Half of this check names files of the old statusgen that are gone.
-    text: 'exit 0; output contains `--- PASS: TestVerifyOutcomesSingleReader`; output contains `--- PASS: TestVerifyOutcomesSingleReader`. Each test passes on the tree AND flags its committed positive-control fixture (one planted direct reader)'
+    text: 'In each module only the listed files may name the outcome files. In `tools/desk`, `TestVerifyOutcomesSingleReader` passes on the tree and flags its committed fixture with one planted direct reader. In `statusgen`, `TestSoleReaders` passes on the tree, and its pattern must find the direct reader planted beside it. That test leaves out the root package, so the command itself looks there: no file of it other than a test names the outcome files'
   - id: "6"
     class: ci
     tags: [mutation, flow]
@@ -141,20 +148,61 @@ checks:
   - id: "7"
     class: ci
     tags: [mutation]
-    run: 'cd statusgen && go test . -run ''^TestOutcomesSplit$'' -count=1 -v -timeout 180s > "${TMPDIR:-/tmp}/b24-r7-1.out" 2>&1 && grep -F -e ''--- PASS: TestOutcomesSplit'' "${TMPDIR:-/tmp}/b24-r7-1.out"'
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      unset GITHUB_ACTIONS; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; s="$d/r/docs/streams"
+      mkdir -p "$s/dp" "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" || exit 1
+      printf '%s\n' ASSAY_BLESS_LOGIN=ada:1 ASSAY_TRUSTED_LOGINS=ada:1 ASSAY_HOME_REPO=example-org/example-repo ASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public > "$R" && chmod 600 "$R" || exit 1
+      printf '%s\n' --- 'stream: dp' 'status: active' 'priority: P1' 'track: platform' 'repo: example-org/example-repo' --- '' '# DP' '' '| # | Brief | Wave | Effort | Status | Verified | Reviewed |' '|---|---|---|---|---|---|---|' > "$s/dp/README.md"
+      for n in 05 09 20; do
+        echo "| $n | [B$n](brief-$n-x.md) | 0 | S | implemented | — | — |" >> "$s/dp/README.md"
+        printf '%s\n' --- 'schema: brief-v2' "brief: dp/$n" "title: B$n" 'gate: model' --- "# B$n" '' '## Verify' '' '| # | Command | Expect |' '|---|---|---|' '| 1 | `true` | exit 0 |' > "$s/dp/brief-$n-x.md"
+      done
+      printf '%s\n' '{"ts":"2026-09-07T01:19:23Z","brief":"dp/20","outcome":"verified","sha":"67abba1"}' '{"ts":"2026-09-07T01:19:23Z","brief":"dp/09","outcome":"verify-fail","sha":"67abba2"}' '{"ts":"2026-09-07T01:36:11Z","brief":"dp/05","outcome":"verified","sha":"67abba3"}' > "$s/verify-outcomes.jsonl"
+      g() { git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+      keep() { g add -A && g commit -q -m x && g update-ref refs/remotes/origin/main HEAD; }
+      lost() { echo "$1: $("$d/sg" --root "$d/r" --lint 2>&1 | grep -c '^PROBLEM: docs/streams/dp/records/09 .*does not hold what the conversion wrote') complaints about the record of dp/09"; }
+      git init -q -b main "$d/r" && g remote add origin https://github.com/example-org/example-repo.git && keep || exit 1
+      "$d/sg" migrate records-v1 --root "$d/r" > "$d/first" 2>&1 || { cat "$d/first"; exit 1; }
+      cat "$s"/dp/records/*/*.jsonl | grep '"kind":"run"' > "$d/runs"; cat "$d/runs"; echo "runs on record: $(grep -c . "$d/runs")"
+      keep || exit 1
+      "$d/sg" migrate records-v1 --root "$d/r" > "$d/second" 2>&1 || { cat "$d/second"; exit 1; }
+      echo "files changed by a second conversion: $(g status --porcelain | grep -c .)"
+      lost whole
+      grep -v '"kind":"run"' "$s/dp/records/09/import.jsonl" > "$d/cut"; cat "$d/cut" > "$s/dp/records/09/import.jsonl"
+      lost 'one record deleted'
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestOutcomesSplit'}
       - {kind: exit, op: ==, value: "0"}
-    waits: The command outcomes split is gone; the conversion turned the whole log into the new records.
-    text: 'exit 0; output contains `--- PASS: TestOutcomesSplit`. Split of a fixture log writes one file per line with bytes equal to the line plus `\n`; a second run writes nothing; `--check` exits 1 naming a line whose record was deleted'
+      - {kind: lines, op: contains, value: 'runs on record: 3'}
+      - {kind: stdout, op: regex, value: '(?m)^\{.*"brief":"dp/20","at":"2026-09-07T01:19:23Z".*"commit":"67abba1".*"verdict":"pass"'}
+      - {kind: stdout, op: regex, value: '(?m)^\{.*"brief":"dp/09","at":"2026-09-07T01:19:23Z".*"commit":"67abba2".*"verdict":"fail"'}
+      - {kind: stdout, op: regex, value: '(?m)^\{.*"brief":"dp/05","at":"2026-09-07T01:36:11Z".*"commit":"67abba3".*"verdict":"pass"'}
+      - {kind: lines, op: contains, value: 'files changed by a second conversion: 0'}
+      - {kind: lines, op: contains, value: 'whole: 0 complaints about the record of dp/09'}
+      - {kind: lines, op: contains, value: 'one record deleted: 1 complaints about the record of dp/09'}
+    text: 'The command `outcomes split` is gone, and `statusgen` names `migrate records-v1` in its place. In a made-up repository whose old log holds three results that no page repeats, that command puts each line on record once, with its brief, time, commit and verdict. A second run changes no file. When the record of one line is then deleted, the lint names its place, and it said nothing about it before'
   - id: "8"
     class: host
     tags: [dereference]
-    run: d=$(mktemp -d) && (cd statusgen && go build -o "$d/sg" .) && "$d/sg" outcomes split --root . --check
+    run: |-
+      log=docs/streams/verify-outcomes.jsonl; n=0; bad=0
+      test -d docs/streams/verify-outcomes || { echo 'the folder of the records is missing'; exit 1; }
+      test -e "$log" || { echo 'the old log is retired: nothing to check'; exit 0; }
+      sum() { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi; }
+      field() { printf '%s\n' "$l" | sed -n "s/^{\(.*[,{ ]\)*\"$1\": *\"\([^\"]*\)\".*/\2/p"; }
+      while IFS= read -r l || test -n "$l"; do
+        test -n "$l" || continue
+        n=$((n+1)); b=$(field brief); t=$(field ts | tr -d ':-'); h=$(printf '%s\n' "$l" | sum | cut -c1-12)
+        f="docs/streams/verify-outcomes/${b%/*}/${b##*/}-$t-$h.json"
+        printf '%s\n' "$l" | cmp -s - "$f" || { bad=$((bad+1)); echo "no record for line $n: $f"; }
+      done < "$log"
+      echo "lines of the old log: $n, without their record: $bad"
+      test "$n" -gt 0 && test "$bad" = 0
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The command outcomes split is gone; the conversion turned the whole log into the new records.
-    text: 'on merged main: every legacy line (if the log still exists) has its record file; if step 8 retired the log, exit 0 with nothing to check. The binary is built from the tree under test into a fresh temporary directory, never a shared fixed path or a `statusgen` on PATH'
+      - {kind: stdout, op: regex, value: '(?m)^(lines of the old log: [1-9][0-9]*, without their record: 0|the old log is retired: nothing to check)$'}
+    text: 'on merged main: every line of the old log (if the log still exists) has its record file, under the name that its brief, its time and the digest of its bytes give, with bytes equal to the line plus `\n`; if step 8 retired the log, exit 0 with nothing to check. The command `outcomes split --check` that said this is gone, so the check compares the files itself'
   - id: "9"
     class: ci
     run: d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf 'ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; c() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid commit -q -m x && git -C "$d/r" update-ref refs/remotes/origin/main HEAD; }; c || exit 1; l() { echo "## $1"; mkdir -p "$d/r/docs/streams/$1/example"; "$d/statusgen" --root "$d/r" --lint 2>&1 | grep -E "^(PROBLEM|LINT)"; rm -rf "$d/r/docs/streams/$1"; }; l verify-outcomes; l other-folder; exit 0

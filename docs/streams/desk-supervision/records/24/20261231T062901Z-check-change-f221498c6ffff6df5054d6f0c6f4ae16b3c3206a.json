@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/24",
+  "at": "2026-12-31T06:29:01.409925Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "34e464f114c4ef762c0289fb769fe94120a664db",
+    "new": "a4aa071a8972285cbb8e1bb3b87db24d7d68a4eb",
+    "why": "The command outcomes split and its test are gone; statusgen names migrate records-v1 in its place. The check runs that command on a made-up log: each line is on record once, a second run changes nothing, and a deleted record is named."
+  }
+}
