@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/09",
+  "at": "2026-12-28T03:07:44.712071Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "8d7e72591872bf723bb8deb3c3a6676e29f54c53",
+    "new": "8b531c9fffdd124ed3b01776535df741e740c7fc",
+    "why": "The number to reach was read as words, so the check could never pass. It also counted two arms together and left out the third. Each of the three is counted on its own now, and the manual read is listed for the reviewer."
+  }
+}
