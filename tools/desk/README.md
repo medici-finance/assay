@@ -3317,10 +3317,11 @@ inventory and lists every observable change.
   1. **Step A (always safe):** `git worktree prune` — drops admin entries whose directories
      are already gone (pure bookkeeping, no working tree touched), except an entry whose HEAD
      commit is on no branch, tag or remote: git would drop the last name of that commit. Such
-     an entry, with or without its folder, is reported as `registration kept` with the
-     `git branch <name> <commit>` that saves the commit, and gets a lock of deskwt's own so
-     that a plain `git worktree prune` or `git gc` keeps it too. Every repo-wide prune in
-     deskwt does this. Once the commit is on a ref the next prune clears both. Unconditional within the
+     an entry, with or without its folder, stays and is reported as `registration kept` with
+     the `git branch <name> <commit>` that saves the commit; a later prune then clears it. An
+     entry that names no commit (an empty HEAD, a branch without one) is dropped. Every
+     repo-wide prune in deskwt does this; a plain `git worktree prune` does not, and drops the
+     entry. Unconditional within the
      worktree arms: no flag turns it on or off there. (`--branches-only` runs the branch GC
      alone, skipping every worktree arm including this one.)
   2. **Step A1 (always safe):** the **stale-registration sweep** — handles admin entries
@@ -3408,9 +3409,10 @@ inventory and lists every observable change.
 A removal finishes or leaves the worktree whole and registered, in `prune`, `remove`,
 `role-clean` and review retirement alike. Before anything is deleted, folders without write
 permission (a Go module cache has them) are made writable; one that belongs to another user
-stops the removal and is named, in a dry run too. The worktree is then renamed into a
-`.deskwt-removing-*` folder beside it and deleted there. If the delete itself is cut off, that
-folder is what is left, and a later sweep names it for deletion by hand.
+stops the removal and is named, in a dry run too. The worktree is then renamed to a
+`.deskwt-removing-*` folder at the top of the worktree folders and deleted there. If the delete
+itself is cut off, that folder is what is left, and a later sweep names it for deletion by hand.
+When the disk is too full even for the rename, the worktree is deleted where it is.
 
 Every sweep prints one summary line with four counts — **pruned** (bookkeeping entries
 dropped), **removed**, **held** (with **locked-held** broken out), and **locks-reclaimed** —
@@ -3556,7 +3558,7 @@ deliberately weak:
      **alive**, and a live session's lock is held even past its TTL. **No** beacon is
      could-not-check: the roster read is the caller's own HOME's, the lock does not say which
      HOME its session uses, and some sessions write none. Such a lock is held until its beacon
-     is found stale or `--lock-ttl` judges it.
+     is found stale or `--lock-ttl` judges it, and the sweep says how many there are.
   2. **Age (`--lock-ttl`, default `0` = disabled).** Git keeps exactly one timestamp for a
      lock — the mtime of the `locked` file in the worktree's admin directory. Older than the
      TTL ⇒ stale. This is the fallback for locks that name no session, or one without a
