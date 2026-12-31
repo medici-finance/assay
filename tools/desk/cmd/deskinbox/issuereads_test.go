@@ -465,7 +465,7 @@ func TestChangesJudgesCardsAtOneRevision(t *testing.T) {
 	oneByOne(t)
 	want, _, _ := changes(t, repo, "--consumer", "b")
 	sameJSON(t, "without a shared read", got, want)
-	if alone := h.sent(); len(got.Events) != 5 || !slices.Equal(sent, alone) {
+	if alone := h.sent(); len(got.Events) != 5 || len(sent) != 1+5*4 || !slices.Equal(sent, alone) {
 		t.Errorf("%d events, sent %v, want %v", len(got.Events), sent, alone)
 	}
 }
