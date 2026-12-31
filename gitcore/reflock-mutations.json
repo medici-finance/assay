@@ -1,5 +1,5 @@
 {
-  "test": "GOWORK=off go test . -run 'NamedLike|KeepsFiles|LockLimit|WarnsOf|SpellingStored|DirectoriesOnce|OtherSpelling|UnusualNames|TheOthersBeside|UnderTheLock|FailedFetch|BeforeDirectory|CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|ReadOnly' -count=1 -timeout 300s",
+  "test": "GOWORK=off go test . -run 'NamedLike|KeepsFiles|LockLimit|WarnsOf|SpellingStored|DirectoriesOnce|OtherSpelling|UnusualNames|LockOfLongName|TheOthersBeside|UnderTheLock|FailedFetch|BeforeDirectory|CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|ReadOnly' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL: packed-refs is rewritten without taking packed-refs.lock (#10457)",
     "file": "reflock.go",
@@ -198,6 +198,18 @@
       "file": "reflock.go",
       "old": "\tif errors.Is(err, syscall.ENAMETOOLONG) {",
       "new": "\tif errors.Is(err, syscall.ENAMETOOLONG) && path == \"\" {"
+    },
+    {
+      "name": "the lock of a long name starts with a dot, which git fsck refuses",
+      "file": "reflock.go",
+      "old": "filepath.Dir(path), hex.EncodeToString",
+      "new": "filepath.Dir(path), \".\"+hex.EncodeToString"
+    },
+    {
+      "name": "two spellings of a long name take different locks where case is ignored",
+      "file": "reflock.go",
+      "old": "base = strings.ToLower(base)",
+      "new": "base = strings.Clone(base)"
     },
     {
       "name": "a delete that found only another spelling reports success",

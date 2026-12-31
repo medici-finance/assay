@@ -550,6 +550,34 @@ func TestFetchAndPruneUnusualNames(t *testing.T) {
 	}
 }
 
+// The lock of a name too long for <ref>.lock is one that git fsck accepts, and where case is ignored,
+// spellings that open the same file share it.
+func TestLockOfLongName(t *testing.T) {
+	if windowsNames {
+		t.Skip("Windows cannot store the name")
+	}
+	was := foldsCase
+	t.Cleanup(func() { foldsCase = was })
+	dir, long := t.TempDir(), strings.Repeat("n", 252)
+	for _, foldsCase = range []bool{false, true} {
+		held, err := tryLock(filepath.Join(dir, "n"+long))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if base := filepath.Base(held.path); strings.HasPrefix(base, ".") || !strings.HasSuffix(base, lockSuffix) {
+			t.Errorf("lock file %q", base)
+		}
+		other, err := tryLock(filepath.Join(dir, "N"+long))
+		if foldsCase != errors.Is(err, errLockHeld) {
+			t.Errorf("case ignored: %v, second spelling: %v", foldsCase, err)
+		}
+		if err == nil {
+			other.release()
+		}
+		held.release()
+	}
+}
+
 // One ref that cannot be stored does not stop the others, and is the only one the error names.
 func TestFetchStoresTheOthersBesideRefusedName(t *testing.T) {
 	was := windowsNames

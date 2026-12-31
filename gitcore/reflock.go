@@ -99,9 +99,14 @@ func tryLock(path string) (*lockFile, error) {
 	if errors.Is(err, syscall.ENAMETOOLONG) {
 		// The ref can be stored, but <ref>.lock cannot. No git can lock such a ref, so none can
 		// write or pack-and-delete it either: the lock is for other processes of this package,
-		// under a name that git does not take for a ref.
-		sum := sha256.Sum256([]byte(filepath.Base(path)))
-		name = filepath.Join(filepath.Dir(path), "."+hex.EncodeToString(sum[:])+lockSuffix)
+		// under a name that git does not take for a ref. One that starts with a dot would make
+		// git fsck fail. Spellings that open the same file share the lock.
+		base := filepath.Base(path)
+		if foldsCase {
+			base = strings.ToLower(base)
+		}
+		sum := sha256.Sum256([]byte(base))
+		name = filepath.Join(filepath.Dir(path), hex.EncodeToString(sum[:])+lockSuffix)
 		f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
 	}
 	if err == nil {
