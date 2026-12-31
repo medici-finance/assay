@@ -904,15 +904,8 @@ func (g *Gate) decided(rec *tree.Record) []Reason {
 	if name == "" {
 		return held("needs-design", "human", "the design record "+rec.ID+" has not been decided by a human")
 	}
-	link, _ := rec.Fields["ruling"].(string)
-	links := []string{link}
-	for _, b := range g.head.all {
-		if link == "" && b.Design == rec.ID && b.Ruling != "" {
-			links = append(links, b.Ruling) // the decision on the brief it was written for
-		}
-	}
 	why := held("needs-design", "human", "neither the design record "+rec.ID+" nor a brief that cites it links a ruling comment; leave decided-by empty until a human has ruled")
-	for _, link := range links {
+	for _, link := range g.t.Rulings(rec) {
 		if r, ok := parseRef(link); ok {
 			if why = g.ruledBy(rec, name, r); why == nil {
 				return nil

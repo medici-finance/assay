@@ -1079,10 +1079,15 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 			n.Issues, n.PRs = append(n.Issues, number), append(n.PRs, number)
 		}
 	}
-	for _, r := range t.Reg.Decisions {
-		link, _ := r.Fields["ruling"].(string)
+	approved := func(r *tree.Record) {
+		for _, link := range t.Rulings(r) {
+			ruling(link)
+		}
+	}
+	for i := range t.Reg.Decisions {
+		r := &t.Reg.Decisions[i]
 		if t.Base != nil && !slices.ContainsFunc(t.Base.Reg.Decisions, func(o tree.Record) bool { return o.ID == r.ID && reflect.DeepEqual(o.Fields, r.Fields) }) {
-			ruling(link) // judged when it comes in, and taken as it stands from then on
+			approved(r) // judged when it comes in, and taken as it stands from then on
 		}
 	}
 	behind := func(c *tree.Commit, heard bool) { // who delivered it: the opener of its pull request, or whoever made it on main
@@ -1203,9 +1208,9 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 		}
 		open[plain(b.ID)] = true
 		if t.Base != nil || b.Gate == "human" || b.Risk.Any() {
-			for _, r := range t.Reg.Decisions {
-				if link, _ := r.Fields["ruling"].(string); b.Design != "" && r.ID == b.Design {
-					ruling(link) // a person may have taken it back there, and who signs or reviews is shown its text
+			for i := range t.Reg.Decisions {
+				if r := &t.Reg.Decisions[i]; b.Design != "" && r.ID == b.Design {
+					approved(r) // a person may have taken it back there, and who signs or reviews is shown its text
 				}
 			}
 		}

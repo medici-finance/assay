@@ -111,3 +111,22 @@ func (t *Tree) All() iter.Seq[*Brief] {
 		}
 	}
 }
+
+// Rulings are the links to where a person may have approved a design record: its own, or where it has none,
+// those of the briefs that cite it. The gate judges by these alone, so these are what is read for it.
+func (t *Tree) Rulings(r *Record) (links []string) {
+	if own, _ := r.Fields["ruling"].(string); own != "" {
+		return []string{own}
+	}
+	var on []*Brief
+	for b := range t.All() {
+		if b.Design == r.ID && b.Ruling != "" {
+			on = append(on, b)
+		}
+	}
+	slices.SortStableFunc(on, func(a, b *Brief) int { return cmp.Compare(a.ID, b.ID) })
+	for _, b := range on {
+		links = append(links, b.Ruling)
+	}
+	return links
+}
