@@ -168,7 +168,7 @@ func (s *mirrorIngestSource) Scan(ctx context.Context, a mirror.Admission, scope
 		// Do not turn an unqualified 403/404, body cap or transport failure into
 		// Permission. The retention owner must independently qualify access loss.
 		failure := mirror.Transport
-		if IsForgeRateLimited(err) {
+		if IsForgeRateLimited(err) || errors.Is(err, errMirrorPaused) {
 			failure = mirror.RateLimited
 		}
 		return mirror.ScanResult{Failure: failure}, err
@@ -210,7 +210,10 @@ func (s *mirrorIngestSource) Scan(ctx context.Context, a mirror.Admission, scope
 		if s.source.provider == ForgeGitHub {
 			matches = strings.EqualFold(v.Repository, s.source.repo.Slug())
 		}
-		if v.Provider != string(s.source.provider) || !matches || v.Number <= 0 || v.UpdatedAt.IsZero() || v.UpdatedAt.After(now) {
+		if v.UpdatedAt.After(now) {
+			return ErrMirrorClockBehind
+		}
+		if v.Provider != string(s.source.provider) || !matches || v.Number <= 0 || v.UpdatedAt.IsZero() {
 			return fmt.Errorf("%w: incompatible source observation", mirror.ErrInvalid)
 		}
 		id := mirror.RecordID{Repository: s.repository, Kind: kind, Number: int64(v.Number)}
@@ -260,7 +263,7 @@ func (s *mirrorIngestSource) Scan(ctx context.Context, a mirror.Admission, scope
 	}
 	if s.openIssues {
 		if r.ObservedUpTo.After(now) {
-			return mirror.ScanResult{Failure: mirror.Unknown}, fmt.Errorf("%w: incompatible source observation", mirror.ErrInvalid)
+			return mirror.ScanResult{Failure: mirror.Unknown}, ErrMirrorClockBehind
 		}
 		out.ObservedUpTo = r.ObservedUpTo // the start of the walk; see readOpenIssues
 	}

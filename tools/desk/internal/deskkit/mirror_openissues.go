@@ -3,7 +3,10 @@ package deskkit
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,11 +115,26 @@ func NewGitHubOpenIssueMirrorIngestSource(source *MirrorReadSource, admissionID,
 	return joined, nil
 }
 
+// errMirrorPaused ends a walk that met a limit with a known end: the forge's own quota
+// reset, or this source's budget for the window. Every request made so far is accounted
+// for, so it is a rate limit to wait out and not a doubt about the accounting, which
+// would hold the source for good.
+var errMirrorPaused = errors.New("the open-issue listing met a request limit")
+
+// ErrMirrorClockBehind marks an answer whose newest update is later than this machine's
+// clock. The copy never stores a time it has not reached, so the read fails.
+var ErrMirrorClockBehind = fmt.Errorf("%w: an update is later than this machine's clock", mirror.ErrInvalid)
+
 // readOpenIssues proves a walk complete by accounting for the population the forge
 // reports: the total stays the same on every page, no issue repeats, creation order
 // holds and the rows add up to the total. An issue opened, closed or deleted during the
 // walk breaks that, so the walk starts over, at most mirrorIssueWalks times and within
 // the refresh's own request budget. A walk that never settles is incomplete.
+//
+// Those counts cannot see one issue close while another reopens. So a walk of more than
+// one page then asks for every issue updated since it began, in either state, and puts
+// the answer over its rows: a close, a reopening and an edit all move that stamp. The
+// result must still add up to the walk's total, or the walk starts over.
 //
 // ObservedUpTo is the newest update when the walk began, not the newest row seen: rows
 // arrive in creation order, so an issue on an early page may change after it was read
@@ -130,8 +148,11 @@ func (s *mirrorIngestSource) readOpenIssues(ctx context.Context, attempt *mirror
 		UpdateCoverage: adapters.UpdateCoverage{Provider: "github", Repository: repo.Slug(), Since: attempt.since}}
 	budget := min(attempt.grant.MaxHTTPAttempts, int64(ghupdates.MaxPages))
 	for range mirrorIssueWalks {
-		rows, newest, settled, err := s.walkOpenIssues(cp, attempt, repo, budget, &out.PageCount)
+		rows, newest, settled, err := s.settledOpenIssues(cp, attempt, repo, budget, &out.PageCount)
 		if err != nil {
+			if attempt.paused() {
+				err = errMirrorPaused
+			}
 			return MirrorReadResult{}, err
 		}
 		if settled {
@@ -147,70 +168,137 @@ func (s *mirrorIngestSource) readOpenIssues(ctx context.Context, attempt *mirror
 	return out, nil
 }
 
-func (s *mirrorIngestSource) walkOpenIssues(cp *GitHubForge, attempt *mirrorAttemptState, repo ForgeRepo, budget int64, pages *int) (rows []adapters.IssueUpdate, newest time.Time, settled bool, err error) {
+func (s *mirrorIngestSource) settledOpenIssues(cp *GitHubForge, attempt *mirrorAttemptState, repo ForgeRepo, budget int64, pages *int) ([]adapters.IssueUpdate, time.Time, bool, error) {
+	full := attempt.since.IsZero()
+	walk, err := walkOpenIssues(cp, attempt, repo, attempt.since, budget, pages)
+	if err != nil || !walk.whole || walk.pages == 1 { // one page is one moment
+		return walk.rows, walk.first, walk.whole, err
+	}
+	// Stamps are whole seconds, so a change can carry the newest stamp from before the
+	// walk. Not if that is an hour old, whatever this clock's small error; leaving it out
+	// then keeps a past bulk edit from costing a second walk.
+	since := walk.first
+	if s.now().Sub(since) > time.Hour {
+		since = since.Add(time.Second)
+	}
+	changed, err := walkOpenIssues(cp, attempt, repo, since, budget, pages)
+	if err != nil || !changed.whole || changed.pages > 1 && !changed.last.Equal(changed.first) {
+		return nil, time.Time{}, false, err
+	}
+	latest := map[int]adapters.IssueUpdate{}
+	for _, row := range changed.rows {
+		latest[row.Number] = row
+	}
+	rows := changed.rows
+	for _, row := range walk.rows {
+		if _, moved := latest[row.Number]; !moved {
+			rows = append(rows, row)
+		}
+	}
+	if full { // which lists open issues only
+		rows = slices.DeleteFunc(rows, func(r adapters.IssueUpdate) bool { return r.State != "open" })
+	}
+	return rows, walk.first, len(rows) == len(walk.rows), nil
+}
+
+// paused reports, and clears, a hold on the source alone. The gate still checks every
+// reservation for itself when the refresh closes, so an unreported request or unknown
+// retry timing stays held whatever this says.
+func (s *mirrorAttemptState) paused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.receipt.Held != mirror.AttemptSourceHeld || s.pending != nil || s.receipt.Retry.Knowledge == mirror.RetryUnknown {
+		return false
+	}
+	s.receipt.Held = ""
+	return true
+}
+
+func refuseOpenIssues(why string) error { return Unverifiable("open-issue listing "+why, nil) }
+
+// askOpenIssues makes one request and checks that its page is whole.
+func askOpenIssues(cp *GitHubForge, attempt *mirrorAttemptState, repo ForgeRepo, req mirrorIssueRequest) (page metadataConnection[metadataIssue], newest time.Time, err error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return page, newest, err
+	}
+	attempt.mu.Lock()
+	attempt.metadataBody = body
+	attempt.mu.Unlock()
+	var reply mirrorIssueReply
+	if err := cp.doJSON(http.MethodPost, "/graphql", req, &reply); err != nil {
+		return page, newest, err
+	}
+	r := reply.Data.Repository
+	if len(reply.Errors) != 0 || r == nil || !strings.EqualFold(r.NameWithOwner, repo.Slug()) {
+		return page, newest, refuseOpenIssues("response refused")
+	}
+	page = r.Issues
+	if page.Total == nil || *page.Total < 0 || page.Nodes == nil || len(page.Nodes) > 100 || page.Page.More == nil ||
+		len(r.Newest.Nodes) > 1 || (len(r.Newest.Nodes) == 0 && *page.Total > 0) {
+		return page, newest, refuseOpenIssues("page was not whole")
+	}
+	if len(r.Newest.Nodes) == 1 {
+		newest = r.Newest.Nodes[0].UpdatedAt
+	}
+	return page, newest, nil
+}
+
+// openIssueWalk is the rows of one listing. whole means that they add up. first and last
+// are the repository's newest update as the first and the last page gave it.
+type openIssueWalk struct {
+	rows        []adapters.IssueUpdate
+	first, last time.Time
+	pages       int
+	whole       bool
+}
+
+// walkOpenIssues lists open issues, or with a bound the issues in either state updated at
+// or after it.
+func walkOpenIssues(cp *GitHubForge, attempt *mirrorAttemptState, repo ForgeRepo, bound time.Time, budget int64, pages *int) (w openIssueWalk, err error) {
 	req := mirrorIssueRequest{Query: mirrorIssueQuery}
 	req.Variables.Owner, req.Variables.Name, req.Variables.States = repo.Owner, repo.Name, []string{"OPEN"}
-	if !attempt.since.IsZero() {
-		since := attempt.since.UTC().Format(time.RFC3339Nano)
+	if !bound.IsZero() {
+		since := bound.UTC().Format(time.RFC3339Nano)
 		req.Variables.States, req.Variables.Since = []string{"OPEN", "CLOSED"}, &since
 	}
-	refuse := func(why string) ([]adapters.IssueUpdate, time.Time, bool, error) {
-		return nil, time.Time{}, false, Unverifiable("open-issue listing "+why, nil)
-	}
 	seen, cursors := map[int]bool{}, map[string]bool{}
-	var last time.Time
+	var created time.Time
 	total := -1
 	for int64(*pages) < budget {
-		body, err := json.Marshal(req)
+		page, newest, err := askOpenIssues(cp, attempt, repo, req)
 		if err != nil {
-			return nil, time.Time{}, false, err
-		}
-		attempt.mu.Lock()
-		attempt.metadataBody = body
-		attempt.mu.Unlock()
-		var reply mirrorIssueReply
-		if err := cp.doJSON(http.MethodPost, "/graphql", req, &reply); err != nil {
-			return nil, time.Time{}, false, err
+			return openIssueWalk{}, err
 		}
 		*pages++
-		r := reply.Data.Repository
-		if len(reply.Errors) != 0 || r == nil || !strings.EqualFold(r.NameWithOwner, repo.Slug()) {
-			return refuse("response refused")
-		}
-		page := r.Issues
-		if page.Total == nil || *page.Total < 0 || page.Nodes == nil || len(page.Nodes) > 100 || page.Page.More == nil ||
-			len(r.Newest.Nodes) > 1 || (len(r.Newest.Nodes) == 0 && *page.Total > 0) {
-			return refuse("page was not whole")
-		}
+		w.pages, w.last = w.pages+1, newest
 		if total < 0 {
-			total = *page.Total
-			if len(r.Newest.Nodes) == 1 {
-				newest = r.Newest.Nodes[0].UpdatedAt
-			}
+			total, w.first = *page.Total, newest
 		}
 		if total != *page.Total {
-			return nil, time.Time{}, false, nil
+			return openIssueWalk{}, nil
 		}
 		for _, node := range page.Nodes {
 			row, valid := node.observation(repo.Slug())
-			if !valid || (attempt.since.IsZero() && row.State != "open") {
-				return refuse("contains an invalid issue")
+			if !valid || (bound.IsZero() && row.State != "open") {
+				return openIssueWalk{}, refuseOpenIssues("contains an invalid issue")
 			}
-			if seen[row.Number] || row.CreatedAt.Before(last) {
-				return nil, time.Time{}, false, nil
+			if seen[row.Number] || row.CreatedAt.Before(created) {
+				return openIssueWalk{}, nil
 			}
-			last, seen[row.Number] = row.CreatedAt, true
-			rows = append(rows, row)
+			created, seen[row.Number] = row.CreatedAt, true
+			w.rows = append(w.rows, row)
 		}
 		if !*page.Page.More {
-			return rows, newest, len(seen) == total, nil
+			w.whole = len(w.rows) == total
+			return w, nil
 		}
 		next := page.Page.Next
 		if len(page.Nodes) == 0 || next == nil || *next == "" || len(*next) > 4096 || cursors[*next] {
-			return refuse("pagination refused")
+			return openIssueWalk{}, refuseOpenIssues("pagination refused")
 		}
 		cursors[*next] = true
 		req.Variables.After = next
 	}
-	return nil, time.Time{}, false, nil
+	return openIssueWalk{}, nil
 }
