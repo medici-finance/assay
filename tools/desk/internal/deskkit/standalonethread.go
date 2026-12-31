@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,8 +108,8 @@ const (
 )
 
 var (
-	standaloneThreadIDPattern = regexp.MustCompile(`^[A-Za-z0-9_=-]{1,128}$`)
-	threadReplyMarkerPattern  = regexp.MustCompile(`<!-- assay:thread-reply key=[a-f0-9]{24} head=[a-f0-9]{40,64} -->`)
+	standaloneThreadIDPattern = lazyRegexp(`^[A-Za-z0-9_=-]{1,128}$`)
+	threadReplyMarkerPattern  = lazyRegexp(`<!-- assay:thread-reply key=[a-f0-9]{24} head=[a-f0-9]{40,64} -->`)
 )
 
 // ThreadReplyKey is the receipt key for one reply in one thread at a head. The library

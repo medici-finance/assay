@@ -287,7 +287,13 @@ func verifyBinding(pr prRef, briefArg string) (boundBinding, error) {
 	if ferr != nil {
 		return boundBinding{}, ferr
 	}
-	got, err := fg.GetPullRequest(fr, pr.N)
+	// The change and its file list are asked for together; the list is judged after the change.
+	reads := deskkit.NewReadAhead(fg)
+	defer reads.Stop()
+	fg = reads.Forge()
+	readChange := deskkit.Ahead(reads, func() (*deskkit.PullRequest, error) { return fg.GetPullRequest(fr, pr.N) })
+	readFiles := deskkit.Ahead(reads, func() ([]deskkit.ChangedFile, error) { return fg.ListChangedFiles(fr, pr.N) })
+	got, err := readChange()
 	if err != nil || got == nil {
 		return boundBinding{}, deskkit.Unverifiable("cannot read change request "+pr.String()+" — holding rather than bind to it", err)
 	}
@@ -299,7 +305,10 @@ func verifyBinding(pr prRef, briefArg string) (boundBinding, error) {
 	if terr != nil {
 		return boundBinding{}, deskkit.Refused("refused: " + pr.String() + "'s link trailers cannot be read: " + terr.Error())
 	}
-	files, cerr := deskkit.CompleteChangedFiles(fg, fr, pr.N)
+	files, cerr := readFiles()
+	if cerr == nil {
+		files, cerr = deskkit.ReconciledChangedFiles(got, files, fr, pr.N)
+	}
 	if cerr != nil {
 		return boundBinding{}, deskkit.Unverifiable("cannot read the complete diff of "+pr.String(), cerr)
 	}

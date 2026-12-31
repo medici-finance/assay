@@ -257,7 +257,7 @@ func TestFleetScenarioMergeChecks(t *testing.T) {
 	f.respond = mainProtectedAsIntended
 	r := runAgainst(t, f, fakeOwnerToken, projectArgs(t)...)
 	puts := f.bodies("PUT", "/projects/7")
-	if len(puts) != 1 || !strings.Contains(puts[0], `"only_allow_merge_if_all_discussions_are_resolved":true`) {
+	if len(puts) != 2 || !strings.Contains(puts[0], `"only_allow_merge_if_all_discussions_are_resolved":true`) {
 		t.Errorf("merge-checks PUT: %q", puts)
 	}
 	for _, want := range []string{
@@ -270,6 +270,50 @@ func TestFleetScenarioMergeChecks(t *testing.T) {
 	}
 	if f.count("GET /projects/7") == 0 {
 		t.Errorf("the project settings are not read back")
+	}
+}
+
+// The board job reads what a merge delivered from the merge commit, so the description must be in it.
+func TestFleetScenarioMergeText(t *testing.T) {
+	for name, c := range map[string]struct {
+		now, says string
+		set       int
+	}{
+		"GitLab's own":           {`null`, "configured: a merge commit has the description", 1},
+		"one that has all":       {`"Merge branch '%{source_branch}' into '%{target_branch}'\n\n%{title}\n\n%{description}\n\nSee merge request %{reference}"`, "", 0},
+		"one with its own start": {`"%{title}\n\n%{description}\n\nSee merge request %{reference}"`, "as its first line, then an empty line and %{title}", 0},
+		"one that ends with it":  {`"%{title}\n\n%{description}"`, `without "See merge request %{reference}" as its last line`, 0},
+		"another without it":     {`"%{title}"`, "of its own without %{description}", 0},
+		"GitLab takes no change": {`null`, "could not be set (HTTP 403)", 1},
+		"an answer cut short":    {`"%{title} and mo`, "could not be read, so it stays", 0},
+		"an answer without it":   {``, "could not be read, so it stays", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeGitLab(t)
+			f.respond = func(f *fakeGitLab, m, p, body string) (int, string, bool) {
+				switch {
+				case m+" "+p == "GET /projects/7":
+					settings := `{"only_allow_merge_if_pipeline_succeeds":true,"only_allow_merge_if_all_discussions_are_resolved":true`
+					if c.now != "" {
+						settings += `,"merge_commit_template":` + c.now
+					}
+					return 200, settings + `}`, true
+				case m == "PUT" && strings.Contains(body, "merge_commit_template") && strings.Contains(c.says, "403"):
+					return 403, `{}`, true
+				}
+				return mainProtectedAsIntended(f, m, p, body)
+			}
+			r := runAgainst(t, f, fakeOwnerToken, projectArgs(t)...)
+			set := 0
+			for _, body := range f.bodies("PUT", "/projects/7") {
+				if strings.Contains(body, `"merge_commit_template":"Merge branch`) && strings.Contains(body, "%{description}") {
+					set++
+				}
+			}
+			if set != c.set || !r.has(c.says) {
+				t.Errorf("set %d times:\n%s", set, r.out)
+			}
+		})
 	}
 }
 

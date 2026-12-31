@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -285,7 +284,7 @@ const ForgeLimitSpentText = "the forge's rate limit is used up"
 // rateLimitText is the forge's word for a used-up limit, in whichever answer it stands: in a message,
 // or as the type of an error. An error text also holds the names of repositories, paths and
 // addresses, so a word counts only as it cannot stand in one: with its spaces, or in capitals by itself.
-var rateLimitText = regexp.MustCompile(`(?i:\brate limit|too many requests|abuse detection)|(?:^|\s)RATE_LIMIT(?:ED)?\b`)
+var rateLimitText = lazyRegexp(`(?i:\brate limit|too many requests|abuse detection)|(?:^|\s)RATE_LIMIT(?:ED)?\b`)
 
 // ForgeLimitSpent reports whether err says that the forge's rate limit is used up. It is wider than
 // IsForgeRateLimited, which decides whether a poller goes on: it reads the forge's message too.

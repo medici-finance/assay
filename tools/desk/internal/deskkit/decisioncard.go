@@ -15,9 +15,9 @@ import (
 )
 
 var (
-	decisionFenceRe      = regexp.MustCompile("^(`{3,}|~{3,})")
-	decisionInlineCodeRe = regexp.MustCompile("`+[^`\\n]*`+")
-	decisionVerifyMarkRe = regexp.MustCompile(`<!-- verify-gate: [^>]*? -->`)
+	decisionFenceRe      = lazyRegexp("^(`{3,}|~{3,})")
+	decisionInlineCodeRe = lazyRegexp("`+[^`\\n]*`+")
+	decisionVerifyMarkRe = lazyRegexp(`<!-- verify-gate: [^>]*? -->`)
 )
 
 // decisionCardRefused reports whether statusgen's gate would refuse, or not see, the card this
@@ -92,9 +92,9 @@ func decisionStripCode(body string) string {
 }
 
 var (
-	decisionBriefVersionRe = regexp.MustCompile(`^version:[ \t]+([1-9][0-9]*)(?:[ \t]+#.*)?[ \t]*$`)
-	decisionBriefNameRe    = regexp.MustCompile(`^brief:[ \t]+["']?([A-Za-z0-9._:/-]+)["']?(?:[ \t]+#.*)?[ \t]*$`)
-	decisionBriefFileRe    = regexp.MustCompile(`(?:^|/)([A-Za-z0-9][A-Za-z0-9._-]*)/([0-9]+[a-z]?)$`)
+	decisionBriefVersionRe = lazyRegexp(`^version:[ \t]+([1-9][0-9]*)(?:[ \t]+#.*)?[ \t]*$`)
+	decisionBriefNameRe    = lazyRegexp(`^brief:[ \t]+["']?([A-Za-z0-9._:/-]+)["']?(?:[ \t]+#.*)?[ \t]*$`)
+	decisionBriefFileRe    = lazyRegexp(`(?:^|/)([A-Za-z0-9][A-Za-z0-9._-]*)/([0-9]+[a-z]?)$`)
 )
 
 // decisionBriefVersion is the explicit version: in the frontmatter of briefFile, or "" when the
