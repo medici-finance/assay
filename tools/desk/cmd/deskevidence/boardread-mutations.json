@@ -23,7 +23,7 @@
       "name": "bytes from the home are used without showing that they are the blob the forge listed",
       "file": "cmd/deskevidence/boardread.go",
       "old": "if f[1] == \"blob\" && hex.EncodeToString(sum[:]) == f[0] {",
-      "new": "if f[1] == \"blob\" && len(sum) > 0 {"
+      "new": "if f[1] == \"blob\" && hex.EncodeToString(sum[:]) != \"\" {"
     },
     {
       "name": "a link on the branch's board is taken from the home as a plain file",
