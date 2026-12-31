@@ -162,7 +162,7 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 		plan.printCommands(rio.Out, c)
 		return refusal
 	}
-	if err := c.reconcileApply(plan, roles, comms); err != nil {
+	if err := c.reconcileApply(plan, roles, comms, rio.Out); err != nil {
 		fmt.Fprintf(rio.Out, "[reconcile] stopped: %v\n", err)
 		after := c.reconcileInventory(roles, comms)
 		if after.actionable() {
@@ -456,7 +456,7 @@ func (c *Cell) liveLeaseHolders() []int {
 	return pids
 }
 
-func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig) error {
+func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig, out io.Writer) error {
 	m := c.cellMarker()
 	for round := 0; ; round++ {
 		if len(plan.Orphans) > 0 {
@@ -522,13 +522,13 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 			if err := c.recoverComms(comms); err != nil {
 				return err
 			}
-			fmt.Println("[reconcile] comms: recovery recorded")
+			fmt.Fprintln(out, "[reconcile] comms: recovery recorded")
 			continue
 		}
 		if err := c.clearCadence(e.Role, true); err != nil {
 			return err
 		}
-		fmt.Printf("[reconcile] %s: recovery recorded\n", e.Role)
+		fmt.Fprintf(out, "[reconcile] %s: recovery recorded\n", e.Role)
 	}
 	if after := c.reconcileInventory(roles, comms); after.actionable() {
 		return fmt.Errorf("stale state remains after recovery")

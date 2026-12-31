@@ -528,7 +528,7 @@ func upVerb(comms *deskCommsConfig, dry bool) cellopVerb {
 			if why := plan.blocked(); why != "" {
 				return "", errors.New(why)
 			}
-			if err := c.reconcileApply(plan, roles, cfg); err != nil {
+			if err := c.reconcileApply(plan, roles, cfg, os.Stdout); err != nil {
 				return "", err
 			}
 			return "stale state cleared", nil

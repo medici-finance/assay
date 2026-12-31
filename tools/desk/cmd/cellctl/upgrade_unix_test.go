@@ -49,10 +49,14 @@ W=WORLD; name=$(basename "$0"); [ "$name $1" = "statusgen --version" ] && { echo
 [ "$name $1" != "deskinstall --help" ] || { [ REL = v1.0.0 ] || echo "  --assets"; exit 0; }
 [ "$name $1" = "cellctl check" ] || echo "$name-REL $*" >> $W/log
 fail=$(cat $W/fail 2>/dev/null); case "$name $*" in "${fail:-none}"*) rm $W/fail; echo "planted: ${FAILS:-broken off}" >&2; exit 1 ;; esac
+D=$W/cells/acme/run/cadence; if [ "$1" != upgrade ] && [ -d "$W/ends-at-$name-$1" ]; then mkdir -p $D; rm -rf $D/worker-desk; mv "$W/ends-at-$name-$1" $D/worker-desk; fi # a desk that ends just then
+case "$name $1" in
+"cellctl up"|"cellctl down") ! grep -qs '"running":true' $D/*/checkpoint.json || { rm -f $W/running; echo "[up] worker-desk  failed  stale"; exit 1; } ;; esac
 case "$name $1" in
 "cellctl up") touch $W/running; T=$(cat $W/mixed 2>/dev/null || echo ${DESK_TOOLS_BIN:-$W/opt/desk-tools/bin})
   mkdir -p $W/cells/acme/shim; cp $T/* $W/cells/acme/shim/ ;;
 "cellctl down") rm -f $W/running ;;
+"cellctl check") [ ! -f $W/miss ] || { cat $W/miss; exit 1; } ;;
 "upgrade-assay --root") [ -f $W/release ] || { echo "no release" >&2; exit 2; }
   { echo "assay v2.0.0"; cat $W/asset; grep -v '^assay \|^desk-tools' "$2/.assay-versions"; } > $W/pins; cat $W/pins > "$2/.assay-versions" ;;
 "statusgen init") cp $W/job-REL .gitlab-ci.yml ;;
@@ -126,10 +130,11 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"GITLAB_API_BASE="+w.gl.API()+"\n")
 	}
 	t.Cleanup(func() { named = "" })
-	a, b, c, d, e, f, g, h, i, j, k := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf
+	a, b, c, d, e, f, g, h, i, j, k, l := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches
 	t.Cleanup(func() {
-		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf = a, b, c, d, e, f, g, h, i, j, k
+		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches = a, b, c, d, e, f, g, h, i, j, k, l
 	})
+	reaches = func() bool { return true }
 	euid = func() int { return 0 }
 	signed = func(bundle []byte, sum, tag string) error {
 		if string(bundle) != "signed\n" || sum != fmt.Sprintf("%x", archive) || tag != "v2.0.0" {
@@ -583,6 +588,171 @@ func TestUpgradePinsFromFetchedRef(t *testing.T) {
 	w.upgraded()
 	if w.read("app/.assay-versions") != "assay v4.0.0\n" || !strings.Contains(w.said, "there is work of yours in it") {
 		t.Errorf("the person's work: %q\n%s", w.read("app/.assay-versions"), w.said)
+	}
+}
+
+// cell is the cell as the tests of the desks' records know it.
+func (w *upgradeWorld) cell() *Cell {
+	return &Cell{Name: "acme", Dir: filepath.Join(w.dir, "cells/acme"), Kind: "house"}
+}
+
+// A desk whose window, program or terminal server is gone does not hold the upgrade up, on the way
+// there and on the way back. What it left behind is cleared after the one yes.
+func TestUpgradeClearsADeskThatEnded(t *testing.T) {
+	const dir = "cells/acme/run/cadence/worker-desk/"
+	const line = "worker-desk ended by itself; I clear what it left behind."
+	stale := func(t *testing.T, w *upgradeWorld) {
+		writeStale(t, w.cell(), "worker-desk", deadPID(t), "1.000000", deadPID(t), "2.000000")
+	}
+	at := func(when string) func(*testing.T, *upgradeWorld) { // the desk ends when this is called
+		return func(t *testing.T, w *upgradeWorld) {
+			stale(t, w)
+			w.sh(w.dir, "mv", dir, "ends-at-"+when)
+		}
+	}
+	for name, plant := range map[string]func(*testing.T, *upgradeWorld){
+		"its window was closed": stale,
+		"all of the terminal is gone": func(t *testing.T, w *upgradeWorld) {
+			stale(t, w)
+			writeStale(t, w.cell(), "the-desk", deadPID(t), "1.000000", 0, "")
+			_ = os.Remove(filepath.Join(w.dir, "running"))
+		},
+		"its program quit": func(t *testing.T, w *upgradeWorld) {
+			if err := writeSurfaceReceipt(filepath.Join(w.dir, dir), surfaceReceipt{Cell: "acme", Role: "worker-desk", Cockpit: "tmux", HarnessPID: deadPID(t), HarnessStart: "1.000000"}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"it ends when the desks close": at("cellctl-down"),
+		"it ends before the start":     at("deskinstall---pinned"),
+	} {
+		for _, back := range []bool{false, true} {
+			if back && name == "it ends before the start" { // the stand-in has no such moment
+				continue
+			}
+			t.Run(fmt.Sprintf("%s back=%t", name, back), func(t *testing.T) {
+				w := newUpgradeWorld(t, "gitlab")
+				if back {
+					if err := w.types("y\n", false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				plant(t, w)
+				if err := w.types("y\n", back); err != nil {
+					t.Fatalf("%v\n%s", err, w.said)
+				}
+				if back {
+					w.startedOld()
+				} else {
+					w.upgraded()
+				}
+				if strings.Count(w.said, line) != 1 || strings.Contains(w.said, "recovery recorded") {
+					t.Errorf("said:\n%s", w.said)
+				}
+				if before, _, _ := strings.Cut(w.said, "[y/N]"); strings.Contains(before, line) != !strings.HasPrefix(name, "it ends") {
+					t.Errorf("said before the question:\n%s", before)
+				}
+				for _, f := range []string{"checkpoint.json", "surface.json"} {
+					if exists(filepath.Join(w.dir, dir, f)) {
+						t.Errorf("%s is left behind", f)
+					}
+				}
+			})
+		}
+	}
+	t.Run("without a yes nothing is cleared", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		stale(t, w)
+		w.unchanged("n\n", "Nothing was changed.")
+		if !strings.Contains(w.said, line) || !exists(filepath.Join(w.dir, dir, "checkpoint.json")) {
+			t.Errorf("said:\n%s", w.said)
+		}
+	})
+	t.Run("nothing to upgrade", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		stale(t, w)
+		if err := w.types("", false); err != nil || !strings.Contains(w.said, "worker-desk ended without `cellctl down`.") || !strings.Contains(w.said, "cellctl up acme --plan") {
+			t.Errorf("%v\n%s", err, w.said)
+		}
+	})
+	t.Run("a stop of the person and what else ran", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		orphanGrace = time.Second
+		stale(t, w)
+		w.write(dir+"STOP", "mine\n")
+		orphan := startOrphan(t, w.cell(), "worker-desk")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		if w.read(dir+"STOP") != "mine\n" || alive(orphan) {
+			t.Errorf("stop %q, its program lives: %t", w.read(dir+"STOP"), alive(orphan))
+		}
+	})
+	t.Run("while the upgrade waits for it", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		at := filepath.Join(w.dir, dir)
+		lease, err := cellcadence.Acquire(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(writeRoleMode(at, "cadence"), os.WriteFile(filepath.Join(w.dir, "new/desksupervise"), []byte("#!/bin/sh\necho '{\"schema\":\"x\"}'\n"), 0o755)); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		busy := cellcadence.State{Schema: cellcadence.Schema, Mode: "interactive", Cell: "acme", Role: "worker-desk", PID: os.Getpid(), Running: true, Sequence: 1, NextDue: now, Heartbeat: now, LastStart: now, Outcome: "running"}
+		raw, _ := json.Marshal(busy)
+		w.write(dir+"checkpoint.json", string(raw))
+		go func() {
+			for !strings.Contains(w.read("out"), "Still at work: worker-desk.") {
+				time.Sleep(10 * time.Millisecond)
+			}
+			busy.PID = 1 << 30
+			raw, _ := json.Marshal(busy)
+			w.write(dir+"checkpoint.json", string(raw))
+			_ = lease.Close()
+		}()
+		if err := w.types("y\n", false); err != nil {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		w.upgraded()
+		if !strings.Contains(w.said, line) {
+			t.Errorf("said:\n%s", w.said)
+		}
+	})
+}
+
+// A program that may be working is never ended, and what cannot be told is asked before the question,
+// each with the one command that settles it.
+func TestUpgradeEndsNoProgramThatLives(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	child := liveChild(t)
+	start, _, err := deskkit.ProcessStart(child.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeStale(t, w.cell(), "worker-desk", deadPID(t), "1.000000", child.Process.Pid, start)
+	settles := fmt.Sprintf("kill %d", child.Process.Pid)
+	w.unchanged("y\n", "worker-desk has no window any more", "(sleep)", settles, "Nothing was changed.", "type `cellctl upgrade` again")
+	if !alive(child.Process.Pid) {
+		t.Fatal("it was ended")
+	}
+	_, _ = child.Process.Kill(), child.Wait()
+	if err := w.types("y\n", false); err != nil {
+		t.Fatalf("%v\n%s", err, w.said)
+	}
+	other := liveChild(t)
+	writeStale(t, w.cell(), "worker-desk", other.Process.Pid, "", 0, "")
+	_ = os.Remove(filepath.Join(w.dir, "cells/acme/run/cadence/worker-desk/owner.lock.holder"))
+	err = w.types("y\n", true)
+	for _, want := range []string{"Whether worker-desk still works cannot be told", "cellctl cadence acme recover worker-desk --confirm-stopped", "type `cellctl upgrade --back` again"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q in: %v", want, err)
+		}
+	}
+	if strings.Contains(w.said, "[y/N]") || !alive(other.Process.Pid) {
+		t.Errorf("said:\n%s", w.said)
 	}
 }
 
@@ -1438,7 +1608,7 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 	for name, c := range map[string][3]string{
 		"the cell has its token": {mail, "It was keeper.", "board-writer=gitlab:keeper:12"},
 		"the token is another's": {"other@h.test", "I do not know which bot account " + mail + " belongs to.", "board-writer=gitlab:NAME:NUMBER"},
-		"the cell has no token":  {"", "/acme/app/-/project_members", "board-writer=gitlab:NAME:NUMBER"},
+		"the cell has no token":  {"", "I do not know which bot account " + mail + " belongs to.", "/acme/app/-/project_members"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
@@ -1460,7 +1630,11 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			w.write("fail", "statusgen migrate records-v1")
 			t.Setenv("FAILS", "held-unread: the roster names no board writer")
 			err := w.types("y\n", false)
-			for _, want := range []string{c[1], c[2], "board-writer=" + mail} {
+			address := "board-writer=ADDRESS" // anybody can put any address into a commit
+			if c[0] == mail {
+				address = "board-writer=" + mail
+			}
+			for _, want := range []string{c[1], c[2], address} {
 				if err == nil || !strings.Contains(err.Error(), want) {
 					t.Errorf("no %q in\n%v", want, err)
 				}
@@ -1583,8 +1757,8 @@ func TestUpgradeWritesNoFileThroughALink(t *testing.T) {
 	}
 }
 
-// jobFile is what a release writes for GitLab: v1.0.0 without the project's name, v2.0.0 with it.
-func jobFile(release string) string {
+// jobText is what a release writes for GitLab: v1.0.0 without the project's name, v2.0.0 with it.
+func jobText(release string) string {
 	lint, board, note := "statusgen --lint", "statusgen --root .", ""
 	if release == "v2.0.0" {
 		note = "  # What the lint reads.\n"
@@ -1596,8 +1770,8 @@ func jobFile(release string) string {
 func TestUpgradeBringsTheJobFileUp(t *testing.T) {
 	begin := func(t *testing.T, forge, has string) *upgradeWorld {
 		w := newUpgradeWorld(t, forge)
-		w.write("job-v1.0.0", jobFile("v1.0.0"))
-		w.write("job-v2.0.0", jobFile("v2.0.0"))
+		w.write("job-v1.0.0", jobText("v1.0.0"))
+		w.write("job-v2.0.0", jobText("v2.0.0"))
 		if has != "" {
 			w.write("app/.gitlab-ci.yml", has)
 			w.commit("Jobs")
@@ -1606,18 +1780,18 @@ func TestUpgradeBringsTheJobFileUp(t *testing.T) {
 	}
 	const sentence, plan = "up to this version by myself", "the lines that Assay wrote"
 	tagged := func(release string) string { // a comment that comes beside such a line is not worth a conflict
-		return strings.NewReplacer("# tags: [YOURS]", "tags: [ours]", "  # What the lint reads.\n", "").Replace(jobFile(release)) + "\nown:\n  script: make\n"
+		return strings.NewReplacer("# tags: [YOURS]", "tags: [ours]", "  # What the lint reads.\n", "").Replace(jobText(release)) + "\nown:\n  script: make\n"
 	}
 	for name, c := range map[string]struct {
 		has, want string
 		said      []string
 	}{
-		"as it was written":  {jobFile("v1.0.0"), jobFile("v2.0.0"), []string{plan}},
+		"as it was written":  {jobText("v1.0.0"), jobText("v2.0.0"), []string{plan}},
 		"with lines of ours": {tagged("v1.0.0"), tagged("v2.0.0"), []string{plan}},
-		"with a changed line": {strings.Replace(jobFile("v1.0.0"), "--lint", "--lint --strict", 1), strings.Replace(jobFile("v1.0.0"), "--lint", "--lint --strict", 1),
+		"with a changed line": {strings.Replace(jobText("v1.0.0"), "--lint", "--lint --strict", 1), strings.Replace(jobText("v1.0.0"), "--lint", "--lint --strict", 1),
 			[]string{sentence, `- statusgen --lint --repo "${THIS}"`, `- statusgen --root . --repo "${THIS}"`}},
 		"brought up by hand": {"mine:\n  script:\n    - statusgen --lint --strict --repo=a/b\n    - statusgen --root . --repo a/b\n", "mine:\n  script:\n    - statusgen --lint --strict --repo=a/b\n    - statusgen --root . --repo a/b\n", nil},
-		"up to date":         {jobFile("v2.0.0"), jobFile("v2.0.0"), nil},
+		"up to date":         {jobText("v2.0.0"), jobText("v2.0.0"), nil},
 		"none":               {"", "", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1651,9 +1825,9 @@ func TestUpgradeBringsTheJobFileUp(t *testing.T) {
 		})
 	}
 	t.Run("statusgen is not beside the tools", func(t *testing.T) {
-		w := begin(t, "gitlab", jobFile("v1.0.0"))
+		w := begin(t, "gitlab", jobText("v1.0.0"))
 		w.sh(w.dir, "mv", "old/statusgen", "bin/statusgen")
-		if err := w.types("y\n", false); err != nil || w.read("app/.gitlab-ci.yml") != jobFile("v2.0.0") {
+		if err := w.types("y\n", false); err != nil || w.read("app/.gitlab-ci.yml") != jobText("v2.0.0") {
 			t.Fatalf("%v\n%s", err, w.said)
 		}
 	})
@@ -1673,12 +1847,142 @@ func TestUpgradeBringsTheJobFileUp(t *testing.T) {
 			t.Fatalf("%v\n%s", err, w.said)
 		}
 	})
+	// The file asks for a runner's tag, and many give it one after the upgrade.
+	for name, c := range map[string]struct{ change, to, left string }{
+		"and back after a tag of ours": {"# tags: [YOURS]", "tags: [ours]", ""},
+		"and back after another line":  {"- push", "- push --force", ""},
+		"and back after the same line": {`--lint --repo "${THIS}"`, `--lint --repo "${THIS}" --strict`,
+			"Take out:\n      - statusgen --lint --repo \"${THIS}\"\n      - statusgen --root . --repo \"${THIS}\"\nPut in:\n      - statusgen --lint\n      - statusgen --root .\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := begin(t, "gitlab", jobText("v1.0.0"))
+			if err := w.types("y\n", false); err != nil {
+				t.Fatal(err)
+			}
+			w.sh(w.app, "git", "pull", "--quiet", "--ff-only", "origin", "main")
+			w.write("app/.gitlab-ci.yml", strings.ReplaceAll(w.main(".gitlab-ci.yml")+"\n", c.change, c.to))
+			w.commit("Our own change")
+			mine := w.read("app/.gitlab-ci.yml")
+			if err := w.types("y\n", true); err != nil {
+				t.Fatalf("%v\n%s", err, w.said)
+			}
+			w.startedOld()
+			want := strings.ReplaceAll(jobText("v1.0.0"), c.change, c.to)
+			if c.left != "" {
+				want = mine
+			}
+			got := strings.ReplaceAll(w.main(".gitlab-ci.yml")+"\n", "  # What the lint reads.\n", "")
+			if got != strings.ReplaceAll(want, "  # What the lint reads.\n", "") || w.pin() != "assay v1.0.0" {
+				t.Errorf("main pins %s, and the file is\n%s", w.pin(), got)
+			}
+			if strings.Contains(w.said, "Somebody changed the same lines") != (c.left != "") || !strings.Contains(w.said, c.left) {
+				t.Errorf("said:\n%s", w.said)
+			}
+		})
+	}
+	t.Run("in another file", func(t *testing.T) {
+		w := begin(t, "gitlab", "include:\n  - local: ci/assay.yml\n")
+		if err := w.types("y\n", false); err != nil || !strings.Contains(w.said, "come from the files that its .gitlab-ci.yml includes") || !strings.Contains(w.said, "take the place of the line there") {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		if err := w.types("", false); err != nil || strings.Contains(w.said, "gitlab-ci") {
+			t.Errorf("said on every run: %v\n%s", err, w.said)
+		}
+	})
 	t.Run("not on GitHub", func(t *testing.T) {
-		w := begin(t, "github", jobFile("v1.0.0"))
-		if err := w.types("y\n", false); err != nil || w.read("app/.gitlab-ci.yml") != jobFile("v1.0.0") || strings.Contains(w.said, sentence) {
+		w := begin(t, "github", jobText("v1.0.0"))
+		if err := w.types("y\n", false); err != nil || w.read("app/.gitlab-ci.yml") != jobText("v1.0.0") || strings.Contains(w.said, sentence) {
 			t.Fatalf("%v\n%s", err, w.said)
 		}
 	})
+}
+
+// github.com may be gone after the first look; that is one sentence, and never what a program said.
+func TestUpgradeWithoutGitHubAfterTheLook(t *testing.T) {
+	const sentence = "github.com does not answer now, and the release comes from there. Type `cellctl upgrade` again when it answers."
+	t.Run("after the merge", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.onRequest = func() {
+			_ = os.Remove(filepath.Join(w.dir, "release"))
+			reaches = func() bool { return false }
+		}
+		err := w.types("y\n", false)
+		if err == nil || !strings.HasPrefix(err.Error(), sentence+"\nUntil then the desks of this cell are closed.") || strings.Contains(err.Error(), "no release") {
+			t.Fatalf("got %v", err)
+		}
+		w.write("release", "")
+		if err := w.types("", false); err != nil {
+			t.Fatal(err)
+		}
+		w.upgraded()
+	})
+	t.Run("while it waits", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.merge = false
+		w.onRequest = func() {
+			w.write("app/other", "somebody's\n")
+			w.commit("Other work")
+			_ = os.Remove(filepath.Join(w.dir, "release"))
+		}
+		asked := 0
+		reaches = func() bool {
+			if asked++; asked == 3 {
+				w.write("release", "")
+				w.merge = true
+			}
+			return false
+		}
+		if err := w.types("y\n", false); err != nil || strings.Count(w.said, "github.com does not answer now. I keep trying.") != 1 {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		w.upgraded()
+	})
+}
+
+// What the cell's check misses is named, and deskd as what it is.
+func TestUpgradeSaysWhatIsMissing(t *testing.T) {
+	const deskd, other = "  MISS  deskd binary: /c/bin/deskd\n  MISS  deskd up on 127.0.0.1:8787\n  MISS  deskcli binary: /c/bin/deskcli\n", "  MISS  tmux\n"
+	for miss, want := range map[string][2]bool{deskd: {true, false}, other: {false, true}, deskd + other: {true, true}} {
+		w := newUpgradeWorld(t, "gitlab")
+		w.write("miss", miss)
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		if got := [2]bool{strings.Contains(w.said, "There is nothing to do; DESKD=0 in "), strings.Contains(w.said, "But the cell lacks something, so not every desk may do all its work:\n  MISS  tmux\n")}; got != want || strings.Contains(w.said, "deskd binary") {
+			t.Errorf("%q: %v\n%s", miss, got, w.said)
+		}
+	}
+}
+
+// While the desks start, one after the other, each that runs and each that failed is named at once.
+func TestUpgradeSaysWhichDeskStarts(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	c := w.cell()
+	c.Env, c.Kind = newEnvFromProcess(), "k8s"
+	c.Env.Put("ROLES", "the-desk worker-desk review-desk")
+	startDesk(t, c, "worker-desk")
+	if err := writeLaunchDeath(c.cadenceDir("the-desk"), launchDeath{Role: "the-desk", At: time.Now(), Line: "no such model"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.Create(filepath.Join(w.dir, "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = out
+	defer func() { os.Stdout = stdout }()
+	done := make(chan struct{})
+	time.AfterFunc(3*time.Second, func() { close(done) })
+	(&upgrade{c: c}).watchStart(done)
+	got := w.read("out")
+	for _, want := range []string{"  the-desk did not start.\n", "  worker-desk runs.\n", "Still waiting for the program of review-desk to show up"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	if strings.Count(got, "worker-desk runs") != 1 {
+		t.Errorf("said more than once:\n%s", got)
+	}
 }
 
 func TestUpgradeSeesAnAccountWithTooFewRights(t *testing.T) {

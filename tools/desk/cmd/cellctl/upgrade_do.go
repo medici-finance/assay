@@ -26,7 +26,7 @@ const upgradeOwner = "upgrade" // of the pauses that this command sets, and lift
 
 var (
 	upgradePoll  = 20 * time.Second // between two looks at the request
-	upgradeGrace = 2 * time.Minute  // for a desk that cannot say whether it works
+	upgradeGrace = 2 * time.Minute  // between two looks at who still works, and for a desk that cannot say it
 
 	// The tests put their own in place of these.
 	euid      = os.Geteuid
@@ -75,23 +75,26 @@ func (u *upgrade) running() bool {
 	if exec.Command("tmux", "has-session", "-t", tmuxTarget(u.c.Session)).Run() == nil {
 		return true
 	}
-	return slices.ContainsFunc(u.c.upRoles(false), func(role string) bool {
-		r, err := u.c.liveCadence(role)
-		return err != nil || r.Held
-	})
+	return u.c.Kind != "k8s" && len(u.working()) > 0
 }
 
 // rest lets running work finish and closes the desks.
 func (u *upgrade) rest() error {
-	if !u.running() {
-		u.closed = true
-		return nil
-	}
-	say("Letting running work finish; the desks take nothing new.")
 	u.c.Env.Put("DESK_TOOLS_BIN", u.programs) // the new tools read the claims
-	busy := ""
-	for wait := drainDefaultHandoffWait + 30*time.Second; ; wait = drainDefaultTimeout {
-		rep := u.c.lifecycleVerbs().drain(drainOpts{Roles: u.c.upRoles(false), Timeout: wait, HandoffWait: drainDefaultHandoffWait, Owner: upgradeOwner})
+	busy, began, said := "", time.Now(), false
+	for {
+		if err := u.clearEnded(); err != nil {
+			return err
+		}
+		working := u.working()
+		if len(working) == 0 { // a claim of a desk that ended waits for the next one of its kind
+			break
+		}
+		if !said {
+			said = true
+			say("Letting running work finish; the desks take nothing new.")
+		}
+		rep := u.c.lifecycleVerbs().drain(drainOpts{Roles: working, Since: began, Timeout: upgradeGrace, HandoffWait: min(drainDefaultHandoffWait, upgradeGrace), Owner: upgradeOwner})
 		r := rep.Result
 		if r.Outcome == cellop.OK {
 			break
@@ -113,6 +116,9 @@ func (u *upgrade) rest() error {
 			busy = now
 			continue
 		}
+		if u.lookEnded(); len(u.ended) > 0 { // while it was asked to finish
+			continue
+		}
 		if r.Outcome != cellop.CouldNotCheck {
 			return plainf("The desks could not be closed: %s\nNothing else was changed. Type `cellctl upgrade` again.", why)
 		}
@@ -120,11 +126,23 @@ func (u *upgrade) rest() error {
 		time.Sleep(upgradeGrace)
 		break
 	}
-	if said, err := u.cellctl(u.beside, "down", u.c.Name); err != nil {
-		if u.pinned != u.st.To { // nothing is merged, so the old desks may go on
-			_ = u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner)
+	down := func() (string, error) { return u.cellctl(u.beside, "down", u.c.Name) }
+	if !u.running() {
+		if exists(filepath.Join(u.c.herdrDir(), "workspace.json")) {
+			_, _ = down() // tabs without a program; without herdr there are none
 		}
-		return plainf("%s\nThe desks could not be closed; the lines above say why. When that is mended, type `cellctl upgrade` again.", ending(said, 8))
+		u.closed = true
+		return nil
+	}
+	out, err := down()
+	if err != nil && u.clearEnded() == nil && len(u.ended) > 0 { // one ended by itself just before
+		out, err = down()
+	}
+	if err != nil {
+		if u.pinned != u.st.To { // nothing is merged, so the old desks may go on
+			_ = u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner)
+		}
+		return plainf("%s\nThe desks could not be closed; the lines above say why. When that is mended, type `cellctl upgrade` again.", ending(out, 8))
 	}
 	// A desk without a window ends when its present pass does.
 	for end := time.Now().Add(upgradeGrace); u.running(); time.Sleep(upgradePoll / 4) {
@@ -238,7 +256,7 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 	if u.st.Back {
 		build = u.undo
 	}
-	silent, told := false, false
+	silent, offline, told := false, false, false
 	for n, strange := 0, 0; ; n++ {
 		if n > 0 {
 			time.Sleep(upgradePoll)
@@ -272,6 +290,14 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 		}
 		if was := u.main; n%3 == 0 && u.readMain() == nil && u.main != was {
 			again, err := build()
+			if err == error(noAnswer) { // the request can wait for that
+				if u.main = was; !offline {
+					say("Somebody changed main, and github.com does not answer now. I keep trying.")
+				}
+				offline = true
+				continue
+			}
+			offline = false
 			if err == nil && again == "" && len(u.person) == 0 { // merged just now; the next look says so
 				u.main = was
 				continue
@@ -680,7 +706,9 @@ func (u *upgrade) pluginTo(tag string) error {
 			_, err = claude("install", "assay@assay")
 		}
 	}
-	if err != nil {
+	if err = lost(err); err == error(noAnswer) {
+		return err
+	} else if err != nil {
 		return plainf("The tools are at %s, but Claude Code did not take the plugin: %v\nType `cellctl upgrade` again to try it again.", tag, ending(err.Error(), 6))
 	}
 	return nil
@@ -701,10 +729,18 @@ func (u *upgrade) start() error {
 
 // up starts the desks with the programs in bin, and looks which release they really got.
 func (u *upgrade) up(bin, want string) error {
-	if r := u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner); r.Outcome != cellop.ActionOK {
+	if r := u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner); r.Outcome != cellop.ActionOK {
 		return plainf("The desks could not be let go again: %s", *r.Detail)
 	}
+	if err := u.clearEnded(); err != nil {
+		return err
+	}
+	say("\nStarting the desks, one after the other.")
+	done, quiet := make(chan struct{}), make(chan struct{})
+	go func() { u.watchStart(done); close(quiet) }()
 	said, err := u.cellctl(bin, "up", u.c.Name, "--no-attach")
+	close(done)
+	<-quiet
 	failed := regexp.MustCompile(`(?m)^\[up\] (\S+ +failed .*)$`).FindAllStringSubmatch(said, -1)
 	if u.closed = err != nil && failed == nil; err == nil {
 		if got := releaseOf(filepath.Join(u.c.Dir, "shim", "deskboot")); got != want && got != "" && want != "" {
@@ -724,7 +760,7 @@ func (u *upgrade) up(bin, want string) error {
 
 func (u *upgrade) startOld() error {
 	if u.running() { // they were only paused
-		u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner)
+		u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner)
 		return nil
 	}
 	return u.up(u.st.Old, u.st.From)
@@ -746,6 +782,10 @@ func (u *upgrade) sweep() error {
 func (u *upgrade) tidy() error {
 	err := errors.Join(u.save(), os.Rename(u.statePath(), u.lastPath()), os.RemoveAll(filepath.Join(releaseCache(), u.st.To)), u.sweep())
 	say("\nAssay %s is running. The desks need a moment to boot; to look at them: cellctl up %s", u.st.To, u.c.Name)
+	if left := regexp.MustCompile(`(?m)^ +MISS +desk(d|cli) .*\n?`).ReplaceAllString(u.missing, ""); left != u.missing {
+		u.missing = strings.TrimSuffix(left, "\n")
+		say("`cellctl check` misses deskd. That is a read service of the console, no part of a release, and the desks work without it. There is nothing to do; DESKD=0 in %s says that this cell has none.", filepath.Join(u.c.Dir, "cell.env"))
+	}
 	if u.missing != "" {
 		say("But the cell lacks something, so not every desk may do all its work:\n%s", u.missing)
 	}
@@ -822,6 +862,11 @@ func (u *upgrade) goBack() error {
 		if len(u.st.Changes) > 0 {
 			say("If the request of the upgrade is merged already, I open one that takes it back, and you merge it. What the desks recorded in the briefs since that merge, such as results of checks, goes with it, because %s cannot read it: those checks have to run again.", orWord(u.st.From, "the old version"))
 		}
+		u.lookEnded()
+		if err := u.onlyYou(); err != nil {
+			return err
+		}
+		u.tellEnded()
 		if !u.yes() {
 			return plain("Nothing was changed.")
 		}
@@ -907,6 +952,9 @@ func (u *upgrade) goBack() error {
 	if err := u.startOld(); err != nil {
 		return err
 	}
+	if u.jobsBack != "" {
+		say("Somebody changed the same lines of %s in %s since the upgrade, so I left that file as it is. For %s it has to change like this:\n%s", jobFile, u.slug(), u.st.From, u.jobsBack)
+	}
 	say("\nAssay %s is back, and its desks are starting. To look at them: cellctl up %s", orWord(u.st.From, "as before"), u.c.Name)
 	if strings.Contains(string(u.pins), "assay "+u.st.To+"\n") {
 		say("The main branch of %s still pins %s, because it was not this upgrade that changed it. As long as it does, `cellctl upgrade` goes there again.", u.slug(), u.st.To)
@@ -957,14 +1005,18 @@ func (u *upgrade) undo() (string, error) {
 				return "", err
 			}
 		}
-		patch := filepath.Join(u.dir, "back.patch")
-		if _, err := sh(wt, "git", "diff", "--binary", "--full-index", "--output="+patch, commit, base, "--", ".", ":(exclude,glob)docs/streams/**/records/**"); err != nil {
+		if err := u.jobBack(wt, commit, base); err != nil {
 			return "", err
 		}
-		if fi, err := os.Stat(patch); err != nil || fi.Size() == 0 {
-			continue
+		patch := filepath.Join(u.dir, "back.patch")
+		if _, err := sh(wt, "git", "diff", "--binary", "--full-index", "--output="+patch, commit, base, "--", ".", ":(exclude,glob)docs/streams/**/records/**", ":(exclude)"+jobFile); err != nil {
+			return "", err
 		}
-		if out, err := sh(wt, "git", "apply", "--index", "--3way", patch); err != nil {
+		if fi, err := os.Stat(patch); err != nil {
+			return "", err
+		} else if fi.Size() == 0 {
+			// the job file alone
+		} else if out, err := sh(wt, "git", "apply", "--index", "--3way", patch); err != nil {
 			var files []string
 			for _, m := range unmerged.FindAllStringSubmatch(out, -1) {
 				files = append(files, m[1])

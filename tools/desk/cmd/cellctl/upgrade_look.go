@@ -270,13 +270,23 @@ const reportAt = "https://github.com/medici-finance/assay/security"
 
 const releaseHome = "https://github.com/medici-finance/assay/releases"
 
-func reaches() bool {
+var reaches = func() bool {
 	resp, err := (&http.Client{Timeout: 20 * time.Second}).Head(releaseHome)
 	if err != nil {
 		return false
 	}
 	return resp.Body.Close() == nil && resp.StatusCode < 400
 }
+
+// lost is the error of something that needed github.com, or that github.com does not answer now.
+func lost(err error) error {
+	if err == nil || reaches() {
+		return err
+	}
+	return noAnswer
+}
+
+const noAnswer = plain("github.com does not answer now, and the release comes from there. Type `cellctl upgrade` again when it answers.")
 
 func (u *upgrade) noWay() string {
 	return fmt.Sprintf("This machine does not reach github.com, where the releases are. Let it through to github.com and release-assets.githubusercontent.com, or bring the files by hand: docs/adopting-assay-gitlab.md, \"Without a way to github.com\", names them; they go into %s", releaseCache())
@@ -333,6 +343,9 @@ func (u *upgrade) stage() error {
 		if strings.Contains(said.String(), "sha256 mismatch") {
 			return plainf("A file that was fetched is not the one that was released, so nothing of it is used. If that stays so when you try again later, report it at %s with these lines:\n%s", reportAt, ending(said.String(), 4))
 		}
+		if !reaches() {
+			return noAnswer
+		}
 		return plainf("%s\nThe release could not be fetched and checked; the lines above say why. Type `cellctl upgrade` again to try it again.", ending(said.String(), 12))
 	}
 	return nil
@@ -386,6 +399,7 @@ func (u *upgrade) look1() {
 	}
 	u.lookRoot()
 	u.lookCells()
+	u.lookEnded()
 	if c.Forge == "gitlab" && strings.Count(u.slug(), "/") != 1 {
 		u.need("The project %s is not directly under one group, and Assay reads only GROUP/PROJECT. Move it in GitLab: Settings > General > Advanced > Transfer project.", u.slug())
 		return
@@ -607,7 +621,7 @@ func (u *upgrade) build() (string, error) {
 		return "", err
 	}
 	if err := u.pin(wt, u.st.To); err != nil {
-		return "", err
+		return "", lost(err)
 	}
 	statusgen := filepath.Join(u.programs, "statusgen")
 	if _, err := sh(wt, statusgen, "migrate", "gitlab-anchors", "--root", "."); err != nil {
@@ -619,9 +633,7 @@ func (u *upgrade) build() (string, error) {
 	settings, linked := filepath.Join(wt, ".claude", "settings.json"), false
 	u.linked = ""
 	for _, p := range []string{filepath.Dir(settings), settings} { // what a link names may lie outside of the checkout
-		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			linked = true
-		}
+		linked = linked || isLink(p)
 	}
 	if raw, err := os.ReadFile(settings); err == nil {
 		if ref, err := marketplacePin(wt); err == nil && linked {
@@ -677,6 +689,11 @@ var (
 	commitTime = regexp.MustCompile(`(?m)^committer .*> (\d+) `)
 )
 
+func isLink(p string) bool {
+	fi, err := os.Lstat(p)
+	return err == nil && fi.Mode()&os.ModeSymlink != 0
+}
+
 // lastBoard is the newest commit, by its date, of the job that keeps the board, and the address of its
 // author.
 func (u *upgrade) lastBoard() (sha, mail string) {
@@ -708,49 +725,45 @@ func (u *upgrade) lastBoard() (sha, mail string) {
 // so an old project has the one of its first day. What the installed release would write and what this
 // one writes differ in some lines; those are changed and the project's own lines stay. Where both
 // changed the same lines, the file stays as it is and the person gets the ones that run statusgen.
+const jobFile = ".gitlab-ci.yml"
+
 func (u *upgrade) job(wt string) error {
-	const name = ".gitlab-ci.yml"
-	u.jobs, u.jobLines = false, nil
-	file := filepath.Join(wt, name)
+	u.jobs, u.jobLines, u.jobsElse = false, nil, false
+	file := filepath.Join(wt, jobFile)
 	had, err := os.ReadFile(file)
-	if u.c.Forge != "gitlab" || errors.Is(err, os.ErrNotExist) {
+	if u.c.Forge != "gitlab" || errors.Is(err, os.ErrNotExist) || isLink(file) {
 		return nil
 	} else if err != nil {
 		return err
 	}
 	dir := filepath.Join(u.dir, "jobs")
 	defer func() { _ = os.RemoveAll(dir) }()
-	writes := func(statusgen, in string) (string, []byte, error) {
+	writes := func(statusgen, in string) ([]byte, error) {
 		in = filepath.Join(dir, in)
 		if err := errors.Join(os.RemoveAll(in), os.MkdirAll(in, 0o700)); err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		if _, err := sh(in, statusgen, "init", "--forge", "gitlab", "--root", "."); err != nil {
-			return "", nil, err
+			return nil, err
 		}
-		raw, err := os.ReadFile(filepath.Join(in, name))
-		return filepath.Join(in, name), raw, err
+		raw, err := os.ReadFile(filepath.Join(in, jobFile))
+		return raw, err
 	}
-	now, want, err := writes(filepath.Join(u.programs, "statusgen"), "now")
+	want, err := writes(filepath.Join(u.programs, "statusgen"), "now")
 	if err != nil {
 		return err
 	}
 	onPath, _ := exec.LookPath("statusgen")
 	for _, old := range []string{filepath.Join(u.st.Old, "statusgen"), onPath, filepath.Join(toolsDir+".before", "statusgen")} {
-		was, before, err := writes(old, "was")
+		before, err := writes(old, "was")
 		if err != nil || string(before) == string(want) {
 			continue // none there, or the new one already
 		}
-		mine := filepath.Join(dir, "mine")
-		if err := os.WriteFile(mine, had, 0o600); err != nil {
-			return err
-		}
-		_, _ = sh(dir, "git", "merge-file", "--quiet", "--diff3", mine, was, now) // it fails on a conflict too
-		both, err := os.ReadFile(mine)
+		out, err := merge3(dir, string(had), string(before), string(want))
 		if err != nil {
 			return err
 		}
-		if out := settled(string(both)); out != "" {
+		if out != "" {
 			if err := os.WriteFile(file, []byte(out), 0o644); err != nil {
 				return err
 			}
@@ -762,6 +775,7 @@ func (u *upgrade) job(wt string) error {
 		return err
 	}
 	u.jobs = string(has) != string(had)
+	u.jobsElse = regexp.MustCompile(`(?m)^include:`).Match(has) && !regexp.MustCompile(`(?m)^[^#\n]*\bstatusgen -`).Match(has)
 	for l := range strings.Lines(string(want)) {
 		l = strings.TrimSpace(l)
 		command, _, project := strings.Cut(strings.TrimPrefix(l, "- "), " --repo ")
@@ -772,10 +786,69 @@ func (u *upgrade) job(wt string) error {
 	return nil
 }
 
+// merge3 brings the change from was to now into mine; "" when both changed the same lines.
+func merge3(dir, mine, was, now string) (string, error) {
+	dir = filepath.Join(dir, "merge")
+	defer func() { _ = os.RemoveAll(dir) }()
+	err := os.MkdirAll(dir, 0o700)
+	for name, text := range map[string]string{"mine": mine, "was": was, "now": now} {
+		err = errors.Join(err, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
+	}
+	if err != nil {
+		return "", err
+	}
+	_, _ = sh(dir, "git", "merge-file", "--quiet", "--diff3", "mine", "was", "now") // it fails on a conflict too
+	both, err := os.ReadFile(filepath.Join(dir, "mine"))
+	return settled(string(both)), err
+}
+
+// jobBack takes out of GitLab's job file what the upgrade put in. The file itself asks for a runner's
+// tag, so it is often changed after an upgrade; that stays. Where somebody changed the same lines the
+// file stays as it is, and the person hears of the lines.
+func (u *upgrade) jobBack(wt, commit, base string) error {
+	u.jobsBack = ""
+	file := filepath.Join(wt, jobFile)
+	had, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) || isLink(file) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	was, err := fileAt(wt, commit, jobFile)
+	old, err2 := fileAt(wt, base, jobFile)
+	if err != nil || err2 != nil || was == old { // it had none then
+		return nil
+	}
+	out, err := merge3(u.dir, string(had), was, old)
+	if err != nil {
+		return err
+	}
+	if out != "" {
+		if err := os.WriteFile(file, []byte(out), 0o644); err != nil {
+			return err
+		}
+		_, err := sh(wt, "git", "add", "--", jobFile)
+		return err
+	}
+	u.jobsBack = "Take out:" + onlyIn(was, old) + "\nPut in:" + onlyIn(old, was)
+	return nil
+}
+
+// onlyIn lists the lines of a that b lacks, without comments.
+func onlyIn(a, b string) string {
+	out := ""
+	for l := range strings.Lines(a) {
+		if l = strings.TrimRight(l, " \n"); l != "" && !strings.HasPrefix(strings.TrimSpace(l), "#") && !strings.Contains("\n"+b+"\n", "\n"+l+"\n") {
+			out += "\n  " + l
+		}
+	}
+	return orWord(out, " nothing")
+}
+
 var conflict = regexp.MustCompile(`(?ms)^<{7} [^\n]*\n(.*?)^\|{7} [^\n]*\n(.*?)^={7}\n(.*?)^>{7} [^\n]*(?:\n|\z)`)
 
-// settled is the merged file without its conflicts, or "" when Assay changed more than comments in
-// one of them. A runner's tag, say, goes right where a comment changed.
+// settled is the merged file without its conflicts, or "" when both changed the same line. A comment
+// of Assay is not worth one: a runner's tag, say, goes right beside.
 func settled(merged string) string {
 	acts := func(s string) string {
 		var out []string
@@ -792,6 +865,18 @@ func settled(merged string) string {
 		if acts(m[2]) == acts(m[3]) {
 			return m[1]
 		}
+		mine, was, now := strings.SplitAfter(m[1], "\n"), strings.SplitAfter(m[2], "\n"), strings.SplitAfter(m[3], "\n")
+		both := len(mine) != len(was) || len(now) != len(was)
+		for i := 0; !both && i < len(was); i++ { // git takes neighbours for one place
+			if mine[i] == was[i] {
+				mine[i] = now[i]
+			} else {
+				both = now[i] != was[i]
+			}
+		}
+		if !both {
+			return strings.Join(mine, "")
+		}
 		open = true
 		return s
 	})
@@ -807,7 +892,11 @@ func (u *upgrade) tellLeft() {
 		say("In %s, .claude/settings.json is a link, so I left the file. It names the plugin of v%s; put %s there.", u.slug(), u.linked, u.st.To)
 	}
 	if len(u.jobLines) > 0 {
-		say("I could not bring .gitlab-ci.yml of %s up to this version by myself, so I left it. Its jobs that run statusgen need these lines now, or briefs may stay at `todo`:\n  %s", u.slug(), strings.Join(u.jobLines, "\n  "))
+		where := "I could not bring .gitlab-ci.yml of %s up to this version by myself, so I left it."
+		if u.jobsElse {
+			where = "The jobs of %s come from the files that its .gitlab-ci.yml includes, and I did not touch those."
+		}
+		say(where+" Each of these lines has to take the place of the line there that runs the same command without --repo, or briefs may stay at `todo`:\n  %s", u.slug(), strings.Join(u.jobLines, "\n  "))
 	}
 }
 
@@ -840,11 +929,15 @@ func (u *upgrade) needWriter() {
 		if u.c.Forge == "gitlab" {
 			page = u.webBase() + "/-/project_members (its page has \"Copy user ID\")"
 		}
-		known = "I do not know which bot account " + orWord(mail, "it") + " belongs to. Look it up at " + page + " and, if you trust it with the board, type this with its name for NAME and its number for NUMBER:"
-		name, number = "NAME", "NUMBER"
 		if !safe(mail) {
-			known, mail = strings.TrimSuffix(known, ":")+", and the address of its commits for ADDRESS:", "ADDRESS"
+			mail = "it"
 		}
+		known = "I do not know which bot account " + mail + " belongs to. Look it up at " + page + " and, if you trust it with the board, type this with its name for NAME and its number for NUMBER"
+		name, number = "NAME", "NUMBER"
+		if u.c.Forge == "gitlab" { // anybody can put any address into a commit
+			known += ", and the address of its commits for ADDRESS"
+		}
+		known, mail = known+":", "ADDRESS"
 	}
 	add := [][2]string{{bots, fmt.Sprintf("board-writer=%s:%s:%s", orWord(u.c.Forge, "github"), name, number)}}
 	if u.c.Forge == "gitlab" {

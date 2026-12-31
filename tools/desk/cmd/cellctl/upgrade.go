@@ -70,11 +70,16 @@ type upgrade struct {
 	jobs            bool     // the request brings GitLab's job file up to this release
 	linked          string   // the plugin's release in project settings that are a link, when it is not the new one
 	jobLines        []string // the lines that it needs and that only the person can put in
+	jobsElse        bool     // the project's jobs come from other files, which are not read here
+	jobsBack        string   // the lines that the way back could not change in it
 	blocked         string   // where GitLab is told not to merge while a check is red
 	settings        [][2]string
 	roster          string // the new text of the roster file, "" when it stays
 	models          string // to be named as strong, "" when somebody did
 	person          []string
+	ended           []string  // desks that ended by themselves and left something behind
+	toldEnded       []string  // of these, those the person heard of
+	back            bool      // it was typed with --back
 	child           *exec.Cmd // the program that has a session of its own now
 	handed          bool      // the cellctl of the new release does the rest
 }
@@ -147,7 +152,7 @@ func upgradeCmd() *cobra.Command {
 
 func (u *upgrade) whole(back bool) error {
 	do := u.run
-	if back {
+	if u.back = back; back {
 		do = u.goBack
 	}
 	err := do()
@@ -383,8 +388,13 @@ func (u *upgrade) run() error {
 	}
 	if want == "" && u.installed == u.st.To && len(u.settings) == 0 && u.roster == "" && !u.agreed {
 		say("Assay %s is already here, in the tools and in the pins. There is nothing to upgrade.", u.st.To)
-		if !u.running() {
+		if len(u.ended) > 0 {
+			say("%s ended without `cellctl down`. This clears what is left of that, with a line that it prints: cellctl up %s --plan", strings.Join(u.ended, " and "), u.c.Name)
+		} else if !u.running() {
 			say("The desks of this cell are closed. To start them: cellctl up %s", u.c.Name)
+		}
+		if u.jobsElse { // that was said when the version changed
+			u.jobLines = nil
 		}
 		u.tellLeft()
 		return nil
@@ -442,6 +452,9 @@ func (u *upgrade) onlyYou() error {
 		return nil
 	}
 	msg := u.list() + "\n\nDo that, then type `cellctl upgrade` again."
+	if u.back {
+		msg = u.list() + "\n\nDo that, then type `cellctl upgrade --back` again."
+	}
 	if !u.agreed {
 		msg += " Nothing was changed."
 	}
@@ -499,6 +512,7 @@ func (u *upgrade) ask(request bool) error {
 	default:
 		say("I let running work finish, close the desks, put the new tools in place and start the desks again.")
 	}
+	u.tellEnded()
 	if !u.yes() {
 		return plain("Nothing was changed.")
 	}
@@ -530,6 +544,9 @@ func (u *upgrade) report(cmd *cobra.Command) {
 		r.Finish(cellop.OK, "", what, time.Now())
 		for i, l := range u.plan(u.st.To != u.pinned || u.convert) {
 			r.Actions = append(r.Actions, actionResult(u.c.Name, fmt.Sprintf("change-%d", i+1), cellop.ActionNotRun, clean(l)))
+		}
+		for _, role := range u.ended {
+			r.Actions = append(r.Actions, actionResult(u.c.Name, "clear-"+role, cellop.ActionNotRun, "what "+role+" left behind when it ended by itself"))
 		}
 	}
 	emitResult(cmd, r)
