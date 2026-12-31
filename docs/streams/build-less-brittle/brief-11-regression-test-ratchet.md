@@ -124,9 +124,9 @@ checks:
     text: (both kits carry the tag rule)
   - id: "12"
     class: ci
-    run: grep -c 'Retires-test' tools/desk/cmd/deskdispatch/references/review-prompt.md && grep -c 'testledger' plugins/assay/skills/pr-review-desk/SKILL.md
+    run: grep -c 'Retires-test' tools/desk/cmd/deskdispatch/references/review-prompt.md && grep -c 'testledger' plugins/assay/skills/review-desk/SKILL.md
     expect:
-      - {kind: stdout, op: '>=', value: "1"}
+      - {kind: stdout, op: '>=', value: '1'}
     text: two counts, each ≥ `1`
   - id: "13"
     class: host

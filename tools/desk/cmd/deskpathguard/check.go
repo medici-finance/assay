@@ -139,11 +139,22 @@ func cmdCheck(args []string, out io.Writer) error {
 	// both revisions stayed stable. Clear and exempt cases need no recheck.
 	before, count := readRevisions(fg, fr, req.number)
 	changed, cerr := fg.ListChangedFiles(fr, req.number)
-	var diffText string
+	var diffText, unread string
+	perFile := false
 	if cerr == nil && slices.ContainsFunc(changed, func(f deskkit.ChangedFile) bool {
 		return isBriefPath(f.Filename) || isBriefPath(f.PreviousFilename)
 	}) {
 		diffText, cerr = fg.ChangeDiff(fr, req.number)
+		// Only the forge's "too large" allows the second way: the list just read has each
+		// file's patch. A brief without one leaves the change unread.
+		if deskkit.IsForgeDiffTooLarge(cerr) {
+			if missing := briefsWithoutPatch(changed); len(missing) > 0 {
+				unread = fmt.Sprintf("the forge refuses the whole diff as too large (%v) and lists no patch for %s",
+					cerr, deskkit.StripControl(strings.Join(missing, ", ")))
+			} else {
+				perFile, cerr = true, nil
+			}
+		}
 	}
 	var entries []FileEntry
 	var pending, untouched []pendingBrief
@@ -153,6 +164,9 @@ func cmdCheck(args []string, out io.Writer) error {
 			// when the rename has no edited lines. Match either name once.
 			touched := isBriefPath(f.PreviousFilename) && !isBriefPath(f.Filename)
 			if isBriefPath(f.Filename) {
+				if perFile {
+					diffText = patchDiff(f)
+				}
 				impact := verifyDiff(diffText, f.Filename, f.PreviousFilename)
 				brief := pendingBrief{len(entries), f.Filename, f.PreviousFilename}
 				switch impact {
@@ -186,6 +200,7 @@ func cmdCheck(args []string, out io.Writer) error {
 		ExistingLabels: iss.Labels,
 		Files:          entries,
 		DiffReadable:   cerr == nil,
+		Unread:         unread,
 		Partial:        len(changed) != count, // GitHub stops at 3000 files without saying so
 	}
 	// Assume uncertain files require review first. Exempt changes need no table reads.

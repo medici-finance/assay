@@ -168,11 +168,25 @@ checks:
   - id: "15"
     class: host
     tags: [mutation]
-    run: cd tools/desk && go run ./cmd/muhar -spec cmd/desktoken/mutations.json && go run ./cmd/muhar -spec internal/deskkit/mutations.json
+    run: |-
+      cd tools/desk || exit 3
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      jq '.mutations |= map(select(.name | test("^(drop the App-name half of the owner-sidecar comparison|relax the cache probe.s single-match rule to first-match|remove the account character-set check|let --fresh honour the caches)")))' cmd/desktoken/mutations.json > "$T/a.json" || exit 3
+      jq '.mutations |= map(select(.name | test("^(key the role-token memo on the role alone|widen the memo.s age guard past desktoken.s own 50-minute reuse window|memoise before the token file is read and validated)")))' internal/deskkit/mutations.json > "$T/b.json" || exit 3
+      go run ./cmd/muhar -spec "$T/a.json" && go run ./cmd/muhar -spec "$T/b.json"
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The program that plants the faults also ends well when one of them survives; the check has to compare the line with its totals, for each of the two lists, and the number has to come from the list. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '(?s)\AHarness healthy: baseline GREEN, positive control CAUGHT\.\n(?:  CAUGHT [^\n]*\n){4}Totals: 4 caught, 0 NOT CAUGHT, 0 could-not-mutate\.\nHarness healthy: baseline GREEN, positive control CAUGHT\.\n(?:  CAUGHT [^\n]*\n){3}Totals: 3 caught, 0 NOT CAUGHT, 0 could-not-mutate\.\n?\z'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +drop the App-name half of the owner-sidecar comparison'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +relax the cache probe''s single-match rule to first-match'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +remove the account character-set check'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +let --fresh honour the caches'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +key the role-token memo on the role alone'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +widen the memo''s age guard past desktoken''s own 50-minute reuse window'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +memoise before the token file is read and validated'}
     text: 'both specs: baseline GREEN, positive control CAUGHT, and every new mutation CAUGHT — the memo keyed on role alone, the memo''s age guard widened past `cacheMaxAge`, failures memoised, the sidecar''s App-name comparison dropped, the probe''s single-match rule relaxed to first-match, the account character-set check removed, and `--fresh` allowed to honour the probe'
+    timeout: 45m
   - id: "16"
     class: ci
     run: cd tools/desk && go test -timeout 300s ./internal/deskkit/... ./cmd/desktoken/... ./cmd/deskflip/... ./cmd/deskboard/... -count=1

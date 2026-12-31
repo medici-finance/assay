@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "apps-installer/05",
+  "at": "2026-12-28T03:06:13.557507Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "58c5e8873b742c7f7b711a7bd724aebad4a2dab3",
+    "new": "478fb090ddca567488af67066a6acf3489c818cc",
+    "why": "The check used a program that check 2 had left in `/tmp`, but every check runs in a fresh copy. It builds the program itself now."
+  }
+}
