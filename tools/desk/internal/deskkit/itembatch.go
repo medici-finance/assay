@@ -51,6 +51,7 @@ const (
 	ItemChangeCommits  ItemKind = "change commits"
 	ItemIssueRecord    ItemKind = "issue record"
 	ItemChangeRecord   ItemKind = "change record"
+	ItemIssueThread    ItemKind = "issue thread" // what a reader of the text needs: no history of states or labels
 )
 
 // Parts are the kinds that a record holds, so that one query asks for all of them. Any other kind
@@ -59,6 +60,8 @@ func (k ItemKind) Parts() []ItemKind {
 	switch k {
 	case ItemIssueRecord:
 		return []ItemKind{ItemIssue, ItemIssueComments, ItemIssueStates, ItemIssueEdit, ItemLabelMarks}
+	case ItemIssueThread:
+		return []ItemKind{ItemIssue, ItemIssueComments, ItemIssueEdit}
 	case ItemChangeRecord:
 		return []ItemKind{ItemChange, ItemChangeComments, ItemReviews, ItemChangeEdit}
 	}
