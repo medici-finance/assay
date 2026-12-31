@@ -64,8 +64,8 @@
     {
       "name": "a pager's colours are not part of the store's identity",
       "file": "cmd/deskwt/patchidentity.go",
-      "old": "\t\"GIT_PAGER_IN_USE\", // git then colours the diff although it goes to a pipe\n",
-      "new": ""
+      "old": "pager != \"\" {",
+      "new": "false && pager != \"\" {"
     },
     {
       "name": "only the settings known to shape a diff count",
