@@ -9098,7 +9098,7 @@ membership traversal: `.git` is excluded, nested checkouts carrying a `.git` fil
 or directory are excluded and diagnosed, and ignored/untracked paths are included.
 That traversal (`internal/deskkit/activationwalk.go`) opens and lists every directory
 on every call and remembers nothing between calls. It lists several directories at once
-and takes "is this a nested checkout" from the listing instead of a second lookup; any
+and looks a directory's `.git` up only where the listing shows an entry that could be one; any
 tree it cannot list completely is walked again by the plain serial form, whose errors
 are the ones reported. A hit still traverses the entire tree and reads/hashes every manifest. It saves
 YAML parsing, sorting and duplicate derivation only. HEAD, directory mtimes, TTLs

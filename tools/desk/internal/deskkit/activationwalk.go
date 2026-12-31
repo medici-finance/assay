@@ -9,9 +9,11 @@ package deskkit
 // Only the cost of one listing changed:
 //
 //   - directories are listed by a few goroutines at once, not one after another;
-//   - "is this directory a nested checkout" is answered from the listing already in hand
-//     instead of by a separate lookup of <dir>/.git (gitLookalike covers the names a
-//     case-folding or normalising filesystem could resolve to .git);
+//   - <dir>/.git is looked up only where the listing already in hand shows an entry that the
+//     lookup could find (gitLookalike covers the names a case-folding or normalising
+//     filesystem could resolve to .git). The lookup still decides: a directory can be listed
+//     and yet not be searchable, or be too deep for the longer path, and then the plain walk
+//     goes on below it;
 //   - nothing is allocated for the entries that are neither a directory nor a manifest.
 //
 // walkManifestTreeSerial is the rule in its plain form. The scan hands over to it, whole, for
@@ -25,7 +27,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strings"
 	"sync"
 )
 
@@ -92,26 +93,22 @@ type manifestHit struct {
 
 // manifestDir is what one listing says that the membership rule needs.
 type manifestDir struct {
-	subdirs   []string // names of child directories, .git excluded
-	gitDirs   int      // child directories named .git
-	manifest  bool     // a non-directory entry named component.yaml
-	git       bool     // an entry of any kind named .git
-	lookalike bool     // an entry the filesystem might also resolve as .git
+	subdirs  []string // names of child directories, .git excluded
+	gitDirs  int      // child directories named .git
+	manifest bool     // a non-directory entry named component.yaml
+	maybeGit bool     // an entry named .git, or one the filesystem might resolve as .git
 }
 
 // add records one directory entry.
 func (d *manifestDir) add(name []byte, isDir bool) {
+	if gitLookalike(name) {
+		d.maybeGit = true
+	}
 	switch {
 	case string(name) == ".git":
-		d.git = true
 		if isDir {
 			d.gitDirs++
 		}
-		return
-	case gitLookalike(name):
-		d.lookalike = true
-	}
-	switch {
 	case isDir:
 		d.subdirs = append(d.subdirs, string(name))
 	case string(name) == "component.yaml":
@@ -120,9 +117,10 @@ func (d *manifestDir) add(name []byte, isDir bool) {
 }
 
 // gitLookalike reports whether a lookup of ".git" could resolve to an entry listed as name on
-// some filesystem: any case (case-folding), any non-ASCII byte (normalising filesystems drop or
-// fold code points), and the short (8.3) and trailing-dot or -space forms of Windows. It may
-// say yes wrongly; the caller then asks the filesystem, as the plain walk always does.
+// some filesystem: .git itself, in any case (case-folding), any non-ASCII byte (normalising
+// filesystems drop or fold code points), and the short (8.3) and trailing-dot or -space forms of
+// Windows. It may say yes wrongly; the caller then asks the filesystem, as the plain walk always
+// does.
 func gitLookalike(name []byte) bool {
 	for _, c := range name {
 		if c >= 0x80 {
@@ -171,10 +169,7 @@ func scanManifestTree(root string) (hits []manifestHit, dirs int, ok bool) {
 			mu.Unlock()
 
 			found, err := list.list(dir)
-			nested := false
-			if err == nil && dir != root {
-				nested = found.git || found.lookalike && hasGitEntry(dir)
-			}
+			nested := err == nil && dir != root && found.maybeGit && hasGitEntry(dir)
 
 			mu.Lock()
 			active--
@@ -189,10 +184,10 @@ func scanManifestTree(root string) (hits []manifestHit, dirs int, ok bool) {
 			}
 			dirs += found.gitDirs
 			if found.manifest {
-				hits = append(hits, manifestHit{joinDir(dir, "component.yaml"), false})
+				hits = append(hits, manifestHit{childPath(root, dir, "component.yaml"), false})
 			}
 			for _, name := range found.subdirs {
-				pending = append(pending, joinDir(dir, name))
+				pending = append(pending, childPath(root, dir, name))
 			}
 			if len(found.subdirs) > 1 {
 				wake.Broadcast()
@@ -212,10 +207,11 @@ func scanManifestTree(root string) (hits []manifestHit, dirs int, ok bool) {
 	return hits, dirs, true
 }
 
-// joinDir is filepath.Join for a clean dir and one entry name.
-func joinDir(dir, name string) string {
-	if strings.HasSuffix(dir, string(os.PathSeparator)) {
-		return dir + name
+// childPath is filepath.Join(dir, name) for a directory of the tree at root and one entry name.
+// Only root can be spelled in a way that Join would clean; every path below it is Join's result.
+func childPath(root, dir, name string) string {
+	if dir == root {
+		return filepath.Join(dir, name)
 	}
 	return dir + string(os.PathSeparator) + name
 }
