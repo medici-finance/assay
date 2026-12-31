@@ -169,6 +169,12 @@ checks:
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
     text: a request of a fork, one that goes elsewhere, and one with a commit that the upgrade did not push are not taken for its own, before the merge as after it; only the upgrade opens a request that is ready without a reviewer, and only from its own branch to main
+  - id: U11
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBringsTheJobFileUp|TestUpgradeSeesAnAccountWithTooFewRights' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: on GitLab the request also changes what Assay wrote in the job file, keeps the project's own lines there and leaves a file alone where both changed the same line; an account of the issue or intake desk that may not open a merge request is named before the question
   - id: U7
     class: host
     run: go -C tools/desk test ./cmd/deskinstall/ -run 'TestStage|TestPinnedUpgrade' -count=1 -v
@@ -230,6 +236,8 @@ facts:
 - **The person does four things**: type the command, say yes once, merge one request, give the root password. All else the program finds out or mends itself. What only the person can do is one list at the start, each point one plain sentence with the exact command or place.
 - **Order**: look at everything; ask; let running work finish and close the desks; open the request and wait; only after the merge the tools, plugin and settings; start the desks. So the old version is whole until the merge.
 - **One request** holds the pins and the conversion of the briefs. `statusgen/convert/landed_test.go` shows that the landing counts as the conversion however it is merged.
+- **GitLab's job file** belongs to the project, and `statusgen init` never writes over it. The upgrade lets the installed release and the new one each write the file, and merges the difference into the project's with `git merge-file`. On a conflict the file stays, and the last lines on the screen say which lines it needs.
+- **Rights** are looked at and never changed. The issue and intake desks open merge requests now, so their GitLab accounts have to be Developers.
 - **Pins come from the forge**, fetched in this run, never from a working tree or a local `origin/main`. Where main already pins a newer release than the one installed, that is the target.
 - **The new release does its own upgrade**: an older `cellctl` fetches and checks the release and hands over to the `cellctl` in it. `scripts/upgrade.sh` is the same for a machine that has no `cellctl upgrade` yet.
 - **The plugin** comes from the marketplace at the release's tag. The digest in `paired-versions.yaml` that this brief planned is not built: the plugin manager of Claude Code installs from a git tag and offers no place to check a digest before.
@@ -262,4 +270,4 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
      (command, exit code, output line(s) or hash, date, runner). -->
 
 ## Review
-Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under. The reviewer checks rows 2, 3, 3a, 3c, U5, U7, U9 and U10.
+Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under. The reviewer checks rows 2, 3, 3a, 3c, U5, U7, U9, U10 and U11.

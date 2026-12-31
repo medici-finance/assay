@@ -784,7 +784,8 @@ statusgen therefore does not update the anchors, and the pipeline keeps the olde
 behaviour. `statusgen --lint` and a re-run of `statusgen init` name each anchor that differs
 from the running statusgen's copy. Refresh them with
 `statusgen migrate gitlab-anchors --root .` (add `--dry-run` first to see which would change),
-then review `git diff .gitlab-ci.yml` and commit it. Only the two anchor blocks change. The
+then review `git diff .gitlab-ci.yml` and commit it. Only the two anchor blocks change;
+`cellctl upgrade` also brings the other lines that Assay wrote up to the new version. The
 command reads and writes only a regular file: a `.gitlab-ci.yml` that is a symbolic link is
 refused (exit 5) and nothing is written. A file scaffolded before the anchors existed (its
 `statusgen-regen` job carries the board push inline, with neither anchor key) has nothing to

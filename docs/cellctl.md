@@ -2767,7 +2767,9 @@ What you do:
    something is in the way that only you can mend, it lists all of it at once and changes nothing.
 2. Merge the one request that it opens. No reviewer has seen it, so merge it only if you started the
    upgrade and the screen shows its number. It waits for the merge and goes on by itself. Until then the
-   old version is whole. A repository whose `main` pins the new release already gets no request.
+   old version is whole. A repository that has all of it already gets no request. On GitLab the request also
+   brings the lines in `.gitlab-ci.yml` that Assay wrote up to the new version. Your own lines stay. Where
+   both changed the same line, the file stays as it is, and the last lines on the screen say what to put in.
 3. Type your password when `sudo` asks for it: only root may place the tools in `/opt/desk-tools/bin`. The
    password counts for that step alone.
    In a container where you are root nothing is asked.
@@ -2783,7 +2785,7 @@ of a brief; they stay in the history of the repository.
 Root starts the `deskinstall` that is installed already. Where there is none yet that can do this, it starts
 the one of the release that `main` pins, out of a copy that only root can change.
 
-What it never does: merge, change or copy a role's token, close a desk that is at work, exchange the tools
+What it never does: merge, change or copy a role's token, give an account more rights, close a desk that is at work, exchange the tools
 while another cell of the machine uses them, or install a program whose hash or signature it has not
 checked. It runs only for a person at a terminal. `cellctl upgrade --plan [--json]` tells a program or an
 agent what would be done and does nothing.
