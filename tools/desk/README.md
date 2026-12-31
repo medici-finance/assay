@@ -2556,10 +2556,12 @@ then each on its own, however many they are. When the text of an issue is read a
 changed, so is the time of its last edit. When GitHub's limit for queries is used up, no more queries are sent;
 the issue itself is still read on its own, which GitHub counts against another limit, and an issue
 that cannot be judged without its history is could-not-check. A used-up limit for those reads ends
-them too, even one that soon passes: after such a refusal GitHub is not asked again in that poll. On
+them for that repository, even one that soon passes: its other lost issues are not read on their
+own again in that poll. On
 GitLab every issue is read on its own, and a refused read costs that issue alone.
-`deskinbox html` reads its issues in the same way. Its Flow section comes from `statusgen` and
-`deskboard`, whose own reads are not part of this.
+`deskinbox html` reads its issues together too, but goes on with its single reads after such a
+refusal. Its Flow section comes from `statusgen` and `deskboard`, whose own reads are not part of
+this.
 
 A corrupt cursor error names its file in the desk state directory under
 `inbox-changes/<scope>/cursor.json`. To recover, pause that consumer, move the
