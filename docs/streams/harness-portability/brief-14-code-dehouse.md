@@ -41,7 +41,7 @@ exec-tier-why: >-
   every moved path must satisfy commands this brief does not contain; and the
   neutralisation must be complete across all 7 affected files at once, since one missed
   instance fails the whole gate.
-version: 2
+version: 3
 id: f176c2e5-d180-420a-a96c-84a8befcda4b
 files:
     - tools/harnessgen/
@@ -171,14 +171,12 @@ checks:
     text: the neutrality lint reads the closed capability vocabulary from this stream's own README block and finds this tree's skills and bindings conformant
   - id: "8"
     class: host
-    run: d=$(mktemp -d); for k in docs/research/codex-harness-capabilities.md docs/research/cursor-harness-capabilities.md plugins/assay/references/codex.md plugins/assay/references/claude-code.md plugins/assay/references/cursor.md; do grep -qF "$k" freshness.yaml || echo "NOT REGISTERED $k"; done > "$d"/hp14r8.out; test ! -s "$d"/hp14r8.out; echo "registered=$?"; rm -f "$d"/hp14fr.out; (cd tools/freshness && GOWORK=off go run . --root ../..) > "$d"/hp14fr.out 2>&1; grep -cE '^FRESH +(docs/research/(codex|cursor)-harness-capabilities\.md|plugins/assay/references/(codex|claude-code|cursor)\.md)' "$d"/hp14fr.out
+    run: d=$(mktemp -d); for k in docs/research/codex-harness-capabilities.md docs/research/cursor-harness-capabilities.md plugins/assay/references/codex.md plugins/assay/references/claude-code.md plugins/assay/references/cursor.md; do grep -qF "$k" freshness.yaml || echo "NOT REGISTERED $k"; done > "$d"/hp14r8.out; test ! -s "$d"/hp14r8.out; echo "registered=$?"; rm -f "$d"/hp14fr.out; (cd tools/freshness && GOWORK=off go run . --as-of 2026-09-08 --root ../..) > "$d"/hp14fr.out 2>&1; grep -cE '^FRESH +(docs/research/(codex|cursor)-harness-capabilities\.md|plugins/assay/references/(codex|claude-code|cursor)\.md)' "$d"/hp14fr.out
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: lines, op: contains, value: registered=0}
       - {kind: lines, op: contains, value: "5"}
-    text: '`registered=0` then `5` — all five registered, and each reports its **own** `FRESH` line. The tool''s overall exit code is not load-bearing: an unrelated stale artifact elsewhere reddens the whole run regardless of these five. The `rm -f` guards against grepping a leftover output file from an earlier invocation'
-    unmatched:
-      - 'It goes red by the calendar: each FRESH line lasts 45 days from the last review, and all five had lapsed when tried on 24 December 2026.'
+    text: '`registered=0` then `5` — all five registered, and each reports its **own** `FRESH` line as of 2026-09-08, the day this brief was delivered. The date is fixed because the brief delivers the registrations; the reviews that keep the documents current are later work, and `tools/freshness` run without a date reports when one is due. The tool''s overall exit code is not load-bearing: an unrelated stale artifact elsewhere reddens the whole run regardless of these five. The `rm -f` guards against grepping a leftover output file from an earlier invocation'
   - id: 8a
     class: host
     run: (cd tools/freshness && GOWORK=off go run . --as-of 2027-06-01 --root ../..) > /tmp/hp14r8a.out 2>&1; grep -cE '^STALE +(docs/research/(codex|cursor)-harness-capabilities\.md|plugins/assay/references/(codex|claude-code|cursor)\.md)' /tmp/hp14r8a.out
