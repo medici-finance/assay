@@ -85,7 +85,7 @@ type ItemRead struct {
 	Err      error
 
 	unnamed  []gqlCommit // of Commits, whose accounts are still to be found
-	timeline int         // with Labels, how many entries of all kinds the forge counts
+	timeline int         // with Labels, how many entries of all kinds there are; 0 in a record
 }
 
 // take puts the answer of one part into a record.
@@ -253,7 +253,7 @@ var itemBatchKinds = map[ItemKind]itemBatchKind{
 		[]string{"reviews"}, itemReadReviews},
 	ItemIssueEdit:  {"issue", `lastEditedAt`, nil, itemReadEdit},
 	ItemChangeEdit: {"pullRequest", `lastEditedAt`, nil, itemReadEdit},
-	ItemLabelMarks: {"issue", `marks:timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){` + itemPage + ` nodes{__typename ...on LabeledEvent` + itemLabelEvent + ` ...on UnlabeledEvent` + itemLabelEvent + `}} all:timelineItems{totalCount}`,
+	ItemLabelMarks: {"issue", `marks:timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){` + itemPage + ` nodes{__typename ...on LabeledEvent` + itemLabelEvent + ` ...on UnlabeledEvent` + itemLabelEvent + `}}`,
 		[]string{"marks"}, itemReadMarks},
 	ItemChangeCommits: {"pullRequest", `commits(first:100){totalCount ` + itemPage + ` nodes{commit{` + commitSelection + `}}}`,
 		[]string{"commits"}, itemReadCommits},
@@ -264,6 +264,9 @@ func itemBatchQuery(kind ItemKind) string {
 	k := itemBatchKinds[kind.Parts()[0]]
 	for _, part := range kind.Parts()[1:] {
 		k.selection += " " + itemBatchKinds[part].selection
+	}
+	if kind == ItemLabelMarks { // not in a record, whose reader does not ask how long the timeline is
+		k.selection += ` all:timelineItems(first:1){totalCount}`
 	}
 	var vars, fields strings.Builder
 	for i := range BatchSize(kind) {

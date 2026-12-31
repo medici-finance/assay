@@ -246,7 +246,7 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 			node := map[string]any{"number": n, "repository": home}
 			if kind == "labels" {
 				node["marks"] = s.marks(is)
-				if strings.Contains(in.Query, " all:timelineItems{totalCount}") {
+				if strings.Contains(in.Query, " all:timelineItems(first:1){totalCount}") {
 					node["all"] = map[string]int{"totalCount": len(is.events) + is.talk}
 				}
 			} else {
