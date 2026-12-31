@@ -471,6 +471,9 @@ func (c *Cell) checkK8s(k *checker) {
 		k.chk(false, "known forge (github|gitlab): %s", c.Forge)
 	}
 	k.chk(isExecFile(filepath.Join(deskToolsBin(c.Env), "deskboot")), "desk-tools: %s/deskboot", deskToolsBin(c.Env))
+	if c.Kind == "k8s" {
+		hostToolRows(k, runtime.GOOS, deskkit.InstalledTool, systemGitVersion)
+	}
 }
 
 // checkHouse: the operator's own desks. What must hold is what a hand boot gets wrong — the
