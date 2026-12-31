@@ -69,9 +69,18 @@ func capNew(t *tree.Tree, report emit) {
 	}
 }
 
+// scanned says that every item of a stream stands in for an issue. The issue is its spec, so the
+// stream names none; what an issue still needs before anyone works on it is asked item by item.
+func scanned(s *tree.Stream) bool {
+	return len(s.Briefs) > 0 && !slices.ContainsFunc(s.Briefs, func(b *tree.Brief) bool { return !b.Placeholder })
+}
+
 // sourced: a stream starts from something a person agreed to.
 func sourced(t *tree.Tree, report emit) {
 	for _, s := range activated(t) {
+		if s.Spec == "" && scanned(s) {
+			continue
+		}
 		out := onPath(streamFile(s), report)
 		i := slices.IndexFunc(t.Docs, func(d *tree.Doc) bool { return d.Path == s.Spec })
 		switch {
