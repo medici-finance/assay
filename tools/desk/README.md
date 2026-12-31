@@ -3735,8 +3735,11 @@ the role username and one absolute file path. One inherited form is also accepte
 key spelled with the default port, `credential.https://<host>:443.helper`, holding one empty
 value and then exactly the helper found under the port-less key. `git worktree add` copies the
 `config.worktree` of the worktree it is run in, so a home that carried that pair passed it to
-every checkout cut from it. Wiring a role transport (`add --role`, `role-init`, `wire-role`) now
-removes every copied `credential.*` key first. Any other value, a second value, or a key
+every checkout cut from it. A new checkout (`add --role`, or a first `role-init`) no longer keeps
+any copied `credential.*` key. Wiring a worktree that already exists (`role-init` again,
+`wire-role`, an adopted home) replaces the settings for the role's own host as a whole, in any
+spelling such as `:443`, and leaves settings for other hosts, for one path or for one user as
+they are. Any other value, a second value, or a key
 such as `core.fsmonitor`, `core.sshCommand`, `core.attributesFile`, a `filter.<driver>`
 program or `include.path` keeps the checkout until the file is corrected. Just before
 the removal, retirement moves `config.worktree` aside in the administration directory,

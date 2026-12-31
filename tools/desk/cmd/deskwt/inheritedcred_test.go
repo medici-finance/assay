@@ -40,8 +40,19 @@ func credentialKeys(keys []string) []string {
 	return keys
 }
 
-// A home that carries credential keys passes them to nothing deskwt gives a role transport:
-// git copies them into the new worktree, and wiring removes them there. The home keeps its own.
+const (
+	otherHostKey    = "credential.https://ghe.example.org.helper"
+	otherHostHelper = "!f(){ echo username=me; echo password=OTHER-HOST; }; f"
+)
+
+func roleLogin(t *testing.T, dir string) bool {
+	t.Helper()
+	return strings.Contains(credentialFill(t, dir, "https", "github.com:443"), "password="+fixtureTokenValue)
+}
+
+// A new checkout deskwt gives a role transport keeps no credential key copied from the worktree
+// it was cut from. wire-role is given a worktree that already exists, so there only the
+// spellings of the role's own host go. The parent keeps its own.
 func TestRoleWorktreeInheritsNoCredentialKeys(t *testing.T) {
 	requireGitListReset(t)
 	for _, inherit := range []bool{true, false} {
@@ -52,15 +63,20 @@ func TestRoleWorktreeInheritsNoCredentialKeys(t *testing.T) {
 				giveOriginHost(t, work)
 				root := filepath.Join(t.TempDir(), "root")
 				mustGit(t, work, "worktree", "add", "--quiet", "--detach", root)
-				rootKeys := []string{"credential.helper", ownKey, portKey, portKey, "credential.usehttppath"}
+				rootKeys := []string{"credential.helper", otherHostKey, ownKey, portKey, portKey, "credential.usehttppath"}
+				want := []string{"credential.helper", ownKey}
 				if inherit {
 					liveShape(t, root) // a desk home: the pair, then what deskwt wrote
 					mustGit(t, root, "config", "--worktree", "credential.useHttpPath", "true")
+					mustGit(t, root, "config", "--worktree", otherHostKey, otherHostHelper)
 					// The premise: git itself copies the keys.
 					bare := filepath.Join(t.TempDir(), "bare")
 					mustGit(t, root, "worktree", "add", "--quiet", "--detach", bare)
 					if got := credentialKeys(scoped(t, bare)); !slices.Equal(got, rootKeys) {
 						t.Fatalf("fixture: git copied %v", got)
+					}
+					if verb == "wire-role" {
+						want = []string{"credential.helper", otherHostKey, ownKey, "credential.usehttppath"}
 					}
 				}
 				getwd = func() (string, error) { return root, nil } // withEnv restores it
@@ -77,12 +93,11 @@ func TestRoleWorktreeInheritsNoCredentialKeys(t *testing.T) {
 						t.Fatalf("%d %s", rc, diag)
 					}
 				}
-				got := credentialKeys(scoped(t, home))
-				if want := []string{"credential.helper", ownKey}; !slices.Equal(got, want) {
+				if got := credentialKeys(scoped(t, home)); !slices.Equal(got, want) {
 					t.Fatalf("credential keys in the new worktree = %v, want %v", got, want)
 				}
-				if out := credentialFill(t, home, "https", "github.com:443"); !strings.Contains(out, "password="+fixtureTokenValue) {
-					t.Fatalf("the role's own helper does not answer for the default port:\n%s", out)
+				if !roleLogin(t, home) {
+					t.Fatal("the role's own helper does not answer")
 				}
 				if inherit {
 					if got := credentialKeys(scoped(t, root)); !slices.Equal(got, rootKeys) {
@@ -94,35 +109,243 @@ func TestRoleWorktreeInheritsNoCredentialKeys(t *testing.T) {
 	}
 }
 
-// Wiring a reused worktree again removes a stray key, and a wiring that fails leaves the role
-// helper the worktree already had.
-func TestRewiringKeepsTheRoleHelperWhenItFails(t *testing.T) {
-	requireGitListReset(t)
+// homeShapes are credential blocks a role home can hold, each in the order written. Git reads
+// them top to bottom and an empty credential.helper throws away every helper above it, so each
+// order is a case of its own. H stands for the role's helper.
+var homeShapes = []struct{ name, block string }{
+	{"own reset pair", "own reset pair"},
+	{"pair reset own", "pair reset own"},
+	{"reset own pair", "reset own pair"},
+	{"pair own", "pair own"},
+	{"own pair", "own pair"},
+	{"own", "own"},
+	{"pair", "pair"},
+	{"path own", "path own"},
+	{"own path", "own path"},
+	{"path own reset", "path own reset"},
+	{"own store", "own store"},
+	{"reset own store", "reset own store"},
+	{"user own reset pair", "user own reset pair"},
+	{"other own reset pair", "other own reset pair"},
+	{"other own", "other own"},
+	{"own reset pair other", "own reset pair other"},
+	{"nothing", ""},
+}
+
+func shapeText(t *testing.T, block, helper string) string {
+	t.Helper()
+	q := func(v string) string { return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v) + "\"\n" }
+	parts := map[string]string{
+		"own":   "[credential \"https://github.com\"]\n\thelper = " + q(helper),
+		"user":  "[credential \"https://github.com\"]\n\tusername = x-access-token\n",
+		"pair":  "[credential \"https://github.com:443\"]\n\thelper =\n\thelper = " + q(helper),
+		"reset": "[credential]\n\thelper =\n",
+		"path":  "[credential]\n\tuseHttpPath = true\n",
+		"store": "[credential]\n\thelper = store --file /nowhere\n",
+		"other": "[credential \"https://ghe.example.org\"]\n\thelper = " + q(otherHostHelper),
+	}
+	text := "[user]\n\tname = x\n\temail = x@example.org\n"
+	for _, p := range strings.Fields(block) {
+		if parts[p] == "" {
+			t.Fatalf("no part %q", p)
+		}
+		text += parts[p]
+	}
+	return text
+}
+
+// roleHome is a provisioned worker home, its config.worktree and its helper.
+func roleHome(t *testing.T) (home, cfg, helper string) {
+	t.Helper()
 	work := newRepo(t)
 	withEnv(t, work)
 	giveOriginHost(t, work)
-	home := mustProvision(t, []string{"add", "again", "--detach", "--role", "worker"})
-	before := mustGit(t, home, "config", "--worktree", "--get-all", ownKey)
-	plantPortPair(t, home, before)
-	old := roleCredential
-	roleCredential = func(string, deskkit.ForgeRepo, string) (deskkit.RoleCredential, error) {
-		return deskkit.RoleCredential{}, deskkit.Unverifiable("no mint", nil)
+	home = mustProvision(t, []string{"role-init", "--role", "worker", "--session", "s1", "--no-fetch"})
+	cfg = filepath.Join(mustGit(t, home, "rev-parse", "--absolute-git-dir"), "config.worktree")
+	return home, cfg, mustGit(t, home, "config", "--worktree", "--get", ownKey)
+}
+
+// Whatever order a home holds its credential keys in, wiring it again leaves the role logged
+// in, and so is a checkout cut from it. A helper for another host answers as it did before.
+func TestWiringLogsInWhateverTheOrder(t *testing.T) {
+	requireGitListReset(t)
+	home, cfg, helper := roleHome(t)
+	otherLogin := func(dir string) bool {
+		return strings.Contains(credentialFill(t, dir, "https", "ghe.example.org"), "password=OTHER-HOST")
 	}
-	if _, err := wireRoleTransport(home, "worker", "example-org/tracker"); err == nil {
-		t.Fatal("wiring succeeded without a credential")
+	for i, c := range homeShapes {
+		t.Run(c.name, func(t *testing.T) {
+			text := shapeText(t, c.block, helper)
+			writeFile(t, cfg, text)
+			other := otherLogin(home)
+			getwd = func() (string, error) { return home, nil }
+			cut := mustProvision(t, []string{"add", "cut-" + strconv.Itoa(i), "--detach", "--role", "reviewer"})
+			if !roleLogin(t, cut) {
+				t.Fatalf("a checkout cut from the home has no login:\n%v", scoped(t, cut))
+			}
+			if got := credentialKeys(scoped(t, cut)); !slices.Equal(got, []string{"credential.helper", ownKey}) {
+				t.Fatalf("the checkout kept %v", got)
+			}
+			if again, err := os.ReadFile(cfg); err != nil || string(again) != text {
+				t.Fatalf("cutting a checkout changed the home (%v):\n%s", err, again)
+			}
+			mustProvision(t, []string{"role-init", "--role", "worker", "--session", "s1", "--no-fetch"})
+			if !roleLogin(t, home) {
+				t.Fatalf("the rewired home has no login:\n%v", scoped(t, home))
+			}
+			keys := credentialKeys(scoped(t, home))
+			if slices.Contains(keys, portKey) {
+				t.Fatalf("the rewired home kept %v", keys)
+			}
+			if strings.Contains(c.block, "other") != slices.Contains(keys, otherHostKey) || otherLogin(home) != other {
+				t.Fatalf("the other host's login was %v, now %v: %v", other, otherLogin(home), keys)
+			}
+			// A second wiring changes nothing.
+			before, err := readCredentialSettings(home, cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := wireRoleTransport(home, "worker", "example-org/tracker"); err != nil {
+				t.Fatal(err)
+			}
+			if after, err := readCredentialSettings(home, cfg); err != nil || !slices.Equal(after, before) {
+				t.Fatalf("a second wiring changed the settings (%v):\n%v\n%v", err, before, after)
+			}
+		})
 	}
-	roleCredential = old
-	if got := mustGit(t, home, "config", "--worktree", "--get-all", ownKey); got != before {
-		t.Fatalf("the role helper became %q", got)
+}
+
+// Each git call of a wiring fails once, for every order of keys. The wiring reports it, and
+// the home keeps the login it had.
+func TestWiringThatFailsKeepsTheLogin(t *testing.T) {
+	requireGitListReset(t)
+	home, cfg, helper := roleHome(t)
+	real, mint := execCommand, roleCredential
+	defer func() { execCommand, roleCredential = real, mint }()
+	for _, c := range homeShapes {
+		text := shapeText(t, c.block, helper)
+		writeFile(t, cfg, text)
+		had := roleLogin(t, home)
+		check := func(step string, err error) {
+			t.Helper()
+			if err == nil {
+				t.Fatalf("%s/%s: the wiring hid the failure", c.name, step)
+			}
+			if had && !roleLogin(t, home) {
+				t.Fatalf("%s/%s: the login is gone (%v):\n%v", c.name, step, err, scoped(t, home))
+			}
+			if _, err := os.Lstat(cfg + ".lock"); !os.IsNotExist(err) {
+				t.Fatalf("%s/%s: a lock file was left (%v)", c.name, step, err)
+			}
+		}
+		roleCredential = func(string, deskkit.ForgeRepo, string) (deskkit.RoleCredential, error) {
+			return deskkit.RoleCredential{}, deskkit.Unverifiable("no mint", nil)
+		}
+		_, err := wireRoleTransport(home, "worker", "example-org/tracker")
+		check("mint", err)
+		roleCredential = mint
+		for n := 1; ; n++ {
+			writeFile(t, cfg, text)
+			calls := 0
+			execCommand = func(name string, args ...string) *exec.Cmd {
+				if calls++; calls == n {
+					return exec.Command("git", "-C", cfg, "status") // exit 128; git config's 1 means "not set"
+				}
+				return real(name, args...)
+			}
+			_, err := wireRoleTransport(home, "worker", "example-org/tracker")
+			execCommand = real
+			if calls < n {
+				if err != nil || !roleLogin(t, home) || n < 10 {
+					t.Fatalf("%s: after %d calls: %v", c.name, calls, err)
+				}
+				break
+			}
+			check("call "+strconv.Itoa(n), err)
+		}
+	}
+}
+
+// A home that fetches over a local path and pushes over https is given no role helper, so
+// wiring it takes none away.
+func TestWiringALocalFetchKeepsThePushLogin(t *testing.T) {
+	requireGitListReset(t)
+	home, cfg, helper := roleHome(t)
+	for _, c := range homeShapes {
+		writeFile(t, cfg, shapeText(t, c.block, helper))
+		mustGit(t, home, "config", "--worktree", "--add", "remote.origin.url", "")
+		mustGit(t, home, "config", "--worktree", "--add", "remote.origin.url", filepath.Join(t.TempDir(), "example-org", "tracker.git"))
+		mustGit(t, home, "config", "--worktree", "remote.origin.pushurl", wantAppURL)
+		had := roleLogin(t, home)
+		if _, err := wireRoleTransport(home, "worker", "example-org/tracker"); err != nil {
+			t.Fatal(err)
+		}
+		if got := roleLogin(t, home); got != had {
+			t.Fatalf("%s: login was %v, now %v:\n%v", c.name, had, got, scoped(t, home))
+		}
+	}
+}
+
+// A reused home keeps every setting its owner made for something other than the role's host as
+// a whole, value for value, and the rest of the file is not touched.
+func TestRewiringKeepsTheOwnersSettings(t *testing.T) {
+	requireGitListReset(t)
+	home, cfg, helper := roleHome(t)
+	keep := "[credential \"https://ghe.example.org\"]\n\thelper = \"!f(){ echo \\\"a\\\\b\\tc\\\"; }; f\"\n\tusername = me\n" +
+		"[credential \"https://github.com/other-org\"]\n\thelper = cache\n" +
+		"[credential \"https://me@github.com\"]\n\thelper = cache\n" +
+		"[credential \"http://github.com\"]\n\thelper = cache\n" +
+		"[credential \"https://a\\\"b\\\\c=d.*[x]\"]\n\tuseHttpPath\n"
+	writeFile(t, cfg, "# a note\n"+shapeText(t, "own reset pair", helper)+keep+"[core]\n\tabbrev = 9")
+	list := func(pattern string) string {
+		return mustGit(t, home, "config", "--worktree", "-z", "--get-regexp", pattern)
+	}
+	kept := `^credential\.(https://ghe|https://github\.com/|https://me@|http://|https://a)`
+	want := list(kept)
+	if n := strings.Count(want, "\x00"); n != 6 {
+		t.Fatalf("fixture: %d settings in %q", n, want)
 	}
 	if _, err := wireRoleTransport(home, "worker", "example-org/tracker"); err != nil {
 		t.Fatal(err)
 	}
-	if got := credentialKeys(scoped(t, home)); slices.Contains(got, portKey) {
-		t.Fatalf("rewiring kept %v", got)
+	if got := list(kept); got != want {
+		t.Fatalf("settings became\n%q, want\n%q", got, want)
 	}
-	if out := credentialFill(t, home, "https", "github.com"); !strings.Contains(out, "password="+fixtureTokenValue) {
-		t.Fatalf("the rewired role helper does not answer:\n%s", out)
+	if got := mustGit(t, home, "config", "--worktree", "--get", "core.abbrev"); got != "9" {
+		t.Fatalf("core.abbrev = %q", got)
+	}
+	if text, err := os.ReadFile(cfg); err != nil || !strings.HasPrefix(string(text), "# a note\n[user]") {
+		t.Fatalf("the rest of the file changed (%v):\n%s", err, text)
+	}
+	if !roleLogin(t, home) {
+		t.Fatal("no login")
+	}
+}
+
+func TestNamesHost(t *testing.T) {
+	for key, want := range map[string]bool{
+		"credential.https://github.com.helper":                 true,
+		"credential.https://github.com:443.helper":             true,
+		"credential.https://github.com:443/.helper":            true,
+		"credential.HTTPS://GitHub.com.username":               true,
+		"credential.github.com.helper":                         true,
+		"credential.github.com:443.helper":                     true,
+		"credential.helper":                                    false,
+		"credential.usehttppath":                               false,
+		"credential.https://github.com:8443.helper":            false,
+		"credential.http://github.com.helper":                  false,
+		"credential.http://github.com:443.helper":              false,
+		"credential.https://github.com.evil.org.helper":        false,
+		"credential.https://notgithub.com.helper":              false,
+		"credential.https://github.com/org.helper":             false,
+		"credential.https://u@github.com.helper":               false,
+		"credential.https://*.com.helper":                      false,
+		"credential.https://ghe.example.org.helper":            false,
+		"credential.https://ghe.example.org/github.com.helper": false,
+	} {
+		if got := namesHost(key, "github.com"); got != want {
+			t.Errorf("namesHost(%q) = %v, want %v", key, got, want)
+		}
 	}
 }
 

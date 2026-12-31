@@ -713,6 +713,9 @@ func runAdd(o addOpts) (err error) {
 			return serr
 		}
 		identityDetail = "identity " + deskkit.RoleIdentityLabel(roleKey)
+		if derr := dropCopiedCredentials(resolvePath(target)); derr != nil {
+			return derr
+		}
 		// TRANSPORT, worktree-scoped (#861): the role App's own https fetch+push URL and its
 		// credential helper, replacing whatever the shared checkout's origin carries. Refused
 		// and rolled back when git does not then resolve exactly that transport.

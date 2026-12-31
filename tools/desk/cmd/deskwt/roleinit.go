@@ -425,6 +425,9 @@ func runRoleInit(f roleFlags) (err error) {
 	if serr := setCommitIdentity(p.target, botName, botEmail); serr != nil {
 		return serr
 	}
+	if derr := dropCopiedCredentials(p.target); derr != nil {
+		return derr
+	}
 	if _, werr := wireRoleTransport(p.target, p.role, repo); werr != nil {
 		return werr
 	}
@@ -543,8 +546,8 @@ func wireRoleCredential(target, role, repo, username string) error {
 		// is resolved either — nothing would carry it, and the forge-aware resolver refuses an
 		// origin with no host rather than mint for it. Still reset the worktree chain so a stale
 		// sibling helper cannot answer from shared config.
-		if _, rerr := runGit(target, "config", "--worktree", "--replace-all", "credential.helper", ""); rerr != nil {
-			return deskkit.Unverifiable("cannot reset the worktree-scoped credential helper chain at "+target, rerr)
+		if rerr := resetInheritedHelpers(target); rerr != nil {
+			return rerr
 		}
 		fmt.Fprintln(os.Stderr, "deskwt: origin at "+target+" has no https host (local transport) — no role credential helper wired")
 		return nil
@@ -562,17 +565,12 @@ func wireRoleCredential(target, role, repo, username string) error {
 	if strings.ContainsAny(path, "'\n") {
 		return deskkit.Refused("refused: token path " + path + " cannot be quoted into a credential helper")
 	}
-	scopedKey := roleHelperKey(host)
 	// The ONE helper shape the preflight's credential-chain check accepts as the App token
 	// helper (deskkit.AppTokenHelper) — built by the same function, so the two cannot drift.
-	helper := deskkit.AppTokenHelper(username, path)
-	// Reset the whole (unscoped) chain first — this clears any stale sibling helper from shared
-	// config for every host — then add the role helper ONLY under the host-scoped key.
-	if _, err := runGit(target, "config", "--worktree", "--replace-all", "credential.helper", ""); err != nil {
-		return deskkit.Unverifiable("cannot reset the worktree-scoped credential helper chain at "+target, err)
-	}
-	if _, err := runGit(target, "config", "--worktree", "--replace-all", scopedKey, helper); err != nil {
-		return deskkit.Unverifiable("cannot set the host-scoped credential helper ("+scopedKey+") at "+target, err)
+	// setRoleHelper resets the whole (unscoped) chain, which clears any stale sibling helper from
+	// shared config for every host, and puts the role helper after it, ONLY under this host.
+	if err := setRoleHelper(target, host, deskkit.AppTokenHelper(username, path)); err != nil {
+		return err
 	}
 	fmt.Fprintln(os.Stderr, "deskwt: host-scoped credential helper set for the "+role+" App (https://"+host+", token file "+path+")")
 	return nil

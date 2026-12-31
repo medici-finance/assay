@@ -1,3 +1,4 @@
 ### Fixed
 - `deskwt prune` can again remove finished review checkouts that carry a copy of the desk's own credential helper under `https://<host>:443`. Git copies a worktree's settings into every worktree cut from it, so one desk home with that entry made all its review checkouts impossible to remove. Nobody has to edit a configuration file: the entry is accepted only when it is exactly the helper `deskwt` wrote for that checkout, and anything else still keeps the checkout.
-- `deskwt add --role`, `role-init` and `wire-role` no longer let a worktree keep credential settings copied from the worktree it was cut from.
+- A new checkout made by `deskwt add --role` or a first `deskwt role-init` no longer keeps credential settings copied from the worktree it was cut from.
+- Running `deskwt role-init` or `wire-role` on a worktree that already exists replaces only its credential settings for the role's own host, in any spelling such as `:443`. Settings for other hosts stay. The role's login now works whatever order the settings stood in, and a run that fails leaves the login the worktree had.

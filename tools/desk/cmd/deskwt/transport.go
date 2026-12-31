@@ -211,9 +211,6 @@ func wireRoleTransport(target, role, repo string) (detail string, err error) {
 					deskkit.RedactRemoteURL(u)+" over SSH, and there is no https host to replace it with")
 			}
 		}
-		if rerr := dropInheritedCredentials(target, ""); rerr != nil {
-			return "", rerr
-		}
 		if werr := wireRoleCredential(target, role, repo, roleCredUser(role)); werr != nil {
 			return "", werr
 		}
@@ -224,10 +221,10 @@ func wireRoleTransport(target, role, repo string) (detail string, err error) {
 	// helper is wired, so a later failure (a write error, a read-back refusal, a credential
 	// that cannot be resolved) must not leave the worktree pointing at the App URL with the
 	// inherited helper chain still answering for it. Two independent layers:
-	//   1. the inherited unscoped helper chain, and every credential.* key a copied
-	//      config.worktree brought under another spelling, is cleared at worktree scope FIRST,
-	//      before the App URL exists, and is NOT restored on failure — whatever happens below,
-	//      no ambient credential answers inside this worktree;
+	//   1. the inherited unscoped helper chain is cleared at worktree scope FIRST, before the
+	//      App URL exists, and is NOT restored on failure — whatever happens below, no ambient
+	//      credential answers inside this worktree. Host-scoped helpers the worktree itself has
+	//      stay as they are until the role's replaces them (inheritedcred.go);
 	//   2. the worktree-scoped URL lists are snapshotted now and restored on any failure, so a
 	//      retained worktree goes back to the push destination it had before this call.
 	saved := map[string][]string{}
@@ -238,11 +235,8 @@ func wireRoleTransport(target, role, repo string) (detail string, err error) {
 		}
 		saved[key] = vals
 	}
-	if rerr := dropInheritedCredentials(target, roleHelperKey(host)); rerr != nil {
+	if rerr := resetInheritedHelpers(target); rerr != nil {
 		return "", rerr
-	}
-	if _, rerr := runGit(target, "config", "--worktree", "--replace-all", "credential.helper", ""); rerr != nil {
-		return "", deskkit.Unverifiable("cannot reset the worktree-scoped credential helper chain at "+target, rerr)
 	}
 	provisioned := false
 	defer func() {

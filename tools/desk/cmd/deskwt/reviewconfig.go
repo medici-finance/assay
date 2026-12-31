@@ -71,8 +71,8 @@ func provisionedHelper(v string) bool {
 // under helperKey. own is that key's whole value list, which must itself pass provisionedHelper.
 // Git treats the two keys as the same service, so the pair adds no program and no credential
 // file to what the checkout already runs. `git worktree add` copies the invoking worktree's
-// config.worktree, and before dropInheritedCredentials a home that carried the pair passed it
-// to every checkout cut from it.
+// config.worktree, and before dropCopiedCredentials a home that carried the pair passed it to
+// every checkout cut from it.
 func inheritedHelper(vals, own []string) bool {
 	return len(own) == 1 && provisionedHelper(own[0]) && slices.Equal(vals, []string{"", own[0]})
 }
