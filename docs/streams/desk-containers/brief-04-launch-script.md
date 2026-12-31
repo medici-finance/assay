@@ -56,15 +56,23 @@ checks:
     class: host
     run: containers/desk-run.sh nonsense-desk --dry-run
     expect:
-      - {kind: exit, op: ==, value: "2"}
-    waits: 'The condition was misread at the conversion and is put right in the next pull request: the output has to list the five valid desk names, beside the exit code, which every wrong use of the script has.'
+      - {kind: exit, op: ==, value: '2'}
+      - {kind: output, op: contains, value: 'valid desks: intake-desk worker-desk pr-review-desk verify-desk the-desk'}
     text: output lists the five valid desk names (negative-path row)
   - id: "5"
     class: host
-    run: containers/desk-run.sh worker-desk --dry-run
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      mkdir -p "$T/assay" && : > "$T/desk.env" || exit 4
+      XDG_CONFIG_HOME="$T" containers/desk-run.sh worker-desk --dry-run --env-file "$T/desk.env" > "$T/o" 2>&1; s=$?
+      sed "s#$T#CONFIG#g" "$T/o"
+      exit $s
     expect:
-      - {kind: exit, op: ==, value: "3"}
-    waits: 'The condition was misread at the conversion and is put right in the next pull request: the check has to point the script at a key file that is missing, and the output has to name the place where it is expected. A missing environment file ends with 3 as well.'
+      - {kind: exit, op: ==, value: '3'}
+      - {kind: output, op: contains, value: the bot App PEM is missing.}
+      - {kind: output, op: contains, value: 'expected a readable file at: CONFIG/assay/worker-desk.pem'}
+      - {kind: output, op: excludes, value: env-file is missing}
     text: |-
       with the PEM path pointing at a missing file
       output names the expected PEM location (fail-closed row)

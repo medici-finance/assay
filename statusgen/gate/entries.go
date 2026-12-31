@@ -212,8 +212,8 @@ func (g *Gate) saidYes(pr int, id, digest string, ids []int64) (yes bool, why []
 	is := func(name string) bool { return strings.EqualFold(name, id) }
 	for _, c := range g.inOrder(cs) {
 		who, bad := g.speaker(c.Author, false)
-		ds := g.decisions(&c, is, nil)
-		no := turnedDown(c.Body, is, false) || slices.ContainsFunc(ds, func(d decision) bool { return d.verdict == fact.Fail || d.mixed })
+		ds := g.decisions(&c, is, nil, true)
+		no := g.turnedDown(c.Body, is, false) || slices.ContainsFunc(ds, func(d decision) bool { return d.verdict == fact.Fail || d.mixed })
 		switch {
 		case no && who != "" && g.spokeAt(&c).After(approved) && yesAndNo(c.Body, is):
 			yes, why = false, held("approval-mixed", "human", "the comment "+g.link(place{pr, true}, &c)+" opens with an approval and says no to something as well, so a person has to say what holds for the entry "+id)

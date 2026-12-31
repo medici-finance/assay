@@ -139,12 +139,12 @@ func TestTurnedDown(t *testing.T) {
 		"No objection, approve x/1":         false,
 		"x/1: no concerns, approved":        false,
 	} {
-		if got := turnedDown(body, ours, true); got != want {
+		if got := New(newWorld().Tree).turnedDown(body, ours, true); got != want {
 			t.Errorf("%q: %v", body, got)
 		}
 	}
 	for body, want := range map[string]bool{"No.": false, "Hold it": false, "x/1: no": true, "Reject x/1": true} {
-		if got := turnedDown(body, ours, false); got != want {
+		if got := New(newWorld().Tree).turnedDown(body, ours, false); got != want {
 			t.Errorf("elsewhere, %q: %v", body, got)
 		}
 	}
@@ -354,10 +354,10 @@ func TestHowPeopleSayNo(t *testing.T) {
 		"x/1: needs changes": true, "x/1: send it back": true, "I take my yes back, x/1": true, "x/1: I take back my yes": true, "x/1: abandoned": true,
 		"x/1: 1": false, "x/1: option 1": false, "x/1: +1": false, "x/1: 1 of 2, later 2": false, "x/1: approved, the rest later": false, "DR-1: yes, x/1 too": false, "No objection, x/1 can go": false,
 	} {
-		if got := turnedDown(body, ours, true); got != no {
+		if got := New(newWorld().Tree).turnedDown(body, ours, true); got != no {
 			t.Errorf("%q: %v", body, got)
 		}
-		if no && affirms(body, ours) {
+		if no && New(newWorld().Tree).affirms(body, ours) {
 			t.Errorf("%q is a yes as well", body)
 		}
 	}

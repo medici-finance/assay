@@ -37,6 +37,14 @@ const readmeText = "---\nstream: issue-loop\nstatus: active\npriority: P2\ntrack
 	"and never rewrites it, so it may be edited freely.\n\n" +
 	"## Briefs\n\n| # | Brief | Wave | Effort | Status | Verified | Reviewed |\n|---|-------|------|--------|--------|----------|----------|\n"
 
+// nativeReadme is the README where the repository keeps records: its board is generated, as in
+// every stream `statusgen` creates there. A stream of tables may not come in (gate-not-records).
+func nativeReadme() string {
+	text := strings.Replace(readmeText, "track: platform\n", "track: platform\nboard: generated\n", 1)
+	table := strings.Index(text, "| # | Brief |")
+	return text[:table] + tree.BoardBegin + "\n" + text[table:] + tree.BoardEnd + "\n"
+}
+
 // ref is one issue: owner/name#number.
 type ref struct {
 	repo string

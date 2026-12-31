@@ -172,7 +172,7 @@ const (
 	// names and product buckets that used to be hardwired into the boards'
 	// switches live HERE instead. `repo` matches either a full `owner/name` slug
 	// or a bare basename (last path segment). An empty short or product keeps the
-	// generic default for THAT facet (e.g. `repo=:ledger` overrides only the
+	// generic default for THAT facet (e.g. `repo=:lambda` overrides only the
 	// product). Product grouping is display-only; short labels also form dispatch
 	// claim keys (repoalias.go). It is an EXTENSION key: a malformed or duplicate
 	// entry does not refuse the roster. It is recorded on Config.Ext, the WHOLE

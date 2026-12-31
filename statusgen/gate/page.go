@@ -57,7 +57,7 @@ func (s *subject) pageHeld(fact.Status) (out []Reason) {
 		}
 		_, r, why := s.reviewOf(m)
 		if r != nil {
-			switch m.by(r.Author) {
+			switch m.by(r.Author, false) {
 			case fact.Pass:
 				why = held("", "reviewer", "nobody but its author reviewed that")
 			case fact.Unknown:

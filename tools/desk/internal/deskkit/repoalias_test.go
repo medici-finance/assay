@@ -47,7 +47,7 @@ func TestRepoAliasGenericDefaultWhenUnset(t *testing.T) {
 func TestRepoAliasConfiguredOverride(t *testing.T) {
 	r := goldenRoster()
 	r[EnvRepoAliases] = strings.Join([]string{
-		"example-k8s=ledger:ledger",            // both facets overridden, keyed by basename
+		"example-k8s=lambda:lambda",            // both facets overridden, keyed by basename
 		"example-reconciler=recon:",            // short overridden, product stays generic (owner)
 		"proposals=:demo",                      // product overridden, short stays generic (basename)
 		"example-org/console=cons:consoleprod", // full-slug key
@@ -69,7 +69,7 @@ func TestRepoAliasConfiguredOverride(t *testing.T) {
 		}
 	}
 	// basename key, both facets overridden.
-	check("example-org/example-k8s", "ledger", "ledger")
+	check("example-org/example-k8s", "lambda", "lambda")
 	// short overridden, product empty → generic owner.
 	check("example-org/example-reconciler", "recon", "example-org")
 	// product overridden, short empty → generic basename.
@@ -92,9 +92,9 @@ func TestRepoAliasConfiguredOverride(t *testing.T) {
 // nothing about keeps running.
 func TestRepoAliasMalformedDeactivatesOnlyItsDependents(t *testing.T) {
 	for _, bad := range []struct{ name, value string }{
-		{"no equals", "example-k8s:ledger"},     // missing '=' between repo and spec
-		{"no colon", "example-k8s=ledger"},      // missing ':' between short and product
-		{"empty key", "=ledger:ledger"},         // empty repo key
+		{"no equals", "example-k8s:lambda"},     // missing '=' between repo and spec
+		{"no colon", "example-k8s=lambda"},      // missing ':' between short and product
+		{"empty key", "=lambda:lambda"},         // empty repo key
 		{"configures nothing", "example-k8s=:"}, // both facets empty
 		{"duplicate repo", "k8s=a:b,k8s=c:d"},   // same repo aliased twice
 	} {
@@ -126,7 +126,7 @@ func TestRepoAliasMalformedDeactivatesOnlyItsDependents(t *testing.T) {
 // effective alias set appears in the run echo, so a settings-only regrouping is visible.
 func TestRepoAliasEchoed(t *testing.T) {
 	r := goldenRoster()
-	r[EnvRepoAliases] = "example-k8s=ledger:ledger,proposals=props:demo"
+	r[EnvRepoAliases] = "example-k8s=lambda:lambda,proposals=props:demo"
 	withRoster(t, r)
 
 	var b bytes.Buffer
@@ -135,7 +135,7 @@ func TestRepoAliasEchoed(t *testing.T) {
 	if !strings.Contains(out, "assay-config: "+EnvRepoAliases+"=") {
 		t.Fatalf("the run echo carries no %s line:\n%s", EnvRepoAliases, out)
 	}
-	for _, want := range []string{"example-k8s=ledger:ledger", "proposals=props:demo"} {
+	for _, want := range []string{"example-k8s=lambda:lambda", "proposals=props:demo"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the %s echo omits %q:\n%s", EnvRepoAliases, want, out)
 		}
