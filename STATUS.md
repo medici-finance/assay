@@ -464,7 +464,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-containers | 06 [exec:strong] | verified | 14300 | 26 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | agent-execution | 01 [exec:strong] | verified | 8300 | 14 | 33d | CI auto-flip | none; stuck after one main run → file | 2026-11-28 assay-verifier-app[bot] @ 7c898ad49 | — |
 | desktools-v2 | 61 [exec:strong] | verified | 8300 | 14 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
-| desk-containers | 17 [exec:strong] | verified | 8010 | 14 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
+| desk-containers | 17 [exec:strong] | verified | 8010 | 14 | 26h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | agent-execution | 02 [exec:strong] | verified | 7620 | 13 | 12d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | forge-neutral | 20 [exec:strong] | verified | 7000 | 10 | 22h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | milestone-support | 03 [exec:strong] | verified | 5800 | 9 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
@@ -492,7 +492,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desktools-v2 | 19 [exec:strong] | verified | 1500 | 1 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 21 [exec:strong] | verified | 1500 | 1 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 22 [exec:strong] | verified | 1500 | 1 | 17h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desktools-v2 | 44 [exec:strong] | verified | 1500 | 1 | 24h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 44 [exec:strong] | verified | 1500 | 1 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 47 [exec:strong] | verified | 1500 | 1 | 24h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 48 [exec:strong] | verified | 1500 | 1 | 24h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-containers | 05 | verified | 1300 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ cb4946581 | — |
@@ -522,7 +522,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | apps-installer | 02 [exec:strong] | implemented | 4800 | 5 | 46d | verify-desk | the gate still asks: check 1 last answered held | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-containers | 26 | implemented | 4800 | 7 | 46d | verify-desk | do what medici-finance/assay#2940 asks; where only a person may, say so there and label it needs-decision; then run checks 11a, 12, F1 again | 2026-11-28 assay-verifier-app[bot] @ 022a8c884 | — |
 | harness-portability | 03 | implemented | 4800 | 7 | 46d | verify-desk | run checks 5 again with a witness before sign-off | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| milestone-support | 09 [exec:strong] | implemented | 3300 | 4 | 36d | verify-desk | run checks 3 again with a witness before sign-off | 2026-12-30 assay-verifier-app[bot] @ 01836458b | — |
+| milestone-support | 09 [exec:strong] | implemented | 3300 | 4 | 37d | verify-desk | run checks 3 again with a witness before sign-off | 2026-12-30 assay-verifier-app[bot] @ 01836458b | — |
 | cell-api | 09 [exec:strong] | implemented | 2800 | 3 | 46d | verify-desk | the gate still asks: check 3: a risk-bearing check must be shown to fail without the delivery; if it cannot be judged there, change it so that it fails when the work is missing (statusgen check-change), and run it again; before that run it was blocked: medici-finance/assay#7161 | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | composability | 02 | implemented | 2800 | 3 | 46d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10: no run has answered them as they are written now | 0001-01-01  @ | — |
 | contributor-trust | 01 [exec:strong] | implemented | 2800 | 1 | 46d | verify-desk | run checks 6 again with a witness before sign-off | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
