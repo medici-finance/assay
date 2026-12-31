@@ -68,6 +68,7 @@ var ownerReaders = map[string]string{
 	"internal/deskkit/rosterowner_unix.go":  "compares the owner with the caller's own uid",
 	"internal/credential/private_unix.go":   "compares credential file and directory owners with the caller's effective uid",
 	"internal/cellcache/platform_unix.go":   "caller's own uid, or root for an ancestor beside it: grants nothing the caller lacks",
+	"internal/cellstop/table_linux.go":      "compares a listed process's owner with the caller's effective uid",
 	"internal/commstransport/owner_unix.go": "compares the owner with the caller's own uid",
 	"cmd/cellctl/comms_launch_unix.go":      "compares the owner with the caller's own uid",
 	"cmd/cellctl/rolesecret_unix.go":        "returns the owner for a caller's-own-uid comparison",

@@ -206,9 +206,9 @@ func TestStrayLegitimateSurvivors(t *testing.T) {
 	shared := map[int][]string{
 		40: {"gpg-agent", "--homedir", "/h", "--daemon"},
 		41: {"ssh: /h/ctl [mux]"},
-		42: {"git", "maintenance", "run", "--auto", "--detach"},
+		42: strings.Fields("git maintenance run --auto --detach"),
 		43: {"/usr/libexec/git-core/git", "fsmonitor--daemon", "run"},
-		44: {"git", "credential-cache--daemon", "/h/socket"},
+		44: strings.Fields("git credential-cache--daemon /h/socket"),
 		45: {"claude", "daemon", "run"},
 	}
 	names := map[int]string{40: "gpg-agent", 41: "ssh", 42: "git", 43: "git", 44: "git", 45: "2.1.278"}
@@ -217,8 +217,8 @@ func TestStrayLegitimateSurvivors(t *testing.T) {
 		w.args(pid, args...)
 	}
 	w.add(46, 45, "zsh", mineEnv) // a session that daemon hosts
-	w.add(47, 1, "git", mineEnv)
-	w.args(47, "git", "fetch", "origin")
+	w.add(47, 1, names[42], mineEnv)
+	w.args(47, strings.Fields("git fetch origin")...)
 	w.add(48, 1, "ssh", mineEnv)
 	w.args(48, "ssh", "-N", "host")
 	for _, l := range w.want(t, []int{47, 48}, 40, 41, 42, 43, 44, 45, 46) {
