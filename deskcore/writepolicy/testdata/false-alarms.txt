@@ -1,0 +1,770 @@
+%% search
+rg -n token src/
+%% search
+grep -n auth notes.md
+%% search
+grep -rn 'token' docs/
+%% search
+rg -n "auth" --glob "*.go" internal
+%% search
+rg -l 'token|auth' .
+%% search
+grep -c token README.md
+%% search
+rg -n -i 'auth' docs | head -20
+%% search
+rg --files | grep -i auth | head
+%% search
+grep -rn --include='*.go' token cmd | wc -l
+%% search
+rg -n 'auth token' docs/ | sort | uniq -c
+%% search
+cd /work/repo && rg -n token src/
+%% search
+cd /work/repo && grep -n 'token' docs/a.md | head -5; echo done
+%% search
+cat notes.md | grep token
+%% search
+sed -n '1,40p' docs/auth.md | grep -n token
+%% search
+sed -n '/auth/,/token/p' notes.md
+%% search
+awk '/token/ {print $1, $2}' notes.md
+%% search
+awk -F: '$1 == "auth" {print $2}' list.txt
+%% search
+find . -name '*auth*' -type f | grep token
+%% search
+find docs -maxdepth 2 -name token
+%% search
+git log --oneline --grep=token | head
+%% search
+git log --oneline -5 -- auth
+%% search
+git grep -n token -- '*.go'
+%% search
+git diff HEAD~1 -- auth | grep token
+%% search
+git show HEAD:docs/notes.md | grep -n token
+%% search
+git status --short; rg -n token src
+%% search
+git -C /work/repo grep -n auth
+%% search
+git diff --stat && grep -n token docs/a.md
+%% search
+ls auth
+%% search
+ls -la auth | tail -5
+%% search
+wc -l token
+%% search
+head -20 auth
+%% search
+diff auth token
+%% search
+cut -d, -f1 data.csv | grep -x token
+%% search
+sort -u words.txt | grep -w auth
+%% search
+tr ' ' '\n' < notes.md | grep -c token
+%% search
+grep -A 3 -B 2 token notes.md
+%% search
+rg -n token src/ 2>/dev/null || echo none
+%% search
+rg -q token src && echo found
+%% search
+grep -n token a.md b.md c.md
+%% search
+grep -rn token docs/ | grep -v auth | head -n 5
+%% search
+rg -n token src > /tmp/found.txt; wc -l /tmp/found.txt
+%% search
+for f in a.md b.md; do grep -n token $f; done
+%% search
+for f in a.md b.md; do echo "== $f"; grep -n token "$f"; done
+%% search
+for f in docs/*.md; do grep -l token "$f"; done
+%% search
+d=/work/repo/docs; grep -rn token "$d"
+%% search
+WT=/work/wt/x; cd "$WT" && rg -n token src/
+%% search
+if grep -q token notes.md; then echo yes; else echo no; fi
+%% search
+[ -f notes.md ] && grep -n token notes.md
+%% search
+test -d docs && rg -n auth docs
+%% search
+grep -n 'token' /work/repo/docs/*.md
+%% search
+grep -rn token docs; echo exit $?
+%% search
+rg -n 'type auth struct' internal
+%% search
+rg -n -A5 'func token' cmd | head -40
+%% search
+grep -n '^token$' words.txt
+%% search
+grep -nE '(auth|token)' notes.md
+%% search
+ls docs | grep auth | while read -r f; do echo $f; done
+%% search
+jq -r '.token' /tmp/shape.json
+%% search
+jq '.items[] | select(.kind == "auth") | .name' /tmp/x.json
+%% search
+cat /tmp/x.json | jq -r '.[] | .auth'
+%% search
+grep -n token docs/a.md | cut -c1-200
+%% search
+rg -n token -g '!vendor' .
+%% search
+rg --no-heading -n token docs | sed -n '1,20p'
+%% search
+stat auth
+%% search
+file token
+%% search
+git blame -L 10,20 auth | head
+%% search
+git ls-files | grep -i token
+%% search
+git rev-parse HEAD; grep -n token a.md
+%% search
+git branch --show-current && rg -n token
+%% search
+git worktree list; ls auth
+%% notes
+cat > notes0.md <<'EOF'
+the auth flow is documented here
+EOF
+%% notes
+mkdir -p /tmp/work && cat > /tmp/work/n0.md <<'EOF'
+the auth flow is documented here
+EOF
+wc -l /tmp/work/n0.md
+%% notes
+cat >> log.md <<'NOTE'
+the auth flow is documented here
+NOTE
+echo ok
+%% notes
+tee -a log0.md <<'EOF' >/dev/null
+the auth flow is documented here
+EOF
+%% notes
+cat > notes1.md <<'EOF'
+- [ ] check the token cache
+- [x] read the notes
+EOF
+%% notes
+mkdir -p /tmp/work && cat > /tmp/work/n1.md <<'EOF'
+- [ ] check the token cache
+- [x] read the notes
+EOF
+wc -l /tmp/work/n1.md
+%% notes
+cat >> log.md <<'NOTE'
+- [ ] check the token cache
+- [x] read the notes
+NOTE
+echo ok
+%% notes
+tee -a log1.md <<'EOF' >/dev/null
+- [ ] check the token cache
+- [x] read the notes
+EOF
+%% notes
+cat > notes2.md <<'EOF'
+Step 1) mint a token
+Step 2) use it once; it's short lived
+EOF
+%% notes
+mkdir -p /tmp/work && cat > /tmp/work/n2.md <<'EOF'
+Step 1) mint a token
+Step 2) use it once; it's short lived
+EOF
+wc -l /tmp/work/n2.md
+%% notes
+cat >> log.md <<'NOTE'
+Step 1) mint a token
+Step 2) use it once; it's short lived
+NOTE
+echo ok
+%% notes
+tee -a log2.md <<'EOF' >/dev/null
+Step 1) mint a token
+Step 2) use it once; it's short lived
+EOF
+%% notes
+cat > notes3.md <<'EOF'
+don't print the token (ever)
+EOF
+%% notes
+mkdir -p /tmp/work && cat > /tmp/work/n3.md <<'EOF'
+don't print the token (ever)
+EOF
+wc -l /tmp/work/n3.md
+%% notes
+cat >> log.md <<'NOTE'
+don't print the token (ever)
+NOTE
+echo ok
+%% notes
+tee -a log3.md <<'EOF' >/dev/null
+don't print the token (ever)
+EOF
+%% notes
+cat > notes4.md <<'EOF'
+auth: "bearer"
+mode: `strict`
+cost: $5
+EOF
+%% notes
+mkdir -p /tmp/work && cat > /tmp/work/n4.md <<'EOF'
+auth: "bearer"
+mode: `strict`
+cost: $5
+EOF
+wc -l /tmp/work/n4.md
+%% notes
+cat >> log.md <<'NOTE'
+auth: "bearer"
+mode: `strict`
+cost: $5
+NOTE
+echo ok
+%% notes
+tee -a log4.md <<'EOF' >/dev/null
+auth: "bearer"
+mode: `strict`
+cost: $5
+EOF
+%% notes
+cat > notes5.md <<'EOF'
+# Findings
+
+| item | state |
+|---|---|
+| token | ok |
+EOF
+%% notes
+mkdir -p /tmp/work && cat > /tmp/work/n5.md <<'EOF'
+# Findings
+
+| item | state |
+|---|---|
+| token | ok |
+EOF
+wc -l /tmp/work/n5.md
+%% notes
+cat >> log.md <<'NOTE'
+# Findings
+
+| item | state |
+|---|---|
+| token | ok |
+NOTE
+echo ok
+%% notes
+tee -a log5.md <<'EOF' >/dev/null
+# Findings
+
+| item | state |
+|---|---|
+| token | ok |
+EOF
+%% notes
+cat > notes6.md <<'EOF'
+if token == nil {
+	return errAuth // auth
+}
+EOF
+%% notes
+mkdir -p /tmp/work && cat > /tmp/work/n6.md <<'EOF'
+if token == nil {
+	return errAuth // auth
+}
+EOF
+wc -l /tmp/work/n6.md
+%% notes
+cat >> log.md <<'NOTE'
+if token == nil {
+	return errAuth // auth
+}
+NOTE
+echo ok
+%% notes
+tee -a log6.md <<'EOF' >/dev/null
+if token == nil {
+	return errAuth // auth
+}
+EOF
+%% notes
+cat > notes7.md <<'EOF'
+a <b> & c > d; e | token
+EOF
+%% notes
+mkdir -p /tmp/work && cat > /tmp/work/n7.md <<'EOF'
+a <b> & c > d; e | token
+EOF
+wc -l /tmp/work/n7.md
+%% notes
+cat >> log.md <<'NOTE'
+a <b> & c > d; e | token
+NOTE
+echo ok
+%% notes
+tee -a log7.md <<'EOF' >/dev/null
+a <b> & c > d; e | token
+EOF
+%% notes
+echo 'the token expired' >> log.md
+%% notes
+echo "auth done"
+%% notes
+echo "token count: 3"
+%% notes
+printf '%s\n' 'token' 'auth' > words.txt
+%% notes
+echo token; echo auth
+%% notes
+# look for the token
+ls docs
+%% notes
+# don't lose the token
+ls docs
+%% notes
+mkdir -p auth
+%% notes
+mkdir -p docs/auth token
+%% notes
+touch auth/x && ls auth
+%% notes
+cp notes.md auth
+%% notes
+mv token docs/
+%% notes
+rm -f token
+%% notes
+echo "== auth ==" && ls
+%% notes
+n=$(grep -c token notes.md); echo "token lines: $n"
+%% notes
+x=$(date -u +%H); echo "$x token"
+%% notes
+F=$(mktemp); echo token > "$F"; cat "$F"
+%% notes
+B=$(mktemp "${TMPDIR:-/tmp}/body.XXXXXX"); cat > "$B" <<'EOF'
+the token
+EOF
+wc -l "$B"
+%% notes
+echo "exit: $?"; echo token
+%% notes
+echo a &&
+  echo token
+%% notes
+grep -n token \
+  notes.md
+%% notes
+sleep 1; echo auth
+%% notes
+cat notes.md; echo; echo "--- auth ---"; cat docs/a.md
+%% notes
+sed -i "s/token/key/g" notes.md
+%% notes
+sed -i '' 's/auth/login/' notes.md
+%% notes
+export DESK_LOOP=worker-desk KUBECONFIG=/dev/null; rg -n token src
+%% notes
+set -euo pipefail; grep -c token notes.md
+%% notes
+{ echo auth; echo token; } > words.txt
+%% notes
+cmp auth token
+%% scripts
+python3 - <<'EOF'
+import json
+d = json.load(open('/tmp/x.json'))
+print(d['token'])
+EOF
+%% scripts
+cd /work/repo && python3 - <<'PY'
+import json
+d = json.load(open('/tmp/x.json'))
+print(d['token'])
+PY
+%% scripts
+python3 - <<'EOF'
+import re
+p = 'docs/a.md'
+s = open(p).read()
+s = s.replace('token', 'key')
+open(p, 'w').write(s)
+EOF
+%% scripts
+cd /work/repo && python3 - <<'PY'
+import re
+p = 'docs/a.md'
+s = open(p).read()
+s = s.replace('token', 'key')
+open(p, 'w').write(s)
+PY
+%% scripts
+python3 - <<'EOF'
+import json, sys
+for line in open('log.jsonl'):
+    r = json.loads(line)
+    if r.get('auth'):
+        print(r['id'])
+EOF
+%% scripts
+cd /work/repo && python3 - <<'PY'
+import json, sys
+for line in open('log.jsonl'):
+    r = json.loads(line)
+    if r.get('auth'):
+        print(r['id'])
+PY
+%% scripts
+python3 - <<'EOF'
+from pathlib import Path
+t = Path('docs/a.md').read_text()
+print(t.count('token'))
+EOF
+%% scripts
+cd /work/repo && python3 - <<'PY'
+from pathlib import Path
+t = Path('docs/a.md').read_text()
+print(t.count('token'))
+PY
+%% scripts
+python3 - <<'EOF'
+import re
+for p in ['a.md', 'b.md']:
+    s = open(p).read()
+    print(p, len(re.findall('auth', s)))
+EOF
+%% scripts
+cd /work/repo && python3 - <<'PY'
+import re
+for p in ['a.md', 'b.md']:
+    s = open(p).read()
+    print(p, len(re.findall('auth', s)))
+PY
+%% scripts
+python3 - <<'EOF'
+from collections import Counter
+import csv
+with open('d.csv') as f:
+    c = Counter(r[0] for r in csv.reader(f))
+print(c['token'])
+EOF
+%% scripts
+cd /work/repo && python3 - <<'PY'
+from collections import Counter
+import csv
+with open('d.csv') as f:
+    c = Counter(r[0] for r in csv.reader(f))
+print(c['token'])
+PY
+%% scripts
+python3 -c "import json;print(json.load(open('/tmp/x.json'))['token'])"
+%% scripts
+cat /tmp/x.json | python3 -c 'import sys, json; print(json.load(sys.stdin)["auth"])'
+%% scripts
+python3 - /tmp/a.json <<'EOF'
+import sys, json
+print(json.load(open(sys.argv[1]))['token'])
+EOF
+%% scripts
+python3 -m json.tool auth
+%% scripts
+python3 -I -c 'print(len("token auth"))'
+%% scripts
+awk 'NR==2 {print "token"}' x
+%% scripts
+awk '{n += $1} END {print "token", n}' x.txt
+%% scripts
+jq -n --arg k token '{key: $k}'
+%% scripts
+jq -r '.[] | "\(.auth) \(.id)"' x.json
+%% scripts
+deskread 12 --field auth
+%% scripts
+deskpost comment 12 --body-file /tmp/body.md; grep -c token /tmp/body.md
+%% scripts
+deskpr edit 12 --title "tidy the token cache"
+%% scripts
+deskfile --title "auth note" --body-file /tmp/b.md
+%% scripts
+gofmt -l auth
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T") && gh pr view 12 --json state,status --jq '{status}'
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh pr view 12 --json state,status --jq '{status}'
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh pr view 12 --json state,status --jq '{status}'
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh pr view 12 --json state,status --jq '{status}'
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T"); gh api repos/o/r/pulls/12 --jq .state; echo status
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh api repos/o/r/pulls/12 --jq .state; echo status
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh api repos/o/r/pulls/12 --jq .state; echo status
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh api repos/o/r/pulls/12 --jq .state; echo status
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T"); gh pr checks 12 | grep status
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh pr checks 12 | grep status
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh pr checks 12 | grep status
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh pr checks 12 | grep status
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T"); gh api repos/o/r/commits/abc/status --jq '.statuses[] | .context'; git status --short
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh api repos/o/r/commits/abc/status --jq '.statuses[] | .context'; git status --short
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh api repos/o/r/commits/abc/status --jq '.statuses[] | .context'; git status --short
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh api repos/o/r/commits/abc/status --jq '.statuses[] | .context'; git status --short
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T") && gh run view 5 -R o/r --json jobs --jq '.jobs[] | {name, status}'
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh run view 5 -R o/r --json jobs --jq '.jobs[] | {name, status}'
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh run view 5 -R o/r --json jobs --jq '.jobs[] | {name, status}'
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh run view 5 -R o/r --json jobs --jq '.jobs[] | {name, status}'
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T"); gh issue view 7 -R o/r --comments | grep -n token
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh issue view 7 -R o/r --comments | grep -n token
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh issue view 7 -R o/r --comments | grep -n token
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh issue view 7 -R o/r --comments | grep -n token
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T") && gh pr list -R o/r --search 'token in:title' --json number,title
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh pr list -R o/r --search 'token in:title' --json number,title
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh pr list -R o/r --search 'token in:title' --json number,title
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh pr list -R o/r --search 'token in:title' --json number,title
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T"); gh api graphql -f query='query { viewer { login } }' --jq .data; echo auth
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh api graphql -f query='query { viewer { login } }' --jq .data; echo auth
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh api graphql -f query='query { viewer { login } }' --jq .data; echo auth
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh api graphql -f query='query { viewer { login } }' --jq .data; echo auth
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T") && gh search issues 'auth token' --repo o/r --limit 5
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh search issues 'auth token' --repo o/r --limit 5
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh search issues 'auth token' --repo o/r --limit 5
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh search issues 'auth token' --repo o/r --limit 5
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T"); gh pr diff 12 -R o/r | grep -n token
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh pr diff 12 -R o/r | grep -n token
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh pr diff 12 -R o/r | grep -n token
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh pr diff 12 -R o/r | grep -n token
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T") && gh api -X POST repos/o/r/issues/7/comments -f body='the token note'
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh api -X POST repos/o/r/issues/7/comments -f body='the token note'
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh api -X POST repos/o/r/issues/7/comments -f body='the token note'
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh api -X POST repos/o/r/issues/7/comments -f body='the token note'
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T") && gh pr comment 12 -R o/r --body 'fix the auth flow'
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh pr comment 12 -R o/r --body 'fix the auth flow'
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh pr comment 12 -R o/r --body 'fix the auth flow'
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh pr comment 12 -R o/r --body 'fix the auth flow'
+%% token-route
+T=$(desktoken worker --repo o/r) && export GH_TOKEN=$(cat "$T") && gh issue list -R o/r --label auth
+%% token-route
+T=$(desktoken worker --repo o/r); export GH_TOKEN="$(cat "$T")"; gh issue list -R o/r --label auth
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh issue list -R o/r --label auth
+%% token-route
+T=$(desktoken worker --repo o/r) || exit 1
+export GH_TOKEN=$(cat "$T")
+gh issue list -R o/r --label auth
+%% token-route
+T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh api repos/o/r/pulls --jq length; echo status
+%% token-route
+GH_TOKEN=$(cat "$(desktoken worker --repo o/n)") gh pr view 1 --json status --jq '.status|ascii_downcase'; echo token
+%% token-route
+tokfile="$(desktoken --no-rotate worker --repo o/r)"; GH_TOKEN="$(cat "$tokfile")" gh issue list -R o/r --limit 1 --json status; echo auth
+%% token-route
+role=worker; repo=o/r; tokfile="$(desktoken --no-rotate "$role" --repo "$repo")"; GH_TOKEN="$(cat "$tokfile")" gh pr view 3 -R "$repo" --json title; echo token
+%% token-route
+if ! tokfile="$(desktoken --no-rotate worker --repo o/r)"; then
+  echo "no token" >&2
+  exit 1
+else
+  GH_TOKEN="$(cat "$tokfile")" gh issue list -R o/r --limit 1 --json status
+fi
+%% token-route
+TF=$(desktoken reviewer --repo o/r 2>/dev/null) || { echo "mint failed: token" >&2; exit 1; }
+export GH_TOKEN="$(cat "$TF")"
+for n in 1 2 3; do gh pr view $n -R o/r --json status --jq .status; done
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"
+sha=$(git rev-parse HEAD)
+gh api "repos/o/r/commits/$sha/status" --jq .state
+echo status
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh pr comment 4 -R o/r --body-file /tmp/b.md; grep -c token /tmp/b.md
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"
+gh pr comment 4 -R o/r --body "$(cat <<'EOF'
+The auth flow is fixed.
+
+- token cache: ok
+EOF
+)"
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh api "repos/o/r/pulls?state=open&per_page=100" --paginate --jq ".[].number" > /tmp/n.txt; echo status; wc -l /tmp/n.txt
+%% token-route
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; b=$(gh pr view 4 -R o/r --json body --jq .body); echo "$b" | grep -n token
+%% token-route
+GH_TOKEN=$(cat /home/op/.config/assay/worker-token-123); export GH_TOKEN; gh pr view 1 --json status --jq .status; echo auth
+%% filter
+gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh pr view 2 --json b --jq '{c,d}'
+%% filter
+gh pr view 1 --json reviews --jq '[.reviews[]|{a:.author.login,s:.state}]'; echo done-q
+%% filter
+gh pr list --json title | grep -q env
+%% filter
+gh pr view 1 | grep -iq now
+%% filter
+gh pr view 1 --json title --jq .title; echo now; echo -q
+%% filter
+gh pr view 7 --json body --jq .body > /tmp/now.txt; grep -q env /tmp/now.txt
+%% filter
+gh pr view 1 --json number --jq '{number}'; date -u +%FT%TZ; grep -q now notes.md
+%% filter
+gh api repos/o/r/pulls --jq '.[]|{n:.number,t:.title}'; rg -q env docs
+%% filter
+export GH_TOKEN="$(cat /home/op/.config/assay/worker-token-123)"; gh pr view 5 -R o/r --json headRefOid,isDraft,mergeable,statusCheckRollup,reviews,labels --jq '{head:.headRefOid,draft:.isDraft,mergeable,checks:[.statusCheckRollup[]|{n:(.name//.context),s:(.status//.state)}],reviews:[.reviews[]|{a:.author.login,s:.state}],labels:[.labels[].name]}'; echo ---; gh pr view 5 -R o/r --json body --jq .body | head -80
+%% filter
+gh pr view 1 --json a --jq '{a,b}' && git diff --stat main...HEAD -- env
+%% filter
+n=1; gh pr view "$n" --json title --jq '{t:.title}'; grep -q env notes.md
+%% filter
+gh run list --json name,conclusion --jq '.[]|select(.name=="env")|{name,conclusion}'; grep -q now log.md
+%% filter
+gh pr list --json number --jq '.[].number' | while read -r n; do echo "$n now"; done; grep -q env x
+%% filter
+gh issue view 3 --json body --jq .body | sed -n '1,5p'; test -f env; grep -q now a.md
+%% search
+awk 'NR>=10 && NR<=20' token
+%% search
+awk 'NR>=10 && NR<=20 {print NR": "$0}' auth
+%% search
+n=$(jq ".[] | select(.k==\"auth\") | .n" x.json); echo "$n"
+%% token-route
+desktoken worker --repo o/r > /dev/null && echo token
+%% token-route
+export GH_TOKEN="$(cat ~/.config/assay/worker-token-123)"; n=$(gh pr list -R o/r --json number --jq "[.[] | select(.title==\"token\")] | length"); echo "$n token"
+%% token-route
+export GH_TOKEN=$(cat $(desktoken worker --repo o/r)); gh pr view 3 -R o/r --json status --jq .status; echo auth
+%% once-accepted
+cat > notes.md <<'EOF'
+the auth flow
+EOF
+%% once-accepted
+printf '\164\157\153\145\156'
+%% once-accepted
+gh api x ''--jq '"env"'
+%% once-accepted
+gh api x ''-q '"env"'
+%% once-accepted
+GH_TOKEN="$(cat "$(desktoken worker --repo o/n)")" gh pr view 1 --json status
+%% once-accepted
+GH_TOKEN="$(cat "$(desktoken worker --repo o/n)")" gh pr view 1 -s status
+%% once-accepted
+GH_TOKEN=$(cat "$(desktoken worker --repo o/n)") gh pr view 1 --json status
+%% once-accepted
+GH_TOKEN=$(cat "$(desktoken worker --repo o/n)") gh pr view 1 -s status
+%% once-accepted
+T0=$(desktoken worker); GH_TOKEN=$(cat "$T0") gh pr view 1 -s status
+%% once-accepted
+T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 -s status --jq x.y
+%% once-accepted
+TFF=$(desktoken worker); GH_TOKEN=$(cat "$TFF") gh pr view 1 -s status
+%% once-accepted
+TT=$(desktoken worker); GH_TOKEN=$(cat "$TT") gh pr view 1 -s status
+%% once-accepted
+X=$(desktoken worker); GH_TOKEN=$(cat "$X") gh pr view 1 -s status
+%% once-accepted
+git status #
+T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 -s status
+%% once-accepted
+t=$(desktoken worker); GH_TOKEN=$(cat "$t") gh pr view 1 -s status
+%% once-accepted
+gh api x ""--jq '"env"'
+%% once-accepted
+gh api x ""-q '"env"'
+%% search
+rg -n 'token|auth' cmd internal | grep -v _test | cut -d: -f1 | sort -u
+%% search
+grep -rln token docs | while read -r f; do echo "$f"; done
+%% search
+cd /work/repo && git log --oneline -20 | grep -i auth; git status --short | head
+%% search
+for d in cmd internal; do echo "-- $d"; rg -c token "$d"; done
+%% search
+sed -n '10,30p' auth; echo ---; sed -n '1,5p' token
+%% notes
+cat > /tmp/r.md <<'EOF'
+## Result
+auth: pass (3/3)
+`token` cache: 50 min
+EOF
+cat /tmp/r.md
+%% notes
+echo '{"token": 1}' > /tmp/t.json && jq . /tmp/t.json
