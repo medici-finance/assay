@@ -813,6 +813,9 @@ func DeliveredBy(t *tree.Tree, id fact.ID) *tree.Commit {
 	return last
 }
 
+// AllDelivered are the landed deliveries that DeliveredBy takes the latest of.
+func AllDelivered(t *tree.Tree, id fact.ID) []*tree.Commit { return New(t).deliveredBy(id) }
+
 // DeliveredThere is the same for the repositories beside this one: owner/name → the latest merge
 // that delivered the brief there, as far as the clone's main shows it.
 func DeliveredThere(t *tree.Tree, id fact.ID) map[string]string {
