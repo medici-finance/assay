@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
+	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -55,7 +56,7 @@ func newStrayFixture(t *testing.T, extra, end, cellEnv string) *strayFixture {
 	f := &strayFixture{policyFixture: newPolicyFixture(t, "2.1.278"), t: t}
 	f.prepareLocalLaunch(t)
 	var err error
-	if f.dir, err = os.MkdirTemp("", "strays-"); err != nil { // short: a socket goes here
+	if f.dir, err = os.MkdirTemp("/tmp", "strays-"); err != nil { // short: a socket goes here
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(f.dir) })
@@ -338,6 +339,81 @@ func TestNestedTaskEndsWithDesk(t *testing.T) {
 	}
 }
 
+// While a nested task's own supervisor lives, all of the task is left, what it detached too.
+func TestNestedLiveTaskLeft(t *testing.T) {
+	f := newStrayFixture(t, `export loop
+setsid "$CELLCTL" scratch example run --session s --task t --source "$REPO" --revision HEAD -- bash -c '(N=daemon setsid bash -c "$loop" </dev/null >/dev/null 2>&1 &); N=task; eval "$loop"' </dev/null >/dev/null 2>&1 &
+`, "exit 0", "")
+	cmd := f.desk("--cadence", "off")
+	cmd.Env = append(cmd.Env, "CELLCTL="+cellctlBinary(t), "REPO="+f.repoDir)
+	must(t, cmd.Start())
+	pids := f.pids(append([]string{"daemon", "task"}, strayNames...)...)
+	must(t, cmd.Wait())
+	for n, pid := range pids {
+		if want := n == "daemon" || n == "task"; strayRunning(pid) != want {
+			t.Errorf("%s (pid %d) running: %v, want %v", n, pid, !want, want)
+		}
+	}
+}
+
+const stubbornStray = `env -i N=stubborn D="$D" PATH="$PATH" setsid bash -c "trap '' TERM HUP INT; $loop" </dev/null >/dev/null 2>&1 &
+`
+
+// A supervisor killed in the middle of stopping has written down what it was stopping.
+func TestDeskKilledWhileStopping(t *testing.T) {
+	f := newStrayFixture(t, stubbornStray, "exit 0", "")
+	cmd := f.desk("--cadence", "off")
+	must(t, cmd.Start())
+	pids := f.pids(append([]string{"stubborn"}, strayNames...)...)
+	f.ready()
+	for deadline := time.Now().Add(10 * time.Second); strayRunning(pids["loop"]) && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	must(t, cmd.Process.Kill())
+	_ = cmd.Wait()
+	if !strayRunning(pids["stubborn"]) {
+		t.Skip("it was stopped before the supervisor could be killed")
+	}
+	c := &Cell{Name: "example", Dir: f.cellDir, Kind: "house"}
+	var out bytes.Buffer
+	if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader("y\n"), Out: &out}); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if strayRunning(pids["stubborn"]) {
+		t.Errorf("the next launch did not find it:\n%s", out.String())
+	}
+}
+
+// On a terminal, a stop that takes a while says so.
+func TestDeskSaysItIsStopping(t *testing.T) {
+	f := newStrayFixture(t, stubbornStray, "exit 0", "")
+	desk := f.desk("--cadence", "off")
+	tmux := func(args ...string) string {
+		cmd := exec.Command("tmux", append([]string{"-S", filepath.Join(f.dir, "w"), "-f", "/dev/null"}, args...)...)
+		cmd.Env = desk.Env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v %s", args, err, out)
+		}
+		return string(out)
+	}
+	tmux(append([]string{"new-session", "-d", "-x", "200", "-s", "desk"}, desk.Args...)...)
+	t.Cleanup(func() { _ = exec.Command("tmux", "-S", filepath.Join(f.dir, "w"), "kill-server").Run() })
+	tmux("set-option", "-t", "desk", "remain-on-exit", "on")
+	pids := f.pids(append([]string{"supervisor", "stubborn"}, strayNames...)...)
+	for deadline := time.Now().Add(20 * time.Second); strayRunning(pids["supervisor"]); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the desk never ended")
+		}
+	}
+	if text := tmux("capture-pane", "-p", "-t", "desk"); strings.Count(text, "[desk] stopping what this desk left running") != 1 {
+		t.Errorf("the terminal shows:\n%s", text)
+	}
+	if strayRunning(pids["stubborn"]) {
+		t.Error("it was not stopped")
+	}
+}
+
 func TestStopStraysOff(t *testing.T) {
 	f := newStrayFixture(t, "", "exit 0", "CELL_STOP_STRAYS=off\n")
 	cmd := f.desk("--cadence", "off")
@@ -425,11 +501,16 @@ func TestStrayEnvironment(t *testing.T) {
 	t.Setenv("ASSAY_SCRATCH_ID", "task-b")
 	t.Setenv("ASSAY_SCRATCH_PARENT", "task-a")
 	markOutlivesDesk()
-	if os.Getenv("ASSAY_OUTLIVES_DESK") != "1" {
+	if os.Getenv("ASSAY_OUTLIVES_DESK") != cellstop.MarkedByCellctl {
 		t.Error("what cellctl starts from inside a desk is not marked to outlive it")
 	}
 	if env := nestedTaskEnv(os.Environ()); get(env, "ASSAY_SCRATCH_PARENT") != "task-a:task-b" || get(env, "ASSAY_OUTLIVES_DESK") != "" {
 		t.Error("a nested task does not name the desk above it")
+	}
+	t.Setenv("ASSAY_OUTLIVES_DESK", "1") // set by hand, on this very command
+	markOutlivesDesk()
+	if get(nestedTaskEnv(os.Environ()), "ASSAY_OUTLIVES_DESK") != "1" || get(withoutOwnMark(os.Environ()), "ASSAY_OUTLIVES_DESK") != "1" {
+		t.Error("a mark set by hand was dropped")
 	}
 	scratch, env, err := c.beginScratch("worker-desk", envSet(os.Environ(), "ASSAY_SOURCE_REVISION", "r"))
 	must(t, err)

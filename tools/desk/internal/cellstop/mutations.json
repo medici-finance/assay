@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellstop -count=1 -timeout 240s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays)'",
+  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse)'",
   "control": {
     "name": "CONTROL - nothing is ever proven",
     "file": "internal/cellstop/strays.go",
@@ -82,8 +82,8 @@
     {
       "name": "trust a group id across any gap",
       "file": "internal/cellstop/strays.go",
-      "old": "now.Sub(t.last) <= groupGap",
-      "new": "true"
+      "old": "recent := !t.last.IsZero() && now.Sub(t.last) <= groupGap",
+      "new": "recent := true"
     },
     {
       "name": "adopt on a parent that was replaced",
@@ -94,8 +94,8 @@
     {
       "name": "no SIGKILL",
       "file": "internal/cellstop/watch.go",
-      "old": "\t\t\t\t\tsig = syscall.SIGKILL",
-      "new": "\t\t\t\t\tsig = syscall.SIGTERM"
+      "old": "\t\t\tsig = syscall.SIGKILL",
+      "new": "\t\t\tsig = syscall.SIGTERM"
     },
     {
       "name": "signal without reading the start time again",
@@ -108,6 +108,90 @@
       "file": "internal/cellstop/watch.go",
       "old": "err != nil || boot != k.Boot {",
       "new": "err != nil || boot == \"\" {"
+    },
+    {
+      "name": "trust a group id another process took",
+      "file": "internal/cellstop/strays.go",
+      "old": "(!taken || now.start == leader.Start)",
+      "new": "(!taken || now.start != \"\")"
+    },
+    {
+      "name": "forget what a detached process came out of",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif alive(v) && stays(v.PID) {",
+      "new": "\t\t\tif false {"
+    },
+    {
+      "name": "speak for what came out of something handed on",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif alive(v) && handed[v.PID] {",
+      "new": "\t\t\tif false {"
+    },
+    {
+      "name": "take another desk's cleared process",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\tcase s.seen[pid].Launched && !carriesRun(f.env, s.nonce):",
+      "new": "\t\tcase s.seen[pid].Launched && !f.envRead:"
+    },
+    {
+      "name": "take a live nested task's process",
+      "file": "internal/cellstop/strays.go",
+      "old": "s.taskLive != nil && s.taskLive(f) {",
+      "new": "false {"
+    },
+    {
+      "name": "ignore the tmux server a process names",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tcase up && !r.zombie && isTmux(r.name) && stays(server):",
+      "new": "\t\t\tcase false:"
+    },
+    {
+      "name": "ignore a used server that has ended",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tcase (!up || !isTmux(r.name)) &&",
+      "new": "\t\t\tcase false &&"
+    },
+    {
+      "name": "count the desk's own cockpit",
+      "file": "internal/cellstop/strays.go",
+      "old": "ok && plainPath(socket) != s.ownTmux {",
+      "new": "ok {"
+    },
+    {
+      "name": "ignore a hidden process whose server has ended",
+      "file": "internal/cellstop/strays.go",
+      "old": "h != nil && !alive(*h)",
+      "new": "h != nil && false && !alive(*h)"
+    },
+    {
+      "name": "forget that this stop ended the server",
+      "file": "internal/cellstop/strays.go",
+      "old": "!s.ended[*h] &&",
+      "new": ""
+    },
+    {
+      "name": "stop a listener",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif where != \"\" && !live(",
+      "new": "\t\t\tif false && !live("
+    },
+    {
+      "name": "call what was never signalled stubborn",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\t\t\tif _, sent := asked[r.id()]; sent {",
+      "new": "\t\t\t\t\tif true {"
+    },
+    {
+      "name": "drop the file while something is left",
+      "file": "internal/cellstop/watch.go",
+      "old": "len(rep.Left) == 0 && rep.Err == nil",
+      "new": "rep.Err == nil"
+    },
+    {
+      "name": "leave part of a file behind",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t_ = os.Remove(tmp)\n\t\treturn\n\t}\n\tw.saved",
+      "new": "\t\treturn\n\t}\n\tw.saved"
     }
   ]
 }

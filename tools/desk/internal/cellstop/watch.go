@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -41,6 +43,11 @@ const (
 	// thing may be one short command of a loop.
 	straySettle = 1500 * time.Millisecond
 	saveEvery   = 2 * time.Second
+	strayMoment = time.Second
+	// freshTable is how old the process table behind a signal may be.
+	freshTable = 20 * time.Millisecond
+	// keptLimit bounds the file a later launch reads: a supervisor's own is far smaller.
+	keptLimit = 1 << 20
 )
 
 // Watch follows one desk run's processes while its supervisor lives, and stops what the run left
@@ -54,10 +61,14 @@ type Watch struct {
 	// used and asked are the tmux sockets that processes other than this run's were seen to use,
 	// and the tmux processes already asked.
 	used  map[string]bool
-	asked map[Seen]bool
+	asked map[ID]bool
 	saved string
 	wrote time.Time
 	root  int
+	// ownTmux and ownScreen name the terminal server the desk itself runs in.
+	ownTmux, ownScreen string
+	ended              map[ID]bool // signalled by this stop
+	bound              time.Duration
 
 	quit chan struct{}
 	done chan struct{}
@@ -77,12 +88,16 @@ func StartWatch(nonce string, pid int, path string) (*Watch, error) {
 	// still names what it left.
 	w := newWatch(nonce, newTrace(pid, table[pid].start))
 	w.root, w.path = pid, path
+	if socket, _, ok := strings.Cut(os.Getenv("TMUX"), ","); ok {
+		w.ownTmux = plainPath(socket)
+	}
+	w.ownScreen = os.Getenv("STY")
 	go w.run()
 	return w, nil
 }
 
 func newWatch(nonce string, t *trace) *Watch {
-	return &Watch{nonce: nonce, trace: t, used: map[string]bool{}, asked: map[Seen]bool{}, quit: make(chan struct{}), done: make(chan struct{})}
+	return &Watch{nonce: nonce, trace: t, used: map[string]bool{}, asked: map[ID]bool{}, ended: map[ID]bool{}, bound: StrayBound, quit: make(chan struct{}), done: make(chan struct{})}
 }
 
 func (w *Watch) run() {
@@ -92,7 +107,7 @@ func (w *Watch) run() {
 	defer tick.Stop()
 	for {
 		_, _ = w.look()
-		w.save()
+		w.save(false)
 		select {
 		case <-w.quit:
 			return
@@ -122,7 +137,7 @@ func (w *Watch) look() (map[int]row, error) {
 		if _, ours := w.trace.seen[pid]; ours {
 			continue
 		}
-		id := Seen{PID: pid, Start: r.start}
+		id := r.id()
 		if w.asked[id] {
 			continue
 		}
@@ -139,8 +154,23 @@ func (w *Watch) look() (map[int]row, error) {
 	return table, nil
 }
 
-// decide reads the process table and what each process of this user says, and decides.
-func (w *Watch) decide(protect []int) (stop []row, left []Left, err error) {
+// batch is what one round of signals reads only once: what each process says about itself and where
+// it accepts connections. A process that is new, or runs another program now, is read when it
+// appears, so a decision made again inside a batch is about the processes of that moment.
+type batch struct {
+	facts   map[ID]named
+	sockets map[ID]string
+}
+
+type named struct {
+	name string
+	facts
+}
+
+func newBatch() *batch { return &batch{facts: map[ID]named{}, sockets: map[ID]string{}} }
+
+// decide reads the process table, and what is not yet known in b, and decides.
+func (w *Watch) decide(b *batch, protect []int) (stop []row, left []Left, err error) {
 	table, err := w.look()
 	if err != nil {
 		return nil, nil, err
@@ -149,18 +179,54 @@ func (w *Watch) decide(protect []int) (stop []row, left []Left, err error) {
 	defer w.mu.Unlock()
 	uid := os.Geteuid()
 	s := scene{nonce: w.nonce, table: table, facts: map[int]facts{}, seen: w.trace.seen, self: os.Getpid(), uid: uid,
-		protect: protect, used: w.used,
+		protect: protect, used: w.used, ownTmux: w.ownTmux, ownScreen: w.ownScreen, ended: w.ended, taskLive: taskLive,
 		defaultSocket: tmuxSocket(facts{envRead: true, args: []string{"tmux"}, env: map[string]string{"TMUX_TMPDIR": os.Getenv("TMUX_TMPDIR")}}, uid)}
 	for pid, r := range table {
-		if r.uid == uid && !r.zombie {
-			s.facts[pid] = processFacts(pid)
+		if r.uid != uid || r.zombie {
+			continue
 		}
+		f, ok := b.facts[r.id()]
+		if !ok || f.name != r.name {
+			f = named{r.name, processFacts(pid)}
+			b.facts[r.id()] = f
+			delete(b.sockets, r.id())
+		}
+		s.facts[pid] = f.facts
+	}
+	s.listens = func(pids []int) map[int]string {
+		var ask []int
+		for _, pid := range pids {
+			if _, ok := b.sockets[table[pid].id()]; !ok {
+				ask = append(ask, pid)
+			}
+		}
+		if len(ask) > 0 {
+			for pid, where := range listeners(ask, w.nonce) {
+				b.sockets[table[pid].id()] = where
+			}
+		}
+		out := map[int]string{}
+		for _, pid := range pids {
+			out[pid] = b.sockets[table[pid].id()]
+		}
+		return out
 	}
 	stop, left, ok := s.decide()
 	if !ok {
 		return nil, nil, errors.New("the process list was incomplete")
 	}
 	return stop, left, nil
+}
+
+// taskLive reports whether the supervisor of the managed task a process carries still holds its
+// lock. What cannot be asked counts as live.
+func taskLive(f facts) bool {
+	id, root := f.env[EnvScratchID], f.env[envScratchRoot]
+	if !filepath.IsAbs(root) || id != filepath.Base(id) || id == ".." || id == "." {
+		return true
+	}
+	busy, err := cellcadence.Probe(filepath.Join(root, id))
+	return err != nil || busy
 }
 
 // Report is what StopStrays did.
@@ -192,30 +258,33 @@ func (r Report) Lines() []string {
 	return out
 }
 
-// StopStrays ends the watch and stops what the run left: SIGTERM, StrayGrace, SIGKILL. The whole
-// decision is made again, on a new process table, immediately before every signal, and the
-// target's start time is read once more after that. It returns within StrayBound plus one reading.
-// protect names the live lease holders.
-func (w *Watch) StopStrays(protect func() []int) Report {
+// StopStrays ends the watch and stops what the run left: SIGTERM, StrayGrace, SIGKILL. What a
+// process says about itself is read once a round; before each signal the decision is made again on
+// a process table at most freshTable old, and the target's start time is read once more after
+// that. It returns within StrayBound plus one reading. protect names the live lease holders. slow,
+// when given, is called once if this takes longer than a moment.
+func (w *Watch) StopStrays(protect func() []int, slow func()) Report {
 	w.once.Do(func() { close(w.quit) })
 	<-w.done
 	began := time.Now()
-	asked := map[Seen]time.Time{} // when each was sent SIGTERM
-	killed := map[Seen]bool{}
+	w.save(true)                // should this process be killed now, the next launch still finds them
+	asked := map[ID]time.Time{} // when each was sent SIGTERM
+	killed := map[ID]bool{}
 	var rep Report
 	quiet := 0
 	var hosted time.Time // when a stray was first held back only by something live in it
 	for {
-		stop, left, err := w.decide(protect())
+		b := newBatch()
+		holders := protect()
+		stop, left, err := w.decide(b, holders)
 		rep.Err = err
-		over := time.Since(began) >= StrayBound
+		over := time.Since(began) >= w.bound
+		if slow != nil && !over && len(stop) > 0 && time.Since(began) > strayMoment {
+			go slow() // a terminal that has stopped its output must not hold this up
+			slow = nil
+		}
 		if err == nil {
 			rep.Left = left
-			if over {
-				for _, r := range stop {
-					rep.Left = append(rep.Left, Left{PID: r.pid, Name: r.name, Why: "it did not stop"})
-				}
-			}
 			waiting := slices.ContainsFunc(left, func(l Left) bool { return l.transient })
 			if waiting && hosted.IsZero() {
 				hosted = time.Now()
@@ -225,26 +294,14 @@ func (w *Watch) StopStrays(protect func() []int) Report {
 			} else {
 				quiet = 0
 			}
-			for _, r := range stop {
-				id := Seen{PID: r.pid, Start: r.start}
-				sent, termed := asked[id]
-				sig := syscall.SIGTERM
-				if termed {
-					if killed[id] || time.Since(sent) < StrayGrace {
-						continue
+			w.signalBatch(b, stop, holders, began, asked, killed)
+			if over {
+				for _, r := range stop {
+					why := "no time was left to stop it"
+					if _, sent := asked[r.id()]; sent {
+						why = "it did not stop"
 					}
-					sig = syscall.SIGKILL
-				}
-				if over || time.Since(began) >= StrayBound {
-					break
-				}
-				if !w.signal(r, sig, protect) {
-					continue // decided anew on the next round
-				}
-				if termed {
-					killed[id] = true
-				} else {
-					asked[id] = time.Now()
+					rep.Left = append(rep.Left, Left{PID: r.pid, Name: r.name, Why: why})
 				}
 			}
 		}
@@ -263,22 +320,54 @@ func (w *Watch) StopStrays(protect func() []int) Report {
 	if len(rep.Left) > 0 {
 		rep.Left = w.topmost(rep.Left)
 	}
-	if w.path != "" {
+	if w.path != "" && len(rep.Left) == 0 && rep.Err == nil {
 		_ = os.Remove(w.path)
 	}
 	return rep
 }
 
-// signal sends sig to r only if a decision made now still names it. os.Process holds the process
-// itself on Linux (a pidfd), so not even an exit after the last check can redirect the signal.
-func (w *Watch) signal(r row, sig syscall.Signal, protect func() []int) bool {
-	stop, _, err := w.decide(protect())
-	if err != nil || !slices.ContainsFunc(stop, func(c row) bool { return c.pid == r.pid && c.start == r.start }) {
-		return false
+// signalBatch sends each of stop the signal it is due.
+func (w *Watch) signalBatch(b *batch, stop []row, holders []int, began time.Time, asked map[ID]time.Time, killed map[ID]bool) {
+	var proved time.Time
+	now := map[ID]bool{}
+	for _, r := range stop {
+		id := r.id()
+		sent, termed := asked[id]
+		sig := syscall.SIGTERM
+		if termed {
+			if killed[id] || time.Since(sent) < StrayGrace {
+				continue
+			}
+			sig = syscall.SIGKILL
+		}
+		if time.Since(proved) > freshTable {
+			if time.Since(began) >= w.bound {
+				return
+			}
+			again, _, err := w.decide(b, holders)
+			if err != nil {
+				return // decided anew on the next round
+			}
+			proved = time.Now()
+			clear(now)
+			for _, a := range again {
+				now[a.id()] = true
+			}
+		}
+		if !now[id] || signalWatched(r.pid, r.start, sig) != nil {
+			continue
+		}
+		w.ended[id] = true
+		if termed {
+			killed[id] = true
+		} else {
+			asked[id] = time.Now()
+		}
 	}
-	return signalWatched(r.pid, r.start, sig) == nil
 }
 
+// signalWatched reads the start time once more. os.Process holds the process itself on Linux (a
+// pidfd), so not even an exit after that can redirect the signal.
 func signalWatched(pid int, start string, sig syscall.Signal) error {
 	p, err := os.FindProcess(pid)
 	if err != nil {
@@ -310,21 +399,24 @@ func (w *Watch) topmost(left []Left) []Left {
 // kept is the file a supervisor keeps while it lives, so that a launch after it was killed can
 // still prove what it left.
 type kept struct {
-	Nonce string          `json:"nonce"`
-	Boot  string          `json:"boot"`
-	Seen  []Seen          `json:"seen"`
-	Used  map[string]bool `json:"tmux_used,omitempty"`
+	Nonce  string          `json:"nonce"`
+	Boot   string          `json:"boot"`
+	Seen   []Seen          `json:"seen"`
+	Used   map[string]bool `json:"tmux_used,omitempty"`
+	Tmux   string          `json:"own_tmux,omitempty"`
+	Screen string          `json:"own_screen,omitempty"`
 }
 
-// save writes the watched processes that have lasted a little while, when they changed.
-func (w *Watch) save() {
-	if w.path == "" || time.Since(w.wrote) < saveEvery {
+// save writes the watched processes, when they changed: those that have lasted a little while, or
+// all of them.
+func (w *Watch) save(all bool) {
+	if w.path == "" || !all && time.Since(w.wrote) < saveEvery {
 		return
 	}
 	w.mu.Lock()
-	k := kept{Nonce: w.nonce, Used: w.used}
+	k := kept{Nonce: w.nonce, Used: w.used, Tmux: w.ownTmux, Screen: w.ownScreen}
 	for pid, s := range w.trace.seen {
-		if pid != w.root && time.Since(s.since) >= saveEvery {
+		if pid != w.root && (all || time.Since(s.since) >= saveEvery) {
 			k.Seen = append(k.Seen, s)
 		}
 	}
@@ -345,6 +437,7 @@ func (w *Watch) save() {
 	w.wrote = time.Now()
 	tmp := w.path + "." + strconv.Itoa(os.Getpid())
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		_ = os.Remove(tmp) // a full disk leaves part of one
 		return
 	}
 	if err := os.Rename(tmp, w.path); err != nil {
@@ -358,12 +451,20 @@ func (w *Watch) save() {
 // path: same pid, same start time, same boot, and nothing live in or beside them. A missing file
 // is an empty list. The caller has established that no supervisor holds the role.
 func KeptStrays(path, role string, protect []int) ([]Marked, error) {
-	b, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	b, err := io.ReadAll(io.LimitReader(f, keptLimit+1))
+	f.Close()
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > keptLimit {
+		return nil, fmt.Errorf("%s is larger than any supervisor writes", filepath.Base(path))
 	}
 	var k kept
 	if err := json.Unmarshal(b, &k); err != nil || k.Nonce == "" {
@@ -381,7 +482,8 @@ func KeptStrays(path, role string, protect []int) ([]Marked, error) {
 	for socket := range k.Used {
 		w.used[socket] = true
 	}
-	stop, _, err := w.decide(protect)
+	w.ownTmux, w.ownScreen = k.Tmux, k.Screen
+	stop, _, err := w.decide(newBatch(), protect)
 	if err != nil {
 		return nil, err
 	}

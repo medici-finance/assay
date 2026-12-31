@@ -321,3 +321,154 @@ func TestParseProcargs2(t *testing.T) {
 		}
 	}
 }
+
+func TestTraceGroupIDReused(t *testing.T) {
+	yes := func(int, string) bool { return true }
+	at := time.Now()
+	root := row{pid: 40, parent: 2, group: 40, start: "a"}
+	tr := newTrace(40, "a")
+	tr.observe(map[int]row{40: root, 50: {pid: 50, parent: 40, group: 50, start: "b"}}, at, yes)
+	tr.observe(map[int]row{40: root, 50: {pid: 50, parent: 1, group: 50, start: "z"}, 51: {pid: 51, parent: 1, group: 50, start: "y"}}, at.Add(watchEvery), yes)
+	if len(tr.seen) != 1 {
+		t.Errorf("adopted by a group id that names another group now: %v", tr.seen)
+	}
+}
+
+// Descent is remembered: through whom, and through which terminal server, after both have gone.
+func TestTraceRemembersHosts(t *testing.T) {
+	yes := func(int, string) bool { return true }
+	at := time.Now()
+	root := row{pid: 100, parent: 90, group: 100, start: "r", name: "claude"}
+	// macOS lists a tmux client and its server by the same name.
+	client := row{pid: 101, parent: 100, group: 101, start: "c", name: "tmux"}
+	server := row{pid: 102, parent: 101, group: 102, start: "s", name: "tmux"}
+	shell := row{pid: 103, parent: 102, group: 103, start: "p", name: "zsh"}
+	loop := row{pid: 104, parent: 103, group: 104, start: "l", name: "bash"}
+	table := func(rows ...row) map[int]row {
+		m := map[int]row{}
+		for _, r := range rows {
+			m[r.pid] = r
+		}
+		return m
+	}
+	tr := newTrace(100, "r")
+	tr.observe(table(root, client, server), at, yes)
+	if tr.seen[102].Host != nil {
+		t.Errorf("a server is said to run in its own client: %+v", tr.seen[102])
+	}
+	server.parent = 1
+	tr.observe(table(root, server, shell, loop), at.Add(watchEvery), yes)
+	loop.parent = 1
+	tr.observe(table(root, server, loop), at.Add(2*watchEvery), yes)
+	got := tr.seen[104]
+	if got.Host == nil || *got.Host != server.id() || !slices.Equal(got.Via, []ID{server.id()}) {
+		t.Errorf("while the server runs: %+v", got)
+	}
+	tr.observe(table(root, loop), at.Add(3*watchEvery), yes)
+	if got = tr.seen[104]; got.Host == nil || *got.Host != server.id() || len(got.Via) != 0 {
+		t.Errorf("after the server: %+v", got)
+	}
+}
+
+// What detached from something that is left is left with it. The environment is withheld here, as
+// macOS does for its own programs, so only what the supervisor saw can tell.
+func TestStrayFollowsWhatItCameOutOf(t *testing.T) {
+	hidden := func(w *world, pid int, name string, seen Seen) {
+		w.add(pid, 1, name)
+		w.facts[pid] = facts{}
+		seen.PID, seen.Start = pid, w.table[pid].start
+		w.seen[pid] = seen
+	}
+	server := func() (*world, ID) {
+		w := newWorld()
+		w.add(10, 1, "tmux", mineEnv)
+		w.args(10, "tmux", "-L", "fixture", "new")
+		return w, w.table[10].id()
+	}
+	w, id := server()
+	hidden(w, 20, "bash", Seen{Via: []ID{id}, Host: &id})
+	w.want(t, []int{10, 20}) // the desk's own server, used by nobody else
+	w.used["/tmp/tmux-501/fixture"] = true
+	w.want(t, nil, 10, 20)
+
+	w = newWorld()
+	hidden(w, 20, "bash", Seen{Host: &id}) // the server has ended meanwhile
+	w.want(t, nil, 20)
+	w.ended = map[ID]bool{id: true} // and it was this stop that ended it
+	w.want(t, []int{20})
+
+	// Through a server marked to outlive the desk, or through another desk.
+	w = newWorld()
+	w.add(10, 1, "node", mineEnv, EnvOutlivesDesk+"=1")
+	via := w.table[10].id()
+	hidden(w, 20, "bash", Seen{Via: []ID{via}})
+	w.want(t, nil)
+	w = newWorld()
+	w.add(10, 1, "claude", EnvScratchID+"=task-other")
+	via = w.table[10].id()
+	hidden(w, 20, "bash", Seen{Via: []ID{via}})
+	w.want(t, nil, 20)
+	w = newWorld()
+	w.add(20, 1, "bash", "PATH=/bin") // readable, and empty of any proof
+	w.seen[20] = Seen{PID: 20, Start: w.table[20].start, Launched: true}
+	w.want(t, nil, 20)
+}
+
+func TestStrayStartedInTerminalServer(t *testing.T) {
+	w := newWorld()
+	w.ownTmux, w.ownScreen = "/tmp/tmux-501/cockpit", "7.desk"
+	w.add(5, 1, "tmux: server")
+	w.add(20, 1, "bash", mineEnv, "TMUX=/private/tmp/tmux-501/cockpit,5,0", "STY=7.desk")
+	w.want(t, []int{20}) // the desk's own cockpit is in every process's environment
+	w.add(21, 1, "bash", mineEnv, "TMUX=/tmp/tmux-501/else,5,0")
+	w.add(22, 1, "bash", mineEnv, "STY=99.person")
+	w.add(23, 1, "bash", mineEnv, "TMUX=/tmp/tmux-501/gone,6,0")
+	w.want(t, []int{20, 23}, 21, 22)
+	w.used["/tmp/tmux-501/gone"] = true
+	w.want(t, []int{20}, 21, 22, 23)
+}
+
+func TestStrayListenerRule(t *testing.T) {
+	w := newWorld()
+	w.add(10, 1, "bash", mineEnv)
+	w.add(11, 10, "server", mineEnv)
+	w.add(20, 1, "bash", mineEnv)
+	w.add(30, 1, "tmux: server", mineEnv)
+	w.args(30, "tmux", "-L", "fixture", "new")
+	says := map[int]string{11: "accepts connections on TCP port 80"}
+	w.listens = func(pids []int) map[int]string {
+		if slices.Contains(pids, 30) {
+			t.Error("asked about a tmux server, which has a rule of its own")
+		}
+		return says
+	}
+	w.want(t, []int{20, 30}, 10, 11)
+	says[20] = socketsUnknown
+	w.want(t, []int{30}, 10, 11, 20)
+	w = newWorld()
+	w.add(10, 1, "bash", EnvScratchID+"=task-nested", EnvScratchParent+"=task-mine")
+	running := true
+	w.taskLive = func(facts) bool { return running }
+	w.want(t, nil, 10)
+	running = false
+	w.want(t, []int{10})
+}
+
+func TestParseLsof(t *testing.T) {
+	out := strings.Join([]string{
+		"p10", "fcwd", "tDIR", "n/", "f3", "tunix", "n->0xabc", "f4", "tIPv4", "n127.0.0.1:50000->127.0.0.1:80", "TST=ESTABLISHED",
+		"p11", "f5", "tIPv6", "n*:8080", "TST=LISTEN", "TQR=0",
+		"p12", "f5", "tunix", "n/Users/x/run/scratch/task-mine/work/s",
+		"p13", "f5", "tunix", "n/tmp/shared.sock type=STREAM", "",
+	}, "\n")
+	got := parseLsof(out, "task-mine")
+	want := map[int]string{10: "", 11: "accepts connections on *:8080", 12: "", 13: "accepts connections on /tmp/shared.sock"}
+	for pid, where := range want {
+		if have, listed := got[pid]; !listed || have != where {
+			t.Errorf("pid %d: %q (listed %v), want %q", pid, have, listed, where)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("got %v", got)
+	}
+}

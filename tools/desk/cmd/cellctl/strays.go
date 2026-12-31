@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
@@ -67,7 +68,13 @@ func (c *Cell) stopStrays(scratch *scratchLaunch) {
 	if s == nil {
 		return
 	}
-	s.report = s.watch.StopStrays(c.liveLeaseHolders)
+	s.report = s.watch.StopStrays(c.liveLeaseHolders, func() {
+		// The runner has given the terminal back by now. A pipe is not written to: a closed one
+		// would end the supervisor before it has recorded how the desk ended.
+		if isTTY(os.Stderr) {
+			_, _ = fmt.Fprintln(os.Stderr, "[desk] stopping what this desk left running")
+		}
+	})
 	if s.holds() {
 		scratch.ackOnClose = false
 	}
@@ -113,15 +120,23 @@ func (c *Cell) logStrays(role string, r cellstop.Report) {
 // that desk, and says so in its environment. A desk and a managed task it starts are composed, and
 // drop the mark again: what those leave behind is theirs.
 func markOutlivesDesk() {
-	if os.Getenv("ASSAY_SCRATCH_ID") != "" {
-		_ = os.Setenv(cellstop.EnvOutlivesDesk, "1")
+	if os.Getenv("ASSAY_SCRATCH_ID") != "" && os.Getenv("ASSAY_OUTLIVES_DESK") == "" {
+		_ = os.Setenv(cellstop.EnvOutlivesDesk, cellstop.MarkedByCellctl)
 	}
+}
+
+// withoutOwnMark takes cellctl's own mark off a command it runs for the caller, whose the command
+// is. A mark the caller set by hand stays.
+func withoutOwnMark(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		return kv == cellstop.EnvOutlivesDesk+"="+cellstop.MarkedByCellctl
+	})
 }
 
 // nestedTaskEnv names the desk a `cellctl scratch run` belongs to. The task keeps its own id and
 // lease. While its supervisor lives it is left alone; once that is gone, the desk stops the rest.
 func nestedTaskEnv(env []string) []string {
-	env = envUnset(env, cellstop.EnvOutlivesDesk)
+	env = withoutOwnMark(env)
 	parents := os.Getenv("ASSAY_SCRATCH_ID")
 	if parents == "" {
 		return envUnset(env, cellstop.EnvScratchParent)

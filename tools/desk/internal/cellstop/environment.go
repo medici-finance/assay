@@ -14,7 +14,7 @@ func relevantEnvironment(entries []string) map[string]string {
 		switch key {
 		case "GOCACHE", "GOMODCACHE", "GOPATH", "DESK_SESSION", "DESK_ROOTS", "HOME", "ASSAY_CONFIG_HOME", "PWD",
 			EnvCell, EnvCellDir, EnvCellRole,
-			EnvScratchID, EnvScratchParent, EnvOutlivesDesk, "TMPDIR", "TMUX", "TMUX_TMPDIR":
+			EnvScratchID, EnvScratchParent, EnvOutlivesDesk, envScratchRoot, "TMPDIR", "TMUX", "TMUX_TMPDIR", "STY":
 			out[key] = value
 		}
 	}

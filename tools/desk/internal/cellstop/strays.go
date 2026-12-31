@@ -23,6 +23,10 @@ import (
 //     binaries (/bin/bash, /bin/sleep), and a program can clear its environment, so the nonce
 //     alone misses those.
 //
+// Proof is not enough. A process is stopped only when nothing live that is not this run's stands
+// between: hosted by it, hosting it, or above it on the way down from the desk, even if it has
+// since detached from that. Where this cannot be shown the process is left, and named.
+//
 // Names and arguments are read only to leave more running, never to stop something.
 
 const (
@@ -31,10 +35,14 @@ const (
 	// desk) runs under, colon-separated. The task has its own id and lease; when its own
 	// supervisor is gone, what it left belongs to the desk above it.
 	EnvScratchParent = "ASSAY_SCRATCH_PARENT"
+	envScratchRoot   = "ASSAY_SCRATCH_ROOT" // where a task's record, and its supervisor's lock, are
 	// EnvOutlivesDesk marks a process that is meant to outlive the desk it was started from.
 	// cellctl sets it for everything it starts from inside a desk (a cockpit's tmux server or
 	// window, the comms service); a person or an agent may set it on a helper of their own.
 	EnvOutlivesDesk = "ASSAY_OUTLIVES_DESK"
+	// MarkedByCellctl is the value cellctl gives it. Any other value was set by hand, and is kept
+	// where cellctl's own is taken off again.
+	MarkedByCellctl = "cellctl"
 )
 
 // carriesRun reports that an environment came from the run named nonce: by its id, by a nested
@@ -70,8 +78,22 @@ type Seen struct {
 	Start string `json:"start"`
 	// Launched: it came through a cellctl process, which may have started it to outlive the desk.
 	Launched bool `json:"launched,omitempty"`
-	since    time.Time
+	// Via are the processes it came down through, the desk's child left out, that were still
+	// running when last looked at. Detaching does not take a process off this list.
+	Via []ID `json:"via,omitempty"`
+	// Host is the nearest terminal server on that way, kept after the server is gone.
+	Host  *ID `json:"host,omitempty"`
+	since time.Time
 }
+
+// ID is one process, never another that has its pid later.
+type ID struct {
+	PID   int    `json:"pid"`
+	Start string `json:"start"`
+}
+
+func (s Seen) id() ID { return ID{s.PID, s.Start} }
+func (r row) id() ID  { return ID{r.pid, r.start} }
 
 // Left is a process that is provably the run's and was not stopped, and why.
 type Left struct {
@@ -92,7 +114,8 @@ type trace struct {
 	seen map[int]Seen
 	// leaders are the process groups led by a seen process in the last table, so that a loop whose
 	// shell has just exited is still recognised by the group it was started in.
-	leaders  map[int]bool
+	leaders  map[int]Seen
+	root     ID
 	launched map[int]bool // groups that held a cellctl process
 	last     time.Time
 }
@@ -103,7 +126,7 @@ type trace struct {
 var groupGap = 2 * watchEvery
 
 func newTrace(pid int, start string) *trace {
-	return &trace{seen: map[int]Seen{pid: {PID: pid, Start: start}}, leaders: map[int]bool{}, launched: map[int]bool{}}
+	return &trace{seen: map[int]Seen{pid: {PID: pid, Start: start}}, leaders: map[int]Seen{}, launched: map[int]bool{}, root: ID{pid, start}}
 }
 
 // observe adds every process of table that descends from a seen one, and drops the seen that are
@@ -117,8 +140,16 @@ func (t *trace) observe(table map[int]row, now time.Time, still func(pid int, st
 	}
 	recent := !t.last.IsZero() && now.Sub(t.last) <= groupGap
 	checked := map[int]bool{}
-	adopt := func(r row, launched bool) {
-		t.seen[r.pid] = Seen{PID: r.pid, Start: r.start, Launched: launched || isCellctl(r.name), since: now}
+	adopt := func(r row, from Seen, launched bool) {
+		s := Seen{PID: r.pid, Start: r.start, Launched: launched || isCellctl(r.name), Host: from.Host, since: now}
+		if s.Via = slices.Clone(from.Via); from.id() != t.root {
+			s.Via = append(s.Via, from.id())
+		}
+		if p, ok := table[from.PID]; ok && p.start == from.Start && servesTerminals(p) {
+			host := from.id()
+			s.Host = &host
+		}
+		t.seen[r.pid] = s
 	}
 	for changed := true; changed; {
 		changed = false
@@ -133,20 +164,28 @@ func (t *trace) observe(table map[int]row, now time.Time, still func(pid int, st
 					checked[p.PID] = same
 				}
 				if same {
-					adopt(r, p.Launched)
+					adopt(r, p, p.Launched)
 					changed = true
 					continue
 				}
 			}
-			if recent && t.leaders[r.group] {
-				adopt(r, t.launched[r.group])
+			// The group's id is its leader's pid. If a process has that pid now, it must be the leader.
+			leader, led := t.leaders[r.group]
+			if now, taken := table[r.group]; recent && led && (!taken || now.start == leader.Start) {
+				adopt(r, leader, t.launched[r.group])
 				changed = true
 			}
 		}
 	}
-	leaders := map[int]bool{}
+	leaders := map[int]Seen{}
 	for pid, s := range t.seen {
 		r := table[pid]
+		if n := len(s.Via); n > 0 {
+			s.Via = slices.DeleteFunc(s.Via, func(v ID) bool { return table[v.PID].start != v.Start })
+			if len(s.Via) != n {
+				t.seen[pid] = s
+			}
+		}
 		if isCellctl(r.name) && !s.Launched {
 			s.Launched = true
 			t.seen[pid] = s
@@ -155,11 +194,11 @@ func (t *trace) observe(table map[int]row, now time.Time, still func(pid int, st
 			t.launched[r.group] = true
 		}
 		if r.group == pid {
-			leaders[pid] = true
+			leaders[pid] = t.seen[pid]
 		}
 	}
 	for g := range t.launched {
-		if !leaders[g] {
+		if _, ok := leaders[g]; !ok {
 			delete(t.launched, g)
 		}
 	}
@@ -168,6 +207,12 @@ func (t *trace) observe(table map[int]row, now time.Time, still func(pid int, st
 
 func isCellctl(name string) bool { return filepath.Base(name) == "cellctl" }
 func isTmux(name string) bool    { return name == "tmux" || strings.HasPrefix(name, "tmux: ") }
+
+// servesTerminals tells a terminal server from its client, which also forks. macOS lists both as
+// tmux; only the server leads its group directly under pid 1.
+func servesTerminals(r row) bool {
+	return terminalHosts[r.name] || r.name == "tmux: server" || r.name == "tmux" && r.parent == 1 && r.group == r.pid
+}
 
 // scene is everything one decision reads.
 type scene struct {
@@ -182,6 +227,15 @@ type scene struct {
 	// that could not be read. defaultSocket is the user's shared tmux server.
 	used          map[string]bool
 	defaultSocket string
+	// ownTmux is the tmux server the desk itself runs in: every process of the desk names it in
+	// its environment, so there it says nothing. ownScreen likewise.
+	ownTmux, ownScreen string
+	// ended are the processes this stop has already signalled: a host among them was the desk's.
+	ended map[ID]bool
+	// taskLive reports whether a nested task's own supervisor still runs. listens says, for each
+	// pid, where it accepts connections from outside the run's scratch, "" for nowhere.
+	taskLive func(facts) bool
+	listens  func([]int) map[int]string
 }
 
 // decide returns the processes to stop, hosts before what they host, and those left running. It
@@ -263,7 +317,7 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 	}
 	// Something live sits on it: hold everything from there up to the topmost proven process, and
 	// all that is hosted beside it.
-	live := func(pid int, why string) bool {
+	live := func(pid int, why string, transient bool) bool {
 		top := 0
 		for p, n := pid, 0; p > 1; n++ {
 			r, listed := s.table[p]
@@ -276,12 +330,12 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 			p = r.parent
 		}
 		if top != 0 {
-			hold(top, Left{Why: why, transient: true})
+			hold(top, Left{Why: why, transient: transient})
 		}
 		return true
 	}
 	for _, pid := range s.protect {
-		if _, listed := s.table[pid]; listed && pid != s.self && !live(pid, "a live desk or service runs in it") {
+		if _, listed := s.table[pid]; listed && pid != s.self && !live(pid, "a live desk or service runs in it", true) {
 			return nil, nil, false
 		}
 	}
@@ -302,7 +356,7 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 		default:
 			continue
 		}
-		if !live(pid, why) {
+		if !live(pid, why, true) {
 			return nil, nil, false
 		}
 	}
@@ -324,10 +378,26 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 			}
 		case sharedHelper(r.name, f.args):
 			hold(pid, Left{Why: "it is a helper other programs may be using", shared: true})
-		case !f.envRead && s.seen[pid].Launched:
-			hold(pid, Left{Why: "cellctl started it, and whether it should outlive the desk cannot be read"})
+		case s.seen[pid].Launched && !carriesRun(f.env, s.nonce):
+			hold(pid, Left{Why: "cellctl started it, and whether it belongs to this desk cannot be read"})
 		}
 	}
+	// What accepts connections may be serving someone, whoever started it. A tmux server does too,
+	// and was judged above.
+	var ask []int
+	for pid := range proven {
+		if _, held := keep[pid]; !held && !handed[pid] && !isTmux(s.table[pid].name) {
+			ask = append(ask, pid)
+		}
+	}
+	if len(ask) > 0 && s.listens != nil {
+		for pid, where := range s.listens(ask) {
+			if where != "" && !live(pid, "it or something in it "+where+", so other programs may be using it", false) {
+				return nil, nil, false
+			}
+		}
+	}
+	s.follow(proven, handed, keep, hold, down)
 
 	depth := func(pid int) (n int) {
 		for p := s.table[pid].parent; p > 1 && n <= len(s.table); p = s.table[p].parent {
@@ -355,10 +425,75 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 	return stop, left, true
 }
 
+// follow takes what was decided about a process to those that came out of it and detached: they
+// share its fate, for as long as that adds anything.
+func (s scene) follow(proven, handed map[int]bool, keep map[int]Left, hold func(int, Left), down func(int, func(int) bool)) {
+	stays := func(pid int) bool {
+		_, held := keep[pid]
+		return held || handed[pid] || !proven[pid]
+	}
+	alive := func(v ID) bool { r, ok := s.table[v.PID]; return ok && r.start == v.Start && !r.zombie }
+	reason := func(pid int) (why string, silent bool) {
+		seen := s.seen[pid]
+		if seen.Start != s.table[pid].start {
+			seen = Seen{}
+		}
+		for _, v := range seen.Via {
+			if alive(v) && handed[v.PID] {
+				return "", true
+			}
+			if alive(v) && stays(v.PID) {
+				return "it came out of " + s.table[v.PID].name + " (pid " + strconv.Itoa(v.PID) + "), which was left", false
+			}
+		}
+		f := s.facts[pid]
+		if id := f.env[EnvScratchID]; id != "" && id != s.nonce && s.taskLive != nil && s.taskLive(f) {
+			return "its own task still runs", false
+		}
+		if screen := f.env["STY"]; screen != "" && screen != s.ownScreen {
+			return "it was started in a screen session", false
+		}
+		if socket, rest, ok := strings.Cut(f.env["TMUX"], ","); ok && plainPath(socket) != s.ownTmux {
+			number, _, _ := strings.Cut(rest, ",")
+			server, _ := strconv.Atoi(number)
+			r, up := s.table[server]
+			switch {
+			case up && !r.zombie && isTmux(r.name) && stays(server):
+				return "it was started in a tmux server that was left", false
+			case (!up || !isTmux(r.name)) && (s.used[plainPath(socket)] || s.used[""] || plainPath(socket) == s.defaultSocket):
+				return "it was started in a tmux server something other than the desk has used", false
+			}
+			return "", false
+		}
+		if h := seen.Host; h != nil && !alive(*h) && !s.ended[*h] && !carriesRun(f.env, s.nonce) {
+			return "it was started in a terminal server that has ended, and whose it is cannot be read", false
+		}
+		return "", false
+	}
+	for changed := true; changed; {
+		changed = false
+		for pid := range proven {
+			if _, held := keep[pid]; held || handed[pid] {
+				continue
+			}
+			why, silent := reason(pid)
+			switch {
+			case silent:
+				down(pid, func(c int) bool { n := !handed[c]; handed[c] = true; return n })
+			case why != "":
+				hold(pid, Left{Why: why, transient: true})
+			default:
+				continue
+			}
+			changed = true
+		}
+	}
+}
+
 // terminalHosts keep a person's terminals alive after they detach. tmux is judged separately.
 var terminalHosts = map[string]bool{
 	"screen": true, "SCREEN": true, "zellij": true, "herdr": true, "orca": true, "dtach": true,
-	"abduco": true, "mosh-server": true, "ttyd": true, "wezterm-mux-ser": true, "wezterm-mux-serv": true,
+	"abduco": true, "tmate": true, "mosh-server": true, "ttyd": true, "wezterm-mux-ser": true, "wezterm-mux-serv": true,
 }
 
 // tmuxInUse says why a tmux process of this run must be left, or "". A server on a socket of its
@@ -433,11 +568,18 @@ func plainPath(p string) string {
 	return p
 }
 
-// sharedHelper names the background helpers a desk may be the first to need but that serve every
-// program of the user from then on. Stopping one would lock keys or end someone else's work.
+// sharedHelper names background helpers a desk may be the first to need but that serve every
+// program of the user from then on. It is an extra: what tells a helper is that it accepts
+// connections (scene.listens), and this covers those known to do so only now and then, or in ways
+// that are not seen there.
 func sharedHelper(name string, args []string) bool {
 	switch name {
-	case "gpg-agent", "keyboxd", "dirmngr", "scdaemon", "ssh-agent", "watchman", "colima", "limactl":
+	case "gpg-agent", "keyboxd", "dirmngr", "scdaemon", "ssh-agent", "gnome-keyring-d", "dbus-daemon",
+		"watchman", "colima", "limactl", "gvproxy", "vfkit", "catatonit", "conmon", "VBoxHeadless",
+		"adb", "emacs", "ollama", "gopls", "syncthing", "code":
+		return true
+	}
+	if strings.HasPrefix(name, "qemu-system-") {
 		return true
 	}
 	if name == "ssh" {

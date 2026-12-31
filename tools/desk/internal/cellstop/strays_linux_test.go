@@ -26,7 +26,18 @@ type strayDesk struct {
 	kept string
 }
 
-// deskScript helpers: note records the calling shell's pid under a name.
+// shortDir is a test directory a socket path fits in, however long TMPDIR is.
+func shortDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "stray")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// strayPrelude: note records the calling shell's pid under a name.
 const strayPrelude = `note() { echo $$ > "$D/$1.tmp"; mv "$D/$1.tmp" "$D/$1"; }
 export D
 loop='echo $$ > "$D/$N.tmp"; mv "$D/$N.tmp" "$D/$N"; while :; do sleep 0.2; done'
@@ -37,9 +48,9 @@ func startStrayDesk(t *testing.T, script string, extraEnv ...string) *strayDesk 
 	if _, err := exec.LookPath("setsid"); err != nil {
 		t.Skip("setsid is not installed")
 	}
-	d := &strayDesk{t: t, dir: t.TempDir()}
+	d := &strayDesk{t: t, dir: shortDir(t)}
 	d.kept = filepath.Join(d.dir, "strays.json")
-	nonce := "task-" + filepath.Base(filepath.Dir(d.dir)) + filepath.Base(d.dir)
+	nonce := "task-" + filepath.Base(d.dir)
 	d.cmd = exec.Command("/bin/bash", "-c", strayPrelude+script+"\nnote ready\nwhile :; do sleep 0.1; done")
 	d.cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "D=" + d.dir, EnvScratchID + "=" + nonce, "HOME=" + d.dir}, extraEnv...)
 	d.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -64,8 +75,8 @@ func (d *strayDesk) pid(name string) int {
 	d.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		b, err := os.ReadFile(filepath.Join(d.dir, name))
-		if err != nil {
-			continue
+		if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+			continue // not there, or not written yet
 		}
 		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 		if err != nil {
@@ -88,7 +99,7 @@ func (d *strayDesk) end(protect ...int) Report {
 	_ = syscall.Kill(-d.cmd.Process.Pid, syscall.SIGKILL)
 	_ = d.cmd.Wait()
 	began := time.Now()
-	r := d.w.StopStrays(func() []int { return protect })
+	r := d.w.StopStrays(func() []int { return protect }, nil)
 	if took := time.Since(began); took > StrayBound+2*time.Second {
 		d.t.Errorf("stopping took %s", took)
 	}
@@ -332,11 +343,10 @@ func TestKeptStrays(t *testing.T) {
 
 // The end of a desk that left nothing: what every desk pays.
 func BenchmarkStopNothing(b *testing.B) {
-	start, _, _ := deskkit.ProcessStart(os.Getpid())
 	for b.Loop() {
-		w := newWatch("task-bench", newTrace(os.Getpid(), start))
+		w := newWatch("task-bench", newTrace(1<<30, "no such process")) // never this process's own tree
 		close(w.done)
-		if r := w.StopStrays(func() []int { return nil }); len(r.Left) > 0 || r.Stopped > 0 || r.Err != nil {
+		if r := w.StopStrays(func() []int { return nil }, nil); len(r.Left) > 0 || r.Stopped > 0 || r.Err != nil {
 			b.Fatalf("%+v", r)
 		}
 	}
@@ -348,8 +358,7 @@ func BenchmarkWatch(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.ReportMetric(float64(len(table)), "processes")
-	start, _, _ := deskkit.ProcessStart(os.Getpid())
-	w := newWatch("task-bench", newTrace(os.Getpid(), start))
+	w := newWatch("task-bench", newTrace(1<<30, "no such process"))
 	for b.Loop() {
 		if _, err := w.look(); err != nil {
 			b.Fatal(err)

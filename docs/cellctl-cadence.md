@@ -168,9 +168,15 @@ every pass of a cadenced desk.
   time. This finds a process whose environment was emptied, or cannot be read: macOS
   withholds it for its own programs, such as `/bin/bash` and `/bin/sleep`.
 
-A name, a path or a command line is never proof. cellctl sends SIGTERM, waits two seconds,
-then sends SIGKILL. It proves everything again immediately before each signal. The stop
-ends within about six seconds and never changes the desk's exit code.
+A name, a path or a command line is never proof. Proof is not enough either: a process is
+stopped only when nothing live that is not this run's hosts it, runs in it, or stood above it
+on the way down from the desk, even if it has since detached from that. When this cannot be
+shown, the process is left and named.
+
+cellctl sends SIGTERM, waits two seconds, then sends SIGKILL. Right before each signal it
+looks at the process table again and reads the target's start time once more. The stop ends
+within about six seconds and never changes the desk's exit code. If it takes more than a
+second, a terminal shows `[desk] stopping what this desk left running`.
 
 **What is left alone.** cellctl itself, everything above it, other users' processes and
 other runs are never touched. These are left running even when the desk started them:
@@ -180,36 +186,48 @@ other runs are never touched. These are left running even when the desk started 
 | Anything `cellctl` started from inside the desk, with all it hosts: the windows and tmux server of a `cellctl up`, the comms service | no |
 | A process started with `ASSAY_OUTLIVES_DESK=1` in its environment | no |
 | A process that hosts something live: another desk, a running `cellctl`, a process of another run or another user. Everything beside it stays too | yes |
+| A process that accepts connections, on a TCP port or a unix socket outside the run's own work directory, with what it runs under and what it runs: a development server, `adb`, an editor server | yes |
 | Your default tmux server; a tmux server that something outside the desk has used; a window in a server the desk did not start; `screen`, `zellij`, `herdr` and other terminal servers | yes |
-| Helpers other programs share: `gpg-agent`, `ssh-agent`, a shared `ssh` connection, git's background maintenance, file monitor and credential cache, `watchman`, `colima`, any `<program> daemon` | yes |
-| On macOS, a process that came through `cellctl` and whose environment cannot be read | yes |
+| What was started in something that is left, and detached from it | yes |
+| Helpers other programs share, known by name: `gpg-agent`, `ssh-agent`, a shared `ssh` connection, git's background maintenance, file monitor and credential cache, `watchman`, `colima`, virtual machines, any `<program> daemon` | yes |
+| A process that came through a `cellctl` and does not say it is this desk's | yes |
+| A process whose sockets cannot be read | yes |
+
+A tmux server also accepts connections. It is stopped when only this desk's processes have
+used it, which is how a test's server is told from one you work in.
 
 "Yes" is one plain line on the terminal once the harness has given it back, for example
 `[desk] left running: tmux: server (pid 4242), started by this desk: something other than the desk has used this tmux server`.
-The same lines, and the number of processes stopped, go to `run/desk-strays.log` in the
-cell, because a closed window shows nothing. While a process of the desk still runs (a
-shared helper aside), the desk's scratch is not acknowledged and not recorded as reaped.
+A process that was sent a signal and still runs "did not stop"; one that was never reached
+says "no time was left to stop it". The same lines, and the number of processes stopped, go
+to `run/desk-strays.log` in the cell, because a closed window shows nothing. While a process
+of the desk still runs (a helper known by name aside), the desk's scratch is not acknowledged
+and not recorded as reaped.
 
 To let your own helper outlive the desk, start it with the mark:
 `ASSAY_OUTLIVES_DESK=1 setsid my-helper &`. On Linux that also goes for a browser or an
-editor opened from the desk; macOS's `open` hands those to the system, so they are never the
-desk's. To turn the whole thing off, set
+editor opened from the desk, unless it accepts connections; macOS's `open` hands those to the
+system, so they are never the desk's. The mark also holds on `cellctl cache-run` and
+`cellctl scratch run`. To turn the whole thing off, set
 `CELL_STOP_STRAYS=off` in `cell.env` or in the machine-wide `defaults.env`.
 
 **A nested task** (`cellctl scratch run` inside a desk) has its own scratch id and lease.
-While its supervisor runs it is left alone and named. Once that supervisor is gone, what
+While its supervisor runs it is left alone and named, with everything it detached. Once that supervisor is gone, what
 the task left belongs to the desk above it (`ASSAY_SCRATCH_PARENT` names that desk) and is
 stopped with the rest. A `scratch run` outside a desk does not stop strays.
 
 **When the supervisor itself was killed** (`kill -9`), nothing is stopped then. While it
 lives it keeps the processes it watches in `run/cadence/<role>/strays.json` (pid, start time
-and boot), and the preflight below reads that file at the next launch.
+and boot), and once more just before it starts to stop them. The preflight below reads that
+file at the next launch. The file also stays when something was left running.
 
 **What it can miss.** The supervisor reads the process table four times a second on macOS
 and once a second on Linux. A process that carries no readable scratch id is missed when it
 detached completely between two readings: on macOS a loop of system programs behind a double
 fork, anywhere a daemon that also emptied its environment, `TMPDIR` included. It keeps
-running and is not named, as before. Desks of a scrubbed, container or k8s cell are not
+running and is not named, as before. A process that serves others in a way that is not a
+listening socket, and is not known by name, is stopped with the rest: mark it. On macOS the
+sockets are read with the system's `lsof`; without an answer from it nothing is stopped. Desks of a scrubbed, container or k8s cell are not
 covered, and a Windows desk needs none of this: its job object ends everything.
 
 ### Reconcile preflight
