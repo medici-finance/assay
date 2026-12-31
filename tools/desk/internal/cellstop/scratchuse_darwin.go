@@ -24,11 +24,16 @@ const lsofLimit = 60 * time.Second
 // scratchFiles asks lsof, at the fixed path macOS ships it, for every file it can see.
 // lsof exits 1 whenever it could not read something, which parseLsof shows per process;
 // a missing lsof, a timeout or an empty listing fails the whole reading.
-func scratchFiles(map[int]process) (map[int]fileUse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), lsofLimit)
+func scratchFiles(parent context.Context, _ map[int]process) (map[int]fileUse, error) {
+	ctx, cancel := context.WithTimeout(parent, lsofLimit)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/usr/sbin/lsof", "-n", "-P", "-w", "-F", "pfn").Output()
+	cmd := exec.CommandContext(ctx, "/usr/sbin/lsof", "-n", "-P", "-w", "-F", "pfn")
+	cmd.WaitDelay = listingWait
+	out, err := cmd.Output()
 	var exit *exec.ExitError
+	if parent.Err() != nil {
+		return nil, parent.Err()
+	}
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("cannot list open files: lsof took longer than %s", lsofLimit)
 	}

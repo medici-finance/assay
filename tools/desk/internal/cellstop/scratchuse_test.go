@@ -3,6 +3,7 @@
 package cellstop
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,7 +34,7 @@ func TestScratchHolders(t *testing.T) {
 	defer func() { _ = cmd.Wait() }()
 	defer func() { _ = cmd.Process.Kill() }()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		use, err := ScratchHolders()
+		use, err := ScratchHolders(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,7 +82,7 @@ func TestScratchHoldersByUse(t *testing.T) {
 		})
 	}
 	start("elsewhere", func(c *exec.Cmd) {})
-	use, err := ScratchHolders()
+	use, err := ScratchHolders(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +96,19 @@ func TestScratchHoldersByUse(t *testing.T) {
 	}
 	if len(want) != 1 {
 		t.Fatalf("not found: %v", want)
+	}
+	// The one with nothing of a task is listed with where it works.
+	for pid := range want {
+		if !slices.ContainsFunc(use.Others, func(o ScratchPlace) bool {
+			return o.PID == pid && o.Start != "" && slices.Contains(o.Paths, "/")
+		}) {
+			t.Fatalf("pid %d not listed with its place", pid)
+		}
+	}
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := ScratchHolders(stopped); err == nil {
+		t.Fatal("a stopped listing passed for an answer")
 	}
 }
 

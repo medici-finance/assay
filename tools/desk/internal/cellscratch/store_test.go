@@ -1,6 +1,7 @@
 package cellscratch
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -26,7 +27,7 @@ func scratchStore(t *testing.T) *Store {
 	t.Cleanup(func() { s.Close() })
 	// What runs on the test machine is not this test's; a test about real processes sets
 	// liveSystem again.
-	s.sys.holders = func() (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, nil }
+	s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, nil }
 	return s
 }
 func scratchRun(t *testing.T, s *Store) *Run {

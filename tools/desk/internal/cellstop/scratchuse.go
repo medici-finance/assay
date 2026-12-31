@@ -1,6 +1,7 @@
 package cellstop
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -29,6 +30,9 @@ type ScratchUse struct {
 	Users map[string][]ScratchUser
 	// Hidden counts this user's processes that show neither environment nor files.
 	Hidden int
+	// Others are the processes that show no tie to any task, with where they work and
+	// what they have open, for a caller that knows where a desk worked.
+	Others []ScratchPlace
 	// Strays are the hidden processes nothing else explains (hiddenStrays).
 	Strays []ScratchUser
 }
@@ -40,11 +44,18 @@ type ScratchUser struct {
 	Start   string
 }
 
+// ScratchPlace is a process and the paths it works in or has open.
+type ScratchPlace struct {
+	ScratchUser
+	Paths []string
+}
+
 // fileUse is which task directories one process has files in. read is false when that
 // could not be seen.
 type fileUse struct {
-	ids  []string
-	read bool
+	ids   []string
+	paths []string // its working directory and open files
+	read  bool
 }
 
 // taskPath finds task ids that are a whole path component. The ids are random and used
@@ -65,7 +76,7 @@ func pathIDs(text string) []string {
 // ScratchHolders lists which scratch tasks live processes belong to or use. An error is
 // could-not-check, never an empty answer. The table is read twice: a process forked while
 // its parent was being read, and whose parent then exited, is in the second reading.
-func ScratchHolders() (ScratchUse, error) {
+func ScratchHolders(ctx context.Context) (ScratchUse, error) {
 	use := ScratchUse{Users: map[string][]ScratchUser{}}
 	type tie struct {
 		id  string
@@ -73,19 +84,23 @@ func ScratchHolders() (ScratchUse, error) {
 	}
 	seen := map[tie]bool{}
 	for range 2 {
+		if err := ctx.Err(); err != nil {
+			return ScratchUse{}, err
+		}
 		all, err := inventoryAll()
 		if err != nil {
 			return ScratchUse{}, err
 		}
-		arguments, err := processArguments()
+		arguments, err := processArguments(ctx)
 		if err != nil {
 			return ScratchUse{}, err
 		}
-		files, err := scratchFiles(all)
+		files, err := scratchFiles(ctx, all)
 		if err != nil {
 			return ScratchUse{}, err
 		}
 		hidden := map[int]bool{}
+		use.Others = nil
 		for pid, p := range all {
 			if pid == os.Getpid() {
 				continue
@@ -105,7 +120,12 @@ func ScratchHolders() (ScratchUse, error) {
 					use.Users[id] = append(use.Users[id], ScratchUser{PID: pid, Program: p.comm})
 				}
 			}
-			if !p.envRead && !files[pid].read && !p.foreign {
+			if len(ids) == 0 && len(files[pid].paths) > 0 {
+				if start, gone, _ := deskkit.ProcessStart(pid); !gone {
+					use.Others = append(use.Others, ScratchPlace{ScratchUser{PID: pid, Program: p.comm, Start: start}, files[pid].paths})
+				}
+			}
+			if !p.envRead && !files[pid].read && !p.foreign && pid != 1 { // pid 1 is no desk's child
 				hidden[pid] = true
 			}
 		}
@@ -128,9 +148,14 @@ func ScratchHolders() (ScratchUse, error) {
 	return use, nil
 }
 
+// listingWait is how long a cancelled listing command may still hold its output open.
+const listingWait = 2 * time.Second
+
 // processArguments is every process's command line, which the system shows of all.
-func processArguments() (map[int]string, error) {
-	out, err := exec.Command("ps", "-axww", "-o", "pid=,args=").Output()
+func processArguments(ctx context.Context) (map[int]string, error) {
+	cmd := exec.CommandContext(ctx, "ps", "-axww", "-o", "pid=,args=")
+	cmd.WaitDelay = listingWait
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("cannot list process arguments: %w", err)
 	}
@@ -228,6 +253,9 @@ func parseLsof(out string) map[int]fileUse {
 		case 'n':
 			u := files[pid]
 			u.ids = append(u.ids, pathIDs(value)...)
+			if strings.HasPrefix(value, "/") && (fd == "cwd" || fd != "" && fd[0] >= '0' && fd[0] <= '9') {
+				u.paths = append(u.paths, value)
+			}
 			u.read = u.read || fd == "cwd" && strings.HasPrefix(value, "/")
 			files[pid] = u
 		}

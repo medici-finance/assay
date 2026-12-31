@@ -65,6 +65,9 @@ type Store struct {
 	sys    system
 	use    *cellstop.ScratchUse
 	useErr error
+	// servers is set only by AskServers; rewrites caches rewritten for one sweep.
+	servers  *serverAsker
+	rewrites *bool
 }
 
 // sweepLockName is the cell-wide lock that serialises Open, Begin, Acknowledge
@@ -337,7 +340,10 @@ func (s *Store) save(r Record) error {
 type Run struct {
 	Store  *Store
 	Record Record
-	lease  *os.File
+	// Worktree is the checkout the task's child works in, outside its scratch. Set it before
+	// Started: a leftover of the desk may sit there and show nothing of the task.
+	Worktree string
+	lease    *os.File
 }
 
 func (s *Store) Begin(session, task, revision string) (*Run, error) {
@@ -362,7 +368,7 @@ func (s *Store) Begin(session, task, revision string) (*Run, error) {
 		return nil, err
 	}
 	r := Record{Schema: Schema, Owner: s.owner, ID: id, Session: session, Task: task, Revision: revision, Created: time.Now().UTC(), State: "running", Evidence: "pending", ExitCode: -1}
-	if err = s.saveProcesses(id, 0); err == nil {
+	if err = s.saveProcesses(id, 0, ""); err == nil {
 		err = s.save(r)
 	}
 	if err == nil {
@@ -387,7 +393,7 @@ func (r *Run) Close() error {
 // Started records the role child, the leader of its own process group: its start
 // identity first, so a record that names a child is never without it.
 func (r *Run) Started(pid int) error {
-	err := r.Store.saveProcesses(r.Record.ID, pid)
+	err := r.Store.saveProcesses(r.Record.ID, pid, r.Worktree)
 	r.Record.ChildGroup = pid
 	return errors.Join(err, r.Store.save(r.Record))
 }
@@ -465,6 +471,8 @@ type Entry struct {
 	// Kept names each work entry whose Git data keeps it although the rest of a dead
 	// desk's work may go, as "<entry>: <why>".
 	Kept []string `json:"kept,omitempty"`
+	// Removes names the entries of a dead desk's work that go, at most removesShown.
+	Removes []string `json:"removes,omitempty"`
 	// LooseFiles and IgnoredFiles count what goes with a dead desk's work and no proof
 	// covers: files outside any repository, evidence among them, and files a repository
 	// ignores.
@@ -478,6 +486,8 @@ type Report struct {
 	Reclaimed  int64   `json:"reclaimed"`
 	Partial    bool    `json:"partial"`
 	OverBudget bool    `json:"over_budget"`
+	// Asked lists the servers a person's command asked about kept repositories.
+	Asked []AskedServer `json:"asked,omitempty"`
 }
 
 // SweepIfDue is the periodic form of Sweep. It skips, reporting ran=false, when a
@@ -562,6 +572,10 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		defer func() { s.scanLimit = 0 }()
 	}
 	s.dropHolders()
+	s.rewrites = nil
+	if s.servers != nil {
+		defer func() { rep.Asked = s.servers.asked }()
+	}
 	// Maintenance serializes other maintenance, never admission. Task leases
 	// protect candidates while recursive accounting runs outside the root lock.
 	maintenance, err := s.lock(maintenanceLockName)
@@ -745,6 +759,11 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 					plan, buildErr := s.abandonedBuild(r, p, seen)
 					row.Reason, row.Kept = plan.wait, plan.kept
 					row.LooseFiles, row.IgnoredFiles = plan.loose, plan.ignored
+					if r.State == "recovered" {
+						for _, name := range plan.build[:min(len(plan.build), removesShown)] {
+							row.Removes = append(row.Removes, strings.TrimPrefix(name, r.ID+"/work/"))
+						}
+					}
 					if alive != "" {
 						row.Reason = "unfinished task: " + alive
 					}
@@ -1008,6 +1027,11 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		}
 		rep.Reclaimed += row.Reclaimed
 	}
+	for i := range rep.Entries {
+		if rep.Entries[i].Action == "keep" {
+			rep.Entries[i].Removes = nil // planned, and then kept after all
+		}
+	}
 	errs = append(errs, contained...)
 	rep.Partial = len(errs) > 0
 	if apply {
@@ -1254,6 +1278,9 @@ list:
 	return plan, nil
 }
 
+// removesShown bounds how many removed entries one row names.
+const removesShown = 200
+
 // removingSuffix marks a work entry whose Git data was proved to be elsewhere and whose
 // removal began.
 const removingSuffix = ".assay-removing"
@@ -1267,6 +1294,9 @@ func (s *Store) setAside(id string, git, build []string, seen pins) error {
 	for _, name := range git {
 		if name == id+"/work" {
 			name += "/.git"
+			if _, err := s.root.Lstat(name); errors.Is(err, os.ErrNotExist) {
+				name = id + "/work/HEAD" // bare: without it the rest is no repository
+			}
 		}
 		if strings.HasSuffix(name, removingSuffix) {
 			continue

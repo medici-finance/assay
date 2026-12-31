@@ -117,6 +117,7 @@ func (j *gitJudge) entry(work, name string) error {
 	}
 	// The first finding keeps the entry; the rest is still read for what it uses.
 	var trees []string
+	bare := map[string]bool{}
 	var keep error
 	err := deskkit.PagedWalkDir(j.s.root.FS(), name, j.s.inventoryLimit(), j.s.stopped, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -137,14 +138,14 @@ func (j *gitJudge) entry(work, name string) error {
 			}
 			return nil
 		}
-		bare, err := j.s.gitMarker(p, d.Name())
-		if err != nil {
+		marked, err := j.s.gitMarker(p, d.Name())
+		if err != nil || !marked {
 			return err
 		}
-		if bare {
-			keep = keepf("it holds a bare repository, which does not show what was pushed")
-			return j.borrows(name, abs(path.Dir(p)))
+		if trees = append(trees, path.Dir(p)); len(trees) > gitProofRepos {
+			return keepf("it holds more than %d repositories", gitProofRepos)
 		}
+		bare[path.Dir(p)] = true
 		return nil
 	})
 	if err != nil {
@@ -154,35 +155,29 @@ func (j *gitJudge) entry(work, name string) error {
 		return keepf("its Git data changed while it was read")
 	}
 	for _, tree := range trees {
-		if err := j.tree(name, abs(name), abs(tree)); err != nil && keep == nil {
+		if err := j.tree(name, abs(name), abs(tree), bare[tree]); err != nil && keep == nil {
 			keep = err
 		}
 	}
 	return keep
 }
 
-// tree judges the repository whose working tree is top. dir is the entry it lies in.
-func (j *gitJudge) tree(entry, dir, top string) error {
+// tree judges the repository whose working tree is top, or that is top itself when it is
+// bare. dir is the entry it lies in.
+func (j *gitJudge) tree(entry, dir, top string, bare bool) error {
 	parent := j.s.ctx
 	if parent == nil {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(parent, GitProofLimit)
 	defer cancel()
-	out, err := proofGit(ctx, top, nil, "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir")
+	gitDir, common, err := gitPaths(ctx, top, bare)
 	if err != nil {
 		return err
 	}
-	paths := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
-	if len(paths) != 3 || !samePath(paths[0], top) {
-		return keepf("its Git layout is not one that can be judged")
-	}
-	gitDir, common := paths[1], paths[2]
 	linked := !samePath(gitDir, common)
 	if linked {
 		j.uses = append(j.uses, gitUse{entry, resolved(common)})
-	} else if resolved(gitDir) != filepath.Join(top, ".git") {
-		return keepf("its Git directory lies outside it")
 	}
 	if err := j.borrows(entry, common); err != nil {
 		return err
@@ -191,11 +186,13 @@ func (j *gitJudge) tree(entry, dir, top string) error {
 	if err != nil {
 		return err
 	}
-	ignored, err := cleanTree(ctx, top, gitDir, common)
-	if err != nil {
-		return err
+	if !bare {
+		ignored, err := cleanTree(ctx, top, gitDir, common)
+		if err != nil {
+			return err
+		}
+		j.ignored[entry] += ignored
 	}
-	j.ignored[entry] += ignored
 	admins, err := worktreeAdmins(common)
 	if err != nil {
 		return err
@@ -212,15 +209,8 @@ func (j *gitJudge) tree(entry, dir, top string) error {
 	if err != nil {
 		return err
 	}
-	proofs := serverEvidence(common, admins, config)
-	for _, o := range others {
-		// A tag object or a ref to a file has no ancestry to be proved by.
-		if !proofs[o.sha] {
-			return keepf("%s is not known to have come from a server", o.ref)
-		}
-	}
-	left, err := absent(ctx, top, tips, proofs, true)
-	if err != nil || len(left) == 0 {
+	left := findings{tips: tips, others: others}
+	if err := left.prove(ctx, top, serverEvidence(common, admins, config, j.s.rewritten(ctx)), true); err != nil || left.none() {
 		return err
 	}
 	// A clone of a local repository proves nothing by itself. The local repository may,
@@ -229,24 +219,104 @@ func (j *gitJudge) tree(entry, dir, top string) error {
 		if !filepath.IsAbs(source) || inside(dir, resolved(source)) {
 			continue
 		}
-		proofs, err := sourceEvidence(ctx, source)
+		proofs, err := sourceEvidence(ctx, source, j.s.rewritten(ctx))
 		if err != nil || len(proofs) == 0 {
 			continue
 		}
-		if rest, err := absent(ctx, source, left, proofs, false); err == nil {
-			if left = rest; len(left) == 0 {
+		_ = left.prove(ctx, source, proofs, false) // what it cannot answer stays unproved
+		if left.none() {
+			return nil
+		}
+	}
+	// Only a person's explicit command asks a server.
+	asked := ""
+	if j.s.servers != nil {
+		for _, address := range config.addresses() {
+			has, err := j.s.servers.has(ctx, address)
+			if err != nil {
+				asked = "; its server could not be asked: " + err.Error()
+				continue
+			}
+			asked = "; its server was asked and does not show it"
+			if err := left.prove(ctx, top, has, true); err != nil {
+				return err
+			}
+			if left.none() {
 				return nil
 			}
+		}
+		if asked == "" {
+			asked = "; it names no server to ask"
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return keepf("commit %.12s is not known to have come from a server (%d such)", left[0], len(left))
+	return left.reason(asked)
+}
+
+// findings is what a removal would drop and nothing has proved to be on a server yet.
+type findings struct {
+	tips   []string
+	others []otherRef
+}
+
+func (f *findings) none() bool { return len(f.tips) == 0 && len(f.others) == 0 }
+
+// prove drops what proofs cover: commits by ancestry in repository top, and an object
+// without ancestry, such as an annotated tag, only by itself. That the commit under a
+// tag is saved says nothing about the tag's own text.
+func (f *findings) prove(ctx context.Context, top string, proofs map[string]bool, missingOK bool) error {
+	f.others = slices.DeleteFunc(f.others, func(o otherRef) bool { return proofs[o.sha] })
+	if len(f.tips) == 0 {
+		return nil
+	}
+	left, err := absent(ctx, top, f.tips, proofs, missingOK)
+	if err == nil {
+		f.tips = left
+	}
+	return err
+}
+
+func (f *findings) reason(asked string) error {
+	if len(f.others) > 0 {
+		return keepf("%s is not known to have come from a server (%d such)%s", f.others[0].ref, len(f.others), asked)
+	}
+	return keepf("commit %.12s is not known to have come from a server (%d such)%s", f.tips[0], len(f.tips), asked)
+}
+
+// gitPaths returns the Git directory and the shared one of the repository at top, after
+// checking that it is of the expected kind and that top is really its root.
+func gitPaths(ctx context.Context, top string, bare bool) (gitDir, common string, err error) {
+	args := []string{"rev-parse", "--path-format=absolute", "--is-bare-repository", "--absolute-git-dir", "--git-common-dir"}
+	if !bare {
+		args = append(args, "--show-toplevel")
+	}
+	out, err := proofGit(ctx, top, nil, args...)
+	if err != nil {
+		return "", "", err
+	}
+	rows := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	odd := keepf("its Git layout is not one that can be judged")
+	if len(rows) != len(args)-2 || (rows[0] == "true") != bare {
+		return "", "", odd
+	}
+	gitDir, common = rows[1], rows[2]
+	switch {
+	case bare:
+		if !samePath(gitDir, top) || !samePath(common, top) {
+			return "", "", odd
+		}
+	case !samePath(rows[3], top):
+		return "", "", odd
+	case samePath(gitDir, common) && resolved(gitDir) != filepath.Join(top, ".git"):
+		return "", "", keepf("its Git directory lies outside it")
+	}
+	return gitDir, common, nil
 }
 
 // sourceEvidence is serverEvidence for another repository on this machine.
-func sourceEvidence(ctx context.Context, source string) (map[string]bool, error) {
+func sourceEvidence(ctx context.Context, source string, rewritten bool) (map[string]bool, error) {
 	config, err := readConfig(ctx, source)
 	if err != nil {
 		return nil, err
@@ -260,7 +330,7 @@ func sourceEvidence(ctx context.Context, source string) (map[string]bool, error)
 	if err != nil {
 		return nil, err
 	}
-	return serverEvidence(common, admins, config), nil
+	return serverEvidence(common, admins, config, rewritten), nil
 }
 
 func resolved(p string) string {
@@ -319,9 +389,20 @@ func (b *proofBuffer) Write(p []byte) (int, error) {
 
 // repoConfig is what the judgement needs from a repository's effective configuration.
 type repoConfig struct {
-	remotes  []string // names of remotes on a server
-	local    []string // paths of remotes that are local repositories
-	included bool     // it includes other files, whose age says nothing about it
+	remotes  map[string]string // remotes with one address, on a server, for fetch and push
+	local    []string          // paths of remotes that are local repositories
+	plain    bool              // every remote is one of remotes
+	included bool              // it includes other files, whose age says nothing about it
+	rewrites bool              // it rewrites addresses
+}
+
+// addresses lists the servers the repository is configured to use.
+func (c repoConfig) addresses() []string {
+	seen := map[string]bool{}
+	for _, a := range c.remotes {
+		seen[a] = true
+	}
+	return sortedKeys(seen)
 }
 
 // readConfig reads the repository's own configuration, included files too, and keeps a
@@ -333,7 +414,7 @@ func readConfig(ctx context.Context, top string) (repoConfig, error) {
 	if err != nil {
 		return c, err
 	}
-	urls := map[string][]string{}
+	urls, pushed := map[string][]string{}, map[string]bool{}
 	for _, row := range strings.Split(string(out), "\x00") {
 		key, value, _ := strings.Cut(row, "\n")
 		section, last := key, ""
@@ -347,25 +428,30 @@ func readConfig(ctx context.Context, top string) (repoConfig, error) {
 			return c, keepf("its Git layout is not one that can be judged")
 		case strings.HasPrefix(section, "url.") && !onServer(strings.TrimPrefix(section, "url.")):
 			return c, keepf("its configuration rewrites remote addresses to a local path")
+		case strings.HasPrefix(section, "url."):
+			c.rewrites = true
 		case section == "include" || strings.HasPrefix(section, "includeif."):
 			c.included = true
 		case strings.HasPrefix(section, "remote.") && (last == "url" || last == "pushurl"):
 			name := strings.TrimPrefix(section, "remote.")
 			urls[name] = append(urls[name], value)
+			pushed[name] = pushed[name] || last == "pushurl"
 		}
 	}
+	c.remotes, c.plain = map[string]string{}, true
 	for name, all := range urls {
-		server := true
 		for _, u := range all {
 			if !onServer(u) {
-				server = false
 				c.local = append(c.local, strings.TrimPrefix(u, "file://"))
 			}
 		}
-		if server {
-			c.remotes = append(c.remotes, name)
+		if len(all) == 1 && !pushed[name] && onServer(all[0]) {
+			c.remotes[name] = all[0]
+		} else {
+			c.plain = false
 		}
 	}
+	slices.Sort(c.local)
 	return c, nil
 }
 
@@ -687,27 +773,34 @@ var fetchedRow = regexp.MustCompile(`^([0-9a-f]{40,64})\t(?:not-for-merge)?\t(?:
 //
 //   - FETCH_HEAD, and deskgit's file of the same form: they hold the address used;
 //   - "clone: from <address>", the first reflog row of a clone;
-//   - packed-refs, while it is still the file such a clone wrote (clonedRefs): the
-//     branches and tags the server had;
-//   - a reflog row of a fetch or push that names a remote, not its address. It counts only if
-//     the configuration has not been written since, so the address it has now is the
-//     one that was used (namedRemote).
+//   - the refs that clone wrote (clonedRefs): the branches and tags the server had;
+//   - a reflog row of a fetch or push that names a remote, not its address (namedRemote),
+//     when that remote's address is known to have been a server at that moment: see
+//     remoteThen.
 //
-// What cannot be read is no evidence. An address the user's own configuration rewrote
-// to a local path is recorded as written, and is not noticed here.
-func serverEvidence(common string, admins []string, config repoConfig) map[string]bool {
-	had := map[string]bool{}
+// What cannot be read is no evidence. rewritten says that the user's own Git
+// configuration sends server addresses to a local path; then a row that shows an
+// address as typed, or only a remote's name, proves nothing.
+func serverEvidence(common string, admins []string, config repoConfig, rewritten bool) map[string]bool {
+	had, elsewhere := map[string]bool{}, map[string]bool{}
 	dirs := append([]string{common}, admins...)
-	since, dated := configWritten(dirs)
 	for _, dir := range dirs {
 		for _, name := range []string{"FETCH_HEAD", FetchedFile} {
 			b, _ := readMeta(filepath.Join(dir, name))
 			for line := range strings.Lines(string(b)) {
 				if m := fetchedRow.FindStringSubmatch(strings.TrimSuffix(line, "\n")); m != nil && onServer(m[2]) {
 					had[m[1]] = true
+				} else if m != nil {
+					elsewhere[m[1]] = true // fetched under a server's name, or not: from here
 				}
 			}
 		}
+	}
+	if rewritten {
+		return had
+	}
+	then := remotesThen(common, dirs, config)
+	for _, dir := range dirs {
 		logs, err := filesUnder(filepath.Join(dir, "logs"))
 		if err != nil {
 			continue
@@ -718,18 +811,53 @@ func serverEvidence(common string, admins []string, config repoConfig) map[strin
 			if err != nil || readErr != nil {
 				continue
 			}
+			ref = filepath.ToSlash(ref)
 			for _, row := range rows {
-				from, cloned := strings.CutPrefix(row.message, "clone: from ")
-				if cloned && onServer(from) || dated && !config.included && row.at > since && namedRemote(filepath.ToSlash(ref), row.message, config) {
+				name, named := namedRemote(ref, row.message, config)
+				if onServer(clonedFrom(row)) || named && !elsewhere[row.new] && then(name, row.at) {
 					had[row.new] = true
 				}
 			}
-			if len(rows) == 1 && dir == common {
-				clonedRefs(common, log, rows[0], had)
+			if len(rows) == 1 && dir == common && onServer(clonedFrom(rows[0])) {
+				clonedRefs(common, ref, rows[0], had)
 			}
 		}
 	}
 	return had
+}
+
+// clonedFrom is the address in the first reflog row of a clone, "" for any other row.
+func clonedFrom(row reflogRow) string {
+	from, ok := strings.CutPrefix(row.message, "clone: from ")
+	if !ok || strings.Trim(row.old, "0") != "" {
+		return ""
+	}
+	return from
+}
+
+// remotesThen answers whether a remote's present address was also its address at a
+// moment in the past. It was if the configuration has not been written since. It also
+// was, at any moment, if it is the address Git recorded when it cloned this repository
+// from a server: the remote then had it at the beginning and has it now. That
+// takes for granted that nobody pointed it elsewhere in between and back again, which
+// leaves no trace. A repository cloned from anywhere else gets neither: its remote did
+// once point elsewhere. Any rewriting of addresses in the repository's own
+// configuration voids both, as does more than one address, or one only for pushes.
+func remotesThen(common string, dirs []string, config repoConfig) func(name string, at int64) bool {
+	born := ""
+	cloned := false
+	if rows, err := readReflog(filepath.Join(common, "logs", "HEAD")); err == nil && len(rows) > 0 {
+		cloned = strings.HasPrefix(rows[0].message, "clone: from ")
+		born = clonedFrom(rows[0])
+	}
+	since, dated := configWritten(dirs)
+	return func(name string, at int64) bool {
+		address, ok := config.remotes[name]
+		if !ok || config.rewrites || cloned && !onServer(born) {
+			return false
+		}
+		return address == born || dated && !config.included && at > since
+	}
 }
 
 // configWritten is when the configuration of these Git directories last changed.
@@ -752,56 +880,73 @@ func configWritten(dirs []string) (last int64, ok bool) {
 
 var fetchMessage = regexp.MustCompile(`^(?:fetch|pull)((?: \S+)*): (?:storing head|storing ref|storing tag|fast-forward|forced-update)$`)
 
-// namedRemote reports that a reflog message is a fetch from, or push to, a remote that is
-// configured with server addresses only. Of a fetch the first word that is no option must
-// be that remote's name; an option with a separate value therefore proves nothing.
-func namedRemote(ref, message string, config repoConfig) bool {
+// namedRemote returns the remote a reflog row of ref's log says took part in a fetch or
+// push. Of a fetch the first word that is no option must be a configured remote's name;
+// an option with a separate value therefore proves nothing. A fetch that names none
+// used the only remote there is. The log of a tracking ref must be that remote's own.
+func namedRemote(ref, message string, config repoConfig) (string, bool) {
+	tracks := ""
+	for name := range config.remotes {
+		if strings.HasPrefix(ref, "refs/remotes/"+name+"/") {
+			tracks = name
+		}
+	}
 	if message == "update by push" {
-		return slices.ContainsFunc(config.remotes, func(name string) bool {
-			return strings.HasPrefix(ref, "refs/remotes/"+name+"/")
-		})
+		return tracks, tracks != ""
 	}
 	m := fetchMessage.FindStringSubmatch(message)
-	if m == nil {
-		return false
+	if m == nil || strings.HasPrefix(ref, "refs/remotes/") && tracks == "" {
+		return "", false
 	}
 	for _, word := range strings.Fields(m[1]) {
 		if !strings.HasPrefix(word, "-") {
-			return slices.Contains(config.remotes, word)
+			_, ok := config.remotes[word]
+			return word, ok && (tracks == "" || tracks == word)
 		}
 	}
-	return len(config.remotes) > 0 && len(config.local) == 0
+	return tracks, tracks != "" && config.plain && len(config.remotes) == 1
 }
 
-// clonedRefs adds the refs a clone from a server brought. The clone writes packed-refs
-// first and then a one-row reflog, log; any later repacking of refs writes a newer file,
-// which may hold refs made here and proves nothing.
-func clonedRefs(common, log string, row reflogRow, had map[string]bool) {
-	from, cloned := strings.CutPrefix(row.message, "clone: from ")
-	if !cloned || !onServer(from) || strings.Trim(row.old, "0") != "" {
+// clonedRefs adds the refs a clone from a server brought. The clone writes them, packed or
+// one file each, then the symbolic ref <remote>/HEAD with a one-row reflog, ref. Nothing
+// writes that symbolic ref again without adding to its log: not gc, pack-refs or
+// reflog expire. So a ref file no newer than it is as the clone left it, and one that
+// was repacked or made later, which may name objects made here, is newer.
+func clonedRefs(common, ref string, row reflogRow, had map[string]bool) {
+	if !strings.HasPrefix(ref, "refs/remotes/") || !strings.HasSuffix(ref, "/HEAD") {
 		return
 	}
-	packed := filepath.Join(common, "packed-refs")
-	st, err := os.Lstat(packed)
-	birth, birthErr := os.Lstat(log)
-	if err != nil || birthErr != nil || st.ModTime().After(birth.ModTime()) {
+	mark, err := os.Lstat(filepath.Join(common, filepath.FromSlash(ref)))
+	if err != nil || !mark.Mode().IsRegular() {
 		return
 	}
 	// A copied repository has the copy's times, which order nothing.
-	if age := birth.ModTime().Unix() - row.at; age < 0 || age > 2 {
+	if age := mark.ModTime().Unix() - row.at; age < 0 || age > 2 {
 		return
 	}
-	b, err := readMeta(packed)
+	loose, err := filesUnder(filepath.Join(common, "refs"))
 	if err != nil {
 		return
 	}
-	for line := range strings.Lines(string(b)) {
-		sha, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(line), "^"), " ")
-		if !strings.HasPrefix(sha, "#") {
-			had[sha] = true
+	for _, file := range append(loose, filepath.Join(common, "packed-refs")) {
+		st, err := os.Lstat(file)
+		if err != nil || st.ModTime().After(mark.ModTime()) {
+			continue
+		}
+		b, err := readMeta(file)
+		if err != nil {
+			continue
+		}
+		for line := range strings.Lines(string(b)) {
+			sha, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(line), "^"), " ")
+			if objectName.MatchString(sha) {
+				had[sha] = true
+			}
 		}
 	}
 }
+
+var objectName = regexp.MustCompile(`^[0-9a-f]{40}(?:[0-9a-f]{24})?$`)
 
 // absent returns the tips with a commit that none of proofs reaches. missingOK drops tips
 // whose object no longer exists, as an old reflog row's may: nothing is left to lose.

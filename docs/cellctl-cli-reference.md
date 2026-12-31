@@ -247,6 +247,7 @@ managed task scratch and evidence handoff
 
 ```
   --apply                             apply cleanup; default is dry-run
+  --ask-servers                       sweep: ask each kept clone's own server, read-only, which commits it has; nothing else uses the network
   --id                       string   owned task id
   --input                    stringArray explicit extra source-relative file needed by this task; repeatable
   --max-age                  duration diagnostic retention age (default from the cell's scratch policy)

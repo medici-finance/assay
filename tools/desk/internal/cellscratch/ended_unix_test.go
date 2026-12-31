@@ -3,6 +3,7 @@
 package cellscratch
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +28,7 @@ import (
 func quietSystem(s *Store) {
 	s.sys.probe = func(int) cellcadence.ProcessProbe { return cellcadence.ProcessProbe{Gone: true} }
 	s.sys.group = func(int) (bool, error) { return true, nil }
-	s.sys.holders = func() (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, nil }
+	s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, nil }
 	s.sys.boot = func() (string, error) { return "boot-1", nil }
 	s.sys.machine = func() string { return "machine-1" }
 	s.sys.now = func() string { return "500.000000" }
@@ -212,12 +213,31 @@ func TestScratchEndedEvidence(t *testing.T) {
 	}
 	stray := func(start string) func(s *Store, r *Run) {
 		return func(s *Store, r *Run) {
-			s.sys.holders = func() (cellstop.ScratchUse, error) {
+			s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) {
 				return cellstop.ScratchUse{Hidden: 9, Strays: []cellstop.ScratchUser{{PID: 77, Program: "/bin/bash", Start: start}}}, nil
 			}
 		}
 	}
 	legacy := func(s *Store, r *Run) { must(t, s.root.Remove(processesName(r.Record.ID))) }
+	near := func(start, at string) func(s *Store, r *Run) {
+		return func(s *Store, r *Run) {
+			p, err := s.readProcesses(r.Record.ID)
+			must(t, err)
+			p.Worktree = "/w/role"
+			writeProcesses(t, s, *p)
+			s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) {
+				return cellstop.ScratchUse{Others: []cellstop.ScratchPlace{{ScratchUser: cellstop.ScratchUser{PID: 78, Program: "loop", Start: start}, Paths: []string{"/usr/lib/x", at}}}}, nil
+			}
+		}
+	}
+	// old is a task of an earlier cellctl on Linux and a hidden process begun age before it.
+	old := func(age time.Duration) func(s *Store, r *Run) {
+		return func(s *Store, r *Run) {
+			legacy(s, r)
+			s.sys.startedAt = func(string) (time.Time, bool) { return r.Record.Created.Add(-age), age > 0 }
+			stray("7")(s, r)
+		}
+	}
 	for _, c := range []struct {
 		name string
 		set  func(s *Store, r *Run)
@@ -239,12 +259,12 @@ func TestScratchEndedEvidence(t *testing.T) {
 			s.sys.group = func(int) (bool, error) { return false, errors.New("denied") }
 		}, "could-not-check: process group"},
 		{"child outside the group", func(s *Store, r *Run) {
-			s.sys.holders = func() (cellstop.ScratchUse, error) {
+			s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) {
 				return inUse(r.Record.ID), nil
 			}
 		}, "still belongs to it or uses its files: pid 55 (loop)"},
 		{"process list unreadable", func(s *Store, _ *Run) {
-			s.sys.holders = func() (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, errors.New("denied") }
+			s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, errors.New("denied") }
 		}, "could-not-check: the process list"},
 		{"hidden leftover from its life", stray("200.000000"), "pid 77 (/bin/bash)"},
 		{"hidden leftover of unknown age", stray(""), "pid 77 (/bin/bash)"},
@@ -275,6 +295,13 @@ func TestScratchEndedEvidence(t *testing.T) {
 		{"lease removed", func(s *Store, r *Run) {
 			must(t, s.root.Remove(r.Record.ID+"/owner.lock"))
 		}, "its execution lease is missing"},
+		{"pathless process in the desk's worktree", near("200.000000", "/w/role/sub"), "pid 78 (loop)"},
+		{"such a process of unknown age", near("", "/w/role"), "pid 78 (loop)"},
+		{"such a process from before the desk", near("99.000000", "/w/role"), ""},
+		{"such a process elsewhere", near("200.000000", "/w/role2"), ""},
+		{"earlier cellctl, hidden process days older", old(48 * time.Hour), ""},
+		{"earlier cellctl, hidden process hours older", old(5 * time.Hour), "pid 77 (/bin/bash)"},
+		{"earlier cellctl, hidden process of unknown age", old(0), "pid 77 (/bin/bash)"},
 		{"boot unreadable proves nothing", func(s *Store, _ *Run) {
 			s.sys.boot = func() (string, error) { return "", errors.New("denied") }
 		}, "could-not-check: this machine's boot"},
@@ -437,7 +464,7 @@ func TestScratchLateSurvivor(t *testing.T) {
 	sweep(t, s, DefaultPolicy(), true)
 	passGrace(t, s, r, HandoffGrace+time.Hour)
 	looks := 0
-	s.sys.holders = func() (cellstop.ScratchUse, error) {
+	s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) {
 		if looks++; looks == 1 {
 			return cellstop.ScratchUse{}, nil
 		}
@@ -460,12 +487,12 @@ func TestScratchRecognisedMoment(t *testing.T) {
 	sweep(t, s, DefaultPolicy(), true)
 	passGrace(t, s, r, HandoffGrace+time.Hour)
 	start := "400.000000"
-	s.sys.holders = func() (cellstop.ScratchUse, error) {
+	s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) {
 		return cellstop.ScratchUse{Hidden: 1, Strays: []cellstop.ScratchUser{{PID: 77, Program: "/bin/bash", Start: start}}}, nil
 	}
 	acked := deadDesk(t, s)
 	quiet := s.sys.holders
-	s.sys.holders = func() (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, nil }
+	s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, nil }
 	if _, err := s.RecogniseEnded(); err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +579,7 @@ func TestScratchRecognitionOnFullDisk(t *testing.T) {
 	s := scratchStore(t)
 	quietSystem(s)
 	dead, ready := deadDesk(t, s), finishedOld(t, s, 1)
-	s.sys.holders = func() (cellstop.ScratchUse, error) {
+	s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) {
 		// The record cannot be replaced while a directory sits on its name.
 		task := filepath.Join(s.Path, dead.Record.ID)
 		if !exists(t, task+"/record.saved") {
@@ -615,7 +642,7 @@ func TestScratchFinishedUnprovedReason(t *testing.T) {
 	}
 	// A hidden leftover that might be anyone's holds a dead desk, never a finished one.
 	s.sys.group = func(int) (bool, error) { return true, nil }
-	s.sys.holders = func() (cellstop.ScratchUse, error) {
+	s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) {
 		return cellstop.ScratchUse{Hidden: 1, Strays: []cellstop.ScratchUser{{PID: 77, Program: "/bin/bash"}}}, nil
 	}
 	if row := rowOf(t, s, r, true); row.Action != "reclaim-work" {

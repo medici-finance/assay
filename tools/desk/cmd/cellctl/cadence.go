@@ -72,6 +72,7 @@ func (c *Cell) runInteractiveHarness(role string, argv, env []string, wt string)
 				harness = strings.TrimPrefix(kv, "ASSAY_HARNESS=")
 			}
 		}
+		scratch.run.Worktree = wt
 		childArgs := scratchArgv(harness, argv, childEnv)
 		// The terminal is the child's: maintenance logs to its file only.
 		stopMaintenance := c.startScratchMaintenance(child, role, nil)
@@ -208,6 +209,7 @@ func (c *Cell) executeCadencePass(ctx context.Context, role, harness string, arg
 		return cellcadence.Result{Outcome: "could-not-check", ExitCode: -1, Err: scratchErr}
 	}
 	defer scratch.finish(&result)
+	scratch.run.Worktree = wt
 	args = scratchArgv(harness, args, env)
 	out := &tailWriter{limit: 64 * 1024}
 	runArgs := append([]string(nil), args...)

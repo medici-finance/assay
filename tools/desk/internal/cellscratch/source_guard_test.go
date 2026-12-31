@@ -45,6 +45,7 @@ func TestScratchSourceSites(t *testing.T) {
 	allowed := map[string]bool{
 		"sourceGitCmd:exec.CommandContext": true,
 		"machineID:exec.CommandContext":    true, // asks macOS for its own identity; reads no source
+		"userGitCmd:exec.CommandContext":   true, // the user's own configuration, and a person's question to a server
 		"proofGit:sourceGitCmd":            true, // judges a dead desk's repositories before removal; imports nothing
 		"sourceWorktree:sourceGitCmd":      true,
 		"sourceRoot:sourceWorktree":        true,

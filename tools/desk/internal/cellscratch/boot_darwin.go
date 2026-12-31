@@ -28,6 +28,9 @@ func machineID() string {
 // the same Mac shares files with it, never processes.
 func pidSpace() string { return "darwin" }
 
+// startedAt is not needed here: a start identity is a wall-clock time (wallStart).
+func startedAt(string) (time.Time, bool) { return time.Time{}, false }
+
 // processClock is now as a start identity, which macOS takes from the wall clock.
 func processClock() string {
 	now := time.Now()

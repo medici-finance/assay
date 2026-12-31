@@ -4,6 +4,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // bootID identifies the running kernel's boot. It is an identity, not a time: a clock
@@ -31,6 +32,16 @@ func pidSpace() string {
 		return "linux"
 	}
 	return "linux " + ns
+}
+
+// startedAt is when a start identity's process began, by the wall clock as it is set now.
+func startedAt(start string) (time.Time, bool) {
+	ticks, err := strconv.ParseInt(start, 10, 64)
+	now, nowErr := strconv.ParseInt(processClock(), 10, 64)
+	if err != nil || nowErr != nil || ticks > now {
+		return time.Time{}, false
+	}
+	return time.Now().Add(-time.Duration(now-ticks) * 10 * time.Millisecond), true
 }
 
 // processClock is now as a start identity: clock ticks since boot, of which Linux shows

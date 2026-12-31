@@ -1106,6 +1106,7 @@ func scratchCmd() *cobra.Command {
 	}
 	set := declare(cmd,
 		bBool("apply", "apply cleanup; default is dry-run"),
+		bBool("ask-servers", "sweep: ask each kept clone's own server, read-only, which commits it has; nothing else uses the network"),
 		cli.Binding{Key: "max-age", Kind: cli.Duration, Flag: "max-age", Usage: "diagnostic retention age (default from the cell's scratch policy)"},
 		cli.Binding{Key: "max-bytes", Kind: cli.Int, Flag: "max-bytes", Usage: "retained diagnostic byte budget (default from the cell's scratch policy)"},
 		bStr("task", "task identity"),

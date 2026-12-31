@@ -22,6 +22,9 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		die("scratch: %v", policyErr)
 	}
 	apply := v.Bool("apply")
+	if v.Bool("ask-servers") && action != "sweep" {
+		die("scratch %s does not take --ask-servers; it belongs to sweep", action)
+	}
 	maxAge, maxBytes := defaults.MaxAge, defaults.MaxBytes
 	if v.IsSet("max-age") {
 		maxAge = v.Duration("max-age")
@@ -55,6 +58,12 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 	case "sweep":
 		if len(command) != 0 {
 			die("scratch sweep takes no command")
+		}
+		if v.Bool("ask-servers") {
+			ctx, stop := cellrunner.NotifyContext(context.Background())
+			defer stop()
+			s.Bind(ctx)
+			s.AskServers()
 		}
 		report, err := sweepScratch(s, policy, apply)
 		scratchJSON(report)
@@ -99,6 +108,7 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		if runErr == nil && len(inputs) > 0 {
 			runErr = r.Inputs(abs, inputs, snapshotBytes)
 		}
+		r.Worktree = abs
 		tail := r.Tail()
 		if runErr == nil {
 			env := c.telemetryEnv(os.Environ())

@@ -1,6 +1,7 @@
 package cellscratch
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,7 @@ type processes struct {
 	SupervisorStart string `json:"supervisor_start"`
 	Child           int    `json:"child"` // also its process-group id
 	ChildStart      string `json:"child_start"`
+	Worktree        string `json:"worktree,omitempty"` // where the child worked, links resolved
 	// Recognised is this machine's process clock (now) when the desk was recognised as
 	// ended: a process that started later is none of its.
 	Recognised string `json:"recognised,omitempty"`
@@ -52,8 +54,10 @@ type system struct {
 	boot     func() (string, error)
 	machine  func() string
 	pidSpace func() string
-	now      func() string // the current moment in the form of a start identity, "" if unknown
-	holders  func() (cellstop.ScratchUse, error)
+	// startedAt is the wall-clock time of a Linux start identity, by the clock as set now.
+	startedAt func(start string) (time.Time, bool)
+	now       func() string // the current moment in the form of a start identity, "" if unknown
+	holders   func(ctx context.Context) (cellstop.ScratchUse, error)
 	// wallStart says a process's start identity is a wall-clock time (macOS), so it can
 	// be compared with a file's.
 	wallStart bool
@@ -65,17 +69,20 @@ func liveSystem() system {
 			start, gone, err := deskkit.ProcessStart(pid)
 			return cellcadence.ProcessProbe{Start: start, Gone: gone, Err: err}
 		},
-		group: groupEmpty, boot: bootID, machine: machineID, pidSpace: pidSpace, now: processClock, holders: cellstop.ScratchHolders,
+		group: groupEmpty, boot: bootID, machine: machineID, pidSpace: pidSpace, now: processClock, startedAt: startedAt, holders: cellstop.ScratchHolders,
 		wallStart: runtime.GOOS == "darwin",
 	}
 }
 
 // saveProcesses records the supervisor (this process) and, once started, its child. An
 // identity that cannot be read is left empty and later reads as could-not-check.
-func (s *Store) saveProcesses(id string, child int) error {
+func (s *Store) saveProcesses(id string, child int, worktree string) error {
 	p := processes{Schema: processesSchema, ID: id, PIDSpace: s.sys.pidSpace(), Supervisor: os.Getpid(), Child: child}
 	p.Boot, _ = s.sys.boot()
 	p.Machine = s.sys.machine()
+	if worktree != "" {
+		p.Worktree = resolved(worktree)
+	}
 	p.SupervisorStart = s.sys.probe(p.Supervisor).Start
 	if child > 0 {
 		p.ChildStart = s.sys.probe(child).Start
@@ -146,15 +153,15 @@ func (s *Store) ended(r Record) (bool, string) {
 		if p.PIDSpace != here {
 			return false, "could-not-check: the desk ran where its processes cannot be seen from here (" + p.PIDSpace + "): another system, or a container"
 		}
+		if s.restarted(p) {
+			return true, ""
+		}
 		boot, err := s.sys.boot()
 		if err != nil || boot == "" || p.Boot == "" {
 			return false, "could-not-check: this machine's boot, or the desk's, is unknown"
 		}
 		if boot != p.Boot {
-			if m := s.sys.machine(); m == "" || m != p.Machine {
-				return false, "could-not-check: the desk ran under another boot, and it is not proved to be this machine's"
-			}
-			return true, ""
+			return false, "could-not-check: the desk ran under another boot, and it is not proved to be this machine's"
 		}
 		if r.State == "running" {
 			switch v := cellcadence.JudgeProcess(p.SupervisorStart, s.sys.probe(p.Supervisor)); {
@@ -234,18 +241,12 @@ func (s *Store) unused(r Record) (bool, string) {
 	if err != nil {
 		return false, "could-not-check: its process record is unreadable: " + err.Error()
 	}
-	var from, to string
-	if p != nil {
-		from, to = p.SupervisorStart, p.Recognised
-	} else if s.sys.wallStart {
-		from = fmt.Sprintf("%d.000000", r.Created.Unix())
-		if r.State == "recovered" {
-			to = fmt.Sprintf("%d.000000", r.Finished.Unix()+1)
-		}
+	if p != nil && s.restarted(p) {
+		return true, "" // whoever is left started after the desk
 	}
-	var held []cellstop.ScratchUser
+	var held, near []cellstop.ScratchUser
 	for _, stray := range use.Strays {
-		if !cellstop.StartedBefore(stray.Start, from) && !cellstop.StartedBefore(to, stray.Start) {
+		if s.inLife(r, p, stray.Start) {
 			held = append(held, stray)
 		}
 	}
@@ -253,7 +254,52 @@ func (s *Store) unused(r Record) (bool, string) {
 		return false, "could-not-check: a process hides both its environment and its files and may be a leftover of this desk: " +
 			describe(held) + ". Find out what it is; the task is kept until it ends"
 	}
+	if p != nil && p.Worktree != "" {
+		for _, other := range use.Others {
+			if slices.ContainsFunc(other.Paths, func(at string) bool { return inside(p.Worktree, at) }) && s.inLife(r, p, other.Start) {
+				near = append(near, other.ScratchUser)
+			}
+		}
+	}
+	if len(near) > 0 {
+		return false, "could-not-check: a process works in the desk's worktree, names no task and may be a leftover of this desk: " +
+			describe(near) + ". The task is kept until it ends or leaves the worktree"
+	}
 	return true, ""
+}
+
+// restarted reports that the machine p was recorded on is this one and has restarted
+// since, in the same process namespace.
+func (s *Store) restarted(p *processes) bool {
+	boot, err := s.sys.boot()
+	m := s.sys.machine()
+	return err == nil && boot != "" && p.Boot != "" && boot != p.Boot && p.PIDSpace == s.sys.pidSpace() && m != "" && m == p.Machine
+}
+
+// oldProcess is how much earlier than an earlier cellctl's record a Linux process must have
+// started to be excused. That record holds no start identity, only a wall-clock time, and
+// Linux derives a process's from the clock as it is set now. A clock is wrong by whole
+// hours when it was read in the wrong time zone, at most 26; beyond that it is not.
+const oldProcess = 26 * time.Hour
+
+// inLife reports that a process with start identity start may have begun while r's desk
+// lived: not excused by evidence that it is older than the desk, or began after the desk was
+// recognised as ended. An unreadable start excuses nothing.
+func (s *Store) inLife(r Record, p *processes, start string) bool {
+	if p != nil && cellstop.StartedBefore(p.Recognised, start) {
+		return false
+	}
+	if p != nil && p.SupervisorStart != "" {
+		return !cellstop.StartedBefore(start, p.SupervisorStart)
+	}
+	if s.sys.wallStart {
+		if r.State == "recovered" && cellstop.StartedBefore(fmt.Sprintf("%d.000000", r.Finished.Unix()+1), start) {
+			return false
+		}
+		return !cellstop.StartedBefore(start, fmt.Sprintf("%d.000000", r.Created.Unix()))
+	}
+	at, ok := s.sys.startedAt(start)
+	return !ok || !at.Before(r.Created.Add(-oldProcess))
 }
 
 func describe(users []cellstop.ScratchUser) string {
@@ -272,7 +318,11 @@ func describe(users []cellstop.ScratchUser) string {
 // it again.
 func (s *Store) holders() (cellstop.ScratchUse, error) {
 	if s.use == nil {
-		use, err := s.sys.holders()
+		ctx := s.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		use, err := s.sys.holders(ctx)
 		s.use, s.useErr = &use, err
 	}
 	return *s.use, s.useErr
@@ -311,11 +361,17 @@ func (s *Store) recognise(r Record, apply bool) (next Record, why string, err er
 	}
 	// First the moment, then the state: a recovered task without the moment would treat
 	// every later stranger as a possible leftover.
-	if p, readErr := s.readProcesses(r.ID); readErr == nil && p != nil {
-		p.Recognised = s.sys.now()
-		if err = s.writeProcesses(*p); err != nil {
-			return r, "", err
-		}
+	p, err := s.readProcesses(r.ID)
+	if err != nil {
+		return r, "", err
+	}
+	if p == nil { // an earlier cellctl's task: what was seen here and now is all there is
+		p = &processes{Schema: processesSchema, ID: r.ID, PIDSpace: s.sys.pidSpace(), Machine: s.sys.machine()}
+		p.Boot, _ = s.sys.boot()
+	}
+	p.Recognised = s.sys.now()
+	if err = s.writeProcesses(*p); err != nil {
+		return r, "", err
 	}
 	if err = s.save(next); err != nil {
 		return r, "", err
