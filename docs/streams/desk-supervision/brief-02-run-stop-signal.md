@@ -30,7 +30,7 @@ exec-tier-why: >-
   every desk verb runs first.
 consumers:
   - "tools/desk/internal/deskkit/killswitch.go Guard() precedence: fixed-here (every desk verb runs Guard first, so the new layer reaches all of them with no per-verb edit)"
-  - "tools/desk/cmd/deskdispatch/main.go step 2 (worktree-create): fixed-here (records the run key worktree-locally so verbs resolve it from cwd)"
+  - "tools/desk/cmd/deskdispatch/dispatch.go step 2 (worktree-create): fixed-here (records the run key worktree-locally so verbs resolve it from cwd)"
   - "plugins/assay/skills/worker-desk/SKILL.md §Cadence and wake: fixed-here (the desk window's sweep reads `desksupervise status --stops` and issues the harness-side stop in capability vocabulary)"
   - "plugins/assay/skills/pr-review-desk/SKILL.md and verify-desk/SKILL.md cadence sections: follow-up desk-supervision/07 (the same sweep line lands with the snapshot verb for all three windows)"
   - "docs/streams/desk-containers (process-level kill in container mode): out-of-scope (a container desk's process kill is that stream's launch/control layer; this brief's two layers do not depend on it)"
@@ -110,12 +110,23 @@ checks:
     text: exit 0; output does not contain `FAIL`
   - id: "9"
     class: host
-    run: statusgen --root . --consumers --brief desk-supervision/02
+    run: |-
+      D=750191e05e8fc11051c715c29d644a98483c64d0
+      P=docs/streams/desk-supervision/brief-02-run-stop-signal.md
+      git cat-file -e "$D^{commit}" || exit 3
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git clone -q --shared --no-checkout . "$T/r" && git -C "$T/r" checkout -q --detach "$D" && cp "$P" "$T/r/$P" || exit 3
+      git -C "$T/r" -c user.name=check -c user.email=check@example.invalid -c commit.gpgsign=false commit -q --amend --no-edit "$P" || exit 3
+      statusgen --root "$T/r" --consumers --brief desk-supervision/02 --delivery "$(git -C "$T/r" rev-parse HEAD)"
     expect:
-      - {kind: output, op: excludes, value: DISPROVED}
       - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: exit, op: unknown, value: '3'}
+      - {kind: lines, op: contains, value: 'summary: 4 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: output, op: excludes, value: DISPROVED}
     text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
-    unmatched: ['That the routing is corroborated. On `main` the command confirms no entry, and a run against the delivery disproves one: `deskdispatch/main.go step 2`, which the delivery did not touch (reviewer).']
+    unmatched: ['That the process kill of a container desk is rightly out of scope (reviewer).']
 ---
 
 # Brief 02 — Per-run stop signal
