@@ -48,14 +48,14 @@ func (e *MovedError) Error() string {
 //
 // read is asked for a page of size items, by its number (from 1), and is given the cursor of the page
 // before it, or "". It returns every row that the provider sent, also those that the caller will drop,
-// because those move the others too.
+// because those move the others too. A listing of more than maxPages*perPage items is a TruncatedError.
 func WalkOpen[T any](repo string, maxPages, perPage int, number func(T) int, read func(page, size int, cursor string) (OpenPage[T], error)) ([]T, error) {
 	var rows []T
 	seen := map[int]bool{}
 	page, size, cursor := 1, perPage, ""
 	start, end := 0, 0 // the places in the listing of this page and of the end of what was read
 	back, misses := 1, 0
-	for asked := 1; ; asked++ {
+	for asked := 1; asked <= 3*maxPages; asked++ {
 		pg, err := read(page, size, cursor)
 		if err != nil {
 			return nil, err
@@ -72,6 +72,9 @@ func WalkOpen[T any](repo string, maxPages, perPage int, number func(T) int, rea
 				seen[number(row)] = true
 			}
 			if !pg.More {
+				if len(rows) > maxPages*perPage { // the pages overlap, so the last one can end past the ceiling
+					break
+				}
 				return rows, nil
 			}
 			// A page shorter than asked for may have been cut off, so the next begins where its rows
@@ -88,8 +91,8 @@ func WalkOpen[T any](repo string, maxPages, perPage int, number func(T) int, rea
 			}
 			back *= openWalkStepBack
 		}
-		if end >= maxPages*perPage || asked >= 3*maxPages {
-			return nil, &TruncatedError{Repo: repo, Pages: maxPages, PageSize: perPage}
+		if end >= maxPages*perPage {
+			break
 		}
 		if cursor != "" {
 			page, size, start = asked+1, perPage, end
@@ -98,6 +101,7 @@ func WalkOpen[T any](repo string, maxPages, perPage int, number func(T) int, rea
 		page, size = pageFrom(max(end-back, 0), perPage)
 		start = (page - 1) * size
 	}
+	return nil, &TruncatedError{Repo: repo, Pages: maxPages, PageSize: perPage}
 }
 
 // pageFrom gives the page of at most perPage items that begins at place at or before it and ends the

@@ -35,7 +35,9 @@ paginating past the walk ceiling yields `truncated` and no list, because a consu
 issue's absence from a list as evidence about it. For the same reason an open-issue list of more
 than one page is walked by the provider's cursor, or, by page number, in pages that overlap: an issue
 that closes mid-walk otherwise moves an open one onto a page already read. A page counts only if it
-holds an item read before it. A list whose pages never join on to each other is `unreadable`. An envelope with an unknown schema or kind is
+holds an item read before it. A list whose pages never join on to each other is `unreadable`. The ceiling
+counts items, not requests: a GitLab list of more than 2,500 open issues, and a GitHub list of
+10,000 or more open issues and pull requests, is `truncated`. An envelope with an unknown schema or kind is
 refused (`ErrUnsupportedSchema`), not best-effort read.
 
 ## Versions

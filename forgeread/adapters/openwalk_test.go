@@ -274,6 +274,28 @@ func TestOpenWalkCost(t *testing.T) {
 	}
 }
 
+// A list over the ceiling is refused, also where the last of the overlapping pages would end past it. One
+// that just fills it is whole on GitLab, and refused on GitHub, whose full last page may not be the last.
+// regression: class open-walk
+func TestOpenWalkCeiling(t *testing.T) {
+	for name, list := range walkKinds {
+		l := list()
+		most := ghadapter.MaxPages*ghadapter.PerPage - 1
+		if l.gitlab {
+			most = gladapter.MaxPages * gladapter.PerPage
+		}
+		for over, whole := range map[int]bool{-1: true, 0: true, 1: false, 20: false, 100: false, 500: false} {
+			size := most + over
+			l = list()
+			l.open = newestFirst(size)
+			got, err := readOpen(l)
+			if whole && (err != nil || len(got) != size) || !whole && (got != nil || !adapters.IsTruncated(err)) {
+				t.Errorf("%s: %d open: %d issues and %v, want the whole list: %v", name, size, len(got), err, whole)
+			}
+		}
+	}
+}
+
 // A page that was cut off and says that more follows is read on from where its rows ended.
 // regression: class open-walk
 func TestOpenWalkReadsOnAfterAPageThatWasCutOff(t *testing.T) {
