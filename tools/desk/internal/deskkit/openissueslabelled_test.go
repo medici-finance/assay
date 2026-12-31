@@ -244,15 +244,40 @@ func TestOpenIssuesLabelledIsAPartOfTheListing(t *testing.T) {
 		}, most: 3},
 		"both labels are asked for":           {total: 1430, set: func(h *listingHub) { h.all = true }, most: 99},
 		"only one of the labels is asked for": {total: 420, set: func(h *listingHub) { h.first = true }, most: 6},
-		"no filter":                           {total: 420, set: func(h *listingHub) { h.none = true }, most: 17},
-		"an account is gone":                  {total: 90, set: func(h *listingHub) { h.issues[6].gone = true }, most: 1},
+		// The list is long and shorter than the count of the second label: its other pages are not read.
+		"only the lesser of the labels is asked for": {total: 1430, set: func(h *listingHub) {
+			h.first = true
+			for i, is := range h.issues {
+				if is.n%7 != 0 {
+					h.issues[i].labels = []string{"other"}
+				}
+			}
+		}, most: 16},
+		// No count knows the issues of the list, and the list lacks those that carry a label.
+		"the list is of other issues": {total: 300, set: func(h *listingHub) {
+			h.none = true
+			h.answer = func(_ string, repo map[string]any) any {
+				is := repo["issues"].(map[string]any)
+				nodes := slices.DeleteFunc(is["nodes"].([]any), func(n any) bool {
+					return len(n.(map[string]any)["labels"].(map[string]any)["nodes"].([]any)) > 1
+				})
+				is["nodes"], is["totalCount"], is["pageInfo"] = nodes, len(nodes), map[string]any{"hasNextPage": false}
+				repo["c0"], repo["c1"] = map[string]any{"totalCount": 0}, map[string]any{"totalCount": 0}
+				return nil
+			}
+		}, most: 99},
+		"no filter":          {total: 420, set: func(h *listingHub) { h.none = true }, most: 17},
+		"an account is gone": {total: 90, set: func(h *listingHub) { h.issues[6].gone = true }, most: 1},
 		"the query is refused": {total: 1430, set: func(h *listingHub) {
 			h.before = func(what string, _ int) int { return map[bool]int{true: 400}[strings.HasPrefix(what, "labelled")] }
 		}, most: 99},
+		// The newest issue, one of "other", is in no list and no count: only the error tells of it.
 		"an error beside the answer": {total: 300, set: func(h *listingHub) {
 			h.answer = func(_ string, repo map[string]any) any {
 				is := repo["issues"].(map[string]any)
 				is["nodes"], is["totalCount"] = is["nodes"].([]any)[1:], is["totalCount"].(int)-1
+				c := repo["c1"].(map[string]any)
+				c["totalCount"] = c["totalCount"].(int) - 1
 				return []any{map[string]any{"message": "internal"}}
 			}
 		}, most: 99},
@@ -269,9 +294,15 @@ func TestOpenIssuesLabelledIsAPartOfTheListing(t *testing.T) {
 				return nil
 			}
 		}, most: 99},
+		// The page of its labels holds the one that is counted, and not the last.
 		"the labels of an issue go on": {total: 300, set: func(h *listingHub) {
+			h.issues[294-1].labels = []string{"bug", "wanted", "later"}
 			h.answer = func(_ string, repo map[string]any) any {
-				repo["issues"].(map[string]any)["nodes"].([]any)[3].(map[string]any)["labels"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": true}, "nodes": labelRows([]string{"bug"})}
+				for _, n := range repo["issues"].(map[string]any)["nodes"].([]any) {
+					if is := n.(map[string]any); is["number"] == 294 {
+						is["labels"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": true}, "nodes": labelRows([]string{"bug", "wanted"})}
+					}
+				}
 				return nil
 			}
 		}, most: 99},
@@ -332,6 +363,14 @@ func TestOpenIssuesLabelledWhileTheListChanges(t *testing.T) {
 		}},
 		"another closes":                         {change: func(h *listingHub, nth int) { h.closeOnce(nth == 2, 1421) }},
 		"another closes, and cursors are places": {offsets: true, change: func(h *listingHub, nth int) { h.closeOnce(nth == 2, 1421) }},
+		// #924, which carries both labels, is passed over, and two issues of a later page make up for it
+		// in the counts of the labels. Only the length of the list tells.
+		"another closes, and others gain a label": {offsets: true, change: func(h *listingHub, nth int) {
+			if nth == 2 {
+				h.issues[7-1].labels, h.issues[11-1].labels = []string{"wanted", "other"}, []string{"wanted", "other"}
+				h.close(1421)
+			}
+		}},
 		"others close all the time": {offsets: true, plain: true, change: func(h *listingHub, nth int) {
 			h.closeOnce(nth%2 == 0 && nth < 12, 1421-7*nth)
 		}},

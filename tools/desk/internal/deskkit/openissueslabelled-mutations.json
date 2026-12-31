@@ -14,6 +14,18 @@
       "new": "if false {"
     },
     {
+      "name": "a list shorter than the issues of one label is read to its end",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "page.total < most || ",
+      "new": ""
+    },
+    {
+      "name": "a list longer than the issues of all the labels is taken",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": " || page.total > sum",
+      "new": ""
+    },
+    {
       "name": "a label that the repository spells in another way is not asked for",
       "file": "internal/deskkit/openissueslabelled.go",
       "old": "\t\t\t\tasked = append(asked, have)",
