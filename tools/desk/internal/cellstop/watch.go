@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -68,18 +69,14 @@ func StartWatch(nonce string, pid int, path string) (*Watch, error) {
 	if nonce == "" || pid <= 1 {
 		return nil, errors.New("invalid stray watch")
 	}
-	start, gone, err := deskkit.ProcessStart(pid)
+	table, err := processTable()
 	if err != nil {
 		return nil, err
 	}
-	if gone {
-		start = "gone" // it ended at once; the scratch id still names what it left
-	}
-	w := newWatch(nonce, newTrace(pid, start))
+	// A child that ended at once has no start time, which no process matches: the scratch id
+	// still names what it left.
+	w := newWatch(nonce, newTrace(pid, table[pid].start))
 	w.root, w.path = pid, path
-	if _, err := processTable(); err != nil {
-		return nil, err
-	}
 	go w.run()
 	return w, nil
 }
@@ -106,7 +103,7 @@ func (w *Watch) run() {
 
 func stillStarted(pid int, start string) bool {
 	now, gone, err := deskkit.ProcessStart(pid)
-	return err == nil && !gone && now == start
+	return cellcadence.JudgeProcess(start, cellcadence.ProcessProbe{Start: now, Gone: gone, Err: err}) == cellcadence.ProcessSame
 }
 
 // look takes one process table and learns from it.
