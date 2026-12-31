@@ -52,8 +52,10 @@ func main() {
 }
 `
 
-// TestReaderSDKAuthorityBoundary: nothing the released binary links can sign in to a forge, and
-// where its read verb is missing it reads nothing, whatever the environment offers instead.
+// TestReaderSDKAuthorityBoundary: the released binary links no forgeread adapter, and the snapshot
+// that statusgen/forge takes through deskread has no other source: without deskread beside the
+// program it is unread. Requests that other packages make themselves, such as the one for a cut
+// merge request text in statusgen/cli/judged.go, are not covered.
 //
 // regression: #10207
 func TestReaderSDKAuthorityBoundary(t *testing.T) {
@@ -70,7 +72,7 @@ func TestReaderSDKAuthorityBoundary(t *testing.T) {
 		t.Errorf("forgeread/go.mod has a requirement:\n%s", mod)
 	}
 
-	t.Run("no deskread beside it, so nothing is read", func(t *testing.T) {
+	t.Run("no deskread beside it, so the snapshot is unread", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("the stand-ins are shell scripts")
 		}
