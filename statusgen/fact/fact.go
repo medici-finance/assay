@@ -275,6 +275,20 @@ type Actor struct {
 // App: software acts under this identity.
 func (a Actor) App() bool { return a.Kind == "app" || strings.HasSuffix(a.Login, "[bot]") }
 
+// Called is how a sentence or a table speaks of the account: an app by its login, and a person without,
+// because the board is public. The record, or the page that the sentence links to, says who it was.
+func (a Actor) Called() string {
+	switch {
+	case a.Login != "" && a.App():
+		return a.Login
+	case a.Kind == "human":
+		return "a person"
+	case a.Login != "" || a.UID != 0:
+		return "some account"
+	}
+	return "nobody the forge names"
+}
+
 // Same reports whether two identities are provably the same one, provably different, or unknown.
 func (a Actor) Same(b Actor) Result {
 	switch {
@@ -331,6 +345,14 @@ type Event struct {
 	Lines []string `json:"-"` // of an old page: those that say it
 }
 
+// File is the one it was read from, without the line that Src may name in it.
+func (e *Event) File() string {
+	if i := strings.LastIndexByte(e.Src, ':'); i > 0 {
+		return e.Src[:i]
+	}
+	return e.Src
+}
+
 type StateChange struct {
 	To   Status `json:"to"`
 	From Status `json:"from,omitempty"`
@@ -356,6 +378,15 @@ type Run struct {
 	Dispatcher string `json:"dispatcher,omitempty"` // whose word Model and Tier are: the account that started the runner
 	Order      string `json:"order,omitempty"`      // the one-time id of a run in a pod that had no login; Event.By ordered it and took it over
 	Signed     string `json:"signed,omitempty"`     // the issue with the signed statement that says all this, as owner/name#N
+}
+
+// Outcome is what the run says of the work. A check that failed in it is a failure, whatever the run
+// calls itself: held, or even a pass.
+func (r *Run) Outcome() Result {
+	if slices.ContainsFunc(r.Checks, func(c CheckResult) bool { return c.Result == Fail }) {
+		return Fail
+	}
+	return r.Verdict
 }
 
 // Edited: the files that ran were not those of a commit.

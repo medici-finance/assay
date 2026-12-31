@@ -13,7 +13,9 @@ import (
 var (
 	// inTemp is a path in the job's temporary folder, with all that stands before it on its line.
 	inTemp = regexp.MustCompile(`^(.*?)"?\$(?:RUNNER_TEMP|\{RUNNER_TEMP\})"?/([\w./-]+)`)
-	builds = regexp.MustCompile(`\bgo build\b[^;&|]*\s-o\s+$`)
+	builds = regexp.MustCompile(`\bgo\s+(?:-C\s+\S+\s+)?build\b[^;&|]*\s-o\s+$`)
+	// unpacks takes files out of an archive by name, into the temporary folder itself.
+	unpacks = regexp.MustCompile(`\btar\s+-x\w*\s[^;&|]*\s-C\s+"?\$(?:RUNNER_TEMP|\{RUNNER_TEMP\})"?((?:\s+\./[\w.-]+)+)\s*$`)
 	// starts is what may stand before a program: the start of a command, then variables or a command that runs another.
 	starts = regexp.MustCompile(`(?:^|[;&|({]|\b(?:then|do|else|if|while|until|exec|time|!)\s)\s*(?:(?:\w+=[^\s(]*|env|-u\s+\w+|timeout\s+\S+|exec|time|bash|sh)\s+)*$`)
 	// places are words whose argument is a folder or a file, not a program.
@@ -21,7 +23,7 @@ var (
 )
 
 // toolProblems lists each program a job starts from its temporary folder at a path where no step
-// before has built one, and returns how many starts it read. A line that names one of the tools
+// before has built one or unpacked it by name, and returns how many starts it read. A line that names one of the tools
 // elsewhere, to keep the path in a variable for example, counts as a start.
 func toolProblems(wf workflow, tools []string) (problems []string, count int) {
 	for name, job := range wf.Jobs {
@@ -30,6 +32,11 @@ func toolProblems(wf workflow, tools []string) (problems []string, count int) {
 			for _, line := range strings.Split(step.Run, "\n") {
 				if strings.HasPrefix(strings.TrimSpace(line), "#") {
 					continue
+				}
+				if m := unpacks.FindStringSubmatch(line); m != nil {
+					for _, f := range strings.Fields(m[1]) {
+						built = append(built, path.Clean(f))
+					}
 				}
 				before := ""
 				for m := inTemp.FindStringSubmatch(line); m != nil; m = inTemp.FindStringSubmatch(line) {
@@ -101,6 +108,9 @@ func TestStagedJobsStartWhatTheyBuiltPlant(t *testing.T) {
 		starts, wrong     int
 	}{
 		{"where it was built", build, `"${RUNNER_TEMP}/bin/statusgen" --lint`, 1, 0},
+		{"built with -C", `go -C statusgen build -o "${RUNNER_TEMP}/bin/statusgen" .`, `"${RUNNER_TEMP}/bin/statusgen" --lint`, 1, 0},
+		{"built with -C, the old folder", `go -C statusgen build -o "${RUNNER_TEMP}/bin/statusgen" .`, `"${RUNNER_TEMP}/statusgen" --lint`, 1, 1},
+		{"tested with -C, not built", `go -C statusgen test -o "${RUNNER_TEMP}/bin/statusgen" .`, `"${RUNNER_TEMP}/bin/statusgen" --lint`, 2, 2},
 		{"the old folder", build, `"${RUNNER_TEMP}/statusgen" --lint`, 1, 1},
 		{"without braces", build, `$RUNNER_TEMP/statusgen --lint`, 1, 1},
 		{"without a token", build, `board() { env -u TOKEN "${RUNNER_TEMP}/statusgen" "$@"; }`, 1, 1},
@@ -111,6 +121,12 @@ func TestStagedJobsStartWhatTheyBuiltPlant(t *testing.T) {
 		{"a tool nobody builds", build, `"${RUNNER_TEMP}/bin/other" --lint`, 1, 1},
 		{"built after it is started", `"${RUNNER_TEMP}/bin/statusgen" --lint`, build, 1, 1},
 		{"folders and files", build, `( cd "${RUNNER_TEMP}/base/statusgen" && cat "${RUNNER_TEMP}/out.txt" ) > "${RUNNER_TEMP}/statusgen"`, 0, 0},
+		{"unpacked by name", `tar -xzf tools.tar.gz -C "$RUNNER_TEMP" ./README ./statusgen`, `"$RUNNER_TEMP/statusgen" --lint`, 1, 0},
+		{"unpacked by name, the wrong folder", `tar -xzf tools.tar.gz -C "$RUNNER_TEMP" ./statusgen`, `"$RUNNER_TEMP/bin/statusgen" --lint`, 1, 1},
+		{"something else unpacked", `tar -xzf tools.tar.gz -C "$RUNNER_TEMP" ./README`, `"$RUNNER_TEMP/statusgen" --lint`, 1, 1},
+		{"unpacked without a name", `tar -xzf tools.tar.gz -C "$RUNNER_TEMP"`, `"$RUNNER_TEMP/statusgen" --lint`, 1, 1},
+		{"packed, not unpacked", `tar -czf tools.tar.gz -C "$RUNNER_TEMP" ./statusgen`, `"$RUNNER_TEMP/statusgen" --lint`, 1, 1},
+		{"unpacked elsewhere", `tar -xzf tools.tar.gz -C "$HOME" ./statusgen`, `"$RUNNER_TEMP/statusgen" --lint`, 1, 1},
 		{"a comment", build, `# "${RUNNER_TEMP}/statusgen" was here`, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

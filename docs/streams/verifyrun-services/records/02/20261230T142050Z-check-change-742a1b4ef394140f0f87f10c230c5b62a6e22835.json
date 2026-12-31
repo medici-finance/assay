@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/02",
+  "at": "2026-12-30T14:20:50.275448Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "F2",
+    "old": "c05d746c21da3a418200937aa213f8443a655552",
+    "new": "8c84455fbc05322cc059a0785cbedf453741d666",
+    "why": "The question asks about checks 1 to 5, which all wait for new tests, so it waits too, for the same reason."
+  }
+}

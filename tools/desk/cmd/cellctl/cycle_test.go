@@ -68,7 +68,7 @@ func (f *cycleFakes) ops() cycleOps {
 			f.confirms++
 			r := cellop.NewResult("cycle", f.w.c.Name, f.w.clock)
 			for _, a := range actions {
-				d, err := f.w.lc.runAction(a)
+				d, err := f.w.verbs().runAction(a)
 				if err != nil {
 					r.Actions = append(r.Actions, actionResult(f.w.c.Name, a.ID, cellop.ActionFailed, err.Error()))
 					r.Finish(cellop.Failed, cellop.ReasonActionFailed, err.Error(), f.w.clock)
@@ -127,7 +127,7 @@ func TestCycleWaitsForClaim(t *testing.T) {
 	}
 	f := newCycleFakes(w)
 	start := w.clock
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), f.ops())
 	if r.Outcome != cellop.OK {
 		t.Fatalf("outcome %s: %v", r.Outcome, deref(r.Detail))
 	}
@@ -154,7 +154,7 @@ func TestCycleTimeoutLeavesRunning(t *testing.T) {
 	w.cadenceRole("worker-desk", "tmux")
 	w.claim("worker-desk", "example--brief-2")
 	f := newCycleFakes(w)
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), f.ops())
 	if r.ExitCode() == 0 || r.Outcome != cellop.Partial {
 		t.Fatalf("a drain timeout exited %d (%s)", r.ExitCode(), r.Outcome)
 	}
@@ -177,7 +177,7 @@ func TestCycleForceAfterTimeout(t *testing.T) {
 	f := newCycleFakes(w)
 	o := cycleOptsFor("worker-desk")
 	o.Force = true
-	r := w.lc.cycle(o, f.ops())
+	r := w.verbs().cycle(o, f.ops())
 	if r.Outcome != cellop.OK || f.confirms != 1 || len(f.restarts) != 1 {
 		t.Fatalf("outcome %s confirms=%d restarts=%v", r.Outcome, f.confirms, f.restarts)
 	}
@@ -195,7 +195,7 @@ func TestCycleSyncFailLeavesDown(t *testing.T) {
 	w.procs.kids[92] = []int{harnessPID}
 	f := newCycleFakes(w)
 	f.sync["worker-desk"] = syncReport{Harness: "claude", Pin: "1.0.45", Old: "1.0.30", New: "1.0.30", Outcome: syncFailed, Detail: "record 1.0.30, pin 1.0.45"}
-	r := w.lc.cycle(cycleOptsFor("worker-desk", "review-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk", "review-desk"), f.ops())
 	if r.Outcome != cellop.Partial || len(f.restarts) != 0 {
 		t.Fatalf("a failed check restarted: %s %v", r.Outcome, f.restarts)
 	}
@@ -213,7 +213,7 @@ func TestCycleUncheckedNotOK(t *testing.T) {
 	w.cadenceRole("worker-desk", "tmux")
 	f := newCycleFakes(w)
 	f.sync["worker-desk"] = syncReport{Harness: "codex", Outcome: syncCouldNotCheck, Detail: "codex has no placement mode"}
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), f.ops())
 	if r.Outcome != cellop.CouldNotCheck || r.ExitCode() == 0 {
 		t.Fatalf("an unchecked placement read %s", r.Outcome)
 	}
@@ -231,7 +231,7 @@ func TestCycleNeedsFreshBeat(t *testing.T) {
 	w.cadenceRole("worker-desk", "tmux")
 	f := newCycleFakes(w)
 	f.staleBeat = true
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), f.ops())
 	if r.Outcome == cellop.OK {
 		t.Fatal("a stale heartbeat read ok")
 	}
@@ -244,7 +244,7 @@ func TestCycleNeedsFreshBeat(t *testing.T) {
 func TestCycleSkipsDownRole(t *testing.T) {
 	w := newLCWorld(t)
 	f := newCycleFakes(w)
-	r := w.lc.cycle(cycleOptsFor("verify-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("verify-desk"), f.ops())
 	if r.Outcome != cellop.OK || len(f.restarts) != 0 {
 		t.Fatalf("a down role was cycled: %s %v", r.Outcome, f.restarts)
 	}
@@ -265,7 +265,7 @@ func TestCycleAllAtOnce(t *testing.T) {
 	ops := f.ops()
 	restart := ops.restart
 	ops.restart = func(role string) error { order = append(order, "restart:"+role); return restart(role) }
-	if r := w.lc.cycle(o, ops); r.Outcome != cellop.OK {
+	if r := w.verbs().cycle(o, ops); r.Outcome != cellop.OK {
 		t.Fatalf("outcome %s: %v", r.Outcome, deref(r.Detail))
 	}
 	want := "stop:worker-desk stop:review-desk restart:worker-desk restart:review-desk"
@@ -287,7 +287,7 @@ func TestCycleAllAtOnceTimeoutStopped(t *testing.T) {
 	f := newCycleFakes(w)
 	o := cycleOptsFor("worker-desk", "review-desk")
 	o.AllAtOnce = true
-	r := w.lc.cycle(o, f.ops())
+	r := w.verbs().cycle(o, f.ops())
 	if r.Outcome != cellop.Partial || r.ExitCode() == 0 || len(f.restarts) != 0 {
 		t.Fatalf("outcome %s exit %d restarts %v", r.Outcome, r.ExitCode(), f.restarts)
 	}
@@ -326,7 +326,7 @@ func TestCycleTimeoutKeepsOperatorPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newCycleFakes(w)
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), f.ops())
 	if r.Outcome != cellop.Partial {
 		t.Fatalf("outcome %s", r.Outcome)
 	}
@@ -355,7 +355,7 @@ func TestCycleKeepsPauseSetDuringDrain(t *testing.T) {
 		}
 	}
 	f := newCycleFakes(w)
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), f.ops())
 	if r.Outcome != cellop.Partial {
 		t.Fatalf("outcome %s", r.Outcome)
 	}
@@ -375,7 +375,7 @@ func TestCyclePausedRoleStaysDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newCycleFakes(w)
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), f.ops())
 	if r.Outcome != cellop.Partial || len(f.restarts) != 0 || len(f.syncs) != 1 {
 		t.Fatalf("outcome %s restarts %v syncs %v: %v", r.Outcome, f.restarts, f.syncs, deref(r.Detail))
 	}
@@ -421,7 +421,7 @@ func TestCycleForcePartialConfirm(t *testing.T) {
 	}
 	o := cycleOptsFor("worker-desk", "review-desk")
 	o.AllAtOnce, o.Force = true, true
-	r := w.lc.cycle(o, ops)
+	r := w.verbs().cycle(o, ops)
 	if r.Outcome == cellop.OK || len(f.restarts) != 0 {
 		t.Fatalf("outcome %s restarts %v", r.Outcome, f.restarts)
 	}
@@ -447,7 +447,7 @@ func TestCycleFutureBeatNotFresh(t *testing.T) {
 	f := newCycleFakes(w)
 	ops := f.ops()
 	ops.heartbeat = func(string) (time.Time, error) { return w.clock.Add(24 * time.Hour), nil }
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), ops)
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), ops)
 	if r.Outcome != cellop.Partial {
 		t.Fatalf("a future-dated checkpoint read as fresh: outcome %s", r.Outcome)
 	}
@@ -467,7 +467,7 @@ func TestCycleDeclinedConfirmLifts(t *testing.T) {
 		r.Finish(cellop.Refused, cellop.ReasonConfirmMismatch, "the operator declined", w.clock)
 		return r
 	}
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), ops)
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), ops)
 	if f.confirms != 1 || r.Outcome == cellop.OK || len(f.restarts) != 0 || len(w.stops) != 0 {
 		t.Fatalf("confirms=%d outcome %s restarts %v stops %v", f.confirms, r.Outcome, f.restarts, w.stops)
 	}
@@ -656,7 +656,7 @@ func TestCycleDownStopNotPause(t *testing.T) {
 		}
 	}
 	f := newCycleFakes(w)
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), f.ops())
 	if r.Outcome != cellop.OK || len(f.restarts) != 1 {
 		t.Fatalf("the drain's own down STOP read as a pause: outcome %s restarts %v: %v", r.Outcome, f.restarts, deref(r.Detail))
 	}
@@ -677,7 +677,7 @@ func TestCycleCadenceStopVerb(t *testing.T) {
 		}
 	}
 	f := newCycleFakes(w)
-	r := w.lc.cycle(cycleOptsFor("worker-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk"), f.ops())
 	if r.Outcome != cellop.Partial || len(f.restarts) != 0 {
 		t.Fatalf("an operator cadence STOP was restarted past: outcome %s restarts %v", r.Outcome, f.restarts)
 	}
@@ -694,7 +694,7 @@ func TestCycleCadenceStopVerb(t *testing.T) {
 func TestCycleOwnStopUnlifted(t *testing.T) {
 	w := newLCWorld(t)
 	w.cadenceRole("worker-desk", "tmux")
-	if _, err := w.lc.pauseAs([]string{"worker-desk"}, "cycle-test"); err != nil {
+	if _, err := w.lc.PauseAs([]string{"worker-desk"}, "cycle-test"); err != nil {
 		t.Fatal(err)
 	}
 	flag, why, fix, err := w.lc.cycleBlockingStop("worker-desk", "cycle-test")
@@ -722,7 +722,7 @@ func TestCycleAllAtOnceNotReached(t *testing.T) {
 	f.sync["worker-desk"] = syncReport{Harness: "claude", Pin: "1.0.45", Old: "1.0.30", New: "1.0.30", Outcome: syncFailed, Detail: "record 1.0.30, pin 1.0.45"}
 	o := cycleOptsFor("worker-desk", "review-desk")
 	o.AllAtOnce = true
-	r := w.lc.cycle(o, f.ops())
+	r := w.verbs().cycle(o, f.ops())
 	if r.Outcome != cellop.Partial || len(f.restarts) != 0 || len(w.stops) != 2 {
 		t.Fatalf("outcome %s restarts %v stops %v", r.Outcome, f.restarts, w.stops)
 	}
@@ -791,7 +791,7 @@ func TestCycleConfirmsFirst(t *testing.T) {
 			o := cycleOptsFor("worker-desk")
 			set(w, &o)
 			f := newCycleFakes(w)
-			w.lc.cycle(o, f.ops())
+			w.verbs().cycle(o, f.ops())
 			if f.admits != 1 {
 				t.Fatalf("the cycle asked for its confirm %d times, want 1", f.admits)
 			}
@@ -822,7 +822,7 @@ func TestCycleDeclineDrainsNone(t *testing.T) {
 		o := cycleOptsFor("worker-desk", "review-desk")
 		o.AllAtOnce = allAtOnce
 		o.Force = true
-		r := w.lc.cycle(o, f.ops())
+		r := w.verbs().cycle(o, f.ops())
 		if r.Outcome != cellop.Refused || r.ExitCode() != 5 || r.Reason == nil || *r.Reason != cellop.ReasonConfirmMismatch {
 			t.Fatalf("all-at-once=%v: a declined cycle read %s (exit %d)", allAtOnce, r.Outcome, r.ExitCode())
 		}
@@ -854,7 +854,7 @@ func TestCycleUnmeasuredAsksNone(t *testing.T) {
 		return w.cad[role], nil
 	}
 	f := newCycleFakes(w)
-	r := w.lc.cycle(cycleOptsFor("worker-desk", "review-desk"), f.ops())
+	r := w.verbs().cycle(cycleOptsFor("worker-desk", "review-desk"), f.ops())
 	if r.Outcome != cellop.CouldNotCheck || f.admits != 0 || len(w.stops) != 0 {
 		t.Fatalf("outcome %s admits=%d stops=%v", r.Outcome, f.admits, w.stops)
 	}

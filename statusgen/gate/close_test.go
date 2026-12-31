@@ -150,11 +150,14 @@ func TestWhatAPersonDidIsAnswered(t *testing.T) {
 		"a yes that was edited": {func(w *world, _ *tree.Brief, i *tree.Issue) {
 			w.comment(i, ada, "approve x/01 delivery").Edited = true
 		}, "comment-edited", true},
+		"an internal yes": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, ada, "approve x/01 delivery").Internal = true
+		}, "comment-internal", true},
 		"a yes before the work": {func(w *world, _ *tree.Brief, i *tree.Issue) {
 			w.comment(i, ada, "approve x/01 delivery").At = w.Now.Add(-1000 * time.Hour)
 		}, "approval-too-early", true},
 		"an edited yes of a stranger": {func(w *world, _ *tree.Brief, i *tree.Issue) {
-			w.comment(i, fact.Actor{Login: "eve", UID: 666, Kind: "human"}, "approve x/01 delivery").Edited = true
+			w.comment(i, fact.Actor{Login: "eve-login", UID: 666, Kind: "human"}, "approve x/01 delivery").Edited = true
 		}, "", true},
 		"a close that refuses": {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, ada).Reason = "not_planned" }, "approval-refused", false},
 		"an older card":        {func(w *world, b *tree.Brief, i *tree.Issue) { w.card(b); w.close(i, ada) }, "card-outdated", true},
@@ -212,15 +215,17 @@ func TestACloseThatDoesNotCount(t *testing.T) {
 		"the card app closes": {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, writer) }, "not-human"},
 		"a stranger closes":   {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, mallory) }, "not-mapped"},
 		"a stranger with the same name": {func(w *world, _ *tree.Brief, i *tree.Issue) {
-			w.close(i, fact.Actor{Login: "ada", UID: 6, Kind: "human"})
+			w.close(i, fact.Actor{Login: "ada-login", UID: 6, Kind: "human"})
 		}, "not-mapped"},
-		"no id for the closer":   {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, fact.Actor{Login: "ada", Kind: "human"}) }, "author-unknown"},
-		"no kind for the closer": {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, fact.Actor{Login: "ada", UID: 1}) }, "author-unknown"},
+		"no id for the closer": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.close(i, fact.Actor{Login: "ada-login", Kind: "human"})
+		}, "author-unknown"},
+		"no kind for the closer": {func(w *world, _ *tree.Brief, i *tree.Issue) { w.close(i, fact.Actor{Login: "ada-login", UID: 1}) }, "author-unknown"},
 		"software for the human": {func(w *world, _ *tree.Brief, i *tree.Issue) {
-			w.close(i, fact.Actor{Login: "ada", UID: 1, Kind: "human", For: "tool"})
+			w.close(i, fact.Actor{Login: "ada-login", UID: 1, Kind: "human", For: "tool"})
 		}, "not-human"},
 		"the human has no id on file": {func(w *world, _ *tree.Brief, i *tree.Issue) {
-			w.Config.Humans["ada"] = fact.Actor{Login: "ada", Kind: "human"}
+			w.Config.Humans["ada"] = fact.Actor{Login: "ada-login", Kind: "human"}
 			w.close(i, ada)
 		}, "human-unpinned"},
 		"the body was edited before": {func(w *world, _ *tree.Brief, i *tree.Issue) {
@@ -290,7 +295,7 @@ func TestACloseThatDoesNotCount(t *testing.T) {
 		"one that is not there is sent back": {func(w *world, _ *tree.Brief, i *tree.Issue) { w.comment(i, ada, "send back A9"); w.close(i, ada) }, "card-remarked"},
 		"a question sent back, and closed":   {func(w *world, _ *tree.Brief, i *tree.Issue) { w.comment(i, ada, "send back N4"); w.close(i, ada) }, sentBack},
 		"another person has a question": {func(w *world, _ *tree.Brief, i *tree.Issue) {
-			w.Config.Humans["bob"] = fact.Actor{Login: "bob", UID: 2, Kind: "human"}
+			w.Config.Humans["bob"] = fact.Actor{Login: "bob-login", UID: 2, Kind: "human"}
 			w.comment(i, w.Config.Humans["bob"], "Did anybody measure it?")
 			w.close(i, ada)
 		}, "card-remarked"},

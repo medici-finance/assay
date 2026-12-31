@@ -188,6 +188,8 @@ type stub struct {
 	// mergeReqJSON is the raw answer to the merge-requirement read the backstop makes on a
 	// BLOCKED read (#6508); "" answers 502.
 	mergeReqJSON string
+	// pushJSON answers the read of the base branch's push restriction; "" answers 502.
+	pushJSON string
 	// comments records every comment body the verb posted on the change.
 	comments []string
 }
@@ -305,6 +307,13 @@ func (s *stub) handle(t *testing.T) http.HandlerFunc {
 			}
 			enc(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
 				"comments": map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": nodes}}}}})
+
+		case r.Method == http.MethodPost && path == "/graphql" && strings.Contains(rec.Body, "restrictsPushes"):
+			if s.pushJSON == "" {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			_, _ = w.Write([]byte(s.pushJSON))
 
 		case r.Method == http.MethodPost && path == "/graphql" &&
 			strings.Contains(rec.Body, "requiredStatusCheckContexts"):

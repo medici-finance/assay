@@ -369,7 +369,7 @@ func TestAReviewThatWasNotRead(t *testing.T) {
 		"nobody may review":     func(w *world, _ *merge) { delete(w.Config.Bots, "reviewer"); w.Config.Humans = nil },
 		"nobody has an id": func(w *world, _ *merge) {
 			delete(w.Config.Bots, "reviewer")
-			w.Config.Humans = map[string]fact.Actor{"ada": {Login: "ada", Kind: "human"}}
+			w.Config.Humans = map[string]fact.Actor{"ada": {Login: "ada-login", Kind: "human"}}
 		},
 	} {
 		w := newWorld()
@@ -417,18 +417,14 @@ func TestTheLaterOfTwoReviews(t *testing.T) {
 }
 
 func TestWhichDeliveryIsUnsure(t *testing.T) {
-	w := newWorld()
-	b := w.brief("1", nil)
-	s := New(w.Tree).subject(b)
-	s.workRead = true
 	for want, ms := range map[string][]merge{
 		"the forge gives no id":        {{sure: true, number: 4}},
 		"pull request #5 was":          {{sure: true, number: 4}, {number: 5}},
 		"commit " + short(hash(3)):     {{commit: &tree.Commit{Hash: hash(3)}}},
 		"pull request #5, commit 0000": {{number: 5}, {commit: &tree.Commit{Hash: hash(3)}}},
 	} {
-		if s.all = ms; !strings.HasPrefix(s.unsureOf(), want) {
-			t.Errorf("%q, want %q", s.unsureOf(), want)
+		if got := unsureOf(ms...); !strings.HasPrefix(got, want) {
+			t.Errorf("%q, want %q", got, want)
 		}
 	}
 }

@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fleet-controller
+  namespace: fleet
+spec:
+  template:
+    spec:
+      containers:
+        - name: controller
+          env:
+            - {name: GODEBUG, value: multipathtcp=0}
+          volumeMounts:
+            - {name: openbao-token, mountPath: /var/run/secrets/openbao, readOnly: true}
+            - {name: openbao-ca, mountPath: /etc/fleet/openbao, readOnly: true}
+      volumes:
+        # Kubernetes puts a new one here long before the old one ends; the controller reads the file each time.
+        - name: openbao-token
+          projected:
+            sources:
+              # The audience must be the one that the role in OpenBao asks for. No other server takes this token then.
+              - serviceAccountToken: {path: token, audience: openbao, expirationSeconds: 600}
+        # Without it, CODEX_POOL_CA_FILE stays empty and the authorities of the image count.
+        - name: openbao-ca
+          configMap:
+            name: fleet-openbao-ca
+            optional: true
+            items: [{key: ca.crt, path: ca.crt}]

@@ -157,8 +157,32 @@ func TestBackstopBlockedReqUnread(t *testing.T) {
 	assertBlockedReverted(t, s, rc, out, "could not be read")
 }
 
-// Every requirement met: the BLOCKED read is the viewer-relative case. The change stays ready
-// with one could-not-check comment and no revert marker (#6508).
+// pushClosedJSON answers the push-restriction read: a list of who may push that does not name
+// the reading App.
+const pushClosedJSON = `{"data":{"viewer":{"login":"assay-reviewer-app[bot]"},"repository":{"pullRequest":{"baseRef":` +
+	`{"branchProtectionRule":{"restrictsPushes":true,"pushAllowances":{"totalCount":1,"nodes":[{"actor":` +
+	`{"__typename":"User"}}]}}}}}}}`
+
+// Every requirement met and the list of who may push read without this App on it: the change
+// stays ready, stderr says why the forge reports BLOCKED, and nothing is posted.
+func TestBackstopBlockedExplained(t *testing.T) {
+	s := newStub()
+	s.mergeReqJSON = mergeReqJSON(t, headSHA, "MERGEABLE", "APPROVED", [2]string{"build-test", "SUCCESS"})
+	s.pushJSON = pushClosedJSON
+	rc, out := flipWith(t, s, "blocked")
+	if rc != deskkit.ExitOK || s.converts() != 0 || len(s.comments) != 0 {
+		t.Fatalf("rc=%d converts=%d comments=%q, want 0/0/none\n%s", rc, s.converts(), s.comments, out)
+	}
+	if !strings.Contains(out, "deskflip: ") || !strings.Contains(out, "not on the base branch's list of who may push") {
+		t.Errorf("stderr does not say why the forge reports BLOCKED:\n%s", out)
+	}
+	if !s.saw(http.MethodDelete, "/labels/"+labelBeforeFlip) {
+		t.Errorf("the queue label did not move on a flip that stays ready: %v", s.requests)
+	}
+}
+
+// Every requirement met and the push restriction unread: the change stays ready with one plain
+// comment and no revert marker (#6508).
 //
 // regression: #6508
 func TestBackstopBlockedAllMet(t *testing.T) {
@@ -168,9 +192,9 @@ func TestBackstopBlockedAllMet(t *testing.T) {
 	if rc != deskkit.ExitOK || s.converts() != 0 {
 		t.Fatalf("rc=%d converts=%d, want 0/0: every requirement is met\n%s", rc, s.converts(), out)
 	}
-	if len(s.comments) != 1 || !strings.Contains(s.comments[0], "Could not check") ||
+	if len(s.comments) != 1 || !strings.HasPrefix(s.comments[0], "Ready to merge at head ") ||
 		strings.Contains(s.comments[0], revertMarker(headSHA)) {
-		t.Errorf("comments = %q, want ONE could-not-check comment and no revert marker", s.comments)
+		t.Errorf("comments = %q, want ONE plain ready comment and no revert marker", s.comments)
 	}
 	if !strings.Contains(out, "could-not-verify") || s.mergeReads != 1 {
 		t.Errorf("reads=%d, want 1 and a could-not-verify notice:\n%s", s.mergeReads, out)

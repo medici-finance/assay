@@ -1,0 +1,109 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/72",
+  "at": "2026-12-30T08:25:31Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "1de89be34852c0586cb55271517a792beedb0e32",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:995e649bc1222a9d4457dee021a408666de170e4062970375c9f652948a86e5f",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "e91d8199ebff455414ad5c2e6844143a837ab071",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c8c786758b02b82cb5cd1c442b8079c3cd31d5dffddd86f7d1e377d6bd25778b",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "9871f1652df5d9033492c99bce22787c22f5880b",
+        "result": "unknown",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      },
+      {
+        "id": "4",
+        "hash": "ddeb39b18c829eef4469d5dfa0a85c220d7a11ca",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "6a2fb763264523b4f5c650a4d4d00ba353f7ac41",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d9ecdbd65485e1234c67861a1e05afc8783a4783d12d128a8b1264472897c173",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "12aabb0172ca32638129bb60ea20e3c46345ffba",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:752c2850a833073f05ed8d1a60d5f1d00ff9edd0fac0b8d06d96f73543d3dc93",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "7dddf957c92a26ce8c7142b3cefe086cbfef7b1c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:21279f0499aa3cb9f333a8501f9092f32a99fe9450900806dfc14ebd3d5e68f3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "4a23d1901b8cd871ae6f178e20bf416c2cdc126b",
+        "result": "pass",
+        "answer": {
+          "asked": "f6a095f5b9b6bf5e5d1236bf2a4521de0eddb186",
+          "path": "tools/desk/cmd/deskdispatch/outcomepath.go",
+          "lines": "111-145",
+          "reason": "Read on the forge 2026-12-30: https://github.com/medici-finance/assay/pull/4073#pullrequestreview-5615934446 by assay-reviewer-app[bot] is APPROVED at 8d38487a98dedc1833cdb3f45de10b1240b42b00, the final head; the author is assay-worker-app[bot]. It says 'Verdict: approve', a full correctness pass with checks green, and that the lines cited here, the fix of the first round, refuse a symlinked outcomes base."
+        }
+      },
+      {
+        "id": "F2",
+        "hash": "50bf5f4b91e50bea5889f8b928f02a48456a54d2",
+        "result": "pass",
+        "answer": {
+          "asked": "4ad20b0fcba3f65eee27e42be0d0e1896c53a6a6",
+          "path": "tools/desk/cmd/deskdispatch/outcomepath_test.go",
+          "lines": "208-238",
+          "reason": "Key rewritten by sanitizeSegment: outcomepath_test.go:227 'claim key \"a/b\" on the user cache branch = .../outcomes/a-b, \u003cnil\u003e; want a refusal', same beside --prompt-file. pathWithin dropped at outcomerecord.go:165: outcomeoutsideroot_test.go:74 (in-home absolute) and :91 (symlink alias) 'exit = 0, want 5 (refused)'. Each fault alone in a copy, exit 1; with it taken out both tests pass, exit 0."
+        }
+      }
+    ],
+    "started": "2026-12-30T08:11:55Z",
+    "verdict": "unknown",
+    "blocker": {
+      "kind": "environment",
+      "ref": "3: timed out"
+    },
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "any",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

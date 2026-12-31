@@ -205,6 +205,7 @@ the GitHub half:
 | Reviewer GitHub App creation + install | Mints an irreversible public identity + grants repo perms; the bot login is what makes a review **attributable to an identity the author cannot post as** — attribution, not authorization (§1a) | CORE `setup-reviewer-app`, §1a |
 | Choosing the roster VALUES — blessing authority, trusted logins, allowed repos | Names who the tools obey; `ASSAY_BLESS_LOGIN` is the authorisation half of the trust gate and must be a human. Writing the file is autonomous; picking the identities is not | CORE `configure-roster` |
 | Repo creation + admin/collaborator grants | Irreversible public act; permission model is the distribution boundary | Scenario 3 §3a |
+| Answering "What may be merged without you?" | The operator's own decision; the default is nothing. Agents ask and prepare the command | [`what-merges-without-you.md`](what-merges-without-you.md) |
 | Merge to `main` / `git push origin main` / release tag / first ready-flip | The deploy/merge gate; agents open **draft** PRs only. The scaffolded CI's own push of the generated board is not an agent act; it and the other narrow automated writes are listed in [`autonomy-control-matrix.md`](autonomy-control-matrix.md) | CORE §4, every scenario |
 | git history rewrite (`filter-repo`) for a carve-out | Destructive + irreversible; a squash loses the audit trail | Scenario 3 §3a |
 | Private-repo CI auth (`GOPRIVATE`, cross-repo checkout token) | Credential provisioning | Scenario 2 §3 |
@@ -253,6 +254,15 @@ finished `assay:install` run hands you a checklist rather than the impression th
    any private-repo CI auth. **Never put a PEM or a token in the repo tree** — a committed key is a
    published key. (GitLab: the CI/CD variables `STATUSGEN_PUSH_TOKEN` and `STATUSGEN_ROSTER_ENV`,
    [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md) §2c and §2e.)
+   **And answer one question: what may be merged without you?** *Nothing*: you merge everything
+   yourself; this is the default. *Records and version pins*: reviewed records of checks and confirmed
+   version updates are merged by themselves. *Also low-risk changes*: that, and changes that meet every
+   point of one fixed definition; it needs the fleet and does nothing more without it. Everything else
+   waits for you. **A new installation has nothing that merges by itself**, so until you set up
+   [the lane for your own Apps](what-merges-without-you.md#the-lane-in-your-repository) every answer means
+   *nothing*; you can answer in advance.
+   [`what-merges-without-you.md`](what-merges-without-you.md) has the command to set or
+   change it, and what is not there yet on GitLab.
 5. **Branch protection (recommended-but-optional) + board-writer bypass.** If you enable protection
    on `main`, add the board-writer App to the protect-`main` ruleset bypass **and** — separately —
    to any required-check ruleset (e.g. a leak-sweep); bypassing one ruleset does not bypass another.
@@ -266,7 +276,8 @@ finished `assay:install` run hands you a checklist rather than the impression th
    rejected at runtime by a ruleset that never got the bypass (§3 `add-statusgen-ci`). (GitLab:
    the protected branch's push-access list naming the board-writer service account, which
    `tools/create-fleet-gitlab.sh` sets and reads back.)
-6. **The ongoing human gates — not one-time.** The ready-flip is the desk's, but the **merge**, the
+6. **The ongoing human gates — not one-time.** The ready-flip is the desk's, but the **merge** (except
+   what your answer in item 4 allows, once something follows it), the
    **push to `main`**, the **release tag** and any **history rewrite** are yours *every time*, not
    just at install. So is the decision to add a public repository to the allowed-repos set with
    the `:public` token (an instance-visible `internal` repository takes the `:internal` token
@@ -537,7 +548,7 @@ tombstone (keep the number, flip disposition), never by deleting a heading.
 A fourth register, **REQUIREMENTS** (`docs/streams/requirements/<slug>.md`, per-entry files),
 records what the product was asked to do and links each ask to the briefs written against it via a
 brief's `satisfies:` key. When it is populated, `--lint` checks both ends: `requirement-waits`
-(NOTICE — a requirement accepted more than seven days ago that no brief cites) and `ref-resolves`
+(NOTICE — an accepted requirement that no brief cites, the gravest first) and `ref-resolves`
 (PROBLEM — a `satisfies:` naming a `REQ-<slug>` no entry defines). A NOTICE never changes the exit
 code. There is no summary per release any more (`--requirements-rollup`). See `docs/registers.md` and
 spec §6.
@@ -944,7 +955,11 @@ chmod 600 ~/.config/assay/roster.env
 
 `ASSAY_ALLOWED_REPOS` lists this repo and every neighbour that a check reads beside it, each with its
 visibility: `:public`, `:private` or `:internal`. A neighbour without one counts as private, so the
-records of a public repo do not name it. A repo that does not state its own counts as public.
+records of a public repo do not name it, and its board does not say how a brief, an issue or a pull
+request there stands: a brief that waits for one is could-not-check on the board. A repo that does not
+state its own counts as public. `queue`, `waiting`, `eligibility`, `decisions` and `launch`, run on your own
+computer, do say it: what they print there stays with you, so keep it out of a public issue or pull request. In a job on GitHub
+or GitLab they answer as the board does. Do not run them in the public log of any other CI system.
 `statusgen verifyrun` says which entry is missing.
 
 `ASSAY_REPO_FORGES` names which forge serves each repo a desk boots on or sweeps — `=github` or
@@ -1391,6 +1406,40 @@ rather than warning and continuing on a sha256 mismatch, but they signal it diff
   the pinned tag, or by `workflow_dispatch` from `main`) and recorded in the public transparency
   log. A missing or failing attestation is the same exit `5`, and no flag skips the check. A
   `deskinstall` taken from an older release runs the checks that release shipped (sha256 only).
+
+#### One command for the operator's own machine
+
+On macOS and Linux, a repository whose `.assay-versions` on main pins `desk-tools-<platform>` (or
+`desk-tools-<platform>.tar.gz`), `statusgen-<platform>` and `qualgen-<platform>` at one release
+installs it with
+
+```bash
+sudo /opt/desk-tools/bin/deskinstall --pinned <checkout>
+```
+
+from any folder. Only the `deskinstall` in that directory does this, not a copy elsewhere. The pin
+is the one on main of the checkout's `origin`, whichever repository that is; the branch and the
+unfinished work in the checkout don't count. Each asset must match its pinned sha256 and carry an
+attestation of the release workflow, the new programs must start, and then the whole directory is
+exchanged in one step: a run that stops earlier leaves the installed release as it was. An older pin
+than the installed release needs `--allow-older`, and so does any other pin when the installed build
+has no place in the release order. One install runs at a time; a second is refused. If a program of
+the installed release or the `MANIFEST.sha256` there is missing, differs or has another mode or
+owner than it was placed with, the same command installs the release again. If all files match that
+list, it downloads nothing, checks no signature and says so; `make desk-manifest` rewrites that list
+from whatever is installed, so don't run it to mend a mixed directory. git runs as you but without a
+terminal, so the fetch must work without asking for a password. A login shell that closes the
+descriptors it inherits, as tcsh does, cannot be used: the command is refused. After an interrupt
+the command ends what it started as you before it lets another install run. It cannot end a program
+that left its process group, as `timeout` does; it then waits 5 seconds and says that something may
+still be running. If the commit carries a `tools/plugin-sync.sh`, it runs last, as you, with
+`--repo <checkout> --at <commit>`. sudo drops the environment, so `--claude-config-dirs "<dir> ..."`
+and `--cells-root <dir>` give that script `CLAUDE_CONFIG_DIRS` and `CELLS_ROOT`. Exit code 7 says
+that the release is installed but this sync did not finish clean, which includes a script that ends
+its own process group, as `kill 0` does; 5 is a refusal.
+On macOS, a running `cellctl` desk shows one notification with this command for each newly pinned
+release. A program in the directory that the release does not ship is kept as it is. If it is not a
+plain file that only root can change, the command refuses until you correct or remove it.
 
 #### The first `deskinstall` on a clean host — an open gap
 

@@ -115,6 +115,11 @@ func Scan(t *tree.Tree, a Ask) (tree.Plan, Want) {
 	if s.new > 0 && t.Paths[readme] == tree.Absent {
 		p.Files[readme] = []byte(readmeText)
 		s.after = append(s.after, "created "+readme)
+		if slices.ContainsFunc(slices.Concat(t.Streams, t.Archived), func(s *tree.Stream) bool { return s.Native }) {
+			keep := dir + "/records/" + tree.Keep
+			p.Files[readme], p.Files[keep] = []byte(nativeReadme()), []byte{} // nil would delete it
+			s.after = append(s.after, "created "+keep)
+		}
 	}
 	if a.DryRun || a.Unattended {
 		p.Lines = append(p.Lines, s.now...)
@@ -270,7 +275,7 @@ func (s *scan) admit(r ref, i *tree.Issue) {
 			return
 		}
 		if !blessed(s.c, full, s.t.Now) {
-			s.skip(r, "clause-1 (trust)", fmt.Sprintf("its author %q (id %d) may not put work on the board, and nobody who may has blessed it as it stands now", i.Author.Login, i.Author.UID))
+			s.skip(r, "clause-1 (trust)", "its author may not put work on the board, and nobody who may has blessed it as it stands now")
 			return
 		}
 	}

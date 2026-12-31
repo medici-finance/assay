@@ -1,8 +1,11 @@
 package tree
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -75,42 +78,125 @@ func readEach(read func(string) ([]byte, error)) func([]string) ([][]byte, error
 }
 
 // ScriptedAt gives checks the scripts as a commit has them.
-func (t *Tree) ScriptedAt(ctx context.Context, commit string, checks []fact.Check) ([]fact.Check, error) {
+func (t *Tree) ScriptedAt(_ context.Context, commit string, checks []fact.Check) ([]fact.Check, error) {
 	if !runsScript(checks) {
 		return checks, nil
 	}
-	cat, err := openCat(ctx, t.Root)
+	cat, err := t.cat()
 	if err != nil {
 		return nil, err
 	}
-	defer cat.close()
-	return scripted(checks, cat.at(commit))
+	return scripted(checks, cat.scriptsAt(commit))
 }
 
-func (c *catFile) at(commit string) func([]string) ([][]byte, error) {
-	return func(paths []string) ([][]byte, error) {
-		names := make([]string, len(paths))
-		for i, p := range paths {
-			names[i] = commit + ":./" + p
+// ScriptedIn is ScriptedAt for whoever has only the checkout at root and needs no tree of it. Of a commit
+// that is not there nobody can say which scripts it has.
+func ScriptedIn(ctx context.Context, root, commit string, checks []fact.Check) ([]fact.Check, error) {
+	t := &Tree{Root: root}
+	if runsScript(checks) {
+		cat, err := t.cat()
+		if err != nil {
+			return nil, err
 		}
-		got, err := c.get(names)
+		if _, err := cat.get([]string{commit + "^{tree}"}); err != nil {
+			return nil, err
+		}
+	}
+	return t.ScriptedAt(ctx, commit, checks)
+}
+
+// scriptsAt is at for scripts. It fails for a file that the commit lists and git cannot read: taken for
+// one that is not there, it would leave the check without its script.
+func (c *catFile) scriptsAt(commit string) func([]string) ([][]byte, error) {
+	return func(paths []string) ([][]byte, error) {
+		got, err := c.get(at(commit, paths))
 		if err != nil && !errors.Is(err, errNoObject) {
 			return nil, err
 		}
 		out := make([][]byte, len(got))
+		var gone []string
 		for i, o := range got {
 			if o.kind == "blob" {
 				out[i] = o.data
+			} else if o.hash == "" {
+				gone = append(gone, paths[i])
 			}
 		}
-		return out, nil
+		return out, c.unlisted(commit, gone)
 	}
+}
+
+// unlisted fails when the commit lists one of the paths, or a folder above one, that git did not find.
+func (c *catFile) unlisted(commit string, gone []string) error {
+	for len(gone) > 0 {
+		var dirs, above []string
+		for _, p := range gone {
+			if d := path.Dir(p); !slices.Contains(dirs, d) {
+				dirs = append(dirs, d)
+			}
+		}
+		got, err := c.get(at(commit, dirs))
+		if err != nil && !errors.Is(err, errNoObject) {
+			return err
+		}
+		for i, o := range got {
+			if o.hash == "" && dirs[i] != "." {
+				above = append(above, dirs[i])
+			}
+			for rest := o.data; o.kind == "tree" && len(rest) > 0; {
+				entry, after, _ := bytes.Cut(rest, []byte{0})
+				mode, name, _ := strings.Cut(string(entry), " ")
+				if p := path.Join(dirs[i], name); mode != "160000" && slices.Contains(gone, p) { // a submodule is not in this repository
+					return fmt.Errorf("%s lists %s, and git cannot read it: %w", commit, p, errNoObject)
+				}
+				rest = after[min(len(after), len(o.hash)/2):]
+			}
+		}
+		gone = above
+	}
+	return nil
+}
+
+func (c *catFile) at(commit string) func([]string) ([][]byte, error) {
+	return func(paths []string) ([][]byte, error) {
+		got, err := files(c.get, commit, paths)
+		out := make([][]byte, len(got))
+		for i, o := range got {
+			out[i] = o.data
+		}
+		return out, err
+	}
+}
+
+// files are those of the paths that are files at the commit; the others stay empty.
+func files(get func([]string) ([]object, error), commit string, paths []string) ([]object, error) {
+	got, err := get(at(commit, paths))
+	if err != nil && !errors.Is(err, errNoObject) {
+		return nil, err
+	}
+	return onlyFiles(got), nil
+}
+
+func at(commit string, paths []string) []string {
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = commit + ":./" + p
+	}
+	return names
+}
+
+func onlyFiles(got []object) []object {
+	for i, o := range got {
+		if o.kind != "blob" {
+			got[i] = object{}
+		}
+	}
+	return got
 }
 
 // scripts binds every check to its script. The runs of a brief from before the conversion are bound
 // to the script of the commit they ran at; where that is not known, they answer an older check.
-func (l *loader) scripts(ctx context.Context, root string) {
-	var cat *catFile
+func (l *loader) scripts() {
 	for _, b := range l.t.ByID {
 		if !runsScript(b.Checks) {
 			continue
@@ -125,12 +211,9 @@ func (l *loader) scripts(ctx context.Context, root string) {
 			continue
 		}
 		if b.Stream == nil || !b.Stream.Native {
-			if cat == nil {
-				if cat, err = openCat(ctx, root); err != nil {
-					l.gap(b.Path, err, false)
-					return
-				}
-				defer cat.close()
+			cat, err := l.t.cat()
+			if err != nil {
+				return // the tree is Broken
 			}
 			b.Events = atItsScript(b.Events, plain, cat)
 		}
@@ -144,7 +227,7 @@ func atItsScript(events []fact.Event, plain []fact.Check, cat *catFile) []fact.E
 		if e.Kind != fact.KRun || e.Commit == "" {
 			continue
 		}
-		then, err := scripted(plain, cat.at(e.Commit))
+		then, err := scripted(plain, cat.scriptsAt(e.Commit))
 		if err != nil {
 			continue
 		}
@@ -170,10 +253,9 @@ func (t *Tree) ScriptEdits(b, was *Brief) (out []*Commit) {
 	if t.Git == nil || !slices.ContainsFunc(b.Checks, func(c fact.Check) bool { old, there := then[c.ID]; return there && old != c.Script }) {
 		return nil
 	}
-	landed := t.Landed().ByHash
-	for _, c := range t.Git.Commits {
-		if landed[c.Hash] == nil && slices.ContainsFunc(c.Files, needs.RunsScript) {
-			out = append(out, c)
+	for _, w := range t.Coming() {
+		if w.Touches(needs.RunsScript) {
+			out = append(out, w.Commit)
 		}
 	}
 	return out

@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -15,8 +16,8 @@ import (
 )
 
 var (
-	ada      = fact.Actor{Login: "ada", UID: 1, Kind: "human"}
-	mallory  = fact.Actor{Login: "mallory", UID: 6, Kind: "human"}
+	ada      = fact.Actor{Login: "ada-login", UID: 1, Kind: "human"}
+	mallory  = fact.Actor{Login: "mallory-login", UID: 6, Kind: "human"}
 	builder  = fact.Actor{Login: "builder[bot]", UID: 10, Kind: "app"}
 	verifier = fact.Actor{Login: "verifier[bot]", UID: 11, Kind: "app"}
 	reviewer = fact.Actor{Login: "reviewer[bot]", UID: 12, Kind: "app"}
@@ -42,8 +43,17 @@ func newWorld() *world {
 		Config: &tree.Config{Strong: trust.Models{"best-1"}, Humans: map[string]fact.Actor{"ada": ada}, Bots: map[string]fact.Actor{"implementer": builder, "verifier": verifier, "reviewer": reviewer}}}}
 	w.AroundBy(asNow)
 	w.ErasedBy(func(*tree.Brief) ([]tree.Erased, error) { return nil, nil })
+	w.RemadeBy(w.made)
 	w.push(ada)
 	return w
+}
+
+// made: git makes the same of every merge.
+func (w *world) made(sha string) (sides, own []string, err error) {
+	if c := w.Git.ByHash[sha]; c != nil && len(c.Parents) == 2 {
+		return c.Parents, nil, nil
+	}
+	return nil, nil, errors.New("it is no merge")
 }
 
 // asNow: the landing touched no check, and nobody did since.
@@ -231,7 +241,10 @@ func (w *world) branch() *world {
 	head.Git = &g
 	base.Streams, base.ByID = copyBriefs(w.Streams[0])
 	head.Streams, head.ByID = copyBriefs(w.Streams[0])
-	return &world{Tree: &head, n: w.n}
+	out := &world{Tree: &head, n: w.n}
+	out.RemadeBy(out.made)
+	base.RemadeBy(out.made)
+	return out
 }
 
 func copyBriefs(from *tree.Stream) ([]*tree.Stream, map[fact.ID]*tree.Brief) {
@@ -259,7 +272,18 @@ func guardedBrief(b *tree.Brief) {
 	b.Gate, b.Risk.Customer = "human", true
 }
 
+// nameless: the board is public, so no reason names the login of a person, which in these tests ends in
+// "-login".
+func nameless(rs []Reason) {
+	for _, r := range rs {
+		if strings.Contains(r.Detail, "-login") {
+			panic(r.Code + " names a login: " + r.Detail)
+		}
+	}
+}
+
 func has(rs []Reason, code string) bool {
+	nameless(rs)
 	for _, r := range rs {
 		if r.Code == code {
 			return true
@@ -269,6 +293,7 @@ func has(rs []Reason, code string) bool {
 }
 
 func codes(rs []Reason) string {
+	nameless(rs)
 	var s []string
 	for _, r := range rs {
 		s = append(s, r.Code)
@@ -315,3 +340,8 @@ func last[T any](l tree.List[T]) *T { items, _ := l.All(); return &items[len(ite
 func first[T any](l tree.List[T]) *T { items, _ := l.All(); return &items[0] }
 
 func fmtInt(n int64) string { return fmt.Sprint(n) }
+
+// Refused reports whether findings stop a change.
+func Refused(fs []tree.Finding) bool {
+	return slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Sev == tree.Problem })
+}

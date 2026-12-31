@@ -53,7 +53,7 @@ func TestAPlaceholderLeavesWithItsIssue(t *testing.T) {
 		"its issue is closed":       {issue: closed, do: retire},
 		"a label keeps it off":      {issue: issue("open", ada, "", "verify-gate"), do: retire},
 		"its issue is open":         {issue: open, do: retire, refuse: "[gate-retired-open]"},
-		"its issue was not read":    {do: retire, refuse: "[gate-forge-unread]"},
+		"its issue was not read":    {do: retire, refuse: "was not read from the forge: no answer, so nobody can tell"},
 		"another repository's":      {repo: "acme/other", do: retire, notice: "[gate-retired-open]"},
 		"it had risk:high":          {issue: was, do: retire, refuse: "counts as risk:high: it was taken off by"},
 		"its labels were not read":  {issue: unlogged, do: retire, refuse: "could-not-check"},
@@ -106,6 +106,8 @@ func TestAPlaceholderLeavesWithItsIssue(t *testing.T) {
 			f := &tree.Forge{At: clock, Issues: map[int]*tree.Issue{8: {Number: 8, State: "closed"}}}
 			if c.issue != nil {
 				f.Issues[7] = c.issue
+			} else {
+				f.Missing = map[string]string{"issue issue 7": "no answer"}
 			}
 			code, _, errs := r.run("lint", "--base", "HEAD^", "--forge-snapshot", r.said(f))
 			if (code == Yes) != (c.refuse == "") || !strings.Contains(errs, c.refuse) || !strings.Contains(errs, c.notice) {

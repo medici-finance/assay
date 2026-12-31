@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-containers/16",
+  "at": "2026-12-28T03:22:00.554461Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6a",
+    "old": "9d0c1758dcd710e0a7af395ccbc553b72532a910",
+    "new": "b6466feb1d509f31a0d059468b1a51286b2d378a",
+    "why": "The old check required every delivered consumers entry to hold. That could not pass: it judges the immutable delivery of #2971, whose combined intake-desk and the-desk out-of-scope entry is contradicted by the one precedence sentence that delivery added to the-desk. The new check requires exactly that one disproved claim with 4 corroborated and 3 unchecked, confirms that neither body carries the iteration STOP check, and requires the corrected consumers entries in the brief. Any other result fails. Form chosen on #9256 (disproof-row-6a: A)."
+  }
+}

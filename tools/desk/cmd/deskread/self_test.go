@@ -12,6 +12,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
+// TestSelf reads through the forge as the resolver returns it, which is what every desk has.
 func TestSelf(t *testing.T) {
 	for name, c := range map[string]struct {
 		gitlab bool
@@ -36,11 +37,13 @@ func TestSelf(t *testing.T) {
 				_, _ = io.WriteString(w, c.answer)
 			}))
 			defer srv.Close()
-			var f deskkit.Forge = &deskkit.GitHubForge{Token: "t", BaseURL: srv.URL}
 			if c.gitlab {
-				f = &deskkit.GitLabForge{Token: "t", BaseURL: srv.URL}
+				f := deskkit.OutboundChecked(&deskkit.GitLabForge{Token: "t", BaseURL: srv.URL}, "worker")
+				defer stubForges(t, map[string]deskkit.Forge{ciRepo: f}, nil)()
+			} else {
+				ciSetup(t, newRecSrv(t))
+				forgeAPIBase = srv.URL
 			}
-			defer stubForges(t, map[string]deskkit.Forge{ciRepo: f}, nil)()
 			var out, errs bytes.Buffer
 			code := run([]string{"self", "--repo", ciRepo}, &out, &errs)
 			var env struct {
@@ -59,5 +62,22 @@ func TestSelf(t *testing.T) {
 				t.Errorf("exit %d: %s", code, &out)
 			}
 		})
+	}
+}
+
+// A job's own token speaks for no account of ours, and the forge isn't even asked.
+func TestSelfInAJob(t *testing.T) {
+	srv := newRecSrv(t)
+	ciSetup(t, srv)
+	stdout, _, code := runCI(t, "self", "--repo", ciRepo, "--ci-workflow-token")
+	if code == deskkit.ExitOK || strings.Contains(stdout, `"self"`) || len(srv.seen()) != 0 {
+		t.Errorf("exit %d after %d requests: %s", code, len(srv.seen()), stdout)
+	}
+	job, _, err := deskkit.ReadOnlyForgeForCIToken(deskkit.ForgeRepo{Owner: strings.Split(ciRepo, "/")[0], Name: strings.Split(ciRepo, "/")[1]}, ciRepo, ciTestToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := deskkit.SelfAccount(job); err == nil || len(srv.seen()) != 0 {
+		t.Errorf("a job is %+v", a)
 	}
 }

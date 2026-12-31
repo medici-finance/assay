@@ -23,7 +23,7 @@ func TestWhoWroteAMergeThatOnlyItsTitleNames(t *testing.T) {
 		"named in the text":         {body: "Brief: x/01", author: builder},
 		"the verifier's":            {author: verifier, code: "own-work"},
 		"opened by the verifier":    {author: builder, opener: verifier, code: "own-work"},
-		"by nobody the forge knows": {author: fact.Actor{Login: "who", Kind: "human"}, code: "actor-unknown"},
+		"by nobody the forge knows": {author: fact.Actor{Login: "who-login", Kind: "human"}, code: "actor-unknown"},
 		"the forge does not answer": {author: builder, lost: true, code: "actor-unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -131,7 +131,7 @@ func TestWhoNoAgentMayBe(t *testing.T) {
 // Checks that a delivery brought stay its own when another agent writes them down again: nobody who
 // delivered the work approves them, and no agent does.
 func TestChecksLaidDownAnew(t *testing.T) {
-	bea := fact.Actor{Login: "bea", UID: 21, Kind: "human"}
+	bea := fact.Actor{Login: "bea-login", UID: 21, Kind: "human"}
 	one, two := testCheck("1"), testCheck("1")
 	two.Run += " -count=1"
 	for _, guarded := range []bool{true, false} {

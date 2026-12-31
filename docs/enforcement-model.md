@@ -159,7 +159,7 @@ generously:
 
 - **A yes** counts on the brief's decision issue and on its sign-off card. On a pull request that
   delivered the work it counts only for a run (`approve <brief> run <digest>`), for changed checks
-  (`approve <brief> check-change <digest>`) and for `unshown` and `own-brief`, each with its digest. The comment holds nothing but such lines, answers to the
+  (`approve <brief> check-change <digest>`) and for `unshown` and `own-brief`, each with its digest, and `own-brief` with its reason. The comment holds nothing but such lines, answers to the
   questions of a card (`accept Q1 Q2 Q5`, which the card prints complete) and the line
   `Ruling-Subject:`. The last line that the [desk tools](on-behalf-of.md) add, for whom the account works,
   is not read in what an app posted; in a comment by a person it spoils the yes, because software wrote it. Any other word beside them may be a condition, so the comment then approves nothing,
@@ -179,7 +179,10 @@ generously:
   `no` at its start or before `to`. What else it says does not matter, so a harmless remark can count as a no; that
   costs one more yes. On the brief's own decision issue and on its card a line that starts with such a
   word needs no name. In comments from before December 2026 the word has to start the line, and on an
-  issue the line has to name the brief. A no that
+  issue the line has to name the brief. The full id of a known commit is not the digest of a run or a
+  change. On a pull request, and in what an app writes, a line that holds one and names
+  neither the brief nor such a digest is about that commit, and does not refuse the brief. What a person writes on the issue or on the card is about the
+  brief, also with such an id in it. A no that
   does not say to what holds the whole brief. It counts in the same places and on every pull request that
   delivers the brief, except a no to `lift-hold`, `delivered-by` or `relabel`: which pull requests
   deliver the brief can depend on those, so say such a no on the issue. A no stands until a person says
@@ -223,15 +226,55 @@ check of class `ci`. It names no model, so it cannot verify a brief that has a r
 
 **Whoever wrote a brief does not verify it alone.** They chose its checks too, so before a brief is
 `verified` somebody else has to have run at least one check that counts. The author is the account of the
-commit that brought the page in. A mapped person who did not write the brief can accept the runs as they
-are: `approve <brief> own-brief <digest>`, in the places where a yes to a run counts. The refusal prints
-the line; another run or another revision needs a new one. Where the history names no account for the page,
-or the finished briefs know only one account, nobody can be told apart, and the lint says so in a notice.
+commit that brought the page in. A run by somebody else goes on counting when the author runs the checks
+again after it, on four conditions: it has a record of its own, not one that came with the conversion or stands
+in a table; the check still reads the same and the run counts in full; the history and the forge show that
+somebody else made it; and since then no run by anybody ended that check in anything but a pass. A mapped
+person who did not write the brief can accept the runs as they are, and says why:
+`approve <brief> own-brief <digest> because <reason>`, on one line, in the places where a yes to a run
+counts. The refusal prints the line without the reason; another run or another revision needs a new one. A
+line without a reason accepts nothing. Nor does one whose reason holds a question mark or a word from a fixed list of
+conditions, requests and refusals, such as `if`, `after`, `pending`, `as long as`, `but`, `not` or `wait`. No list
+knows every way to set a limit, and one in other words is not seen, so a reason sets none. The reason
+stands on the board, for everybody to see. The change to `verified` keeps
+who accepted it and why, and the board, the lint and `statusgen verifyclosure` show it. Where the history
+names no account for the page, only an address, or the finished briefs name nobody else, nobody can be
+told apart, and the lint says so in a notice.
 This is asked beside the rule that whoever did the work does not verify it.
 
 **A delivery is on the files of its brief.** A merge can name a brief and do something else. Before a brief
 is `done` without a person's signature, at least one of its deliveries has to change a file that the brief
 names under `files`. If the work ended up elsewhere, somebody corrects the list, or a person signs.
+
+**Whose work a delivery is.** Everybody who made a commit of a delivery counts as one who did the work, and so
+do those who opened its pull requests. If one commit names no account, it is not known who did the work.
+Then no yes to a changed check, no run, no review and no security review of that brief counts, whoever gives
+it.
+
+A merge commit counts as nobody's work only when git makes the same files from its sides. That goes for a merge
+inside a delivery and for the merge commit that lands it. The rule is one for open and for landed changes. Two
+things have to hold. Git makes exactly the same files again from the two sides, without a conflict and without
+any setting, attribute or driver, and no step of it rests on a guess that a file was renamed. And each side
+was on the default branch before the delivery landed, or is judged with it. Every other merge counts like any
+commit, as work of its author: one that settled a conflict or has a change of its own, one of more than two
+sides, one whose sides parted at more than one commit or at none (two branches that had merged each other
+before), and one that cannot be made again, for example because a part of the history is missing or git is
+older than 2.38. "Could not check" never means "wrote nothing". So whoever presses the merge button did none of
+the work, unless the merge commit holds something of its own.
+
+In two cases the answer can be stricter than the rule. An older git looks for renames although it is told not
+to, so where files moved it can call a merge work that a newer one calls nobody's. And in an open change, a
+squash that has such a merge without an account among its parts leaves open who wrote it, which it does not
+once it has landed.
+
+A merge that is somebody's work counts with the files that it wrote itself: those that differ from what git
+makes of its sides, and those on which the sides are in conflict. Where git makes nothing of the sides, or
+makes the same files only by a guess or from several commits where they parted, they are the files that differ
+from any side. A merge whose files cannot be read counts as one that touched every file. This decides who
+changed a page or its checks, who wrote a brief, and who wrote or took away a result in a file of its own. The
+rows in the table of a page are looked up line by line. What a landing did to the default branch, for example
+to the files of its brief, is everything that its commits and its merge commit changed there. Inside a landed
+delivery any other merge that names an account counts as work of that account in any case.
 
 **The page of a delivered brief changes only with a review.** Its fields say what the delivery is judged by:
 the files, the risk, what it depends on, its version, which merge is a part. Before `done`, every change of

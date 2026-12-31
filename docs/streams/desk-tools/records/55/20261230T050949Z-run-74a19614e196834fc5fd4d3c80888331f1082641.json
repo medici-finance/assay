@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/55",
+  "at": "2026-12-30T05:09:49Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "5ad666877660f5a3a5ee8e32580170e94f71f495",
+  "basis": "recorded",
+  "run": {
+    "tree": "83e59c8673d6f3dc32fd7557f6795baa13945d8f",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "db6b0ad92237f7f5bb604af6dc01f1ad736a14a8",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4006be1c2e56f121449f7bad63354604f4dcd715f6ccf1f2538beaa02b0c7e70",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "d8f72810b27e642caf298f1b2b735113f7f46725",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2f9942848d9a7e2ad557843702ba613b894628a8b4226f37f71514e1ba030c73",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "d18a0aeccc3bda3d4867000a7f050e2c055dddca",
+        "result": "unknown",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      },
+      {
+        "id": "4",
+        "hash": "240ddd6db898220e07532d22ea2994656ee12a25",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:aa7076fb0ebd7141465df8307e558a11788f2f378d87b18027bebed3bfda689e",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      }
+    ],
+    "started": "2026-12-30T04:49:08Z",
+    "verdict": "unknown",
+    "blocker": {
+      "kind": "environment",
+      "ref": "3: timed out"
+    },
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

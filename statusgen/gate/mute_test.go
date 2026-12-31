@@ -31,7 +31,7 @@ func TestAForgeThatSignsNothing(t *testing.T) {
 		"the comments were not read":    {verifier, line, func(_ *world, r *recorded, pr string) { delete(r.items["comments--change"], pr) }, "forge-unread"},
 		"the runner opened the change":  {verifier, line, func(_ *world, r *recorded, _ string) { r.opener = verifier }, "own-work"},
 		"the merge wrote no commit":     {verifier, line, func(w *world, r *recorded, pr string) { r.forward(w, pr) }, ""},
-		"nobody knows who opened it":    {verifier, line, func(_ *world, r *recorded, _ string) { r.opener = fact.Actor{Login: "gone", Kind: "human"} }, "actor-unknown"},
+		"nobody knows who opened it":    {verifier, line, func(_ *world, r *recorded, _ string) { r.opener = fact.Actor{Login: "gone-login", Kind: "human"} }, "actor-unknown"},
 		"the list of changes is unread": {verifier, line, func(_ *world, r *recorded, _ string) { r.down = "commit" }, "actor-unknown"},
 		"the parts were not read":       {verifier, line, func(_ *world, r *recorded, _ string) { r.down = "change-commits" }, "actor-unknown"},
 	} {

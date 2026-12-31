@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -28,6 +27,7 @@ import (
 // has a problem with the brief; problems of others hold up nobody.
 func (c *Call) writer(t *tree.Tree) *record.Writer {
 	return &record.Writer{Tree: t, Main: record.OnMain(c.Ctx, t.Root, c.env), Judge: func(next *tree.Tree, events []fact.Event) error {
+		next.Now = c.clock() // t was read before the work that the events are about, which can take long
 		var ids []fact.ID
 		for _, e := range events {
 			if !slices.Contains(ids, e.Brief) {
@@ -424,12 +424,7 @@ func reconcile(c *Call) int {
 		}
 	}
 	if c.JSON {
-		b, err := json.MarshalIndent(out, "", "  ")
-		if err != nil {
-			return c.fail("%v", err)
-		}
-		c.say("%s", b)
-		return Yes
+		return c.pretty(out)
 	}
 	for _, part := range []struct {
 		title string

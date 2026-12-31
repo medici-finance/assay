@@ -63,7 +63,23 @@ func prsDeltaSet(v any) (deltaSet, bool) {
 		Actionable:      attention,
 		ActionableLabel: "ci-red/conflicting/policy-held (see `actions` for the ACTION class)",
 		RepoSet:         deskkit.AllowedRepos(),
+		NotSeenWhole:    notSeenWhole(rep.Header),
 	}, true
+}
+
+// notSeenWhole names the repos of which this run does not know every open PR: the list was cut at
+// its ceiling, or it could not be read.
+func notSeenWhole(h Header) []string {
+	var out []string
+	if h.PRPopulation != nil {
+		out = append(out, h.PRPopulation.TruncatedRepos...)
+	}
+	if h.RepoCoverage != nil {
+		for _, u := range h.RepoCoverage.Unreadable {
+			out = append(out, u.Repo)
+		}
+	}
+	return out
 }
 
 // prNeedsAttention is the subset of "needs the desk now" that the `prs` payload
@@ -161,6 +177,7 @@ func actionsDeltaSet(v any) (deltaSet, bool) {
 		Actionable:      dispatch,
 		ActionableLabel: "NEEDS-REVIEW/RE-REVIEW (dispatch a reviewer NOW — a fresh PR is actionable at any age)",
 		RepoSet:         deskkit.AllowedRepos(),
+		NotSeenWhole:    notSeenWhole(rep.Header),
 	}, true
 }
 

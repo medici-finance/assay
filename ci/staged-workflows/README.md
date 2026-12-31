@@ -37,29 +37,28 @@ reviewable artifact, not a run.
   and push. This optional standalone workflow is **staged, not live**; promotion
   would add a separate check for changes under those workflow directories or
   `tools/evidence-automerge/`.
-- `evidence-automerge.yml` — the Evidence-PR auto-merge lane. Unlike the other files here
-  this one is **already live**: it was promoted, and the copy in this directory is kept
-  as the reviewable edit surface, because no App may push a `.github/workflows/*`
-  file. The board-writer Environment/poll migration is included in the live
-  file. This copy includes protected completion for already-clean Evidence PRs
-  and is identical to the live workflow; see `tools/evidence-automerge/README.md`.
-  Every change to that lane
-  therefore lands here first, and a maintainer re-promotes it by copying the file over the
-  live one (`cp ci/staged-workflows/evidence-automerge.yml .github/workflows/evidence-automerge.yml`)
-  in a separate maintainer-credentialled commit. Until that copy lands, the merged change
-  is inert: the running workflow is still the old file.
+- `evidence-automerge.yml` — merges reviewed Evidence pull requests and, once switched on,
+  the release App's version pull requests. An older version is **live**. The staged copy
+  replaces it: the release App merges instead of the workflow's own token, which `main`'s
+  list of who can push keeps out; it also runs on every push to `main`; it merges one at a
+  time, retries once, and no longer arms GitHub's auto-merge. **Pending promotion**
+  (`declared-changes.json` mode `pending`), and only after the steps under "Activation" in
+  `tools/evidence-automerge/README.md`. Then
+  `cp ci/staged-workflows/evidence-automerge.yml .github/workflows/evidence-automerge.yml`
+  in a maintainer's commit.
 - `truth-suite.yml` — the standing truth suite (`docs/test-policy.md` § "Standing truth
   suite"): the test corpus plus the release mutation gate, on a nightly schedule and on manual
   dispatch, reporting three-state. **Already live** — promoted to
   `.github/workflows/truth-suite.yml` on 2026-09-10; a change to it is authored here first
   and re-promoted by a maintainer commit. **Pending promotion (#3292):** the staged twin adds
-  `internal/cellop/mutations.json` (the `cellctl` plan/apply guards) to the `mutation-gate`
-  matrix, which no workflow runs today; it was otherwise byte-identical to the live file when
+  `internal/cellop/mutations.json` (the `cellctl` plan/apply guards), and
+  `internal/train/mutations.json` and `internal/repin/mutations.json` (the release train's), to the
+  `mutation-gate` matrix, which no workflow runs today; it was otherwise byte-identical to the live file when
   staged, and `truth-suite.yml.pending` classifies the difference. Because a `pending` twin is
   no longer compared with live by the drift guard, a change made to the live file on main
   after staging would be silently reverted by a bare copy. So promote it in two steps, in a
   maintainer-credentialled commit: first review the full `diff -u` against live and confirm it
-  shows only the cellop matrix line and its comment block (anything else is a live change
+  shows only those three matrix lines, their two comment blocks and two comments on muhar's exit code (anything else is a live change
   made since; re-base the twin on the live file, three-way, before copying), then copy it
   over the live one:
   ```
@@ -68,9 +67,11 @@ reviewable artifact, not a run.
   git commit -m "ci: promote truth-suite.yml"
   git push
   ```
-  Until then the cellop sweep runs only by hand
-  (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); its
+  Until then these sweeps run only by hand
+  (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); their
   anchors are still dry-run on every PR by the muhar stale-anchor guard.
+- `fleet.yml` — the fleet service's tests (`gofmt`, `go vet`, `go test` with a PostgreSQL service), on path triggers for
+  `fleet/`. **New, not live** — a maintainer promotes it to `.github/workflows/fleet.yml`.
 - `loopadmin.yml` — the loopadmin module's test job (graph-execution/20): `gofmt`, `go vet`,
   `go test` and the mutation gate (`go run ./mutate`) from `loopadmin/`, on path triggers for the
   module, `spec/loop-admin-runner-v1.md` and `schemas/loop-admin-runner-v1.json`. **Staged, not
@@ -104,6 +105,24 @@ reviewable artifact, not a run.
   carries the sibling module, without which the corroboration guard cannot build a base that
   already has `forgeread/`. The rest of that staged change (the hourly `reconcile` job and the
   board-writer Environment) was promoted with it, as described below.
+- `release-train.yml` — starts `release.yml` by itself when a release is due. The rules are in
+  `tools/desk/internal/train/due.go`; a person still approves every release. **Staged, not
+  live.** It goes live together with `tools/release/release-train.yml.patch`, which makes
+  `release.yml` wait for the smoke test before it asks for approval, and name the person who
+  approved. After the approval it asks the standing orders once more, so that an order that was
+  merged meanwhile holds the release too. The patch also puts the reader of the standing orders (`orders-check`) into the
+  linux-amd64 desk tools, because the house merges no pins without it.
+  Without that patch the train starts nothing. A maintainer promotes both:
+  ```
+  git apply tools/release/release-train.yml.patch
+  git mv ci/staged-workflows/release-train.yml .github/workflows/release-train.yml
+  git rm ci/staged-workflows/release-train.yml.pending
+  git commit -m "ci: activate the release train" -- .github/workflows ci/staged-workflows
+  git push
+  ```
+  It then stands still until the repository variable `ASSAY_RELEASE_TRAIN` is `on`. Any other
+  value stops it again. Before switching it on, check that the environment `release` accepts
+  deployments only from `main` and from protected `v*` tags.
 - `gremlins-daily.yml` — the daily Gremlins mutation sweep (#2647) over the desk tools'
   muhar-spec packages (`tools/gremlins/run.sh`). **Discovery, never a gate**: surviving
   mutants go to the job summary and the uploaded JSON artifact as leads, and survivors in
@@ -163,7 +182,9 @@ reviewable artifact, not a run.
   recursion guard). This job's own GITHUB_TOKEN stays read-only. **Prerequisite (repo-admin
   act):** a release-cutter GitHub App (contents:write; no workflows/actions/administration
   write) with its key wired as the Actions secrets `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`
-  (a human may instead point these at the existing board-writer App's `BOARD_APP_*`). Promote it:
+  (a human may instead point these at the existing board-writer App's `BOARD_APP_*`). **Not with the
+  key of the App that merges Evidence:** `evidence-automerge.yml` uses the same two names, and there
+  they may exist only in the Environment `release-app`. Promote it:
   ```
   git mv ci/staged-workflows/release-on-merge.yml .github/workflows/release-on-merge.yml
   git commit -m "ci: activate release-on-merge.yml"
@@ -214,8 +235,10 @@ reviewable artifact, not a run.
     shrink.
 
 - `main-rerun.yml` — the checks of delivered briefs, run again on main every night. Identical
-  twin of the live file. With the rebuilt statusgen a pass on record no longer goes stale when a file that its
-  check reads changes; this job finds out instead whether the check still passes.
+  twin of the live file. It runs on GitHub's own machines (`ubuntu-24.04`), because
+  `medici-builder-public` lets no process make a user namespace and every check needs one. With the
+  rebuilt statusgen a pass on record no longer goes stale when a file that its check reads changes;
+  this job finds out instead whether the check still passes.
   - **What it runs.** For each brief that is implemented, verified or done and not archived, every
     check whose last answer at its present text is a pass, in statusgen's closed sandbox: no network,
     no file of the machine but its system folders, no variable of the job. statusgen decides which
@@ -227,14 +250,18 @@ reviewable artifact, not a run.
     repaired. If it does not pass there either, the cause is outside this repository, mostly a
     program that the machine lacks: the summary lists it with both reasons, beside what else was left out.
   - **What it may do.** Read this repository. It writes no record, no state, no issue and no comment.
-  - **Time.** Twelve parts, six at once, each up to four hours of checks. By the times on record all
-    checks together take about 35 hours of one runner, so six runners need about six hours. A check
-    without a time on record counts as 30 seconds. Set the number of parts by what the first nights show.
+  - **Time.** Twenty parts, ten at once, each up to four hours of checks. By the times on record all
+    checks together take about 46 hours of one machine, so a part needs about two and a half hours and
+    the night about five. A check without a time on record counts as 30 seconds. Set the number of parts
+    by what the first nights show. GitHub ends a job after six hours, and bills none for a public repository.
   - **What it needs.** The converted records: without passes on record the job is red.
-    `medici-builder-public` must let a process make user and network namespaces
-    (`unshare --user --map-root-user --net --pid --mount --fork true`); where it does not, the job is red
-    at once and says so. The first run will name checks that the switch itself broke: two dozen read the text of a brief, a
-    stream's README or STATUS.md, whose tables look different now. Repair those first.
+    The machine must let statusgen make user and network namespaces; where it does not, the job is red
+    at once and says so. On `ubuntu-24.04` an AppArmor profile allows it for two programs in a folder
+    that only root can write, statusgen and the `unshare` that tries it first; the setting for the whole
+    machine stays as it is, as in the job `statusgen-sandbox` of `ci.yml`. Of the 14 GB of disk that
+    such a machine promises, what the checks share takes about 3 and the largest check about 4. The first runs name
+    checks that the switch itself broke: two dozen read the text of a brief, a stream's README or
+    STATUS.md, whose tables look different now. Repair those first.
   - **Tests.** `python3 -I .github/scripts/main-rerun.test.py`, with planted faults; `statusgen/wiring` runs it
     with `--cases`, without them.
 
@@ -273,7 +300,7 @@ reference validation finish before the tag or GitHub release is written.
 
 The old reusable `docker-publish.yml` is retired, so it cannot create a second
 approval or an independent image-publication route. Consumers never dispatch an
-image build. `release-on-merge.yml` remains pending and is not activated here.
+image build. `release-on-merge.yml` is dropped (DR-release-by-merge) and is not activated.
 An already-published immutable release cannot acquire metadata later; use a
 complete later release and never move or reuse a published version.
 

@@ -253,7 +253,8 @@ func (c *Cell) staleRecovery(role, class string, unprobed bool, running []int) s
 // awaitRoleLease waits for the window just opened for role to take the role lease and start its
 // child. The lease record names the child only after the launch passed lease acquisition and the
 // bounded scratch admission, so that is the gate the next window waits on. A launch that took the lease and
-// released it without a child failed; one that never took it within wait failed too.
+// released it without a child failed; one that never took it within wait failed too. A launch that
+// died and left its error line (launch_death.go) failed at once, and with that line.
 //
 // A cadenced role relaunched less than one interval after its last pass holds the lease and idles
 // until its next pass is due, so it never names a child. That is a healthy launch, not a failed
@@ -279,6 +280,8 @@ func (c *Cell) awaitRoleLease(role string, wait time.Duration, since time.Time) 
 				!st.Heartbeat.Before(since) && st.NextDue.After(time.Now()) {
 				return "holds the role lease; next pass due " + st.NextDue.UTC().Format(time.RFC3339), nil
 			}
+		} else if line := c.launchDied(role, since); line != "" {
+			return "", fmt.Errorf("the launch ended before a role child started: %s", line)
 		} else if sawLease {
 			return "", errors.New("the role lease was released before a role child started: the launch failed after taking it")
 		}
@@ -322,6 +325,7 @@ func (c *Cell) convergeRoles(probes []upProbe, reconciled map[string]bool, gate 
 		case probeStale:
 			rows = append(rows, upRow{Role: p.Role, State: upStateFailed, Detail: c.staleHint(p)})
 		default:
+			c.clearLaunchDeath(p.Role)
 			launched := time.Now().UTC().Add(-time.Second)
 			if err := open(p.Role); err != nil {
 				rows = append(rows, upRow{Role: p.Role, State: upStateFailed, Detail: firstOutLine(err.Error())})

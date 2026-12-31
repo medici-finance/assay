@@ -47,6 +47,7 @@ var forgeBodyGuardRoots = []string{
 	"cmd/desktoken",
 	"cmd/deskfleet",
 	"cmd/deskapps",
+	"cmd/deskinstall",
 	"internal/forgelabels",
 	// The release-pin checker is its own module (tools/pairedversions) and cannot import
 	// deskkit; it keeps a local readCapped with the same refuse-over-limit rule.
@@ -342,9 +343,6 @@ var forgeBodyGuardGaps = map[string][]string{
 		"github_filer.go:GitHubFiler.post uncapped-body-read",
 		"mcp.go:Server.Handler uncapped-body-decode",
 	},
-	"cmd/deskinstall": {
-		"install.go:httpGet uncapped-body-read",
-	},
 }
 
 // forgeBodyNotForge are trees outside the roots whose hits are not forge response reads, or
@@ -365,6 +363,9 @@ var forgeBodyNotForge = map[string]notForgeEntry{
 	"../../forgeread": {"the forge-service client's answer, read to limit+1 and refused over its limit", []string{
 		"client/client.go:Client.roundTrip uncapped-body-read",
 	}},
+	"../../statusgen/cli": {"one GitLab merge request, read to limit+1 and refused over its limit", []string{
+		"judged.go:Call.whole uncapped-body-read",
+	}},
 	"../../verifyctl": {"a test server reading its own request bodies; the client reads through readCapped", []string{
 		"token/githubtest/github.go:Server.create discarded-read-error",
 		"token/githubtest/github.go:Server.create uncapped-body-read",
@@ -379,8 +380,15 @@ var forgeBodyNotForge = map[string]notForgeEntry{
 	"internal/forgeservice": {"the read-only decoder reads its incoming request to limit+1 and refuses oversized input", []string{
 		"server/decode.go:readMirrorBody uncapped-body-read",
 	}},
+	"internal/gitlabtest": {"a test server reading its own request bodies", []string{
+		"gitlabtest.go:body uncapped-body-read",
+	}},
 	"internal/kubecompat": {"a test fixture server reading its own request bodies", []string{
 		"testfixture/server.go:Server.serve uncapped-body-decode",
+	}},
+	"forgechange": {"the fake forges reading the requests they get", []string{
+		"forgetest/fake.go:Fake.forge uncapped-body-read",
+		"forgetest/run.go:suite.cancelled uncapped-body-copy",
 	}},
 	"internal/reviewtest": {"a test helper transport", []string{
 		"http.go:Transport.RoundTrip discarded-read-error",

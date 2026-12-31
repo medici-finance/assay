@@ -56,14 +56,16 @@ func (s *subject) pageHeld(fact.Status) (out []Reason) {
 			return append(out, unknown("forge-unread", "operator", what+", and the forge was not read, so no review of that can be proven")...)
 		}
 		_, r, why := s.reviewOf(m)
-		switch {
-		case r != nil && !slices.ContainsFunc(m.authors, func(a fact.Actor) bool { return a.Same(r.Author) != fact.Fail }):
-		case r != nil:
-			out = append(out, held("page-changed", "reviewer", what+", and nobody but its author reviewed that")...)
-		default:
-			for _, w := range why {
-				out = append(out, Reason{"page-changed", what + ": " + w.Detail, w.Owner, w.Result})
+		if r != nil {
+			switch m.by(r.Author, false) {
+			case fact.Pass:
+				why = held("", "reviewer", "nobody but its author reviewed that")
+			case fact.Unknown:
+				why = unknown("", "operator", "it is approved, and whether "+s.reviewerOf(*r)+" wrote part of it is not known: "+unsureOf(m)+"; a mapped human can comment \"approve "+string(s.b.ID)+" delivery\"")
 			}
+		}
+		for _, w := range why {
+			out = append(out, Reason{"page-changed", what + ": " + w.Detail, w.Owner, w.Result})
 		}
 	}
 	return out
