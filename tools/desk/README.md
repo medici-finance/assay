@@ -6171,6 +6171,33 @@ lock) stayed busy makes a single attempt at the audit lock for its refusal row a
 that, appends it unlocked. `TestAuditWaitIsBounded` and `TestPrepRefusalWaitsOnce` pin the
 upper bound.
 
+**`deskpost` and `deskrelease` hold it for the write only, too.** Both used to hold the lock
+across every forge call, so commands on one host ran one behind the other and, past about eleven
+`deskpost ready` at once, gave up with exit 6. Now each runs in two steps
+(`cmd/deskpost/writeflow.go`, `cmd/deskrelease/writeflow.go`):
+
+1. *Prepare, without the lock.* The verb's checks run on reads issued side by side
+   (`cmd/deskpost/evidence.go`). Nothing is written. The checks keep their order, so the refusal
+   reported is the same one when several apply. A run whose budget is already spent skips this
+   step and makes no request.
+2. *Land, under the lock.* Ledger read, budget check, duplicate check, last reads, the write (for
+   `ready`, also the post-flip merge check), the audit append. The same verb body runs again here,
+   on the ledger as it is now.
+
+What preparation read is used under the lock only if nobody was in the way. A run that found the
+lock busy, or finds a new ledger row for its change, reads everything again under the lock before
+it decides (`attempt.refresh`), so a head that moved meanwhile gets a fresh decision
+(`TestQueuedReadyDecidesOnWhatIsThereNow`). With nobody in the way, `ready` still re-reads the
+change, its reviews and its comments last, and `review` the change and its reviews. A refusal
+found while preparing is reported as it was found. A `--dry-run` makes no request under the lock.
+
+At most 12 `deskpost` processes per host prepare at once, with at most 6 requests each, and the
+one holding the lock has at most 12: together under GitHub's limit of 100 simultaneous requests.
+The slots are the files `deskpost-prepare-NN.lock` in the state directory. A run that gets no slot
+does its reads under the lock instead; it is not refused. The advisory size and surface labels are
+applied after the audit row is written and the lock is released
+(`deskpost-labels-N.lock` keeps two runs on one change apart).
+
 Two details are load-bearing and easy to undo:
 
 - **Defer order.** `ac.releaseAuditLock()` is registered BEFORE the deferred audit append, so
