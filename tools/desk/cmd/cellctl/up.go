@@ -487,14 +487,11 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 			commsCfg = nil // commsPreflight below refuses the configuration in its own words
 		}
 	}
-	// probe is the one place roles are classified; a non-house cell has no role lease to read.
+	// probe is the one place roles are classified; a non-house cell has no role lease to read,
+	// so a k8s cell's roles are read from their marked processes instead.
 	probe := func(rs []string) ([]upProbe, *reconcileEntry) {
 		if !c.houseMechanics() {
-			out := make([]upProbe, len(rs))
-			for i, r := range rs {
-				out[i] = upProbe{Role: r, Kind: probeAbsent}
-			}
-			return out, nil
+			return c.probeMarkedRoles(rs), nil
 		}
 		ps, plan := c.probeUpRoles(rs, commsCfg)
 		return ps, commsStale(plan)
@@ -679,12 +676,15 @@ func knownRolesOrdered(set map[string]bool) []string {
 }
 
 // roleGate is what a launch waits on before the next window opens: on a house cell the role's
-// lease record (the launch took the lease and passed the scratch sweep, or failed); on a cell with
-// no role lease, the fixed stagger the windows have always had, since each one fetches the shared
-// .git and starting them at once puts every window into the fetch lock's retry loop together.
+// lease record (the launch took the lease and passed the scratch sweep, or failed); on a k8s cell the
+// role's own process; on a cell with neither, the fixed stagger the windows have always had, since
+// each one fetches the shared .git and starting them at once puts every window into the fetch lock's retry loop together.
 func (c *Cell) roleGate(wait time.Duration) func(string, time.Time) (string, error) {
 	if c.houseMechanics() {
 		return func(role string, since time.Time) (string, error) { return c.awaitRoleLease(role, wait, since) }
+	}
+	if c.Kind == "k8s" {
+		return func(role string, _ time.Time) (string, error) { return "", c.awaitMarkedRole(role, wait) }
 	}
 	return func(string, time.Time) (string, error) { time.Sleep(upStagger); return "", nil }
 }

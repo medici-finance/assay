@@ -355,6 +355,7 @@ func ReadWorkerAttestation(f Forge, repo ForgeRepo, n int) (WorkerReceipt, error
 	if n <= 0 {
 		return r, Refused("worker attestation number must be positive")
 	}
+	f = withRecordReads(f, repo, n)
 	issue, err := f.GetIssueTyped(repo, n, TargetIssue)
 	if err != nil {
 		return r, Unverifiable("cannot read worker attestation target", err)
