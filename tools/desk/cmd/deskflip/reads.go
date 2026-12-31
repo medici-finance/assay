@@ -12,10 +12,12 @@ import (
 //	reviews, rollup, head commit, the worker's record  the conditions that refuse most often
 //	required checks, suites, label events, files,      once the rollup refuses nothing
 //	  comments
-//	the change and its reviews again                   after every read above has finished
+//	the change again, then its reviews again           after every read above has finished
 //
-// Each line is one wait. Each stays within deskkit.ForgeReadWidth. On a backend that is read one
-// request at a time the requests and their order are what they were.
+// The first three lines are one wait each (the worker's record takes a second, for its histories, and
+// a line that needs more requests than there is room for takes longer). The requests in flight stay
+// within what deskkit.ReadAhead allows this host. On a backend that is read one request at a time
+// the requests and their order are what they were.
 type reads struct{ *deskkit.ReadAhead }
 
 func newReads(fg deskkit.Forge) reads { return reads{deskkit.NewReadAhead(fg)} }
@@ -29,6 +31,13 @@ func (r reads) stop() {
 	if waitForUnusedReads {
 		r.Wait()
 	}
+}
+
+// readLast reads the change again, once every read asked for before has been answered: nothing the
+// flip is decided on is newer than this look and the reviews read after it.
+func readLast(ahead reads, o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (string, string, []labelInfo, error) {
+	ahead.Wait()
+	return readHead(o, fg, fr)
 }
 
 // recordAhead returns the reader of the worker's attestation record, asking for the one the

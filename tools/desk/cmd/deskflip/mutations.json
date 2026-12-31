@@ -14,6 +14,12 @@
       "new": "\tif state != ciEmpty-1 {"
     },
     {
+      "name": "look at the change for the last time without waiting for the reads before it (reddens TestLastReadWaits)",
+      "file": "cmd/deskflip/reads.go",
+      "old": "\tahead.Wait()\n\treturn readHead(o, fg, fr)",
+      "new": "\treturn readHead(o, fg, fr)"
+    },
+    {
       "name": "disarm the model-capability floor refusal (a below-tier or self-applied-stamp session flips freely)",
       "file": "cmd/deskflip/flip.go",
       "old": "\tdefault: // FloorRefuse\n\t\treturn deskkit.Refused(fmt.Sprintf(\"condition %s: %s\", condModelFloor, d.Message))",

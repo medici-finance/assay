@@ -3,9 +3,12 @@ package main
 import (
 	"net/http"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,10 +30,10 @@ func TestFlipReadsTogether(t *testing.T) {
 		rc               int
 		requests, rounds int
 	}{
-		// The change; two rounds of reads; the final re-read; the mutation; the merge-state read;
-		// three label writes.
-		{"flip", nil, func(*stub) {}, deskkit.ExitOK, 19, 9},
-		{"dry run", []string{"--dry-run"}, func(*stub) {}, deskkit.ExitOK, 14, 4},
+		// The change; two rounds of reads; the change again; its reviews again; the mutation; the
+		// merge-state read; three label writes.
+		{"flip", nil, func(*stub) {}, deskkit.ExitOK, 19, 10},
+		{"dry run", []string{"--dry-run"}, func(*stub) {}, deskkit.ExitOK, 14, 5},
 		{"red check", nil, func(s *stub) { s.rollup[0].Conclusion = "FAILURE" }, deskkit.ExitRefused, 5, 2},
 		{"no approval", nil, func(s *stub) { s.reviews = nil }, deskkit.ExitRefused, 5, 2},
 		{"conflict", nil, func(s *stub) { s.pr.Mergeable = "CONFLICTING" }, deskkit.ExitRefused, 1, 1},
@@ -172,8 +175,74 @@ func TestSameAnswerTogetherOrInTurn(t *testing.T) {
 	}
 }
 
-// TestFinalReadsAreLast: the change and its reviews are read again only after every other read has
-// been answered, and nothing but the mutation follows them.
+// The flips of twenty desks on one host share one App token, so together they may send little more
+// than one request each (deskkit/hostreads.go). Each flip here is its own process, as it is in use.
+// Without a shared limit this test sees about 140 requests in flight.
+func TestTwentyFlipsAtOnce(t *testing.T) {
+	const flips = 20
+	s := newStub()
+	s.reviews = approvalAtHead(t, headSHA)
+	s.adminFreeBranch = protectedByRuleset
+	s.answerAfter = 150 * time.Millisecond
+	s.install(t)
+	var running sync.WaitGroup
+	for range flips {
+		running.Go(func() {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestFlipOfOneDesk$", "-test.count=1")
+			cmd.Env = append(os.Environ(), oneDeskForge+"="+s.srv.URL, oneDeskHome+"="+os.Getenv("HOME"))
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("a flip failed: %v\n%s", err, out)
+			}
+		})
+	}
+	running.Wait()
+	t.Logf("%d flips had at most %d requests in flight", flips, s.peak)
+	// A flip that started alone may still be finishing the seven it sent beside its first.
+	if limit := flips + deskkit.ForgeReadWidth() - 1; s.peak > limit {
+		t.Errorf("%d requests in flight at once, want at most %d", s.peak, limit)
+	}
+}
+
+const oneDeskForge, oneDeskHome = "DESKFLIP_TEST_FORGE", "DESKFLIP_TEST_HOME"
+
+// TestFlipOfOneDesk is one process of TestTwentyFlipsAtOnce.
+func TestFlipOfOneDesk(t *testing.T) {
+	forge := os.Getenv(oneDeskForge)
+	if forge == "" {
+		t.Skip("run by TestTwentyFlipsAtOnce")
+	}
+	t.Setenv("HOME", os.Getenv(oneDeskHome))
+	forgeAPIBase = forge
+	mintTokenFn = func(string, string) (string, string, error) { return stubToken, "reviewer-token-stub", nil }
+	if rc := run([]string{"7", "--repo", privateCIRepo, "--dry-run"}); rc != deskkit.ExitOK {
+		t.Fatalf("rc = %d", rc)
+	}
+}
+
+// TestLastReadWaits: the last look at the change starts only when every read asked for before it has
+// been answered, even one that no condition came to use.
+func TestLastReadWaits(t *testing.T) {
+	s := newStub()
+	s.install(t)
+	fr := deskkit.ForgeRepo{Owner: "example-org", Name: "private"}
+	ahead := newReads(&deskkit.GitHubForge{Token: stubToken, BaseURL: s.srv.URL})
+	defer ahead.stop()
+	var answered atomic.Bool
+	deskkit.Ahead(ahead.ReadAhead, func() (int, error) {
+		time.Sleep(200 * time.Millisecond)
+		answered.Store(true)
+		return 0, nil
+	})
+	if _, _, _, err := readLast(ahead, flipOpts{pr: 7}, ahead.Forge(), fr); err != nil {
+		t.Fatal(err)
+	}
+	if !answered.Load() {
+		t.Error("the last read of the change was made while an earlier read was still in flight")
+	}
+}
+
+// TestFinalReadsAreLast: the change and then its reviews are read again, one after the other, only
+// after every other read has been answered, and nothing but the mutation follows them.
 func TestFinalReadsAreLast(t *testing.T) {
 	s := newStub()
 	s.reviews = approvalAtHead(t, headSHA)
@@ -186,16 +255,18 @@ func TestFinalReadsAreLast(t *testing.T) {
 	if flipAt < 2 {
 		t.Fatalf("no ready mutation in %v", s.requests)
 	}
-	for _, r := range s.requests[flipAt-2 : flipAt] {
-		if r.Method != http.MethodGet || !strings.HasSuffix(r.Path, "/pulls/7") && !strings.HasSuffix(r.Path, "/pulls/7/reviews") {
-			t.Errorf("%s was answered between the final reads and the mutation", r)
+	for i, want := range []string{"/pulls/7", "/pulls/7/reviews"} {
+		if r := s.requests[flipAt-2+i]; r.Method != http.MethodGet || !strings.HasSuffix(r.Path, want) {
+			t.Errorf("%s was answered where the final read of %s belongs", r, want)
 		}
 	}
 	if s.count(http.MethodGet, "/pulls/7/reviews") != 2 {
 		t.Errorf("the reviews were not read again: %v", s.requests)
 	}
-	// Each of the pair was sent only after every read before it had been answered.
-	if slices.Min(s.roundOf[flipAt-2:flipAt]) <= slices.Max(s.roundOf[:flipAt-2]) {
-		t.Errorf("the final reads overlapped an earlier read: rounds %v", s.roundOf[:flipAt])
+	// Each was sent only after every read before it had been answered.
+	for i := flipAt - 2; i < flipAt; i++ {
+		if s.roundOf[i] <= slices.Max(s.roundOf[:i]) {
+			t.Errorf("a final read overlapped an earlier read: rounds %v", s.roundOf[:flipAt])
+		}
 	}
 }

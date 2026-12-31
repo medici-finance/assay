@@ -527,17 +527,12 @@ func flip(o flipOpts) error {
 	// condition above and immediately before the mutation. A head that moved means each
 	// verdict above was read against code that is no longer what would flip.
 	//
-	// Wait first: these reads start only when every earlier one has finished, so nothing the flip
-	// is decided on is newer than them. The change and its reviews are read together, which leaves
-	// one round trip between the last look and the mutation instead of two.
-	ahead.Wait()
-	readAgain := deskkit.Ahead(ahead.ReadAhead, func() (headRead, error) { return readHead(o, fg, fr) })
-	reviewsAgain := deskkit.Ahead(ahead.ReadAhead, func() ([]reviewInfo, error) { return readReviews(o, fg, fr) })
-	last, err := readAgain()
+	// These two reads are never sent together: the reviews are asked for after the change has been
+	// answered, so a verdict withdrawn while the change was being read is still seen.
+	head2, body2, labels2, err := readLast(ahead, o, fg, fr)
 	if err != nil {
 		return err
 	}
-	head2, body2, labels2 := last.head, last.body, last.labels
 	if head2 != head {
 		return deskkit.Refused(fmt.Sprintf(
 			"condition %s: the head moved during the checks (%s -> %s) — every condition above was verified "+
@@ -555,7 +550,7 @@ func flip(o flipOpts) error {
 	// The window is small, but it is exactly the window a reviewer uses: they are looking at
 	// the PR at the moment the desk is deciding about it. Cost is one extra read; the thing
 	// it prevents is flipping a PR whose security verdict was withdrawn seconds earlier.
-	reviews2, err := reviewsAgain()
+	reviews2, err := readReviews(o, fg, fr)
 	if err != nil {
 		return err
 	}
@@ -1850,16 +1845,10 @@ func readChangedFiles(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) ([]fil
 	return out, nil
 }
 
-// headRead is what the read immediately before the mutation saw of the change.
-type headRead struct {
-	head, body string
-	labels     []labelInfo
-}
-
-func readHead(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (headRead, error) {
+func readHead(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (string, string, []labelInfo, error) {
 	ch, err := fg.GetPullRequest(fr, o.pr)
 	if err != nil {
-		return headRead{}, deskkit.Unverifiable(fmt.Sprintf(
+		return "", "", nil, deskkit.Unverifiable(fmt.Sprintf(
 			"condition %s: cannot re-read PR #%d's head immediately before the flip (%s) — without the "+
 				"re-read there is no way to know the verified state is still current, so the flip does not "+
 				"happen.", condHeadStable, o.pr, firstLine(err.Error())), err)
@@ -1868,7 +1857,7 @@ func readHead(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (headRead, err
 	for _, l := range ch.Labels {
 		labels = append(labels, labelInfo{Name: l})
 	}
-	return headRead{strings.TrimSpace(ch.HeadSHA), ch.Body, labels}, nil
+	return strings.TrimSpace(ch.HeadSHA), ch.Body, labels, nil
 }
 
 // --- CI reduction ----------------------------------------------------------------
