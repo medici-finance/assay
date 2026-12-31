@@ -3352,13 +3352,16 @@ inventory and lists every observable change.
      cache directory, so a sweep diffs only commits no earlier sweep saw, however many
      branches there are. A kept patch-id can hold a branch but never deletes one: before a
      branch goes on a kept answer, its commits and the mainline commits they match are
-     diffed again.
+     diffed again. What is kept is dropped when the diff settings or any gitattributes in
+     force change, and in any case after a week.
      Never collected: `main`/`master`, any branch checked out in any registered worktree,
      any branch with a merge commit ahead of the mainline (a patch-id proof cannot see
      merge-introduced content), any branch with unique patches, and any branch whose proof
      cannot be completed — an unreadable gate is not a passed one. The delete is a
-     compare-and-delete against the proven sha (`git update-ref -d <ref> <sha>`; several
-     branches go in one ref transaction of the same form), never a force verb. Live sweeps print per-class counts only; `--dry-run` prints the
+     compare-and-delete against the proven sha (`git update-ref -d <ref> <sha>`), never a
+     force verb. Several branches go in one ref transaction of the same form: git locks and
+     checks them first, then which branches are checked out is read, then they are deleted.
+     Live sweeps print per-class counts only; `--dry-run` prints the
      per-branch COLLECT plan and deletes nothing.
   6. **Step D (default ON — `--no-cache` skips it; `--cells-root` re-points it):** the
      **cell-cache pressure pass**. A cell's managed Go cache (see

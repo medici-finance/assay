@@ -5,7 +5,8 @@
   whose frontmatter changed. Refusals are unchanged and always come from a full read.
 - `deskwt prune` no longer diffs the whole mainline history and every unmerged
   branch on each sweep. It keeps each commit's patch-id in the user's cache
-  directory, diffs only new commits, and deletes proven branches in one ref
+  directory, for a week at most and only while the diff settings and gitattributes
+  stay the same, diffs only new commits, and deletes proven branches in one ref
   transaction. A branch is still deleted only on a proof made in that run.
 - `deskevidence` reads each board file the target branch changed once per run,
   not once before judging, once before writing, and again for every entry of a

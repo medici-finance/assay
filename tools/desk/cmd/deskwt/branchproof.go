@@ -5,9 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -49,35 +46,15 @@ type patchStore struct {
 	dirty bool
 }
 
-// patchConfigKeys are the settings that can change the text of a diff, and so a patch-id.
-var patchConfigKeys = []string{"diff.", "log.", "core."}
-
-// openPatchStore reads the store for the repository at dir. Its identity is everything besides
-// the commits that shapes a diff: the git program that writes it, the diff settings and the checkout's
-// attributes. A different identity is a different file, so an old answer is never reread.
+// openPatchStore reads the store for the checkout at dir. Everything besides the commits that
+// shapes a diff is its identity (patchidentity.go), and a different identity is a different file,
+// so an answer given under other settings is never reread. Where that cannot be told in full,
+// nothing is kept.
 func openPatchStore(sc *sweepCtx, dir string) *patchStore {
 	st := &patchStore{ids: map[string]string{}, kept: map[string]bool{}}
-	git, gerr := exec.LookPath("git")
-	if gerr != nil {
+	id, err := patchIdentity(sc.commonDir, dir)
+	if err != nil {
 		return st
-	}
-	program, perr := os.Stat(git)
-	config, cerr := gitConfigZ(dir)
-	if perr != nil || cerr != nil {
-		return st
-	}
-	id := []string{sc.commonDir, git, fmt.Sprint(program.Size()), fmt.Sprint(program.ModTime().UnixNano())}
-	for _, kv := range strings.Split(config, "\x00") {
-		if slices.ContainsFunc(patchConfigKeys, func(p string) bool { return strings.HasPrefix(kv, p) }) {
-			id = append(id, kv)
-		}
-	}
-	for _, f := range []string{filepath.Join(dir, ".gitattributes"), filepath.Join(sc.commonDir, "info", "attributes")} {
-		raw, err := os.ReadFile(f)
-		if err != nil && !os.IsNotExist(err) {
-			return st
-		}
-		id = append(id, string(raw))
 	}
 	st.path = deskkit.KeptPath("patch-ids", id...)
 	for rows := deskkit.ReadKept(st.path, patchStoreMagic); len(rows) >= patchRow; rows = rows[patchRow:] {

@@ -85,7 +85,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -144,16 +143,17 @@ func (r branchGCResult) held() int {
 // localBranch is one refs/heads/ entry: full ref, short name, and the sha it pointed at
 // when enumerated (the sha every proof — and the compare-and-delete — is taken against).
 type localBranch struct {
-	ref  string
-	name string
-	sha  string
+	ref      string
+	name     string
+	sha      string
+	symbolic bool // the ref points at another ref, not at a commit
 }
 
 // listLocalBranches enumerates every local branch in ONE git call. A checkout that needs
 // this pass carries thousands of them; per-branch resolution would be a process per ref.
 // The enumerate runs through the package's single argv seam like every other git call.
 func listLocalBranches(dir string) ([]localBranch, error) {
-	out, err := runGit(dir, "for-each-ref", "--format=%(refname)%09%(objectname)", "refs/heads/")
+	out, err := runGit(dir, "for-each-ref", "--format=%(refname)%09%(objectname)%09%(symref)", "refs/heads/")
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot enumerate local branches (git for-each-ref refs/heads/ failed)", err)
 	}
@@ -163,11 +163,13 @@ func listLocalBranches(dir string) ([]localBranch, error) {
 		if line == "" {
 			continue
 		}
-		ref, sha, _ := strings.Cut(line, "\t")
+		ref, rest, _ := strings.Cut(line, "\t")
+		sha, target, _ := strings.Cut(rest, "\t")
 		branches = append(branches, localBranch{
-			ref:  ref,
-			name: strings.TrimPrefix(ref, "refs/heads/"),
-			sha:  sha,
+			ref:      ref,
+			name:     strings.TrimPrefix(ref, "refs/heads/"),
+			sha:      sha,
+			symbolic: target != "",
 		})
 	}
 	return branches, nil
@@ -315,20 +317,6 @@ func deleteProvenBranch(dir, ref, sha string) error {
 	return nil
 }
 
-// deleteProvenBranches is deleteProvenBranch for several branches as one ref transaction: the
-// same compare-and-delete for each, still never through a symref, and all of them or none.
-func deleteProvenBranches(dir string, branches []localBranch) error {
-	if len(branches) == 1 {
-		return deleteProvenBranch(dir, branches[0].ref, branches[0].sha)
-	}
-	var tx strings.Builder
-	for _, b := range branches {
-		fmt.Fprintf(&tx, "option no-deref\ndelete %s %s\n", b.ref, b.sha)
-	}
-	_, _, err := runGitStdin(dir, tx.String(), "update-ref", "--stdin")
-	return err
-}
-
 // gcLocalBranches is the whole pass: enumerate, classify, delete the proven. It deletes
 // nothing under dryRun and never fails the sweep — a branch it cannot prove safe is KEPT,
 // a branch it cannot delete is a warning, and a mainline it cannot read holds everything.
@@ -447,90 +435,84 @@ func gcLocalBranches(sc *sweepCtx, dir string, dryRun bool) branchGCResult {
 		}
 		res.plan[b.row] = branchGCVerdict{name: b.name, collect: true, class: b.class, reason: reason}
 	}
-	for chunk := range slices.Chunk(proven, branchDeleteBatch) {
-		var going []provenBranch
-		for _, b := range chunk {
-			if why := unproven[b.sha]; why != "" && b.class == "cherry-clean" {
-				res.heldUnproven++
-				hold(b, "could-not-check: "+why)
-				continue
-			}
-			// --dry-run stops here exactly as the worktree arms do: record the verdict,
-			// delete nothing.
-			if dryRun {
-				collect(b, b.class+" [dry-run: not deleted]")
-				continue
-			}
-			going = append(going, b)
+	// removeOne deletes one branch behind the checked-out guard's SECOND read, made immediately
+	// before the delete. The snapshot above was taken before every branch was classified — and
+	// before the lazy whole-mainline patch-id pass — so a worktree created on this branch inside
+	// that window is invisible to it. Git's ref-update layer will NOT save us:
+	// `git update-ref -d` on a branch a linked worktree has checked out exits 0 and
+	// deletes the ref (the checked-out refusal belongs to `git branch -d`, which
+	// cannot take the cherry-clean class). This re-read is the guard; a read failure
+	// holds the branch (fail closed), and a branch now held is a skip, not an error.
+	removeOne := func(b provenBranch) {
+		fresh, ferr := listBranchHolders(dir)
+		if ferr != nil {
+			res.heldUnproven++
+			res.warns = append(res.warns, "branch "+b.name+" was proven "+b.class+
+				" but the checked-out set could not be re-read before its delete (left in place): "+errText(ferr))
+			hold(b, "proven "+b.class+" but the pre-delete holder re-read failed: "+errText(ferr))
+			return
 		}
-		if len(going) == 0 {
-			continue
+		if wt, held := fresh[b.ref]; held {
+			res.checkedOut++
+			hold(b, "checked out in worktree "+wt+" (appeared during this sweep)")
+			return
 		}
-		// The checked-out guard's SECOND read, immediately before the delete. The snapshot
-		// above was taken before every branch was classified — and before the lazy
-		// whole-mainline patch-id pass — so a worktree created on one of these branches inside
-		// that window is invisible to it. Git's ref-update layer will NOT save us:
-		// `git update-ref -d` on a branch a linked worktree has checked out exits 0 and
-		// deletes the ref (the checked-out refusal belongs to `git branch -d`, which
-		// cannot take the cherry-clean class). This re-read is the guard; a read failure
-		// holds the branch (fail closed), and a branch now held is a skip, not an error.
-		//
-		// One re-read serves one batch, and the batch goes in ONE ref transaction right
-		// behind it, so the window from read to delete is one git process, as it is for a
-		// single branch. A transaction git refuses changed nothing: the batch then goes one
-		// branch at a time, each behind its own re-read, so one moved branch holds only itself.
-		remove := func(batch []provenBranch) (again bool) {
-			fresh, ferr := listBranchHolders(dir)
-			var free []localBranch
-			var cleared []provenBranch
-			for _, b := range batch {
-				if ferr != nil {
-					res.heldUnproven++
-					res.warns = append(res.warns, "branch "+b.name+" was proven "+b.class+
-						" but the checked-out set could not be re-read before its delete (left in place): "+errText(ferr))
-					hold(b, "proven "+b.class+" but the pre-delete holder re-read failed: "+errText(ferr))
-					continue
-				}
-				if wt, held := fresh[b.ref]; held {
-					res.checkedOut++
-					hold(b, "checked out in worktree "+wt+" (appeared during this sweep)")
-					continue
-				}
-				free, cleared = append(free, b.localBranch), append(cleared, b)
-			}
-			if len(free) == 0 {
-				return false
-			}
-			if derr := deleteProvenBranches(dir, free); derr != nil {
-				if len(free) > 1 {
-					going = cleared
-					return true
-				}
-				// A skip, never a sweep failure: the branch stays, the warning says why.
-				b := cleared[0]
-				res.heldUnproven++
-				res.warns = append(res.warns, "branch "+b.name+" was proven "+b.class+
-					" but its ref could not be deleted (left in place): "+errText(derr))
-				hold(b, "proven "+b.class+" but the delete failed: "+errText(derr))
-				return false
-			}
-			for _, b := range cleared {
+		if derr := deleteProvenBranch(dir, b.ref, b.sha); derr != nil {
+			// A skip, never a sweep failure: the branch stays, the warning says why.
+			res.heldUnproven++
+			res.warns = append(res.warns, "branch "+b.name+" was proven "+b.class+
+				" but its ref could not be deleted (left in place): "+errText(derr))
+			hold(b, "proven "+b.class+" but the delete failed: "+errText(derr))
+			return
+		}
+		collect(b, b.class)
+		res.deleted = append(res.deleted, b.name)
+	}
+	// Branches go together where they can (branchdelete.go). Whatever keeps a batch from going
+	// whole, it then goes one branch at a time, so each is judged and worded on its own.
+	var batch []provenBranch
+	flush := func() {
+		refs := make([]localBranch, len(batch))
+		for i, b := range batch {
+			refs[i] = b.localBranch
+		}
+		together := deleteTogether(dir, refs)
+		for _, b := range batch {
+			if together {
 				collect(b, b.class)
 				res.deleted = append(res.deleted, b.name)
+			} else {
+				removeOne(b)
 			}
-			return false
 		}
-		if remove(going) {
-			for _, b := range going {
-				remove([]provenBranch{b})
-			}
+		batch = nil
+	}
+	for _, b := range proven {
+		if why := unproven[b.sha]; why != "" && b.class == "cherry-clean" {
+			res.heldUnproven++
+			hold(b, "could-not-check: "+why)
+			continue
+		}
+		// --dry-run stops here exactly as the worktree arms do: record the verdict,
+		// delete nothing.
+		if dryRun {
+			collect(b, b.class+" [dry-run: not deleted]")
+			continue
+		}
+		if b.symbolic {
+			// What a symbolic branch says depends on its target, which an earlier delete may just
+			// have taken: it is judged alone, after everything before it is gone.
+			flush()
+			removeOne(b)
+			continue
+		}
+		if batch = append(batch, b); len(batch) == branchDeleteBatch {
+			flush()
 		}
 	}
+	flush()
 	return res
 }
-
-// branchDeleteBatch is how many proven branches go in one ref transaction.
-const branchDeleteBatch = 100
 
 // cherryHold is why an unmerged branch at tip is KEPT, or "" when it is cherry-clean. unique
 // says the reason is a patch the mainline lacks, as opposed to a proof that could not be made.

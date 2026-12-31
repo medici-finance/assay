@@ -20,28 +20,58 @@
       "new": ""
     },
     {
-      "name": "the batch is deleted on the holder set read before the proofs",
-      "file": "cmd/deskwt/branchgc.go",
-      "old": "\t\t\tfresh, ferr := listBranchHolders(dir)\n",
-      "new": "\t\t\tfresh, ferr := holders, error(nil)\n"
-    },
-    {
-      "name": "a batch git refuses is given up whole (one moved branch keeps all the others)",
-      "file": "cmd/deskwt/branchgc.go",
-      "old": "\t\t\t\t\tgoing = cleared\n\t\t\t\t\treturn true",
-      "new": "\t\t\t\t\treturn false"
-    },
-    {
       "name": "a failed batched read is taken as nothing to prove",
       "file": "cmd/deskwt/branchproof.go",
       "old": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, err := readBranchGraph(dir, sc.mainTip, tips)\n\tif err != nil {\n\t\treturn p\n\t}",
       "new": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, _ := readBranchGraph(dir, sc.mainTip, tips)"
     },
     {
+      "name": "a batch goes on the holder set read before its refs were locked",
+      "file": "cmd/deskwt/branchdelete.go",
+      "old": "\tdone := say(\"start\\n\", \"start: ok\") && say(deletes.String()+\"prepare\\n\", \"prepare: ok\") &&\n\t\tnoneHeld(dir, branches) && say(",
+      "new": "\tdone := noneHeld(dir, branches) && say(\"start\\n\", \"start: ok\") && say(deletes.String()+\"prepare\\n\", \"prepare: ok\") &&\n\t\tsay("
+    },
+    {
+      "name": "a batch goes without a holder read",
+      "file": "cmd/deskwt/branchdelete.go",
+      "old": "\t\tnoneHeld(dir, branches) && say(",
+      "new": "\t\tsay("
+    },
+    {
+      "name": "holders that could not be read are taken as none",
+      "file": "cmd/deskwt/branchdelete.go",
+      "old": "\treturn err == nil\n}",
+      "new": "\treturn err == nil || true\n}"
+    },
+    {
+      "name": "a batch git refuses is given up whole (one moved branch keeps all the others)",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\t\t\t} else {\n\t\t\t\tremoveOne(b)\n\t\t\t}",
+      "new": "\t\t\t}"
+    },
+    {
+      "name": "a symbolic branch goes in the batch with its target",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\t\tif b.symbolic {",
+      "new": "\t\tif false && b.symbolic {"
+    },
+    {
       "name": "a kept store outlives a change of the diff settings",
-      "file": "cmd/deskwt/branchproof.go",
+      "file": "cmd/deskwt/patchidentity.go",
       "old": "\t\t\tid = append(id, kv)\n",
       "new": "\t\t\t_ = kv\n"
+    },
+    {
+      "name": "only the root's attributes are looked at",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\t\tfor !folders[folder] {",
+      "new": "\t\tfor false && !folders[folder] {"
+    },
+    {
+      "name": "attributes that only the index holds are passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\t\tif base == \".gitattributes\" {",
+      "new": "\t\tif false && base == \".gitattributes\" {"
     }
   ]
 }

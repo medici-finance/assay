@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // proofFixture is a repository whose mainline has moved on and whose local branches cover every
@@ -190,7 +192,7 @@ func TestBranchGCOneMovedBranchHoldsOnlyItself(t *testing.T) {
 	want := mustGit(t, work, "rev-parse", "unique-1")
 	real, reads := listBranchHolders, 0
 	listBranchHolders = func(dir string) (map[string]string, error) {
-		if reads++; reads == 2 {
+		if reads++; reads == 1 { // the branches are listed, nothing is judged yet
 			mustGit(t, work, "update-ref", "refs/heads/merged-1", want)
 		}
 		return real(dir)
@@ -224,16 +226,141 @@ func TestBranchGCUnreadableBranchHoldsOnlyItself(t *testing.T) {
 	}
 }
 
-// TestBranchGCStoreIdentity: a setting that changes how a diff is written starts a new store.
+// TestBranchGCReadsHoldersLast: what is left to do between the holder read and the deletes is the
+// commit alone. Every ref of the batch is already locked and checked when the holders are read,
+// so a branch that a worktree took before that is seen, and then holds only itself.
+func TestBranchGCReadsHoldersLast(t *testing.T) {
+	work, calls := proofFixture(t, 3)
+	locked := func(branch string) bool {
+		_, err := os.Stat(filepath.Join(work, ".git", "refs", "heads", branch+".lock"))
+		return err == nil
+	}
+	real, reads := listBranchHolders, 0
+	listBranchHolders = func(dir string) (map[string]string, error) {
+		held, err := real(dir)
+		switch reads++; reads {
+		case 1: // seen by no read before the deletes
+			mustGit(t, work, "worktree", "add", "-q", filepath.Join(t.TempDir(), "late"), "merged-1")
+		case 2:
+			for _, b := range []string{"merged-0", "merged-1", "merged-2", "squashed-0", "squashed-2"} {
+				if !locked(b) {
+					t.Errorf("%s was not locked yet when the holders were read", b)
+				}
+			}
+		}
+		return held, err
+	}
+	t.Cleanup(func() { listBranchHolders = real })
+	res := gcLocalBranches(newSweepCtx(work), work, false)
+	if !branchExists(t, work, "merged-1") || locked("merged-1") {
+		t.Fatal("a branch that a worktree took during the sweep was deleted, or left locked")
+	}
+	if res.merged != 2 || res.cherry != 3 || res.checkedOut != 1 || len(res.warns) != 0 {
+		t.Errorf("merged %d cherry %d checked out %d warns %v, want 2, 3, 1 and none", res.merged, res.cherry, res.checkedOut, res.warns)
+	}
+	if anyGitForce(*calls) {
+		t.Errorf("a git argv carried a force flag: %v", gitCalls(*calls))
+	}
+}
+
+// TestBranchGCUnreadHoldersKeepEveryBranch: who holds what cannot be read just before the
+// deletes, so nothing goes, and each branch says why.
+func TestBranchGCUnreadHoldersKeepEveryBranch(t *testing.T) {
+	work, _ := proofFixture(t, 2)
+	real, reads := listBranchHolders, 0
+	listBranchHolders = func(dir string) (map[string]string, error) {
+		if reads++; reads > 1 {
+			return nil, errors.New("unreadable")
+		}
+		return real(dir)
+	}
+	t.Cleanup(func() { listBranchHolders = real })
+	res := gcLocalBranches(newSweepCtx(work), work, false)
+	if len(res.deleted) != 0 || res.collected() != 0 || len(res.warns) != 4 || !strings.Contains(res.warns[0], "could not be re-read before its delete (left in place)") {
+		t.Errorf("deleted %v, warnings %v, want none deleted and four warnings", res.deleted, res.warns)
+	}
+}
+
+// TestBranchGCSymbolicBranchIsJudgedInItsTurn: a branch that only points at another one says
+// nothing once that one is gone. It is kept, with the warning, as when branches went one by one.
+func TestBranchGCSymbolicBranchIsJudgedInItsTurn(t *testing.T) {
+	work, _ := proofFixture(t, 2)
+	mustGit(t, work, "symbolic-ref", "refs/heads/zz-link", "refs/heads/squashed-0") // after its target
+	mustGit(t, work, "symbolic-ref", "refs/heads/aa-link", "refs/heads/squashed-1") // before it
+	res := gcLocalBranches(newSweepCtx(work), work, false)
+	if _, err := os.Lstat(filepath.Join(work, ".git", "refs", "heads", "zz-link")); err != nil {
+		t.Errorf("the link whose target went first was deleted: %v", err)
+	}
+	if want := []string{"aa-link", "merged-0", "merged-1", "squashed-0", "squashed-1"}; !slices.Equal(res.deleted, want) {
+		t.Errorf("deleted %v, want %v", res.deleted, want)
+	}
+	if len(res.warns) != 1 || !strings.Contains(res.warns[0], "branch zz-link was proven cherry-clean but its ref could not be deleted (left in place)") {
+		t.Errorf("warnings %v, want one that names zz-link", res.warns)
+	}
+}
+
+// TestBranchGCStoreIdentity: whatever changes how a diff is written starts a new store.
 func TestBranchGCStoreIdentity(t *testing.T) {
 	work, _ := proofFixture(t, 1)
+	conf := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	writeFile(t, filepath.Join(work, "a", "b", "c.txt"), "x\n")
+	mustGit(t, work, "add", "a")
+	mustGit(t, work, "commit", "-m", "a folder")
 	sc := newSweepCtx(work)
-	before := openPatchStore(sc, work).path
-	mustGit(t, work, "config", "diff.algorithm", "histogram")
-	changed := openPatchStore(sc, work).path
-	writeFile(t, filepath.Join(work, ".gitattributes"), "*.txt -diff\n")
-	attrs := openPatchStore(sc, work).path
-	if before == "" || before == changed || changed == attrs {
-		t.Errorf("store paths %q, %q, %q must all differ", before, changed, attrs)
+	seen := map[string]string{}
+	step := func(what string, change func()) {
+		change()
+		path := openPatchStore(sc, work).path
+		if was, old := seen[path]; old || path == "" {
+			t.Errorf("after %s the store is at %q, as after %s", what, path, was)
+		}
+		seen[path] = what
+		if again := openPatchStore(sc, work).path; again != path {
+			t.Errorf("after %s the store moved with nothing changed", what)
+		}
+	}
+	attrs := func(at, text string) func() { return func() { writeFile(t, at, text) } }
+	nested := filepath.Join(work, "a", "b", ".gitattributes")
+	step("nothing", func() {})
+	step("a diff setting", func() { mustGit(t, work, "config", "diff.algorithm", "histogram") })
+	step("root attributes", attrs(filepath.Join(work, ".gitattributes"), "*.txt -diff\n"))
+	step("a folder's attributes, not tracked", attrs(nested, "*.txt -diff\n"))
+	step("the attributes of a folder that holds only folders", attrs(filepath.Join(work, "a", ".gitattributes"), "*.txt text\n"))
+	step("tracked attributes", func() { mustGit(t, work, "add", nested) })
+	step("tracked attributes missing from the checkout", func() { _ = os.Remove(nested) })
+	step("the repository's attributes", attrs(filepath.Join(work, ".git", "info", "attributes"), "*.md -diff\n"))
+	step("the operator's attributes", attrs(filepath.Join(conf, "git", "attributes"), "*.md -diff\n"))
+	own := filepath.Join(t.TempDir(), "own")
+	step("another attributes file", func() { writeFile(t, own, "*.c -diff\n"); mustGit(t, work, "config", "core.attributesFile", own) })
+	step("its text", attrs(own, "*.h -diff\n"))
+	step("a replaced commit", func() { mustGit(t, work, "replace", "HEAD", "HEAD~1") })
+	step("a week", func() {
+		sweepNow = func() time.Time { return time.Now().AddDate(0, 0, 7) }
+		t.Cleanup(func() { sweepNow = time.Now })
+	})
+}
+
+// TestBranchGCAttributesOfAFolderAppear: main lands a branch's change together with attributes
+// that change how it is diffed. The answers kept from before no longer match, and the branch is
+// collected as it is by a sweep that kept nothing.
+func TestBranchGCAttributesOfAFolderAppear(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	mustGit(t, work, "checkout", "-q", "-b", "topic")
+	writeFile(t, filepath.Join(work, "gen", "lock.txt"), "one\ntwo\n")
+	mustGit(t, work, "add", "gen")
+	mustGit(t, work, "commit", "-m", "lock")
+	mustGit(t, work, "checkout", "-q", "main")
+	if res := gcPlan(t, work, true); res.heldUnique != 1 {
+		t.Fatalf("before the change landed: %+v", res)
+	}
+	landOnMain(t, work, "gen/.gitattributes", "lock.txt -diff\n")
+	landOnMain(t, work, "gen/lock.txt", "one\ntwo\n")
+	for range 2 {
+		if res := gcPlan(t, work, true); res.cherry != 1 || res.heldUnique != 0 {
+			t.Fatalf("after it landed the branch is still held: %+v", res)
+		}
 	}
 }
