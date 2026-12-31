@@ -136,9 +136,9 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"GITLAB_API_BASE="+w.gl.API()+"\n")
 	}
 	t.Cleanup(func() { named = "" })
-	a, b, c, d, e, f, g, h, i, j, k, l := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches
+	a, b, c, d, e, f, g, h, i, j, k, l, m := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf
 	t.Cleanup(func() {
-		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches = a, b, c, d, e, f, g, h, i, j, k, l
+		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf = a, b, c, d, e, f, g, h, i, j, k, l, m
 	})
 	reaches = func() bool { return true }
 	euid = func() int { return 0 }
@@ -170,6 +170,12 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 			f = p.Forge
 		}
 		return deskkit.SelfLevel(f, repo)
+	}
+	versionOf = func(f deskkit.Forge) (string, error) {
+		if p, ok := f.(*personForge); ok {
+			f = p.Forge
+		}
+		return deskkit.GitLabVersion(f)
 	}
 	return w
 }
@@ -1712,7 +1718,7 @@ func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
 		writer   = "ASSAY_TRUSTED_BOT_SLUGS=board-writer=gitlab:keeper:12\nASSAY_GITLAB_ROLE_EMAILS=board-writer=ada@example.test\n"
 		noName   = "the roster has to name the account of the board"
 		noText   = "One setting of the project is yours"
-		noJob    = "does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it. \"How the board"
+		noJob    = "does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it. How to bring the new lines into .gitlab-ci.yml: https://github.com/medici-finance/assay/blob/main/docs/adopting-assay-gitlab.md#2f-1-how-the-board-learns-of-a-merge"
 		mine     = "- push --force"
 		copyThis = "/-/settings/ci_cd > Variables > STATUSGEN_ROSTER_ENV"
 	)
@@ -1726,7 +1732,7 @@ func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
 		"all but the text":            {writer, "glpat-board", "%{title}", "", false, noText},
 		"all is there":                {writer, "", "%{title}\n\n%{description}", "", false, ""},
 		"the cell has no such token":  {"", "", "%{description}", "", false, noName},
-		"the job was changed":         {"", "glpat-board", "", mine, false, noJob},
+		"the job was changed":         {"", "glpat-board", "", mine, true, noJob},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
@@ -1796,7 +1802,7 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "Your token for it belongs to keeper.") || strings.Contains(err.Error(), "held-unread") {
 				t.Fatalf("got %v", err)
 			}
-			if strings.Contains(err.Error(), "In ASSAY_TRUSTED_BOT_SLUGS it takes the place of the entry board-writer=gitlab:keeper.") != (name == "without a number") || strings.Contains(err.Error(), "In ASSAY_GITLAB") {
+			if strings.Contains(err.Error(), "In ASSAY_TRUSTED_BOT_SLUGS it takes the place of the entry board-writer=gitlab:keeper.") != (name == "without a number") || !strings.Contains(err.Error(), "lists work that has no record") || strings.Contains(err.Error(), "In ASSAY_GITLAB") {
 				t.Errorf("got %v", err)
 			}
 			_, line, _ := strings.Cut(err.Error(), "type:\n   ")
@@ -2317,6 +2323,13 @@ func TestUpgradeSaysWhichDeskStarts(t *testing.T) {
 
 func TestUpgradeSeesAnAccountWithTooFewRights(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
+	w.gl.Users = append(w.gl.Users, gitlabtest.User{ID: 12, Username: "keeper", Email: "ada@example.test", Bot: true})
+	w.gl.Tokens["glpat-board"] = 12
+	w.write("config/gitlab-board-writer.token", "glpat-board\n")
+	w.write("job-v1.0.0", jobText("v1.0.0"))
+	w.write("job-v2.0.0", jobText("v2.0.0"))
+	w.write("app/.gitlab-ci.yml", jobText("v1.0.0"))
+	w.commit("Jobs")
 	w.gl.Users = append(w.gl.Users, gitlabtest.User{ID: 13, Username: "issues", Bot: true, Level: 20}, gitlabtest.User{ID: 14, Username: "intake", Bot: true})
 	for role, id := range map[string]int64{"issue-loop": 13, "intake-loop": 14} {
 		w.gl.Tokens["glpat-"+role] = id
@@ -2326,6 +2339,13 @@ func TestUpgradeSeesAnAccountWithTooFewRights(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "intake and issues") || !strings.Contains(err.Error(), "Developer") || !strings.Contains(err.Error(), "/acme/app/-/project_members") || !strings.Contains(err.Error(), "Nothing was changed.") {
 		t.Fatalf("got %v", err)
 	}
+	// All that only the person can do is in one list.
+	_, line, there := strings.Cut(err.Error(), "Your token for it belongs to keeper. If you trust that account with the board, type:\n   ")
+	if !there {
+		t.Fatalf("the roster is not in the list:\n%v", err)
+	}
+	line, _, _ = strings.Cut(line, "\n")
+	w.sh(w.dir, "/bin/sh", "-c", line)
 	if len(w.gl.Changes) != 0 {
 		t.Error("it opened a request")
 	}
@@ -2334,6 +2354,18 @@ func TestUpgradeSeesAnAccountWithTooFewRights(t *testing.T) {
 	}
 	if err := w.types("y\n", false); err != nil {
 		t.Fatalf("%v\n%s", err, w.said)
+	}
+}
+
+// A GitLab before 17.9 does not give the whole diff of a request. The question says so and nothing stops.
+func TestUpgradeNamesAnOldGitLab(t *testing.T) {
+	const old = " is older than 17.9: review desks can't judge merge requests that touch a brief there, as before."
+	for version, said := range map[string]bool{"17.8.4-ee": true, "16.11.0": true, "17.9.0": false, "18.0.1-ee": false, "": false, "unknown": false} {
+		w := newUpgradeWorld(t, "gitlab")
+		w.gl.Version = version
+		if err := w.types("y\n", false); err != nil || strings.Contains(w.said, "GitLab "+version+old) != said || strings.Contains(w.said, old) != said {
+			t.Errorf("%q: %v\n%s", version, err, w.said)
+		}
 	}
 }
 

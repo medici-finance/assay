@@ -1073,6 +1073,11 @@ to do. By hand:
 - Then set the merge commit template: Settings > Merge requests, or run the provisioning script again. With
   the template and the older rule, a description that quotes `[skip-status-regen]` stops the board job.
 
+**No account for the board yet?** Run `deskfleet provision` or `deskgitlab create` again with the same `--group`
+and `--prefix` (§2): it makes the missing `board-writer` with its token and leaves the accounts that are there.
+When the token is in the config-home as `gitlab-board-writer.token`, `cellctl upgrade` says what to type for the
+roster.
+
 Good to know:
 
 - The record names the `board-writer` of the roster, and that account commits it. The roster of the job is the

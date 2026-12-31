@@ -102,6 +102,25 @@ func SelfLevel(f Forge, repo ForgeRepo) (int, error) {
 	return 0, Refused("only GitLab has a role for an account in a project")
 }
 
+// GitLabVersion is the version that a GitLab gives of itself, such as 17.9.2-ee.
+func GitLabVersion(f Forge) (string, error) {
+	switch g := f.(type) {
+	case *outboundForge:
+		return GitLabVersion(g.Forge)
+	case *GitLabForge:
+		cl, err := g.client()
+		if err != nil {
+			return "", err
+		}
+		v, _, err := cl.Version.GetVersion()
+		if err != nil {
+			return "", g.mapErr(http.MethodGet, "/version", err)
+		}
+		return v.Version, nil
+	}
+	return "", Refused("only GitLab has a version")
+}
+
 // ActsAsRole reports whether this identity IS role's App as the roster binds it: the login is one
 // of the role's accepted renderings, and — when the roster pins the bot USER id — the ids agree
 // too, so a look-alike account cannot pass on its login alone. bound is false when the roster

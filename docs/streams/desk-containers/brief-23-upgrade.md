@@ -171,10 +171,10 @@ checks:
     text: a request of a fork, one that goes elsewhere, and one with a commit that the upgrade did not push are not taken for its own, before the merge as after it; only the upgrade opens a request that is ready without a reviewer, and only from its own branch to main
   - id: U11
     class: host
-    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBringsTheJobFileUp|TestUpgradeSeesAnAccountWithTooFewRights|TestUpgradeLetsTheBoardRecordMerges' -count=1 -v
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBringsTheJobFileUp|TestUpgradeSeesAnAccountWithTooFewRights|TestUpgradeLetsTheBoardRecordMerges|TestUpgradeNamesAnOldGitLab' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: on GitLab the request also changes what Assay wrote in the job file, keeps the project's own lines there and leaves a file alone where both changed the same line; an account of the issue or intake desk that may not open a merge request is named before the question, and so is the line of the roster that the job needs to record merges; the merge commit template that it also needs is named at the end, until it is set. `--back` takes these changes out again, keeps what the project changed since, and names the lines where both changed the same one
+    text: on GitLab the request also changes what Assay wrote in the job file, keeps the project's own lines there and leaves a file alone where both changed the same line; an account of the issue or intake desk that may not open a merge request is named before the question, and so is the line of the roster that the job needs to record merges; the merge commit template that it also needs is named at the end, until it is set; a GitLab before 17.9 is named with the question and stops nothing. `--back` takes these changes out again, keeps what the project changed since, and names the lines where both changed the same one
   - id: U12
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeClearsADeskThatEnded|TestUpgradeNamesWhatItEnds|TestUpgradeEndsNoProgramThatLives|TestUpgradeWaitsForAProgramThatLives|TestUpgradeClosesTheDesksOfAK8sCell|TestK8sDeskFinishesBeforeItIsClosed|TestUpgradeWithoutGitHubAfterTheLook|TestUpgradeTakesNoSilenceForIdle|TestUpgradeWaitsWhile|TestUpgradeNamesTheProgramsInADesk|TestDownOnlyDesks|TestUpNamesAnUnfinishedUpgrade|TestUpgradeNamesTheWindowOfOldDesks|TestUpgradeNamesOnlyTheDesksAtWork|TestUpgradeSays' -count=1 -v

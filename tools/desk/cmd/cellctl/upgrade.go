@@ -80,6 +80,7 @@ type upgrade struct {
 	jobLines        []string // the lines that it needs and that only the person can put in
 	jobsElse        bool     // the project's jobs come from other files, which are not read here
 	records         bool     // GitLab's job for the board records what was merged
+	oldGitLab       string   // GitLab's version, where it is too old to give the text of a request's diff
 	recordsNot      bool     // this version's does, and the one in the project does not
 	jobsBack        string   // the lines that the way back could not change in it
 	blocked         string   // where GitLab is told not to merge while a check is red
@@ -589,6 +590,9 @@ func (u *upgrade) ask(request bool) error {
 	say("\nAssay %s -> %s. This changes:", orWord(u.st.From, "(unknown)"), u.st.To)
 	for _, l := range u.plan(request) {
 		say("  - %s", l)
+	}
+	if u.oldGitLab != "" {
+		say("GitLab %s is older than 17.9: review desks can't judge merge requests that touch a brief there, as before.", u.oldGitLab)
 	}
 	switch {
 	case request && u.convert:

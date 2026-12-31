@@ -121,6 +121,7 @@ type Server struct {
 	// project's record that differ from those here.
 	Head     func(branch string) string
 	Settings map[string]any
+	Version  string // what it says of itself; "" and it does not
 	// Lookups counts the reads of each account's record.
 	Lookups map[int64]int
 	// Unknown are the requests that nothing here answers, except a project, issue or merge request
@@ -284,6 +285,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if rest, ok := strings.CutPrefix(path, "/user"); ok {
 		s.account(w, r, me, rest)
+		return
+	}
+	if path == "/version" && s.Version != "" {
+		send(w, obj{"version": s.Version, "revision": "0"})
 		return
 	}
 	rest, ok := strings.CutPrefix(path, "/projects/"+s.Project)

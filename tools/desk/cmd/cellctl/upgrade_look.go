@@ -470,9 +470,14 @@ func (u *upgrade) look1() {
 // gitIs says whether the program is git 2.minor or later.
 var gitIs = func(program string, minor int) bool {
 	said, _ := exec.Command(program, "version").Output()
-	var major, has int
-	_, err := fmt.Sscanf(string(said), "git version %d.%d", &major, &has)
-	return err == nil && (major > 2 || major == 2 && has >= minor)
+	return atLeast(strings.TrimPrefix(string(said), "git version "), 2, minor)
+}
+
+// atLeast says whether version is major.minor or later.
+func atLeast(version string, major, minor int) bool {
+	var a, b int
+	_, err := fmt.Sscanf(version, "%d.%d", &a, &b)
+	return err == nil && (a > major || a == major && b >= minor)
 }
 
 // lookRoot: the tools must be root's own, so somebody has to be able to become root here.
@@ -645,6 +650,13 @@ func (u *upgrade) lookGitLab() {
 	if set.Strict {
 		u.blocked = set.page()
 	}
+	if f, err := forgeFor(u.repo(), "worker"); err == nil {
+		if v, err := versionOf(f); err == nil && atLeast(v, 1, 0) && !atLeast(v, 17, 9) {
+			u.oldGitLab = v
+		}
+	}
+	jobs, _ := fileAt(u.c.Repo, u.main, jobFile)
+	runs := regexp.MustCompile(`(?m)^[^#\n]*\bstatusgen -`).MatchString(jobs) // the project has Assay's jobs
 	var low []string
 	tokens, _ := filepath.Glob(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-*.token"))
 	for _, t := range tokens {
@@ -654,6 +666,8 @@ func (u *upgrade) lookGitLab() {
 			u.need("The account behind %s could not be read: %v. Give the role a new token: tools/renew-fleet-gitlab-tokens.sh in the assay repository", t, err)
 		} else if who.Type != "Bot" {
 			u.need("The role of %s uses the ordinary account %s, which counts as a person. Make a service account for it: docs/adopting-assay-gitlab.md, step 2.", filepath.Base(t), who.Login)
+		} else if role == "board-writer" && runs && !u.namesWriter() {
+			u.needWriter("From this version on, a job of "+u.slug()+" records what you merge, and your roster does not name the account that does it.", who, who.Email)
 		} else if role == "issue-loop" || role == "intake-loop" { // once they only wrote comments
 			if level, err := u.level(role); err != nil {
 				u.need("What the account %s may do in %s could not be read: %v", who.Login, u.slug(), err)
@@ -701,11 +715,6 @@ func (u *upgrade) build() (string, error) {
 	}
 	if err := u.job(wt); err != nil {
 		return "", err
-	}
-	if u.records && !u.namesWriter() {
-		if me, err := u.account("board-writer"); err == nil && me.Type == "Bot" { // else it is said at the end
-			u.needWriter("From this version on, a job of "+u.slug()+" records what you merge, and your roster does not name the account that does it.", me, me.Email)
-		}
 	}
 	settings, linked := filepath.Join(wt, ".claude", "settings.json"), false
 	u.linked = ""
@@ -981,12 +990,12 @@ func (u *upgrade) tellLeft() {
 		}
 		say(where+" Each of these lines has to take the place of the line there that runs the same command without --repo, or briefs may stay at `todo`:\n  %s", u.slug(), strings.Join(u.jobLines, "\n  "))
 	}
-	const more = "\"How the board learns of a merge\" in docs/adopting-assay-gitlab.md of the assay repository"
+	const more = "https://github.com/medici-finance/assay/blob/main/docs/adopting-assay-gitlab.md#2f-1-how-the-board-learns-of-a-merge"
 	if u.recordsNot {
-		say("The job in GitLab that keeps the board does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it. %s has the lines that .gitlab-ci.yml needs for it.", more)
+		say("The job in GitLab that keeps the board does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it. How to bring the new lines into .gitlab-ci.yml: %s", more)
 	} else if u.records {
 		if !u.namesWriter() {
-			say("GitLab does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it: the roster has to name the account of the board. See %s.", more)
+			say("GitLab does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it: the roster has to name the account of the board. How to get one: %s", more)
 		}
 		if set, err := u.mergeSettings(); err != nil || !strings.Contains(set.Text, "%{description}") {
 			say("One setting of the project is yours: GitLab records what you merge only when the text of the merge request is in the merge commit. Until then a merged brief stays at `todo` and the verify desk is not offered it. Open %s: \"Merge commit message template\" has to have %%{description} in it, for example like this:\n%s", u.webBase()+"/-/settings/merge_requests", deskkit.GitLabMergeText)

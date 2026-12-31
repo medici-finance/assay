@@ -35,6 +35,7 @@ var (
 	forgeFor  = deskkit.ForgeFor
 	accountOf = deskkit.SelfAccount
 	levelOf   = deskkit.SelfLevel
+	versionOf = deskkit.GitLabVersion
 	pushTo    = deskkit.ForgeGitEndpointForCheckout
 	signed    = func(bundle []byte, sum, tag string) error {
 		_, err := releaseattest.Verify(bundle, sum, tag, releaseattest.Embedded())
