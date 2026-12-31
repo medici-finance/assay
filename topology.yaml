@@ -209,6 +209,7 @@ repos:
       - "tools/desk/cmd/desktoken/"     # App credential minting
       - "tools/desk/cmd/deskpushguard/"
       - "tools/desk/cmd/writeguard/"
+      - "fleet/"                        # decides what lands, and pushes it
     note: >-
       The desk's OWN gate code, and the default release repo. A diff there can
       disable a security gate for every repo, so it should not reach a flip on
