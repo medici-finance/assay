@@ -75,8 +75,9 @@ type changeHistory struct {
 
 // RepresentedPRHistory is RepresentedPRRefs over every open and merged change of the repository,
 // where the backend and this machine can keep the list; incomplete is then false. In the order of
-// the bounded read followed by the search: the window's changes by update, then the older ones,
-// newest first. Otherwise, and when the list cannot be proven whole, it is RepresentedPRRefs.
+// the bounded read, the window's changes by update, and then the older ones, newest first and
+// marked PastWindow, because a reader may look at them only when the window does not answer.
+// Otherwise, and when the list cannot be proven whole, it is RepresentedPRRefs.
 func RepresentedPRHistory(f Forge, repo ForgeRepo) (refs []PRRef, incomplete bool, err error) {
 	g := githubPlanningBatchForge(f)
 	if g == nil || !ValidRepoSlug(repo.Slug()) || g.onlyRepo != "" && !strings.EqualFold(repo.Slug(), g.onlyRepo) {
@@ -191,8 +192,8 @@ func (h *changeHistory) refs() []PRRef {
 		slices.SortFunc(named[forgeListChangesWindow:], byNumber)
 	}
 	out := make([]PRRef, 0, len(named))
-	for _, c := range named {
-		out = append(out, PRRef{Number: c.Number, State: c.State, Body: c.Body})
+	for i, c := range named {
+		out = append(out, PRRef{Number: c.Number, State: c.State, Body: c.Body, PastWindow: i >= forgeListChangesWindow})
 	}
 	return out
 }

@@ -23,6 +23,9 @@ type PRRef struct {
 	Number int    `json:"number"`
 	State  string `json:"state"` // gh's uppercased state: OPEN | CLOSED | MERGED
 	Body   string `json:"body"`
+	// PastWindow marks a change that only RepresentedPRHistory lists: it is behind the changes the
+	// bounded read gives.
+	PastWindow bool `json:"-"`
 }
 
 // ParsePRList unmarshals the JSON a `gh pr list --json number,state,body` prints. Empty or

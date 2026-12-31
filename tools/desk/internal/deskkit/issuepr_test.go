@@ -14,15 +14,15 @@ import (
 func TestDispatchIssueLinks(t *testing.T) {
 	const repo = "example-org/target"
 	prs := []PRRef{
-		{1, "OPEN", "Issue: #42"},
-		{2, "MERGED", "Fixes: example-org/target#43"},
-		{3, "OPEN", "Closes: example-org/other#44"},
-		{4, "CLOSED", "Issue: #45"},
-		{5, "OPEN", "Example:\n~~~\nIssue: #46\n~~~"},
-		{6, "OPEN", "Brief: example/02\nIssue: #47"},
-		{7, "OPEN", "Issue: #480"},
-		{8, "MERGED", "Issue: #49"},
-		{9, "OPEN", "Issue: #49"},
+		{Number: 1, State: "OPEN", Body: "Issue: #42"},
+		{Number: 2, State: "MERGED", Body: "Fixes: example-org/target#43"},
+		{Number: 3, State: "OPEN", Body: "Closes: example-org/other#44"},
+		{Number: 4, State: "CLOSED", Body: "Issue: #45"},
+		{Number: 5, State: "OPEN", Body: "Example:\n~~~\nIssue: #46\n~~~"},
+		{Number: 6, State: "OPEN", Body: "Brief: example/02\nIssue: #47"},
+		{Number: 7, State: "OPEN", Body: "Issue: #480"},
+		{Number: 8, State: "MERGED", Body: "Issue: #49"},
+		{Number: 9, State: "OPEN", Body: "Issue: #49"},
 	}
 	calls := 0
 	idx := IssuePRIndex{List: func(got string) ([]PRRef, bool, error) {
@@ -60,7 +60,7 @@ func TestDispatchIssuePastWindow(t *testing.T) {
 		calls++
 		return ChangesByBriefReader(gh.forge())(ForgeRepo{Owner: "example-org", Name: "target"}, id)
 	}}
-	idx.RecordWindow("example-org/target", []PRRef{{79, "MERGED", "Issue: #42"}}, true, nil)
+	idx.RecordWindow("example-org/target", []PRRef{{Number: 79, State: "MERGED", Body: "Issue: #42"}}, true, nil)
 	issue := DispatchIssue{Repo: "example-org/target", Number: 42, partial: map[int]bool{79: true}}
 	for i := 0; i < 2; i++ {
 		got, err := idx.Match(issue)
@@ -163,7 +163,9 @@ func TestDispatchIssueAfterIntake(t *testing.T) {
 		"files not readable":       {"MERGED", nil, errors.New("forge down"), true},
 	} {
 		idx := IssuePRIndex{
-			List:  func(string) ([]PRRef, bool, error) { return []PRRef{{7, tt.state, "Issue: #1"}}, false, nil },
+			List: func(string) ([]PRRef, bool, error) {
+				return []PRRef{{Number: 7, State: tt.state, Body: "Issue: #1"}}, false, nil
+			},
 			Files: func(string, int) ([]ChangedFile, error) { return tt.files, tt.err },
 		}
 		got, err := idx.Match(DispatchIssue{Repo: "example-org/app", Number: 1})
@@ -177,17 +179,17 @@ func TestDispatchIssueAfterIntake(t *testing.T) {
 // about a delivery, so the full search decides, and an issue is held while that cannot be read.
 func TestDispatchIssueAfterIntakePastTheWindow(t *testing.T) {
 	intake, code := []ChangedFile{cfAdded("docs/streams/issue-loop/app-issue-1.md")}, []ChangedFile{cfAdded("app.py")}
-	first := PRRef{7, "MERGED", "Issue: #1"}
+	first := PRRef{Number: 7, State: "MERGED", Body: "Issue: #1"}
 	for name, tt := range map[string]struct {
 		found []PRRef
 		err   error // of the search
 		files error // of the read of a found change
 		want  int
 	}{
-		"delivery merged":       {[]PRRef{first, {5, "MERGED", "Issue: #1"}}, nil, nil, 5},
-		"delivery open":         {[]PRRef{first, {5, "OPEN", "Issue: #1"}}, nil, nil, 5},
+		"delivery merged":       {[]PRRef{first, {Number: 5, State: "MERGED", Body: "Issue: #1"}}, nil, nil, 5},
+		"delivery open":         {[]PRRef{first, {Number: 5, State: "OPEN", Body: "Issue: #1"}}, nil, nil, 5},
 		"no delivery":           {[]PRRef{first}, nil, nil, 0},
-		"delivery not readable": {[]PRRef{{5, "MERGED", "Issue: #1"}, first}, nil, errors.New("forge down"), 0},
+		"delivery not readable": {[]PRRef{{Number: 5, State: "MERGED", Body: "Issue: #1"}, first}, nil, errors.New("forge down"), 0},
 		"search failed":         {nil, errors.New("forge down"), nil, 0},
 	} {
 		searches := 0

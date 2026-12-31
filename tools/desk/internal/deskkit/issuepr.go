@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -110,6 +111,7 @@ func readPlaceholder(root, path string) (_ []byte, err error) {
 
 type issuePRWindow struct {
 	byNumber   map[int][]RepresentedPR
+	past       map[int][]RepresentedPR // the links behind the window of a whole list, oldest first
 	searched   map[int]bool
 	incomplete bool
 	err        error
@@ -131,7 +133,13 @@ func (idx *IssuePRIndex) RecordWindow(repo string, prs []PRRef, incomplete bool,
 	if idx.windows == nil {
 		idx.windows = map[string]issuePRWindow{}
 	}
-	idx.windows[strings.ToLower(repo)] = issuePRWindow{byNumber: issueLinks(repo, prs), searched: map[int]bool{}, incomplete: incomplete, err: err}
+	window, past := prs, []PRRef(nil)
+	if at := slices.IndexFunc(prs, func(pr PRRef) bool { return pr.PastWindow }); at >= 0 {
+		window, past = prs[:at], slices.Clone(prs[at:])
+		slices.Reverse(past)
+	}
+	idx.windows[strings.ToLower(repo)] = issuePRWindow{byNumber: issueLinks(repo, window), past: issueLinks(repo, past),
+		searched: map[int]bool{}, incomplete: incomplete, err: err}
 }
 
 func issueLinks(repo string, prs []PRRef) map[int][]RepresentedPR {
@@ -169,6 +177,10 @@ func (idx *IssuePRIndex) Match(issue DispatchIssue) (RepresentedPR, error) {
 		return RepresentedPR{}, w.err
 	}
 	pr, err := idx.delivery(issue, w.byNumber[issue.Number])
+	if err == nil && pr.Number == 0 && !w.incomplete {
+		// The order of the search below, so both name the same change.
+		return idx.delivery(issue, w.past[issue.Number])
+	}
 	if err == nil && pr.Number == 0 && !w.searched[issue.Number] && w.incomplete {
 		if idx.exhausted != nil {
 			return RepresentedPR{}, idx.exhausted

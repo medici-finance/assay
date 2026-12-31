@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit -run \"TestPlannedQueue|TestQueueFile|TestQueueBranch|TestChangeHistory|TestReadCommitFiles|TestCommitFacts\" -count=1",
+  "test": "go test ./internal/deskkit -run \"TestPlannedQueue|TestQueueFile|TestQueueBranch|TestChangeHistory|TestIssueIndex|TestReadCommitFiles|TestCommitFacts|TestLocalHead|TestLocalInterval\" -count=1",
   "control": {
     "name": "CONTROL: a change the index lists and no page carries is dropped",
     "file": "internal/deskkit/openchangesplan.go",
@@ -78,6 +78,48 @@
       "file": "internal/deskkit/changehistory.go",
       "old": "\t\tstop := visit(a)\n\t\treturn pager.Page[struct{}]{More: a.page.More && !stop, Next: a.page.Next}, nil",
       "new": "\t\treturn pager.Page[struct{}]{More: a.page.More && !visit(a), Next: a.page.Next}, nil"
+    },
+    {
+      "name": "an issue's change is looked for past the window at once",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "PastWindow: i >= forgeListChangesWindow}",
+      "new": "PastWindow: i < 0}"
+    },
+    {
+      "name": "the changes past the window are looked at newest first",
+      "file": "internal/deskkit/issuepr.go",
+      "old": "\t\tslices.Reverse(past)\n",
+      "new": ""
+    },
+    {
+      "name": "HEAD is read below the checkout's root",
+      "file": "internal/deskkit/localgit.go",
+      "old": "err != nil || top != abs ||",
+      "new": "err != nil ||"
+    },
+    {
+      "name": "HEAD's object is not checked against its id",
+      "file": "internal/deskkit/localgit.go",
+      "old": "\tif _, err := r.VerifiedMessage(head); err != nil {",
+      "new": "\tif _, err := r.VerifiedMessage(head); err != nil && head == \"\" {"
+    },
+    {
+      "name": "another user's checkout is trusted",
+      "file": "internal/deskkit/localgitowner_unix.go",
+      "old": "!ok || int(st.Uid) != uid {",
+      "new": "!ok || int(st.Uid) != uid && uid < 0 {"
+    },
+    {
+      "name": "a checkout answers for a backend that has no interval read",
+      "file": "internal/deskkit/localgit.go",
+      "old": "(*GitHubForge); !ok || base == head",
+      "new": "(*GitHubForge); !ok && f == nil || base == head"
+    },
+    {
+      "name": "a commit with more files than the forge lists is answered",
+      "file": "internal/deskkit/localgit.go",
+      "old": "Paths: historyPerPage*commitFileMaxPages - 1}",
+      "new": "Paths: historyPerPage * commitFileMaxPages}"
     },
     {
       "name": "a file is taken without proof that it is the commit's",

@@ -3,6 +3,7 @@ package deskkit
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -150,7 +151,11 @@ func (h *historyForge) check(when string) []PRRef {
 		h.t.Fatalf("%s: incomplete=%v err=%v", when, incomplete, err)
 	}
 	got := map[int]PRRef{}
-	for _, r := range refs {
+	for i, r := range refs {
+		if r.PastWindow != (i >= forgeListChangesWindow) {
+			h.t.Fatalf("%s: change %d of the list has PastWindow=%v", when, i, r.PastWindow)
+		}
+		r.PastWindow = false
 		got[r.Number] = r
 	}
 	want := map[int]PRRef{}
@@ -214,6 +219,51 @@ func TestChangeHistoryOrder(t *testing.T) {
 	}
 	if !slices.IsSortedFunc(refs[500:], func(a, b PRRef) int { return b.Number - a.Number }) {
 		t.Errorf("the changes past the window are not newest first")
+	}
+}
+
+// An issue's change is the one that the window followed by a search names, whatever order the
+// changes past the window were made in, and is found without the search.
+func TestIssueIndexSameFromTheKeptList(t *testing.T) {
+	h := newHistoryForge(t, 900)
+	rnd := rand.New(rand.NewPCG(3, 3))
+	states := []string{"MERGED", "MERGED", "MERGED", "MERGED", "MERGED", "CLOSED", "OPEN"}
+	for range 1200 {
+		h.touch(1+rnd.IntN(900), states[rnd.IntN(len(states))], fmt.Sprintf("Issue: #%d\n", 1+rnd.IntN(400)))
+	}
+	g := &GitHubForge{Token: "stub", BaseURL: h.srv.URL, Client: h.srv.Client()}
+	var intake []ChangedFile // puts any of the issues on the board
+	for n := 1; n <= 400; n++ {
+		intake = append(intake, cfAdded(fmt.Sprintf("docs/streams/issue-loop/app-issue-%d.md", n)))
+	}
+	files := func(_ string, n int) ([]ChangedFile, error) {
+		if n%3 == 0 {
+			return intake, nil
+		}
+		return []ChangedFile{cfAdded("app.py")}, nil
+	}
+	searches := 0
+	before := &IssuePRIndex{Files: files, List: func(string) ([]PRRef, bool, error) { return RepresentedPRRefs(g, pagedRepo) },
+		Lookup: func(string, string) (hits []PRRef, _ error) {
+			searches++
+			for _, c := range h.changes {
+				hits = append(hits, PRRef{Number: c.Number, State: c.State, Body: c.Body})
+			}
+			return hits, nil
+		}}
+	after := &IssuePRIndex{Files: files, List: func(string) ([]PRRef, bool, error) { return RepresentedPRHistory(g, pagedRepo) }}
+	for n := 1; n <= 400; n++ {
+		at := DispatchIssue{Repo: pagedRepo.Slug(), Number: n}
+		want, err := before.Match(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := after.Match(at); err != nil || got != want {
+			t.Errorf("issue #%d: %+v (%v), want %+v", n, got, err, want)
+		}
+	}
+	if searches < 100 {
+		t.Errorf("only %d issues were past the window", searches)
 	}
 }
 
