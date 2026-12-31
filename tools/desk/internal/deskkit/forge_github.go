@@ -184,6 +184,8 @@ type ForgeAPIError struct {
 	// path. It does not change Error()'s text — it exists for IsForgeRateLimited, so a poller
 	// that trips a limit can stop the cycle instead of compounding it with the remaining reads.
 	RateLimited bool
+	// RetryAfter is true when a GitHub answer has that header. IsForgeRateLimited does not read it.
+	RetryAfter bool
 	// DiffTooLarge is true only for GitHub's refusal to render a whole diff past its own limits:
 	// a 406 whose errors[] names the code too_large. ChangeDiff sets it, and puts the forge's
 	// sentence in Body, so every caller's diagnostic names the limit. See IsForgeDiffTooLarge.
@@ -374,7 +376,7 @@ func (g *GitHubForge) requestJSON(method, path string, in any) (*http.Response, 
 		var he *ghapi.HTTPError
 		if errors.As(rerr, &he) {
 			return nil, nil, &ForgeAPIError{Status: he.StatusCode, Method: method, Path: path,
-				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he)}
+				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he), RetryAfter: he.Headers.Get("Retry-After") != ""}
 		}
 		return nil, nil, Unverifiable(fmt.Sprintf("%s %s failed", method, path), rerr)
 	}
@@ -1184,7 +1186,7 @@ func ghPagedReadErr(what string, err error) error {
 // that does not parse). Everything else — 401/403/404, a rate limit, a GraphQL error, a transport
 // failure — is a STOP: a retry would not clear it, and a rate limit must not be compounded.
 func ghReadClass(err error) pager.Class {
-	if IsForgeRateLimited(err) {
+	if hit, _ := forgeLimit(err); hit {
 		return pager.Stop
 	}
 	var de *DeskError
@@ -4082,7 +4084,7 @@ func (g *GitHubForge) runLog(repo ForgeRepo, run RunRef, lim runLogBounds) ([]Ru
 		var he *ghapi.HTTPError
 		if errors.As(rerr, &he) {
 			return nil, &ForgeAPIError{Status: he.StatusCode, Method: http.MethodGet, Path: path,
-				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he)}
+				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he), RetryAfter: he.Headers.Get("Retry-After") != ""}
 		}
 		return nil, Unverifiable(fmt.Sprintf("GET %s failed", path), redactURLQuery(rerr))
 	}

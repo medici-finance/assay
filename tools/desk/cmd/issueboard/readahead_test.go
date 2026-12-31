@@ -247,7 +247,7 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 			if kind == "labels" {
 				node["marks"] = s.marks(is)
 				if strings.Contains(in.Query, " all:timelineItems(first:1){totalCount}") {
-					node["all"] = map[string]int{"totalCount": len(is.events) + is.talk}
+					node["all"] = map[string]any{"totalCount": len(is.events) + is.talk}
 				}
 			} else {
 				from, _ := strconv.Atoi(cursor[slot])
@@ -617,6 +617,37 @@ func TestReadAheadHoldsAnIssueWithATooLongTimeline(t *testing.T) {
 		if code != 0 || got != want || !strings.Contains(rowOf(got, 100), c.want) || s.asked["timeline"] != c.pages {
 			t.Errorf("%d entries: exit %d, %d pages, row %q, want %d and %q; differs at %s",
 				c.talk, code, s.asked["timeline"], rowOf(got, 100), c.pages, c.want, firstDifference(want, got))
+		}
+	}
+}
+
+// A failure is no limit because a request id or the name of the repository looks like one. A query that
+// the forge did not finish is asked again for less, and any other failure leads to single reads.
+// regression: class issueboard-read-ahead
+func TestReadAheadTakesNoOtherFailureForALimit(t *testing.T) {
+	s := newSnapshotForge(t, 240)
+	_, want, _ := s.board(true)
+	for _, kind := range []string{"trust", "comments", "labels"} {
+		s.message = "Something went wrong while executing your query. Please include `C3F2:1AB4:429A3E:51B2C1:6954` when reporting this issue."
+		s.fault = func(k string, _ []int) (int, map[int]string) {
+			if k == kind && s.asked[kind] == 1 {
+				return 502, nil
+			}
+			return 0, nil
+		}
+		if code, got, _ := s.board(false); code != 0 || got != want || s.asked[kind] < 3 || s.asked["timeline"]+s.asked["trust alone"]+s.asked["comments alone"] != 0 {
+			t.Errorf("%s, a 502 with 429 in its id: exit %d, asked %v; differs at %s", kind, code, s.asked, firstDifference(want, got))
+		}
+		s.body = map[string]any{"data": map[string]any{"repository": nil}, "errors": []any{map[string]any{"type": "NOT_FOUND", "path": []any{"repository"},
+			"message": "Could not resolve to a Repository with the name 'example-org/rate-limiter'."}}}
+		s.fault = func(k string, _ []int) (int, map[int]string) {
+			if k == kind {
+				return 200, nil
+			}
+			return 0, nil
+		}
+		if code, got, _ := s.board(false); code != 0 || got != want {
+			t.Errorf("%s, an error that names a repository: exit %d, asked %v; differs at %s", kind, code, s.asked, firstDifference(want, got))
 		}
 	}
 }

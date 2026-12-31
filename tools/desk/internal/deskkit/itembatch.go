@@ -280,43 +280,16 @@ func itemBatchQuery(kind ItemKind) string {
 // ForgeLimitSpentText opens the reason of every item that was not read because of the limit.
 const ForgeLimitSpentText = "the forge's rate limit is used up"
 
-// rateLimitText is the forge's word for a used-up limit, in whichever answer it stands.
-var rateLimitText = lazyRegexp(`(?i)rate.?limit|too many requests|abuse detection`)
+// rateLimitText is the forge's word for a used-up limit, in whichever answer it stands: in a message,
+// or as the type of an error. An error text also holds the names of repositories, paths and
+// addresses, so a word counts only as it cannot stand in one: with its spaces, or in capitals by itself.
+var rateLimitText = lazyRegexp(`(?i:\brate limit|too many requests|abuse detection)|(?:^|\s)RATE_LIMIT(?:ED)?\b`)
 
 // ForgeLimitSpent reports whether err says that the forge's rate limit is used up. It is wider than
 // IsForgeRateLimited, which decides whether a poller goes on: it reads the forge's message too.
 func ForgeLimitSpent(err error) bool {
-	var ae *ForgeAPIError
-	return IsForgeRateLimited(err) || errors.As(err, &ae) && rateLimitText.MatchString(ae.Message) || err != nil && rateLimitText.MatchString(err.Error())
-}
-
-// answerError is an error that the forge gives in an answer with HTTP 200, as its GraphQL API does.
-type answerError struct{ kind, text string }
-
-func (e answerError) Error() string { return e.text }
-
-func (e answerError) limit() bool {
-	return rateLimitText.MatchString(e.kind) || rateLimitText.MatchString(e.text)
-}
-
-// allowanceText is the forge's word for an hourly allowance that is used up. Queries and other reads
-// have one each. Every other limit is the word to wait with all of them.
-var allowanceText = lazyRegexp(`(?i)API rate limit.*exceeded`)
-
-// forgeLimit reports whether err holds a refusal by one of the forge's limits, and whether it is the
-// word to wait. It takes the words from the forge's own answer alone. ForgeLimitSpent looks at the whole
-// text of err, where the name of a repository can stand.
-func forgeLimit(err error) (hit, wait bool) {
-	var in answerError
-	var ae *ForgeAPIError
-	switch {
-	case errors.As(err, &in):
-		return in.limit(), in.limit() && !allowanceText.MatchString(in.text)
-	case errors.As(err, &ae):
-		hit = IsForgeRateLimited(ae) || rateLimitText.MatchString(ae.Message)
-		return hit, hit && (ae.Status == http.StatusTooManyRequests || !allowanceText.MatchString(ae.Message))
-	}
-	return false, false
+	hit, _ := forgeLimit(err)
+	return hit
 }
 
 // errAsk says that a smaller request may succeed where this one did not.
@@ -333,6 +306,21 @@ func (e errAlone) Unwrap() error { return e.error }
 func (g *GitHubForge) readAlone(repo ForgeRepo, kind ItemKind, n int) ItemRead {
 	forgeAlone.Add(1)
 	return ReadItem(g, repo, kind, n)
+}
+
+// ownRead is readAlone, unless one of the limits covers it: "" is for the reads of every part. It adds
+// the limit that it meets.
+func (g *GitHubForge) ownRead(repo ForgeRepo, part ItemKind, n int, limits map[ItemKind]error) ItemRead {
+	if limit := cmp.Or(limits[""], limits[part]); limit != nil {
+		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, ForgeLimitSpentText), limit)}
+	}
+	one := g.readAlone(repo, part, n)
+	if hit, wait := forgeLimit(one.Err); wait {
+		limits[""] = one.Err
+	} else if hit {
+		limits[part] = one.Err
+	}
+	return one
 }
 
 // itemBatch halves a request that the forge could not finish, down to single reads, so an item that
@@ -361,31 +349,29 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 			}
 		}
 	}
+	limits := map[ItemKind]error{} // of ownRead
 	for queue, sent := [][]int{numbers}, 1; len(queue) > 0; sent++ {
 		group := queue[0]
 		queue = queue[1:]
 		var got map[int]ItemRead
 		var err error
 		if len(group) == 1 && !kind.record() {
-			one := g.readAlone(repo, kind, group[0])
+			one := g.ownRead(repo, kind, group[0], limits)
 			got = map[int]ItemRead{group[0]: one}
 			answered = answered || one.Err == nil
-			if ForgeLimitSpent(one.Err) {
-				err = Unverifiable("could-not-check: "+string(kind)+" of "+repo.Slug()+": "+ForgeLimitSpentText, one.Err)
-			}
-		} else if got, err = g.itemGroup(repo, kind, group); err == nil {
+		} else if got, err = g.itemGroup(repo, kind, group, limits); err == nil {
 			answered = true
-			for _, one := range got { // a limit stopped an own read, so a further query would only be refused
-				if hit, _ := forgeLimit(one.Err); hit {
-					for _, rest := range queue {
-						maps.Copy(out, itemFailures(rest, one.Err))
-					}
-					queue = nil
-					break
-				}
-			}
 		}
 		maps.Copy(out, got)
+		for _, limit := range limits { // an allowance of the own reads alone leaves the queries to go on
+			if limitsQueries(limit) {
+				for _, rest := range queue {
+					maps.Copy(out, itemFailures(rest, Unverifiable("could-not-check: "+string(kind)+" of "+repo.Slug()+": "+ForgeLimitSpentText, limit)))
+				}
+				queue = nil
+				break
+			}
+		}
 		var again errAsk
 		var refused errAlone
 		switch {
@@ -444,7 +430,7 @@ func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]Ite
 }
 
 // itemGroup sends one query. An error is about all of the items.
-func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (map[int]ItemRead, error) {
+func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, limits map[ItemKind]error) (map[int]ItemRead, error) {
 	fail := func(why string, cause error) error {
 		return Unverifiable(fmt.Sprintf("could-not-check: the %s read of %d items of %s: %s", kind, len(numbers), repo.Slug(), why), cause)
 	}
@@ -516,7 +502,6 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 
 	home := string(wire.Data.Repository["nameWithOwner"]) // not repo itself: a renamed one says its new name
 	out := map[int]ItemRead{}
-	refused := map[ItemKind]error{} // by a limit, at an own read of this part
 	for slot, n := range at {
 		lost := func(why string) {
 			out[n] = ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", kind, repo.Slug(), n, why), nil)}
@@ -540,10 +525,7 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		}
 		read := ItemRead{}
 		for _, part := range kind.Parts() {
-			one := g.partOf(repo, part, n, raw, broken[n], refused[part])
-			if hit, _ := forgeLimit(one.Err); hit {
-				refused[part] = one.Err
-			}
+			one := g.partOf(repo, part, n, raw, broken[n], limits)
 			if !kind.record() {
 				read = one
 			} else {
@@ -555,9 +537,8 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 	return out, nil
 }
 
-// partOf reads one part of an item out of a shared answer, or alone where the answer cannot tell. It
-// does not when refused says that a limit stopped such a read before.
-func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawMessage, broken map[string]string, refused error) ItemRead {
+// partOf reads one part of an item out of a shared answer, or by ownRead where the answer cannot tell.
+func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawMessage, broken map[string]string, limits map[ItemKind]error) ItemRead {
 	k := itemBatchKinds[part]
 	lost := func(why string) ItemRead {
 		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, why), nil)}
@@ -583,10 +564,7 @@ func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawM
 	if part == ItemLabelMarks {
 		return ItemRead{}
 	}
-	if refused != nil {
-		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, ForgeLimitSpentText), refused)}
-	}
-	return g.readAlone(repo, part, n)
+	return g.ownRead(repo, part, n, limits)
 }
 
 // cutShort says whether any list in an item goes on after its page. A list that is absent, or that

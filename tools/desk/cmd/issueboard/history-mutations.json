@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait|TestReadAheadHoldsAnIssueWithATooLongTimeline)$'",
+  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait|TestReadAheadHoldsAnIssueWithATooLongTimeline|TestReadAheadTakesNoOtherFailureForALimit|TestForgeLimit)$'",
   "control": {
     "name": "discard successful native observations",
     "file": "internal/deskkit/issuecomments.go",
@@ -178,20 +178,38 @@
     {
       "name": "read the next issue by itself after a limit",
       "file": "internal/deskkit/itembatch.go",
-      "old": "if refused != nil {",
-      "new": "if false && refused != nil {"
+      "old": "); limit != nil {",
+      "new": "); false && limit != nil {"
     },
     {
       "name": "ask for the next issues after a limit at an own read",
       "file": "internal/deskkit/itembatch.go",
-      "old": "\t\t\t\t\tqueue = nil\n\t\t\t\t\tbreak",
-      "new": "\t\t\t\t\tbreak"
+      "old": "if limitsQueries(limit) {",
+      "new": "if false && limitsQueries(limit) {"
     },
     {
       "name": "stop at an allowance for queries that label histories do not need",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "return hit, hit && (!allowanceText.MatchString(text) || waitText.MatchString(text))",
+      "new": "return hit, hit"
+    },
+    {
+      "name": "take the digits of a request id for a limit",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "|| rateLimitText.MatchString(text)\n\tdefault:",
+      "new": "|| ae.RateLimited || rateLimitText.MatchString(text)\n\tdefault:"
+    },
+    {
+      "name": "take the name of a repository for a limit",
       "file": "internal/deskkit/itembatch.go",
-      "old": "in.limit() && !allowanceText.MatchString(in.text)",
-      "new": "in.limit()"
+      "old": "(?i:\\brate limit|",
+      "new": "(?i:\\brate.?limit|"
+    },
+    {
+      "name": "stop queries at the allowance of the other reads",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "return wait || hit && (!errors.As(err, &ae) || ae.Path == \"/graphql\")",
+      "new": "_ = ae; return wait || hit"
     },
     {
       "name": "offer an issue whose own read is incomplete",

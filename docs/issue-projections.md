@@ -251,6 +251,10 @@ itself. There are two limits:
   comments stops in the same way, because their single reads use the same allowance.
   Label histories go on as REST reads, which have an allowance of their own.
 
+A limit is known by HTTP 429, by a `Retry-After` with HTTP 403, by the type of an
+error, or by GitHub's own words for it. A request id with 429 in it, or a repository
+named `rate-limiter`, is no limit.
+
 The comment envelope is decoded incrementally by alias and reduced with the same
 comment-to-event function as the serial reader. At most one batch of bounded
 histories is retained; no aggregate byte limit rejects a combination of
