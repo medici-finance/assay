@@ -13,7 +13,6 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
 version: 1
-id: 4f8c2d1a-9b3e-4c7a-8f21-0a1b2c3d4e5f
 supersedes: []
 gates:
   - on: "rec:ingest/06"
