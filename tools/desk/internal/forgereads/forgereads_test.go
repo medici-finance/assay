@@ -540,6 +540,9 @@ func TestUnsharedAnswersAreNotQueuedFor(t *testing.T) {
 		"big":     func(w http.ResponseWriter) { io.WriteString(w, big) },
 		"invalid": func(w http.ResponseWriter) { io.WriteString(w, `{"half":`) },
 		"empty":   func(http.ResponseWriter) {},
+		"graphql": func(w http.ResponseWriter) {
+			io.WriteString(w, `{"data":{"x":null},"errors":[{"type":"NOT_FOUND"}]}`)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHost(t)
@@ -560,7 +563,11 @@ func TestUnsharedAnswersAreNotQueuedFor(t *testing.T) {
 			var wg sync.WaitGroup
 			for _, p := range ps {
 				wg.Go(func() {
-					if _, body, err := p.do("GET", pull, ""); err != nil || name == "big" && body != big {
+					method, path, ask := "GET", pull, ""
+					if name == "graphql" {
+						method, path, ask = "POST", "/graphql", snapshot("o")
+					}
+					if _, body, err := p.do(method, path, ask); err != nil || name == "big" && body != big {
 						t.Error(len(body), err)
 					}
 				})

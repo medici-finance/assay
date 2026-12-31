@@ -151,7 +151,7 @@ exactly these fields:
 | `cpuMs` | int, only when `cpu` is `measured` | This process's user+system CPU over the SAME interval as `wallMs`: the start sample is read with the boundary's wall reading and the end sample right after the end wall reading. Own process only; descendants are never included. |
 | `counters` | object | Each counter that was measured, with its count (a measured zero is `0`). |
 | `unavailable` | array | Each counter that was NOT measured, in roster order. `counters` and `unavailable` together list every roster counter exactly once, so "not observed" never reads as zero. |
-| `phases` | array of `{name, n, ms}` | Timed phases from the tool's own fixed roster (at most 16 names; any other name is `other`): instance count and summed ms per name. Empty when the tool times none. |
+| `phases` | array of `{name, n, ms}` | Timed phases from the tool's own fixed roster (at most 16 names; any other name is `other`): instance count and summed ms per name. Empty when the tool times none. `deskread` times none and records here why a read failed: `reason:<word>` from a fixed list (`cmd/deskread/perfreason.go`), with `n` the number of items it stood for. |
 | `phaseOverlap` | bool | A phase started while another was open: the phase ms then overlap and must not be summed against `wallMs`. |
 
 A release build writes `perf-v5` instead: the `perf-v2` record above, every field and meaning
@@ -175,8 +175,13 @@ counting transport), `cacheLookup`, `cacheHit`, `cacheMiss`, `cacheRefresh` (a s
 outcomes), and `waitShared`, `waitFailed`, `waitAbandon` (a coalesced waiter that received a
 shared result, received the leader's failure, or gave up). `PerfRun` measures `subprocess`,
 `subprocessMs` and `http` through the same seams and with the same lower-bound meaning as
-perf-v1's `childProcs`, `childWallMs` and `forgeCalls`; until desktools-v2/62 places provider
-hooks, every cache and waiter counter is `unavailable`. Measurement adapters only observe an
+perf-v1's `childProcs`, `childWallMs` and `forgeCalls`, and the cache and waiter counters at the
+shared forge reads (`internal/forgereads`). There `cacheHit` is an answer that needed no request
+and so is not in `http`; `cacheMiss` went to the forge, conditionally or not; `cacheRefresh` is a
+full answer that was stored; `waitShared` is the part of `cacheHit` that waited for another
+process's request; `waitFailed` took a recorded rate limit or outage instead of asking; and
+`waitAbandon` stopped waiting and read for itself (then also a `cacheMiss`) or was cancelled. A
+record from before they were measured lists them as `unavailable`. Measurement adapters only observe an
 effect that already happened; none can start a credential, provider, network or process call.
 
 Rules for any reader, enforced by `deskperf`:

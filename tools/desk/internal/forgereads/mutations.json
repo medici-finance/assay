@@ -1,0 +1,155 @@
+{
+  "test": "go test ./internal/forgereads/ -count=1",
+  "control": {
+    "name": "CONTROL - never join (every process asks for itself)",
+    "file": "internal/forgereads/process.go",
+    "old": "return p.ok && p.shared && !p.wrote && !p.asked[key]",
+    "new": "return false"
+  },
+  "mutations": [
+    {
+      "name": "take an answer whose fetch started before this process",
+      "file": "internal/forgereads/process.go",
+      "old": "return max(p.born, p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])",
+      "new": "return max(0, p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])"
+    },
+    {
+      "name": "take a stored answer again for a second read",
+      "file": "internal/forgereads/process.go",
+      "old": "!p.wrote && !p.asked[key]",
+      "new": "!p.wrote"
+    },
+    {
+      "name": "go on taking answers after a write of this process",
+      "file": "internal/forgereads/process.go",
+      "old": "p.shared && !p.wrote &&",
+      "new": "p.shared &&"
+    },
+    {
+      "name": "let every process take answers",
+      "file": "internal/forgereads/process.go",
+      "old": "return p.ok && p.shared &&",
+      "new": "return p.ok &&"
+    },
+    {
+      "name": "take an item's answer from before the listing it is read against",
+      "file": "internal/forgereads/process.go",
+      "old": "p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])",
+      "new": "p.floors[\"\"], p.floors[q.repo+\" \"+q.item])"
+    },
+    {
+      "name": "take an item's answer from before its other reads",
+      "file": "internal/forgereads/process.go",
+      "old": "p.floors[q.repo], p.floors[q.repo+\" \"+q.item])",
+      "new": "p.floors[q.repo])"
+    },
+    {
+      "name": "ignore the writes of other processes",
+      "file": "internal/forgereads/transport.go",
+      "old": "if last, ok := r.wrote(); !ok || e.Started <= last {",
+      "new": "if last, ok := r.wrote(); false && (!ok || e.Started <= last) {"
+    },
+    {
+      "name": "take an unreadable log of writes for an empty one",
+      "file": "internal/forgereads/transport.go",
+      "old": "if last, ok := r.wrote(); !ok || e.Started <= last {",
+      "new": "if last, _ := r.wrote(); e.Started <= last {"
+    },
+    {
+      "name": "treat a mutation as a query",
+      "file": "internal/forgereads/question.go",
+      "old": " || notRead.MatchString(doc) {",
+      "new": " {"
+    },
+    {
+      "name": "share between admissions",
+      "file": "internal/forgereads/transport.go",
+      "old": "[]string{r.admission, r.req.Method",
+      "new": "[]string{\"\", r.req.Method"
+    },
+    {
+      "name": "send one token's validator with another",
+      "file": "internal/forgereads/store.go",
+      "old": "if v.Token == token {",
+      "new": "if true {"
+    },
+    {
+      "name": "drop the other tokens' validators of the same body",
+      "file": "internal/forgereads/transport.go",
+      "old": "if old != nil && bytes.Equal(old.Body, raw) {",
+      "new": "if false {"
+    },
+    {
+      "name": "keep the other tokens' validators for another body",
+      "file": "internal/forgereads/transport.go",
+      "old": "if old != nil && bytes.Equal(old.Body, raw) {",
+      "new": "if old != nil {"
+    },
+    {
+      "name": "wait for the whole deadline",
+      "file": "internal/forgereads/transport.go",
+      "old": "time.Now().Add(time.Until(d) / 2)",
+      "new": "time.Now().Add(time.Until(d))"
+    },
+    {
+      "name": "ignore a caller that gave up",
+      "file": "internal/forgereads/transport.go",
+      "old": "case <-ctx.Done():\n\t\t\ttimer.Stop()",
+      "new": "case <-make(chan int):\n\t\t\ttimer.Stop()"
+    },
+    {
+      "name": "do not record a rate limit",
+      "file": "internal/forgereads/transport.go",
+      "old": "r.limited(resp, raw, started, resource)\n\tcase",
+      "new": "r.plain(started)\n\tcase"
+    },
+    {
+      "name": "do not record an outage",
+      "file": "internal/forgereads/transport.go",
+      "old": "r.record(r.path+\".out\", &outcome{Status: code,",
+      "new": "r.record(r.path+\".out\", &outcome{Plain: true, Status: code,"
+    },
+    {
+      "name": "serve a recorded failure as a 200",
+      "file": "internal/forgereads/transport.go",
+      "old": "return r.replay(o.Status, o.Headers, o.Body, nil), nil",
+      "new": "return r.replay(200, o.Headers, o.Body, nil), nil"
+    },
+    {
+      "name": "give a process its old failure again when it retries",
+      "file": "internal/forgereads/transport.go",
+      "old": " || r.p.knowsFailure(r.key, o.ID) {",
+      "new": " {"
+    },
+    {
+      "name": "queue for an answer that is not shared",
+      "file": "internal/forgereads/transport.go",
+      "old": "\t\t\tif o.Plain {\n\t\t\t\treturn r.fetch()\n\t\t\t}\n\t\t\treturn r.fail(o)",
+      "new": "\t\t\tif !o.Plain {\n\t\t\t\treturn r.fail(o)\n\t\t\t}"
+    },
+    {
+      "name": "skip the checksum",
+      "file": "internal/forgereads/store.go",
+      "old": " || sumHex(body) != e.BodySHA256 {\n\t\treturn nil\n\t}\n\te.Body",
+      "new": " {\n\t\treturn nil\n\t}\n\te.Body"
+    },
+    {
+      "name": "share a GraphQL answer with errors",
+      "file": "internal/forgereads/transport.go",
+      "old": "return false, len(in.Errors) == 0 && len(in.Data) > 0 && string(in.Data) != \"null\"",
+      "new": "return false, true"
+    },
+    {
+      "name": "store what is not whole JSON",
+      "file": "internal/forgereads/transport.go",
+      "old": "strings.Contains(r.accept, \"json\") && !json.Valid(raw) ||",
+      "new": ""
+    },
+    {
+      "name": "make files readable by others",
+      "file": "internal/forgereads/store.go",
+      "old": "os.MkdirAll(dir, 0o700)",
+      "new": "os.MkdirAll(dir, 0o755)"
+    }
+  ]
+}

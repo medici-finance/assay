@@ -1708,13 +1708,42 @@ covered, so silence can never be mistaken for health.
 **Read cost.** The probe is 2 `gh api` GETs per watched repo on the common path (one
 `commits?`, one `check-runs`), worst case 1 + 5 when every commit in the lookback window
 is check-less. `actions` is the desk's hot path, so this is the budget to watch as the
-watched-repo set grows. These GETs ride the conditional-request cache below: an unchanged
-`main` answers 304 and is not charged.
+watched-repo set grows. These GETs go through the shared reads below: with the same token an
+unchanged `main` answers 304 and is not charged.
 
 **It annotates; it does not block.** deskpost owns the ready-flip gate. Whether a red
 `main` should hard-block a flip on that repo is the open human call on #295.
 
-## deskboard read cost — conditional reads, the per-PR skip, and the refuse-floor (#2421)
+## Shared forge reads — one layer under every GitHub backend
+
+Every GitHub backend a desk command resolves sends its reads through
+`internal/forgereads`. It is a cache of single answers under
+`<state dir>/deskboard-cache/http/` (the user's alone, bodies up to 4 MiB, pruned after 7 days
+without use), not a copy of the forge. The GitLab backend, the CI workflow-token transport and
+the clients some commands build themselves (deskpost's own, token mints, account and visibility
+checks) do not use it.
+
+- **Asking conditionally.** A GET whose answer is stored is sent again with the validators the
+  forge gave **this token**; on a `304` the stored body is served as the `200` it was. GitHub's
+  validators are good for the one token they were given to, so after a token is replaced (about
+  every 50 minutes) the first read of each address is a full, charged read again. Only a digest of
+  the token is stored.
+- **Joining.** A read-only command (`sharedReadCommands`: `deskboard`, `deskread`, `issueboard`,
+  `deskmonitor`, `deskinbox` except `merge`, and `plan` of the loops) may take an answer another
+  process of this host fetched, GraphQL included, when the fetch started after the command itself
+  did, after the last write from this host to that repository, and not before an answer the
+  command already holds that it is read against. So no answer is older than the command. A second
+  read of the same thing in one run always goes to the forge. This does not depend on validators
+  and works across a token's replacement.
+- **Who shares.** Answers are kept per App, installation and granted permissions. Two that differ
+  in any never see each other's; a token whose grant is not recorded beside it shares with nobody.
+- **Commands that write** never take another process's answer: each read asks the forge.
+- **Failures.** A rate limit (at most 30 seconds, never past its reset) or an outage (2 seconds)
+  met by one process is given, as that failure, to the others waiting for the same thing.
+- **Waiting** ends at half the time the request has left; the command then reads for itself.
+- A missing, damaged or half-written file is a miss.
+
+## deskboard read cost — the per-PR skip and the refuse-floor (#2421)
 
 An App installation's REST quota is 5000 calls an hour and a watcher sweeps `actions`
 every few minutes. Before #2421 every sweep re-read every open PR in full, so the
@@ -1726,31 +1755,20 @@ call at 5 PRs and at 50). Each open PR by an untrusted author still costs one un
 GraphQL trust-blessing read per sweep, so that part of the cost grows with the number of
 such PRs.
 
-**Conditional reads (every deskboard verb).** deskboard — and only deskboard; no other
-tool's transport changes — installs a transport on the resolved GitHub backend. A GET whose
-last `200` carried an `ETag` or `Last-Modified` is re-sent with `If-None-Match` /
-`If-Modified-Since`; on a `304` (which GitHub does not charge against the core quota) the
-cached body is served as the `200` it was. A cached body is served ONLY after the forge
-itself answered `304` for that exact validator — there is no time-to-live, so a cached
-"approved" or "green" can never be served without the forge confirming it is current.
-The cache lives under the desk-tools state dir at `<state dir>/deskboard-cache/`
-(`http/` for response entries, `prfacts/` for the per-PR skip); entries unused for 7 days
-are pruned after a successful `actions` sweep. A missing, unreadable, corrupt or
-mismatched entry is a miss — the read goes out unconditionally. Writes are temp-file +
-rename, so concurrent deskboard runs never read a torn entry. Bodies over 4 MiB pass
-through uncached. GraphQL (POST) reads are never cached. The GitLab backend is unchanged.
+**Conditional reads.** deskboard's own cache became the shared reads above. The per-PR skip keeps
+its facts beside them, in `<state dir>/deskboard-cache/prfacts/`.
 
 **Per-PR skip (`actions`).** The changed-file set and the reviewed-sha→head file interval
 are reused from the previous sweep only when the PR's head sha, `updatedAt`, base branch
 AND a digest of its check rollup all match; the review set and the check rollup themselves
-are always fresh from the sweep's one repo-level snapshot. A backend that reports no
+always come from the sweep's one repo-level snapshot, read after the sweep started. A backend that reports no
 `updatedAt` never skips. Only complete, error-free reads are remembered. The trust-gate
 blessing read for an untrusted author is never skipped. When unsure, it re-reads.
 
 **Cost report (`actions`).** The JSON header carries `cost` — `requests`, `charged`,
 `notModified`, `skipped`, `byClass` (requests and 304s per endpoint class), `rateLimit`
 (lowest `X-RateLimit-Remaining` seen per resource, with its limit and reset time) and the
-`floor` in force — and stderr gets exactly one line:
+`floor` in force; an answer taken from another process was not sent and is not in it — and stderr gets exactly one line:
 
 ```
 deskboard: cost requests=5 charged=1 notModified=4 skipped=10 byClass[requests/304]=... core.remaining=4890 reset=... floor=500
