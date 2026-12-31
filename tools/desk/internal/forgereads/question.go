@@ -31,7 +31,7 @@ type question struct {
 	// repo is the lower-case owner/name it is about, "" when it does not say. item is what in
 	// it, "" for a listing, a snapshot or anything else that says how the repository stands.
 	repo, item string
-	resource   string // the rate limit it counts against
+	forge      bool // it is sent to the forge's API, not to a signed address elsewhere
 	// fixed is a read of what full commit or object ids name: git's own content, which is the same
 	// whenever it is read.
 	fixed bool
@@ -51,12 +51,7 @@ func ask(req *http.Request) question {
 	if req.Header.Get("Authorization") == "" {
 		return question{kind: bypass} // a redirect to a signed address elsewhere
 	}
-	q := question{kind: write, resource: "core"}
-	if strings.HasSuffix(req.URL.Path, "/graphql") {
-		q.resource = "graphql"
-	} else if strings.Contains(req.URL.Path, "/search/") {
-		q.resource = "search"
-	}
+	q := question{kind: write, forge: true}
 	if m := repoPath.FindStringSubmatch(req.URL.Path); m != nil {
 		q.repo = strings.ToLower(m[1])
 		if i := itemRest.FindStringSubmatch(m[2]); i != nil {
@@ -77,7 +72,7 @@ func ask(req *http.Request) question {
 			}
 		}
 	case http.MethodPost:
-		if q.resource == "graphql" {
+		if strings.HasSuffix(req.URL.Path, "/graphql") {
 			q.readQuery(req)
 		}
 	}

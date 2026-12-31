@@ -100,14 +100,14 @@
     {
       "name": "do not record a rate limit",
       "file": "internal/forgereads/transport.go",
-      "old": "r.limited(resp, raw, started, resource)\n\tcase",
-      "new": "_ = resource\n\t\tr.plain(started)\n\tcase"
+      "old": "\tcase code == http.StatusTooManyRequests,\n\t\tcode == http.StatusForbidden && (resp.Header.Get(\"X-RateLimit-Remaining\") == \"0\" || resp.Header.Get(\"Retry-After\") != \"\" || rateText.Match(raw)),\n",
+      "new": "\tcase\n"
     },
     {
       "name": "do not record an outage",
       "file": "internal/forgereads/transport.go",
-      "old": "r.record(r.path+\".out\", &outcome{Status: code,",
-      "new": "r.record(r.path+\".out\", &outcome{Plain: true, Status: code,"
+      "old": "code == http.StatusBadGateway, ",
+      "new": ""
     },
     {
       "name": "serve a recorded failure as a 200",
@@ -120,6 +120,18 @@
       "file": "internal/forgereads/transport.go",
       "old": " && !r.p.knowsFailure(r.key, o.ID) {",
       "new": " {"
+    },
+    {
+      "name": "give a failure to a read that began when it was over",
+      "file": "internal/forgereads/transport.go",
+      "old": " && o.Ended >= r.began",
+      "new": ""
+    },
+    {
+      "name": "give those who wait the failure of a read they do not wait for",
+      "file": "internal/forgereads/transport.go",
+      "old": "if !ok || !r.leads {",
+      "new": "if !ok || !r.p.ok {"
     },
     {
       "name": "queue for an answer that is not shared",

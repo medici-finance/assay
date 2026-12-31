@@ -40,10 +40,12 @@
 // its token and sent with no other. After a re-mint every first revalidation is therefore a full
 // read. Joining does not depend on validators and goes on across a re-mint.
 //
-// FAILURES. A rate limit or an outage is recorded for a moment, so that processes waiting for the
-// same answer get the same failure (status, body and reset time) instead of asking one by one.
-// The same rule applies as for an answer: its attempt must have started after this process did,
-// and a process that already had this failure and tries again goes to the forge. A failure is
+// FAILURES. A rate limit or an outage is recorded for the processes waiting for that very answer,
+// so that they get the same failure (status, body and reset time) instead of asking one by one.
+// Its attempt must have started after this process did and have ended after this read began, and a
+// process that already had this failure and tries again goes to the forge. Nothing else is held to
+// it: a read of anything else, or one that begins after it was over, asks the forge, so no command
+// fails a read that the forge would have answered because another read was limited. A failure is
 // always handed on as that failure, never as an empty answer.
 //
 // WAITING. A waiter gives up at half the time its caller has left (or waitMax), then reads for
@@ -51,8 +53,9 @@
 // gave up once takes and waits for nothing after that: it reads for itself to its end.
 //
 // WHAT STAYS ON DISK. Answers with a validator until they were not used for keepValidated,
-// everything else for an hour. Prune looks through the whole root, so the answers about a
-// repository nobody reads any more go too, with the next command that reads anything.
+// everything else for keepPlain. Prune looks through the whole root, so the answers about a
+// repository nobody reads any more go too, with the next command that reads anything. It looks at
+// most once in pruneEvery, so a file can stay that much longer.
 //
 // A missing, unreadable, corrupt, half-written or mislabelled file is a miss. No state directory,
 // no lock or no host clock means the plain transport.

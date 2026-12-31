@@ -72,6 +72,8 @@ type read struct {
 	root, key, path          string
 	token, admission, accept string
 	waited                   bool
+	leads                    bool // it holds the question's lock: the others wait for its answer
+	began                    int64
 	floor                    int64 // what this read must be younger than, as of its beginning
 }
 
@@ -88,7 +90,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.write(req, q, root)
 	}
 	t.p.add(func(c *Counters) { c.Lookup++ })
-	r := &read{Transport: t, question: q, req: req, root: root, accept: req.Header.Get("Accept"), floor: t.p.floor(q)}
+	r := &read{Transport: t, question: q, req: req, root: root, accept: req.Header.Get("Accept"), began: t.p.moment(), floor: t.p.floor(q)}
 	if root == "" {
 		t.p.add(func(c *Counters) { c.Miss++ })
 		return t.pass(req, q)
@@ -104,7 +106,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 // held to it.
 func (t *Transport) pass(req *http.Request, q question) (*http.Response, error) {
 	resp, err := t.o.Next.RoundTrip(req)
-	if err == nil && q.resource != "" { // "" is not the forge
+	if err == nil && q.forge {
 		t.p.took("", q, t.p.moment())
 		resp.Body = readCloser{resp.Body, t.atEnd(resp.Body, q)}
 	}
@@ -210,27 +212,18 @@ func (r *read) stored() *Entry {
 
 func (r *read) load() *Entry { return LoadEntry(r.path, r.req.URL.String(), r.accept) }
 
-func (r *read) holdPath(resource string) string {
-	return filepath.Join(r.root, "holds", r.admission[:32]+"-"+resource)
-}
+// failurePath is where a failure to answer this question is recorded for those who wait for it.
+func (r *read) failurePath() string { return r.path + ".out" }
 
-const anyResource = "any"
-
-// outcomes are the places a failure of this read may be recorded.
-func (r *read) outcomes() []string {
-	return []string{r.path + ".out", r.holdPath(r.resource), r.holdPath(anyResource)}
-}
-
-// heldFailure returns the recorded failure this read may take instead of asking: one of an attempt
-// made since this process started, that came after what this read is held to. It says nothing about
-// what the forge holds, so its attempt need not have started after that.
+// heldFailure returns the recorded failure this read may take instead of asking: one of the same
+// question, made since this process started, that was still under way when this read began. One
+// that was over by then is nobody's any more: the forge may have recovered, and only asking tells.
+// It says nothing about what the forge holds, so its attempt need not have started after what this
+// read is held to.
 func (r *read) heldFailure() *outcome {
-	for _, path := range r.outcomes() {
-		o := loadOutcome(path)
-		now, ok := r.p.now()
-		if ok && o != nil && o.Boot == r.p.boot && o.Started > r.p.born && o.Ended > r.floor && o.Ended <= now && now < o.Until && !r.p.knowsFailure(r.key, o.ID) {
-			return o
-		}
+	o := loadOutcome(r.failurePath())
+	if now, ok := r.p.now(); ok && o != nil && o.Boot == r.p.boot && o.Started > r.p.born && o.Ended >= r.began && o.Ended <= now && !r.p.knowsFailure(r.key, o.ID) {
+		return o
 	}
 	return nil
 }
@@ -275,6 +268,7 @@ func (r *read) join() (*http.Response, error) {
 			if o := r.heldFailure(); o != nil && !o.Plain {
 				return r.fail(o)
 			}
+			r.leads = true
 			return r.fetch()
 		}
 		if !r.o.IsBusy(err) {
@@ -452,7 +446,7 @@ func (r *read) received(resp *http.Response, old *Entry, started int64) *http.Re
 	resp.Body = readCloser{bytes.NewReader(raw), resp.Body}
 	if r.kind == query {
 		if limited, whole := readGraphQL(raw); limited {
-			r.limited(resp, raw, started, r.resource)
+			r.failed(resp, raw, started)
 			return resp
 		} else if !whole {
 			r.plain(started)
@@ -532,16 +526,11 @@ func (r *read) refused(resp *http.Response, started int64) *http.Response {
 	}
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(raw))
-	spent := resp.Header.Get("X-RateLimit-Remaining") == "0"
 	switch code := resp.StatusCode; {
-	case code == http.StatusTooManyRequests, code == http.StatusForbidden && (spent || resp.Header.Get("Retry-After") != "" || rateText.Match(raw)):
-		resource := anyResource // a secondary limit is on the App, whatever it asks
-		if spent {
-			resource = r.resource
-		}
-		r.limited(resp, raw, started, resource)
-	case code == http.StatusInternalServerError, code == http.StatusBadGateway, code == http.StatusServiceUnavailable, code == http.StatusGatewayTimeout:
-		r.record(r.path+".out", &outcome{Status: code, Headers: pickHeaders(resp.Header, failureHeaders), Body: raw}, started, outageHold)
+	case code == http.StatusTooManyRequests,
+		code == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "" || rateText.Match(raw)),
+		code == http.StatusInternalServerError, code == http.StatusBadGateway, code == http.StatusServiceUnavailable, code == http.StatusGatewayTimeout:
+		r.failed(resp, raw, started)
 	default:
 		r.plain(started)
 		took()
@@ -549,25 +538,17 @@ func (r *read) refused(resp *http.Response, started int64) *http.Response {
 	return resp
 }
 
-// limited records a rate limit for every read of this admission against resource.
-func (r *read) limited(resp *http.Response, raw []byte, started int64, resource string) {
-	hold := rateHold
-	if n, err := strconv.ParseInt(resp.Header.Get("Retry-After"), 10, 64); err == nil && n >= 0 {
-		hold = min(hold, time.Duration(min(n, 3600))*time.Second)
-	} else if at, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && resp.Header.Get("X-RateLimit-Remaining") == "0" {
-		hold = min(hold, max(time.Until(time.Unix(at, 0)), 0))
-	}
-	// Those already waiting get it even when the limit is over by now: they were part of this try.
-	hold = max(hold, outageHold)
-	r.record(r.holdPath(resource), &outcome{Status: resp.StatusCode, Headers: pickHeaders(resp.Header, failureHeaders), Body: raw}, started, hold)
+// failed records a rate limit or an outage for those who wait for this answer, and for them alone.
+// What limits one request need not limit the next: a secondary limit passes, and GitHub counts REST
+// and GraphQL apart. So a read of anything else, of this process or another, asks for itself.
+func (r *read) failed(resp *http.Response, raw []byte, started int64) {
+	r.record(&outcome{Status: resp.StatusCode, Headers: pickHeaders(resp.Header, failureHeaders), Body: raw}, started)
 }
 
-// lift removes the failures that an answer sent for later shows to be over.
+// lift removes a failure that an answer sent for later shows to be over.
 func (r *read) lift(started int64) {
-	for _, path := range r.outcomes() {
-		if o := loadOutcome(path); o != nil && (o.Boot != r.p.boot || o.Started < started) {
-			_ = os.Remove(path)
-		}
+	if o := loadOutcome(r.failurePath()); o != nil && (o.Boot != r.p.boot || o.Started < started) {
+		_ = os.Remove(r.failurePath())
 	}
 }
 
@@ -577,7 +558,7 @@ func (r *read) failedToAsk(err error, started int64) {
 	var op *net.OpError
 	var dns *net.DNSError
 	if r.req.Context().Err() == nil && (errors.As(err, &op) || errors.As(err, &dns) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
-		r.record(r.path+".out", &outcome{Err: err.Error()}, started, outageHold)
+		r.record(&outcome{Err: err.Error()}, started)
 		return
 	}
 	r.plain(started)
@@ -586,17 +567,19 @@ func (r *read) failedToAsk(err error, started int64) {
 // plain tells those who wait that there is nothing to take, so that they ask at once and not one
 // after another.
 func (r *read) plain(started int64) {
-	r.record(r.path+".out", &outcome{Plain: true}, started, outageHold)
+	r.record(&outcome{Plain: true}, started)
 }
 
-func (r *read) record(path string, o *outcome, started int64, hold time.Duration) {
+// record tells those who wait for this read what became of it. Nobody waits for one that does not
+// lead, so its failure stays its own: the one they wait for may be well.
+func (r *read) record(o *outcome, started int64) {
 	now, ok := r.p.now()
-	if !ok || !r.p.ok {
+	if !ok || !r.leads {
 		return
 	}
-	o.ID, o.Boot, o.Started, o.Ended, o.Until = rand.Text(), r.p.boot, started, now, now+int64(hold)
+	o.ID, o.Boot, o.Started, o.Ended = rand.Text(), r.p.boot, started, now
 	Prune(r.root, time.Now())
-	storeOutcome(path, o)
+	storeOutcome(r.failurePath(), o)
 	r.p.sawFailure(r.key, o.ID)
 }
 

@@ -204,13 +204,18 @@ func TestFailureAfterAnAnswerIsPassedOn(t *testing.T) {
 	go func() { other.do("GET", files, ""); close(done) }()
 	<-in
 	b.get(pull)
-	close(release)
-	<-done
-	h.forge.sent()
+	go func() {
+		for b.p.Counters().Lookup < 2 {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(20 * time.Millisecond)
+		close(release)
+	}()
 	if code, _, err := b.do("GET", files, ""); code != 502 || err != nil {
 		t.Error(code, err)
 	}
-	h.wantSent("after an outage another met", 0)
+	<-done
+	h.wantSent("the outage both met, and b's change", 2)
 }
 
 // One wait that ran out is enough: whoever holds that lock may hold more, and must not cost the

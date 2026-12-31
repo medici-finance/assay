@@ -15,8 +15,8 @@
   never taken.
 - **Private answers on disk:** every command that reads GitHub now keeps answers for up to 7 unused
   days, as `deskboard` did, readable by the user alone.
-- A rate limit or an outage met by one process is passed on to those waiting for the same answer,
-  so they no longer retry one by one.
+- A rate limit or an outage met by one process is passed on to those already waiting for the same
+  answer, so they no longer retry one by one. Every other read still asks GitHub.
 - The performance record's `cacheLookup`, `cacheHit`, `cacheMiss`, `cacheRefresh` and `wait*`
   counters are measured; an answer that needed no request is not counted as a forge call.
 - `deskread` performance rows name the read kind, and a run that could not read says why with a

@@ -13,10 +13,6 @@ const (
 	maxShareAge = 10 * time.Minute
 	// waitMax bounds a wait whose caller set no deadline.
 	waitMax = 15 * time.Second
-	// outageHold is how long an outage, or an answer that is not shared, is kept for those who
-	// waited for it. rateHold is the same for a rate limit, never past its own reset time.
-	outageHold = 2 * time.Second
-	rateHold   = 30 * time.Second
 )
 
 // Counters are what this layer did in one process. Every Lookup ends in one of Hit, Miss,

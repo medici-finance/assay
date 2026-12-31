@@ -68,11 +68,9 @@ type outcome struct {
 	Schema int    `json:"schema"`
 	ID     string `json:"id"`
 	Boot   string `json:"boot"`
-	// Started and Ended are when the attempt began and was over, and Until when nobody may take
-	// it any more, by the host clock.
+	// Started and Ended are when the attempt began and was over, by the host clock.
 	Started int64 `json:"started"`
 	Ended   int64 `json:"ended"`
-	Until   int64 `json:"until"`
 	// Status is the forge's status, 0 when no answer came (Err says why). A plain outcome is
 	// an answer that is not shared: whoever waited reads for itself, without queueing.
 	Plain      bool              `json:"plain,omitempty"`

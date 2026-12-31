@@ -461,16 +461,14 @@ func must(f *os.File, err error) *os.File {
 func TestFailureIsSharedOnceAndNeverEmpty(t *testing.T) {
 	gql := snapshot("o")
 	for name, tc := range map[string]struct {
-		code    int
-		header  map[string]string
-		body    string
-		query   bool
-		others  bool // also holds for another question
-		outcome int
+		code   int
+		header map[string]string
+		body   string
+		query  bool
 	}{
-		"primary limit":   {code: 403, header: map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "99999999999"}, body: `{"message":"API rate limit exceeded"}`, others: true},
-		"secondary limit": {code: 403, body: `{"message":"You have exceeded a secondary rate limit"}`, others: true},
-		"429":             {code: 429, header: map[string]string{"Retry-After": "60"}, body: `{}`, others: true},
+		"primary limit":   {code: 403, header: map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "99999999999"}, body: `{"message":"API rate limit exceeded"}`},
+		"secondary limit": {code: 403, body: `{"message":"You have exceeded a secondary rate limit"}`},
+		"429":             {code: 429, header: map[string]string{"Retry-After": "60"}, body: `{}`},
 		"graphql limit":   {code: 200, body: `{"data":null,"errors":[{"type":"RATE_LIMITED","message":"m"}]}`, query: true},
 		"outage":          {code: 502, body: `{"message":"bad gateway"}`},
 	} {
@@ -513,19 +511,14 @@ func TestFailureIsSharedOnceAndNeverEmpty(t *testing.T) {
 			h.wantSent("ten that wait", 1)
 			round() // each tries again: one asks for all of them
 			h.wantSent("ten that try again", 1)
-			if tc.others {
-				if code, _, err := ps[3].do("GET", "/repos/o/r/pulls/2", ""); code != tc.code || err != nil {
-					t.Error(code, err)
-				}
-				h.wantSent("another question under the same limit", 0)
-				if other := h.program("app2-a", true); true {
-					other.do("GET", pull, "")
-				}
-				h.wantSent("another admission", 1)
+			// The failure is over: whoever comes now, with this question or another, finds out itself.
+			late := h.program("app1-a", true)
+			ask(late)
+			h.wantSent("one that did not wait", 1)
+			if code, _, err := ps[3].do("GET", "/repos/o/r/pulls/2", ""); code != tc.code || err != nil {
+				t.Error(code, err)
 			}
-			// A program started later finds out for itself.
-			ask(h.program("app1-a", true))
-			h.wantSent("a later program", 1)
+			h.wantSent("another question", 1)
 			live := h.program("app1-a", false)
 			ask(live)
 			h.wantSent("a live program", 1)
@@ -536,13 +529,88 @@ func TestFailureIsSharedOnceAndNeverEmpty(t *testing.T) {
 func TestConnectionFailureIsShared(t *testing.T) {
 	h := newHost(t)
 	a, b := h.program("app1-a", true), h.program("app1-a", true)
-	h.forge.CloseClientConnections()
-	h.forge.Close()
-	_, _, one := a.do("GET", pull, "")
-	_, _, two := b.do("GET", pull, "")
-	if one == nil || two == nil || one.Error() != two.Error() || b.p.Counters().WaitFailed != 1 {
+	in := make(chan bool)
+	h.forge.set(func() {
+		h.forge.answer = func(http.ResponseWriter, *http.Request) bool {
+			in <- true
+			for b.p.Counters().Lookup == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			time.Sleep(20 * time.Millisecond)
+			panic(http.ErrAbortHandler)
+		}
+	})
+	one, two := make(chan error, 1), make(chan error, 1)
+	go func() { _, _, err := a.do("GET", pull, ""); one <- err }()
+	<-in
+	_, _, err := b.do("GET", pull, "")
+	two <- err
+	if one, two := <-one, <-two; one == nil || two == nil || one.Error() != two.Error() || b.p.Counters().WaitFailed != 1 {
 		t.Errorf("%v / %v %+v", one, two, b.p.Counters())
 	}
+}
+
+// GitHub limits one request for a moment (a secondary limit), and everything else is healthy: a
+// command fails nothing it would not have failed alone, in the same run or beside it.
+func TestOneLimitedReadFailsNoOther(t *testing.T) {
+	h := newHost(t)
+	var once atomic.Bool
+	h.forge.set(func() {
+		h.forge.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Method != "GET" || once.Swap(true) {
+				return false
+			}
+			w.WriteHeader(403)
+			io.WriteString(w, `{"message":"You have exceeded a secondary rate limit"}`)
+			return true
+		}
+	})
+	a, b := h.program("app1-a", true), h.program("app1-a", true)
+	if code, _, _ := a.do("GET", pull, ""); code != 403 {
+		t.Fatal(code)
+	}
+	for _, p := range []*program{a, b} {
+		p.get(pull + "/files")
+		p.get(pull)
+		if code, body, err := p.do("POST", "/graphql", snapshot("o")); code != 200 || err != nil {
+			t.Errorf("GraphQL is not limited: %d %q %v", code, body, err)
+		}
+	}
+}
+
+// Those who wait take the failure of the read they wait for, not of one beside it.
+func TestFailureBesideTheOneWaitedFor(t *testing.T) {
+	h := newHost(t)
+	a, b, live := h.program("app1-a", true), h.program("app1-a", true), h.program("app1-a", false)
+	in, release := make(chan bool), make(chan bool)
+	var n atomic.Int32
+	h.forge.set(func() {
+		h.forge.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+			if n.Add(1) == 1 {
+				in <- true
+				<-release
+				return false
+			}
+			w.WriteHeader(502)
+			return true
+		}
+	})
+	done := make(chan string)
+	go func() { done <- a.get(pull) }()
+	<-in
+	go func() { done <- b.get(pull) }()
+	for b.p.Counters().Lookup == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if code, _, _ := live.do("GET", pull, ""); code != 502 {
+		t.Error(code)
+	}
+	time.Sleep(60 * time.Millisecond) // time enough to look at what the live one left
+	close(release)
+	if one, two := <-done, <-done; one != two {
+		t.Errorf("%q / %q", one, two)
+	}
+	h.wantSent("the one waited for and the live one", 2)
 }
 
 // What is not shared does not make those who wait ask one after another.

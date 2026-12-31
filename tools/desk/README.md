@@ -1747,8 +1747,9 @@ Every GitHub backend a desk command resolves sends its reads through
 `<state dir>/deskboard-cache/http/`, not a copy of the forge. Every command that reads GitHub
 through it, and not `deskboard` alone as before, so keeps private answers (issue and change text,
 file lists) on disk: files and directories are the user's alone, a body is at most 4 MiB, and
-what was not used for 7 days is removed, for every repository, by the next command that reads
-GitHub (looked at every 6 hours). The GitLab backend, the CI workflow-token transport,
+what was not used for 7 days (an hour for answers GitHub gives no validator for, GraphQL ones
+included) is removed, for every repository, by the next command that reads GitHub, which looks at
+most every 6 hours. The GitLab backend, the CI workflow-token transport,
 token mints and the account and visibility checks do not use it. The clients that deskpost and
 `deskinbox merge` build themselves only tell it about their writes.
 
@@ -1769,8 +1770,9 @@ token mints and the account and visibility checks do not use it. The clients tha
 - **Who shares.** Answers are kept per App, installation and granted permissions. Two that differ
   in any never see each other's; a token whose grant is not recorded beside it shares with nobody.
 - **Commands that write** never take another process's answer: each read asks the forge.
-- **Failures.** A rate limit (at most 30 seconds, never past its reset) or an outage (2 seconds)
-  met by one process is given, as that failure, to the others waiting for the same thing.
+- **Failures.** A rate limit or an outage met by one process is given, as that failure, to the
+  others already waiting for the same answer. A read of anything else, or one that begins later,
+  asks the forge.
 - **Waiting** ends at half the time the request has left, 15 seconds at most. The command then reads
   for itself, and does not wait again in that run.
 - A missing, damaged or half-written file is a miss.
