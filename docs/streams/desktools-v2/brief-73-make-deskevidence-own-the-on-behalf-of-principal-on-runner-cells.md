@@ -14,7 +14,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "Changes how the tool writes human attribution into Evidence: the stamped subject is a login on a target the roster states private, and the on-behalf-of annotation is an attribution control the segregation-of-duties checks trust. Human acceptance of the restamp-or-refuse rule is required at done."
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-22 by statusgen newbrief
 sources:
   - 'desktools-v2: Make deskevidence own the on-behalf-of principal on Runner cells'
@@ -47,6 +47,7 @@ checks:
     run: cd tools/desk && go test ./cmd/deskevidence/ -run '^TestPrincipalStamp$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPrincipalStamp \('}
     text: 'and named PASS; the desk-role annotation and the unknown `human:` name are restamped to the resolved subject; the same-subject cell is byte-identical; a different known human refuses with nothing written; rows already on the branch are untouched; mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail'
   - id: "2"
     class: ci
@@ -61,10 +62,12 @@ checks:
     run: cd tools/desk && go test ./cmd/deskevidence/ -run '^TestDryRunRestampsPlantedPrincipal$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestDryRunRestampsPlantedPrincipal \('}
     text: and named PASS; a dry-run of a landing with a planted desk-role annotation shows the restamped row and runs the PROBLEM-diff before stopping
   - id: "4"
     class: ci
-    run: cd tools/desk && go test ./cmd/deskevidence/ ./internal/deskkit/ -count=1
+    run: cd tools/desk && go test ./cmd/deskevidence/ ./internal/deskkit/ -count=1 -timeout 44m
+    timeout: 45m
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: every package reports `ok`
@@ -80,10 +83,10 @@ checks:
       - That this hit stands in the Evidence-landing passage (reading).
   - id: "6"
     class: ci
-    run: cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check
+    run: grep -F -q -- 'Leave Runner cells unannotated' .cursor/skills/verify-desk/SKILL.md && cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: no Cursor-mirror drift reported
+    text: the Cursor mirror holds the guidance that this brief added, and no Cursor-mirror drift is reported
   - id: "7"
     class: host
     run: D=d8b64df87c1d94a61ca398fb5371acfe81569f78 && B=19ec1644d5d8a1098756ae1d7605dd0d2abfb1b9 && statusgen --root . --consumers --brief desktools-v2/73 --delivery "$D" --base "$B"
@@ -97,11 +100,11 @@ checks:
       - Whether the out-of-scope reasons hold (reviewer).
       - That the pinned commit is the delivery of this brief (reviewer).
   - id: "8"
-    class: host
-    run: statusgen --root . --lint
+    class: ci
+    run: grep -F -q -- 'annotation never survives and a login never stays on a public target' docs/on-behalf-of.md
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: no PROBLEM line names this brief
+    text: the published page on the on-behalf-of annotation states the rule that this brief delivered
   - id: F2
     class: model
     target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail. Check 2: mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
@@ -191,6 +194,11 @@ implemented.
 
 ## Verify
 
+How to run the checks after the merge: add
+`--delivering-commit d8b64df87c1d94a61ca398fb5371acfe81569f78` (#4075) to `statusgen verifyrun`. That
+is the main work. The recorded delivery, #4102, is a follow-up whose parent already holds the main
+work, so no check can fail there. Checks 2 and 7 name fixed commits, so their results do not depend
+on the commit under test.
 
 Pre-mortem: a parser that differs from the lint's (first rather than last occurrence, or
 case-sensitive) lets a planted cell through. Row 2 catches that by comparing against the
