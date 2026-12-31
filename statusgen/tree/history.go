@@ -308,13 +308,24 @@ func parseCommit(l string) *Commit {
 	return c
 }
 
-// titled reads the brief off the title, which the merge button writes below its own line.
+var gitlabRef = regexp.MustCompile(`^See merge request [^\s!]*!([0-9]+)$`)
+
+// titled reads the brief off the title, which the merge button writes below its own line. GitLab's button
+// writes the number too, and only in the last line: the description above can hold one like it.
 func (c *Commit) titled(message []byte) {
 	title := c.Subject
-	if strings.HasPrefix(title, "Merge pull request #") {
+	pull := strings.HasPrefix(title, "Merge pull request #")
+	if c.PR == 0 && len(c.Parents) > 1 {
+		text := bytes.TrimSpace(message)
+		if n := gitlabRef.FindSubmatch(text[bytes.LastIndexByte(text, '\n')+1:]); n != nil {
+			c.PR, _ = strconv.Atoi(string(n[1]))
+			pull = strings.HasPrefix(title, "Merge branch '")
+		}
+	}
+	if pull {
 		_, body, _ := strings.Cut(string(message), "\n")
 		title, _, _ = strings.Cut(strings.TrimSpace(body), "\n")
-		c.pull = title
+		c.Pull = title
 	}
 	if n := titleRe.FindStringSubmatch(title); n != nil {
 		c.Title = fact.ID(n[1])
