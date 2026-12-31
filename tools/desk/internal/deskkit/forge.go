@@ -1066,6 +1066,12 @@ type QueuedChange struct {
 	MonitorChecksComplete bool `json:"-"`
 	Reviews               []Review
 	ReviewsComplete       bool
+	// Files is the change's own changed files at HeadSHA when FilesComplete; without patches. It is
+	// false, and Files empty, when the snapshot cannot carry the whole list or not all of it: more
+	// files than its bound, a renamed or copied file (the snapshot has no previous path), or a
+	// backend that has no list here. The caller then reads that change with ListChangedFiles.
+	Files         []ChangedFile `json:"-"`
+	FilesComplete bool          `json:"-"`
 }
 
 // ChangeStates is the set of change lifecycle states a ListChanges read is scoped to, plus an

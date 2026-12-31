@@ -990,15 +990,20 @@ const ghListChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$afte
 // than that is reported incomplete instead of truncated.
 const ghReviewQueueReviewsSel = `reviews(first:100){pageInfo{hasNextPage} nodes{databaseId author{login __typename ...on User{databaseId} ...on Bot{databaseId}} state commit{oid} body submittedAt}}`
 
+// ghReviewQueueFilesSel is the change's own file list and the forge's count of it, the pair the
+// REST reads GetPullRequest and ListChangedFiles gave the board one change at a time. The forge
+// names no previous path here, so ghQueueFiles accepts no list with a rename or a copy in it.
+const ghReviewQueueFilesSel = `changedFiles files(first:100){pageInfo{hasNextPage} nodes{path changeType}}`
+
 // ghReviewQueueQuery is the ReviewQueueSnapshot document: ghOpenChangesQuery with
-// ghReviewQueueReviewsSel inserted after baseRefName, plus the repository visibility scalar
-// consumed by actions' policy-drift alarm (TestReviewQueueQueryIsOpenChangesPlusReviews
-// pins exactly those additions). Each page answers its changes whole — change metadata, CI
+// ghReviewQueueReviewsSel and ghReviewQueueFilesSel inserted after baseRefName, plus the
+// repository visibility scalar consumed by actions' policy-drift alarm
+// (TestReviewQueueQueryIsOpenChangesPlusReviews pins exactly those additions). Each page answers its changes whole — change metadata, CI
 // rollup contexts and every change's reviews on one node — so the head a change is classified
 // at and the reviews reduced against it come from one consistent response. Its point cost is
-// the open-changes read's plus one nested connection per change (see the stream's query-cost
+// the open-changes read's plus two nested connections per change (see the stream's query-cost
 // record).
-const ghReviewQueueQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){visibility pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title body state isDraft createdAt lastEditedAt updatedAt author{login __typename} mergeStateStatus mergeable headRefOid headRefName baseRefName reviews(first:100){pageInfo{hasNextPage} nodes{databaseId author{login __typename ...on User{databaseId} ...on Bot{databaseId}} state commit{oid} body submittedAt}} labels(first:100){nodes{name}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{databaseId name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}}}}`
+const ghReviewQueueQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){visibility pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title body state isDraft createdAt lastEditedAt updatedAt author{login __typename} mergeStateStatus mergeable headRefOid headRefName baseRefName reviews(first:100){pageInfo{hasNextPage} nodes{databaseId author{login __typename ...on User{databaseId} ...on Bot{databaseId}} state commit{oid} body submittedAt}} changedFiles files(first:100){pageInfo{hasNextPage} nodes{path changeType}} labels(first:100){nodes{name}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{databaseId name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}}}}`
 
 // ghReviewQueueNodeSel is what the snapshot asks of one change, cut out of its document, so that
 // ghQueuedChangesQuery asks exactly the same of the changes it is given.
@@ -1036,6 +1041,8 @@ type ghOpenChangeNode struct {
 	HeadRefName      string          `json:"headRefName"`
 	BaseRefName      string          `json:"baseRefName"`
 	Reviews          *ghQueueReviews `json:"reviews"`
+	ChangedFiles     *int            `json:"changedFiles"`
+	Files            *ghQueueFiles   `json:"files"`
 	Labels           struct {
 		Nodes []struct {
 			Name string `json:"name"`
@@ -1082,7 +1089,16 @@ type ghQueueReviews struct {
 	} `json:"nodes"`
 }
 
-// ghOpenChangesEnvelope is the response of both open-change documents.
+// ghQueueFiles is the files connection of one snapshot node.
+type ghQueueFiles struct {
+	PageInfo gqlPageInfo `json:"pageInfo"`
+	Nodes    []*struct {
+		Path       string `json:"path"`
+		ChangeType string `json:"changeType"`
+	} `json:"nodes"`
+}
+
+// ghOpenChangesEnvelope is the response of the open-change documents.
 type ghOpenChangesEnvelope struct {
 	Data struct {
 		Repository struct {
@@ -1094,15 +1110,34 @@ type ghOpenChangesEnvelope struct {
 				} `json:"pageInfo"`
 				Nodes []ghOpenChangeNode `json:"nodes"`
 			} `json:"pullRequests"`
+			Index *ghOpenIndex `json:"index"`
 		} `json:"repository"`
 	} `json:"data"`
-	Errors []struct {
-		Message string `json:"message"`
-	} `json:"errors"`
+	Errors []ghOpenChangesError `json:"errors"`
+}
+
+type ghOpenChangesError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	Path    []any  `json:"path"`
+}
+
+// aboutFiles reports an error that only cost a change its file list. The node then carries no
+// list, and its reader asks for it as it did before the snapshot had one.
+func (e ghOpenChangesError) aboutFiles() bool {
+	if rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
+		return false
+	}
+	for _, p := range e.Path {
+		if p == "files" {
+			return true
+		}
+	}
+	return false
 }
 
 // openChangesRead walks one open-change document (ghOpenChangesQuery or ghReviewQueueQuery)
-// page by page through the shared pager (forgeread/adapters/pager) and returns its nodes, the
+// page by page, the pages after the first asked for together (openchangesplan.go), through the shared pager (forgeread/adapters/pager) and returns its nodes, the
 // repository visibility and whether the forge holds more open changes than OpenChangesCeiling.
 //
 // Each page is ONE POST; a change's head and its reviews still come from one node of one
@@ -1116,44 +1151,30 @@ type ghOpenChangesEnvelope struct {
 // Authentication, permission, not-found and rate-limit answers and GraphQL-level errors are
 // never retried. Any failure fails the whole read could-not-check, exactly as the single-page
 // read always has: a partial page set is never mapped.
-func (g *GitHubForge) openChangesRead(repo ForgeRepo, query, what string, page int) ([]ghOpenChangeNode, string, bool, error) {
-	visibility := ""
-	fetch := func(_ context.Context, req pager.Request) (pager.Page[ghOpenChangeNode], error) {
-		vars := map[string]any{"owner": repo.Owner, "name": repo.Name, "first": req.Size, "after": nil}
-		if req.Cursor != "" {
-			vars["after"] = req.Cursor
-		}
-		var out ghOpenChangesEnvelope
-		if err := g.doJSON(http.MethodPost, "/graphql", map[string]any{"query": query, "variables": vars}, &out); err != nil {
-			return pager.Page[ghOpenChangeNode]{}, err
-		}
-		if len(out.Errors) > 0 {
-			msgs := make([]string, 0, len(out.Errors))
-			for _, e := range out.Errors {
-				msgs = append(msgs, e.Message)
-			}
-			return pager.Page[ghOpenChangeNode]{}, Unverifiable(what+" GraphQL error: "+strings.Join(msgs, "; "), nil)
-		}
-		if req.Cursor == "" {
-			visibility = strings.ToLower(out.Data.Repository.Visibility)
-		}
-		conn := out.Data.Repository.PullRequests
-		return pager.Page[ghOpenChangeNode]{Items: conn.Nodes, More: conn.PageInfo.HasNextPage, Next: conn.PageInfo.EndCursor}, nil
-	}
+func (g *GitHubForge) openChangesRead(repo ForgeRepo, doc openChangeDoc) ([]ghOpenChangeNode, string, bool, error) {
+	w := g.newOpenWalk(repo, doc)
 	res, err := pager.Walk(context.Background(), pager.Policy{
-		PageSize: page, MinPageSize: forgeOpenChangesMinPage,
+		PageSize: doc.size, MinPageSize: forgeOpenChangesMinPage,
 		MaxItems: OpenChangesCeiling, MaxRetries: forgeOpenChangesRetries,
 		Classify: ghReadClass,
-	}, func(n ghOpenChangeNode) string { return strconv.Itoa(n.Number) }, fetch)
+	}, func(n ghOpenChangeNode) string { return strconv.Itoa(n.Number) }, w.fetch)
 	if err != nil {
-		return nil, "", false, ghPagedReadErr(what, err)
+		w.stop(err)
 	}
-	switch visibility {
+	w.inFlight.Wait()
+	if err != nil {
+		return nil, "", false, ghPagedReadErr(doc.what, err)
+	}
+	items, truncated, err := w.complete(res.Items, res.Truncated)
+	if err != nil {
+		return nil, "", false, err
+	}
+	switch w.visibility {
 	case "public", "private", "internal":
 	default:
-		visibility = "" // missing or future enum: never manufacture a policy observation
+		w.visibility = "" // missing or future enum: never manufacture a policy observation
 	}
-	return res.Items, visibility, res.Truncated, nil
+	return items, w.visibility, truncated, nil
 }
 
 // ghPagedReadErr renders a failed pager walk of a GraphQL read: an exhausted backoff, a stalled
@@ -1249,7 +1270,7 @@ func ghOpenChange(n ghOpenChangeNode) OpenChange {
 }
 
 func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
-	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangesQuery, "open-changes", forgeOpenChangesPage)
+	nodes, _, truncated, err := g.openChangesRead(repo, openChangesDoc)
 	if err != nil {
 		return nil, err
 	}
@@ -1269,7 +1290,7 @@ func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
 // Author.Type is the actor's __typename (REST `user.type`: User, Bot, …), empty when the
 // author is null. Labels, rollup and edit times are not requested and stay empty.
 func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
-	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangeRowsQuery, "open-change-rows", forgeOpenRowsPage)
+	nodes, _, truncated, err := g.openChangesRead(repo, openRowsDoc)
 	if err != nil {
 		return nil, err
 	}
@@ -1303,7 +1324,7 @@ func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
 // connection at all — comes back with ReviewsComplete=false and no reviews, and the caller
 // reads that one change with ReviewsAtHead.
 func (g *GitHubForge) ReviewQueueSnapshot(repo ForgeRepo) (*ReviewQueue, error) {
-	nodes, visibility, truncated, err := g.openChangesRead(repo, ghReviewQueueQuery, "review-queue", forgeOpenChangesPage)
+	nodes, visibility, truncated, err := g.openChangesRead(repo, reviewQueueDoc)
 	if err != nil {
 		return nil, err
 	}
@@ -1348,7 +1369,41 @@ func ghQueuedChange(n ghOpenChangeNode) QueuedChange {
 			qc.Reviews = append(qc.Reviews, review)
 		}
 	}
+	qc.Files, qc.FilesComplete = ghQueueFileList(n)
 	return qc
+}
+
+// ghQueueFileList is the node's changed files, when the node proves that it carries all of them
+// and ListChangedFiles would say no more about them than it does: at least one, as many as the
+// forge counts, each once, and none renamed or copied. Anything else is not complete.
+func ghQueueFileList(n ghOpenChangeNode) ([]ChangedFile, bool) {
+	if n.HeadRefOid == "" || n.ChangedFiles == nil || *n.ChangedFiles < 1 || n.Files == nil ||
+		n.Files.PageInfo.HasNextPage || len(n.Files.Nodes) != *n.ChangedFiles {
+		return nil, false
+	}
+	seen := make(map[string]bool, len(n.Files.Nodes))
+	files := make([]ChangedFile, 0, len(n.Files.Nodes))
+	for _, f := range n.Files.Nodes {
+		if f == nil || f.Path == "" || seen[f.Path] {
+			return nil, false
+		}
+		seen[f.Path] = true
+		status := ""
+		switch f.ChangeType {
+		case "ADDED":
+			status = "added"
+		case "MODIFIED":
+			status = "modified"
+		case "CHANGED":
+			status = "changed"
+		case "DELETED":
+			status = "removed"
+		default: // RENAMED and COPIED have a previous path that is not here
+			return nil, false
+		}
+		files = append(files, ChangedFile{Filename: f.Path, Status: status, PatchAbsent: true})
+	}
+	return files, true
 }
 
 // ghChangeStates maps a ChangeStates to the GraphQL PullRequestState enum values, in a stable

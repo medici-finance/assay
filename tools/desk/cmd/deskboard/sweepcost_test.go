@@ -58,6 +58,10 @@ type etagForge struct {
 	all                []string
 	conditional        int
 	unknown            []string
+	// queueFiles makes the snapshot carry each PR's file list, as GitHub does; renamed is the PR
+	// whose one file moved out of a workflow directory, which only the REST list tells.
+	queueFiles bool
+	renamed    int
 }
 
 type sweepResult struct {
@@ -194,7 +198,11 @@ func (ff *etagForge) serve(w http.ResponseWriter, r *http.Request) {
 		if pr, ok := ff.prLocked(n); ok && pr.base != "" && pr.base != "main" {
 			name = fmt.Sprintf("src/file%d-vs-%s.go", n, pr.base)
 		}
-		body = []any{map[string]any{"filename": name, "status": "modified"}}
+		file := map[string]any{"filename": name, "status": "modified"}
+		if n == ff.renamed {
+			file["status"], file["previous_filename"] = "renamed", ".github/workflows/ci.yml"
+		}
+		body = []any{file}
 	case rePull.MatchString(r.URL.Path):
 		n, _ := strconv.Atoi(rePull.FindStringSubmatch(r.URL.Path)[1])
 		pr, ok := ff.prLocked(n)
@@ -249,7 +257,7 @@ func (ff *etagForge) snapshotLocked() any {
 				"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS",
 				"startedAt": "2026-10-12T09:40:00Z", "completedAt": "2026-10-12T09:46:00Z"})
 		}
-		nodes = append(nodes, map[string]any{
+		node := map[string]any{
 			"number": p.num, "title": fmt.Sprintf("change %d", p.num), "body": "Issue: #123",
 			"state": "OPEN", "isDraft": false, "createdAt": "2026-10-12T09:30:00Z", "lastEditedAt": nil,
 			"updatedAt": p.updated, "author": map[string]any{"login": "ada", "__typename": "User"},
@@ -265,7 +273,17 @@ func (ff *etagForge) snapshotLocked() any {
 			"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{
 				"oid": p.head, "committedDate": "2026-10-12T09:35:00Z", "statusCheckRollup": map[string]any{
 					"contexts": map[string]any{"nodes": checks}}}}}},
-		})
+		}
+		if ff.queueFiles {
+			kind := "MODIFIED"
+			if p.num == ff.renamed {
+				kind = "RENAMED"
+			}
+			node["changedFiles"] = 1
+			node["files"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": false},
+				"nodes": []any{map[string]any{"path": fmt.Sprintf("src/file%d.go", p.num), "changeType": kind}}}
+		}
+		nodes = append(nodes, node)
 	}
 	repository := map[string]any{"pullRequests": map[string]any{"nodes": nodes}}
 	if ff.snapshotVisibility != nil {

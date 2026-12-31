@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -162,6 +163,9 @@ type prBase struct {
 	MergeStateStatus  string  `json:"mergeStateStatus"`
 	Mergeable         string  `json:"mergeable,omitempty"`
 	StatusCheckRollup []check `json:"statusCheckRollup"`
+	// queueFiles is the changed-file set at HeadRefOid that this sweep's snapshot carried whole;
+	// nil when it did not, and the set is then read per PR (fetchChangedFiles).
+	queueFiles map[string]bool
 }
 
 // labelNames flattens a PR's labels for the human-gate declaration read (#241).
@@ -312,6 +316,9 @@ func fetchReviewQueue(repo string, monitor ...bool) (prs []prBase, reviews map[i
 	}
 	for _, c := range q.Changes {
 		p := prBaseFromChange(c.OpenChange)
+		if c.FilesComplete {
+			p.queueFiles, _ = changedFileSet(c.Files)
+		}
 		if withFeedback {
 			p.monitorFeedback = c.MonitorFeedback(reviewer)
 		}
@@ -502,8 +509,20 @@ func fetchChangedFiles(repo string, num int, expectedHead ...string) (files map[
 	if ferr2 != nil {
 		return nil, false, deskkit.Unverifiable(fmt.Sprintf("cannot read changed files for %s#%d", repo, num), ferr2)
 	}
-	set := map[string]bool{}
-	entries := len(changed)
+	set, entries := changedFileSet(changed)
+
+	complete = pr.ChangedFiles == 0 || entries >= pr.ChangedFiles
+	if !complete {
+		fmt.Fprintf(os.Stderr, "deskboard: WARNING %s#%d — read %d changed-file entries but GitHub reports %d; "+
+			"the diff is TRUNCATED, so this PR degrades to risk-classed / RE-REVIEW\n", repo, num, entries, pr.ChangedFiles)
+	}
+	return set, complete, nil
+}
+
+// changedFileSet is the set of paths a file list names, both of a renamed one's, and how many
+// entries the list has.
+func changedFileSet(changed []deskkit.ChangedFile) (set map[string]bool, entries int) {
+	set = map[string]bool{}
 	for _, cf := range changed {
 		if cf.Filename != "" {
 			set[cf.Filename] = true
@@ -512,13 +531,7 @@ func fetchChangedFiles(repo string, num int, expectedHead ...string) (files map[
 			set[cf.PreviousFilename] = true
 		}
 	}
-
-	complete = pr.ChangedFiles == 0 || entries >= pr.ChangedFiles
-	if !complete {
-		fmt.Fprintf(os.Stderr, "deskboard: WARNING %s#%d — read %d changed-file entries but GitHub reports %d; "+
-			"the diff is TRUNCATED, so this PR degrades to risk-classed / RE-REVIEW\n", repo, num, entries, pr.ChangedFiles)
-	}
-	return set, complete, nil
+	return set, len(changed)
 }
 
 // changedFilesBetween unions the files touched by each commit on the branch's
@@ -558,14 +571,8 @@ func changedFilesBetween(repo, base, head string) (map[string]bool, error) {
 		if detail == nil || !detail.FilesComplete {
 			return nil, deskkit.Unverifiable("interval commit's file list is incomplete", nil)
 		}
-		for _, cf := range detail.Files {
-			if cf.Filename != "" {
-				set[cf.Filename] = true
-			}
-			if cf.PreviousFilename != "" {
-				set[cf.PreviousFilename] = true
-			}
-		}
+		files, _ := changedFileSet(detail.Files)
+		maps.Copy(set, files)
 	}
 	return set, nil
 }
@@ -2070,6 +2077,10 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 		zeroState, zeroDetail = probeZeroCIWithFiles(repo, p, func() (map[string]bool, bool, error) {
 			// CI path filters must not inherit the risk scanner's cross-sweep
 			// file cache: a base branch can move without a PR update (#2722).
+			if p.queueFiles != nil {
+				fileSet, filesRead = p.queueFiles, true
+				return fileSet, true, nil
+			}
 			var expected []string
 			if facts != nil && facts.qualified {
 				expected = []string{p.HeadRefOid}
