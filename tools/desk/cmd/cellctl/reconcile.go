@@ -545,7 +545,7 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 			continue
 		}
 		_, ours, _ := readDownStop(filepath.Join(c.cadenceDir(e.Role), "STOP"))
-		if err := c.clearRecord(e.Role, true, ours || !plan.keepStops); err != nil {
+		if err := c.clearCadence(e.Role, true, ours || !plan.keepStops); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintf(out, "[reconcile] %s: recovery recorded\n", e.Role)
