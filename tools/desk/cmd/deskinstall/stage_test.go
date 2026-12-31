@@ -449,13 +449,19 @@ func must(t *testing.T, err error) {
 
 // The way back takes what the last exchange replaced, whatever an earlier one set aside.
 func TestPinnedBackTakesTheLast(t *testing.T) {
-	for _, shared := range []string{".", "bin"} {
-		t.Run(shared, func(t *testing.T) {
-			f := newPinnedFixture(t)
+	for name, c := range map[string][2]string{"the parent folder": {"."}, "the programs' folder": {"bin"}, "both, one after the other": {".", "bin"}} {
+		t.Run(name, func(t *testing.T) {
+			f, shared := newPinnedFixture(t), c[0]
 			parent := f.machine(shared)
 			must(t, f.upgrade(f.staged()))
+			if c[1] != "" {
+				must(t, os.Chmod(filepath.Join(parent, c[1]), 0o775))
+			}
 			must(t, f.upgrade(f.next("v1.0.3")))
 			f.has("v1.0.3")
+			if _, err := os.Lstat(parent + beforeExt); err == nil {
+				t.Error("the first folder is kept for the way back")
+			}
 			for _, tag := range []string{"v1.0.2", "v1.0.3", "v1.0.2"} {
 				must(t, f.p.goBack())
 				f.has(tag)
@@ -463,9 +469,6 @@ func TestPinnedBackTakesTheLast(t *testing.T) {
 			old := map[string]string{".": parent + ".old/bin", "bin": parent + "/bin.old"}[shared]
 			if b, _ := os.ReadFile(filepath.Join(old, "deskboot")); string(b) != string(program("v1.0.1")) || !strings.Contains(f.out.String(), "you may delete it") {
 				t.Errorf("the first folder has %q\n%s", b, &f.out)
-			}
-			if _, err := os.Lstat(parent + beforeExt); err == nil {
-				t.Error("the first folder is kept for the way back")
 			}
 		})
 	}
@@ -524,11 +527,14 @@ func TestPinnedBackWithoutPrograms(t *testing.T) {
 	f := newPinnedFixture(t)
 	parent := f.machine(".")
 	must(t, f.upgrade(f.staged()))
-	must(t, os.RemoveAll(parent+beforeExt+"/bin"))
-	if err := f.p.goBack(); err == nil || !strings.Contains(err.Error(), "nothing was exchanged") {
-		t.Errorf("got %v", err)
+	bin := parent + beforeExt + "/bin"
+	for name, do := range map[string]func() error{"none": func() error { return os.Mkdir(bin, 0o755) }, "no folder": func() error { return nil }} {
+		must(t, errors.Join(os.RemoveAll(bin), do()))
+		if err := f.p.goBack(); err == nil || !strings.Contains(err.Error(), "nothing was exchanged") {
+			t.Errorf("%s: got %v", name, err)
+		}
+		f.has("v1.0.2")
 	}
-	f.has("v1.0.2")
 }
 
 // The way back never sets the installed folder aside: that would lose what it has to put back.
