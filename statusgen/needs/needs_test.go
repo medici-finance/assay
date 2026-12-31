@@ -64,7 +64,16 @@ func TestOf(t *testing.T) {
 		{`cd ../lib && go test ./...`, nil, []string{"lib"}, false},
 		{`diff ../lib/a "$PWD/../lib-two/a"`, nil, []string{"lib", "lib-two"}, false},
 		{`tool --root=../lib`, nil, []string{"lib"}, false},
+		{`cd "${LIB:-../lib}" && go test ./...`, nil, []string{"lib"}, false},
+		{`L=${LIB:-../lib}; cat "$L/a"; cat "${M-../lib-two/b}"`, nil, []string{"lib", "lib-two"}, false},
+		{`test -z "${X:+../lib/a}"`, nil, []string{"lib"}, false},
+		{`for r in other lib; do (cd "../$r" && make); done`, nil, []string{"lib"}, false},
+		{`for p in lib/a 'lib-two/b'; do cat "../${p}"; done`, nil, []string{"lib", "lib-two"}, false},
+		{`up=$PWD/..; cat "$up/lib/a"`, nil, []string{"lib"}, false},
+		{`timeout 9 bash -ec 'cd ../lib && make'`, nil, []string{"lib"}, false},
 		{script: `cat ../other/x ../library/x && grep '../lib/x' f`},
+		{script: `cat "${LIB:-../library}" "${LIB:-../other}"; for r in other library; do cat "../$r/x"; done`},
+		{script: `for r in lib; do echo "$r ../$root"; done; echo "lib=../$libs"`},
 		// the operator's home
 		{`cat ~/.config/x`, nil, nil, true},
 		{`test -f "$HOME/.config/x"`, nil, nil, true},
@@ -120,6 +129,39 @@ func TestPaths(t *testing.T) {
 		`go test ./cmd/a/... && grep 'a/b' "$X/c"`:  {"cmd/a"}, // quoted, it is a pattern more often than a path
 		`cat ../lib/a /etc/b http://a.test/x *.d/x`: nil,
 		`cd "$d" && cat docs/a`:                     nil,
+		// a program that changes to a folder reads its words there, and the next one does not
+		`go -C deskd test ./in/a ./in/b/...; cat in/c`:                                                      {"deskd", "deskd/in/a", "deskd/in/b", "in/c"},
+		`X=a/b timeout 9 go test -C=./deskd/ ./in/a`:                                                        {"deskd", "deskd/in/a"},
+		`go mod tidy -C one; go work use -C two ./in/a; go telemetry on -C three; go --C four vet`:          {"one", "two", "two/in/a", "three", "four"},
+		`{ GOPROXY=off go -C deskd test -count=1 ./internal/terminal ./internal/serve > "$o" 2>&1; c=$?; }`: {"deskd", "deskd/internal/terminal", "deskd/internal/serve"},
+		`go -C . test ./in/a`:            {"in/a"},
+		`go run ./cmd/a -C dir ./in/a`:   {"cmd/a", "in/a"},
+		`go test ./in/a -args -C dir`:    {"in/a"},
+		`tool/bin/go -C sub test ./in/a`: {"sub", "tool/bin/go", "sub/in/a"},
+		`go -C`:                          nil,
+		`make -kC own in/a; make -BsCtwo in/b; make -fC in/c in/d`: {"own", "own/in/a", "two", "two/in/b", "in/c", "in/d"},
+		`go -C 'a b@c+d' test ./in/a`:                              {"a b@c+d", "a b@c+d/in/a"},
+		`go -C sub run . <in/a >>in/b x/y 2>&1`:                    {"sub", "in/a", "in/b", "sub/x/y"},
+		// a folder that is not written out below the start may be the start, so its words are read there
+		`r=$(mktemp -d) && git -C "$r" init -q && git -C "$r" add -A && bash tool/x "$r"`: {"tool/x"},
+		`git -C ~/.claude log --oneline -1 -- in/a.md`:                                    {"in/a.md"},
+		`git --work-tree x -C sub log -- in/a; make --direc sub in/b`:                     {"in/a", "in/b"},
+		`go -C "$d" test ./in/a`:                                                          {"in/a"},
+		`go -C /src test ./in/a`:                                                          {"in/a"},
+		`go -C ../lib test ./in/a`:                                                        {"in/a"},
+		`go -C sub/../.. test ./in/a`:                                                     {"in/a"},
+		`go -C "$(pwd)" test ./in/a`:                                                      {"in/a"},
+		`go -C "sub$(x)" test ./in/a; make -C$(x) two in/b`:                               {"in/a", "in/b"},
+		`git -C "$PWD" -C sub log -- in/a`:                                                {"in/a"},
+		`git -C sub -C two log -- in/a`:                                                   {"in/a"},
+		`git -c a.b=c -C sub show HEAD -- in/a`:                                           {"sub", "sub/in/a"},
+		`git -C >in/a log in/b`:                                                           {"in/a", "in/b"},
+		`git -C sub <in/b -C >in/a`:                                                       {"sub", "in/b", "in/a"},
+		`git --no-pager commit -C old in/a`:                                               {"in/a"},
+		`git -C sub grep -C 3 x in/a`:                                                     {"sub", "sub/in/a"},
+		`make all -C sub -j4 in/a && make -Ctwo --directory`:                              {"sub", "sub/in/a", "two"},
+		`gmake --directory=sub in/a; make --directory two`:                                {"sub", "sub/in/a", "two"},
+		`tar -C out -xf in/a.tar`:                                                         {"in/a.tar"},
 	} {
 		n := Of(script, nil)
 		if !slices.Equal(n.Paths, want) {
@@ -140,6 +182,15 @@ func TestNamed(t *testing.T) {
 		"cat ../out .git/HEAD /etc/hosts -f": "",
 		"cd \"$HOME\" && cat a.go":           "",
 		"grep -q 'a.*b' x/c >/dev/null":      "x/c",
+		// what a folder is changed for is read there
+		"cd x && go -C y test ./z; cat a": "x x/y x/y/test x/y/z x/a",
+		"go vet -C=y ./z && cat a":        "y y/vet y/z a",
+		"cd x && go -C y run . <in/a z/b": "x x/y x/y/run x/in/a x/y/z/b",
+		// and nothing is lost when nobody can say where that is
+		"cd x && git -C ../y show -- z":                            "x y x/show x/z",
+		"git -C \"$PWD\" log -- sub/n":                             "log sub/n",
+		"git -C \"$(git rev-parse --show-toplevel)\" log -- sub/n": "rev-parse log sub/n",
+		"t=`pwd`; make -C \"$t\" z; make -C/src a":                 "z a",
 	} {
 		if got := strings.Join(Named(script), " "); got != want {
 			t.Errorf("%q: %q, want %q", script, got, want)

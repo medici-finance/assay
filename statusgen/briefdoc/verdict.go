@@ -20,14 +20,11 @@ const (
 	VerdictBlocked Verdict = "blocked"
 )
 
-// PassFailVerdictRe matches a PASS or FAIL verdict marker anywhere in a line.
+// verdictTokenRe matches a PASS, FAIL or BLOCKED verdict marker anywhere in a line.
 // The marker is written in many surface forms in practice — `**VERIFY: PASS**`,
 // `**Non-implementer verifier run — VERIFY: PASS** · …`, `### … — VERIFY: FAIL
 // (…)`, `VERIFY:FAIL` — so the emphasis and surrounding prose are not part of
-// the test; the verdict token is.
-var PassFailVerdictRe = regexp.MustCompile(`VERIFY:[ \t]*(PASS|FAIL)`)
-
-// verdictTokenRe is PassFailVerdictRe plus BLOCKED. BLOCKED is a recorded
+// the test; the verdict token is. BLOCKED is a recorded
 // non-verdict: it is held state for the planner, never a pass or a fail.
 var verdictTokenRe = regexp.MustCompile(`VERIFY:[ \t]*(PASS|FAIL|BLOCKED)`)
 

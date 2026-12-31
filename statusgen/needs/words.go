@@ -7,6 +7,8 @@ import "strings"
 type word struct {
 	text, live string
 	tilde      bool // starts with an unquoted ~
+	made       bool // a substitution makes a part of it, which is in neither
+	file       bool // the shell itself reads or writes it, as in <file
 }
 
 // scanner splits a script into simple commands. It is no shell: it knows quotes, substitutions,
@@ -42,6 +44,7 @@ func (p *scanner) list(stop byte) {
 	var cmd []word
 	var w word
 	var in bool // inside a word
+	var file bool
 	var docs []string
 	add := func(s string, live bool) {
 		in = true
@@ -52,6 +55,7 @@ func (p *scanner) list(stop byte) {
 	}
 	endWord := func() {
 		if in {
+			w.file, file = file, false
 			cmd = append(cmd, w)
 		}
 		w, in = word{}, false
@@ -92,14 +96,16 @@ func (p *scanner) list(stop byte) {
 					}
 					add(p.s[p.i:p.i+1], false)
 					p.i++
-				} else if !p.substitution() {
+				} else if p.substitution() {
+					w.made = true
+				} else {
 					add(p.s[p.i:p.i+1], true)
 					p.i++
 				}
 			}
 			p.i++
 		case p.substitution():
-			in = true
+			in, w.made = true, true
 		case c == ' ' || c == '\t' || c == '\r':
 			endWord()
 			p.i++
@@ -136,6 +142,7 @@ func (p *scanner) list(stop byte) {
 			}
 			p.feeds = p.feeds || p.next("<(")
 			endWord()
+			file = true
 			p.i++
 		case c == '(':
 			end()

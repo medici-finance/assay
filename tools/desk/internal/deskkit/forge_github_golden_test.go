@@ -612,6 +612,23 @@ func TestForgeGithubGolden(t *testing.T) {
 			run: func(f *GitHubForge) (any, error) { return f.MergeRequirements(forgeTestRepo, 7) },
 		},
 		{
+			// With every requirement met a second POST /graphql reads the base branch's push
+			// restriction; the one answer here serves both. The list does not name the reader.
+			name: "merge_requirements_push_restriction",
+			setup: func(s *goldenServer) {
+				s.graphql = map[string]any{"data": map[string]any{"viewer": map[string]any{"login": "assay-reviewer-app[bot]"},
+					"repository": map[string]any{"pullRequest": map[string]any{
+						"mergeable": "MERGEABLE", "reviewDecision": "APPROVED", "headRefOid": "abc123",
+						"baseRef": map[string]any{
+							"branchProtectionRule": map[string]any{"restrictsPushes": true, "pushAllowances": map[string]any{
+								"totalCount": 1, "nodes": []any{map[string]any{"actor": map[string]any{"__typename": "User"}}}}},
+							"rules": map[string]any{"totalCount": 0, "nodes": []any{}}},
+						"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": "abc123", "statusCheckRollup": nil}}}},
+					}}}}
+			},
+			run: func(f *GitHubForge) (any, error) { return f.MergeRequirements(forgeTestRepo, 7) },
+		},
+		{
 			// Branch protection with required checks in BOTH shapes GitHub serves: the legacy
 			// flat `contexts` list and the newer `checks` array. The two are unioned, and a
 			// context named in both (go-test) appears once. The legacy endpoint does not show
@@ -1462,7 +1479,7 @@ func TestForgeGithubGolden(t *testing.T) {
 		},
 		{
 			// ChangeRef's new fields: author, base ref and the cross-repository reading — the same
-			// repository, a live fork, and a deleted fork (headRepository null).
+			// repository, a live fork, and a deleted fork (headRepository null). The merged one names its merge commit.
 			name: "list_changes_new_fields",
 			setup: func(s *goldenServer) {
 				author := map[string]any{"login": "worker", "__typename": "Bot", "databaseId": 99}
@@ -1482,7 +1499,7 @@ func TestForgeGithubGolden(t *testing.T) {
 								"author":            author},
 							{"number": 9, "state": "MERGED", "headRefOid": "ccc333", "headRefName": "feat/c",
 								"baseRefName": "main", "title": "deleted fork", "body": "",
-								"mergedAt":          "2026-09-10T12:00:00Z",
+								"mergedAt": "2026-09-10T12:00:00Z", "mergeCommit": map[string]any{"oid": "ddd444"},
 								"isCrossRepository": true, "headRepository": nil,
 								"author": author},
 						},

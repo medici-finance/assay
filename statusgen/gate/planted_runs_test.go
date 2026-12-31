@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -88,11 +89,11 @@ func TestWhoIsStrongEnough(t *testing.T) {
 		"an old record that says nothing":      {model, "", "", fact.Imported, ""},
 		"an old record that says weak":         {model, "weak", "", fact.Imported, "weak-tier"},
 		"a person":                             {ada, "", "", fact.Recorded, ""},
-		"a person of no number":                {fact.Actor{Login: "eve", Kind: "human"}, "", "", fact.Recorded, "tier-unknown"},
+		"a person of no number":                {fact.Actor{Login: "eve-login", Kind: "human"}, "", "", fact.Recorded, "tier-unknown"},
 	} {
 		w := newWorld()
 		w.Config.Strong = []string{"big-one"}
-		w.Config.Humans["eve"] = fact.Actor{Login: "eve", Kind: "human"}
+		w.Config.Humans["eve"] = fact.Actor{Login: "eve-login", Kind: "human"}
 		s := New(w.Tree).subject(w.brief("1", guardedBrief))
 		if got := codes(s.strongEnough(&fact.Event{By: c.by, Basis: c.basis, Run: &fact.Run{Tier: c.tier, Model: c.model}}, "")); got != c.code {
 			t.Errorf("%s: %q, want %q", name, got, c.code)
@@ -118,9 +119,9 @@ func TestAFailureIsOfItsCheck(t *testing.T) {
 
 func TestWhoMayReview(t *testing.T) {
 	w := newWorld()
-	w.Config.Humans["eve"], w.Config.Bots["reviewer"] = fact.Actor{Login: "eve", Kind: "human"}, fact.Actor{Login: "r[bot]"}
+	w.Config.Humans["eve"], w.Config.Bots["reviewer"] = fact.Actor{Login: "eve-login", Kind: "human"}, fact.Actor{Login: "r[bot]"}
 	g := New(w.Tree)
-	for a, want := range map[fact.Actor]bool{ada: true, {Login: "eve", Kind: "human"}: false, {Login: "r[bot]"}: false, mallory: false} {
+	for a, want := range map[fact.Actor]bool{ada: true, {Login: "eve-login", Kind: "human"}: false, {Login: "r[bot]"}: false, mallory: false} {
 		if g.mayReview(a) != want {
 			t.Errorf("%s: not %v", a.Login, want)
 		}
@@ -176,6 +177,68 @@ func TestAnEditIsAlsoOfWhoOpenedItsChange(t *testing.T) {
 		approveNow(w, b, ada)
 		if got := codes(New(w.Tree).subject(b).editsHeld()); got != code {
 			t.Errorf("opened by %s: %q, want %q", opener.Login, got, code)
+		}
+	}
+}
+
+// Whoever reads the card sees the last failure of this check, and not one of another check or of other words.
+func TestTheLastFailureIsOfThisCheck(t *testing.T) {
+	one, two := testCheck("1"), testCheck("2")
+	stopped := &fact.Blocker{Kind: "environment", Ref: "no disk"}
+	old := func(b *fact.Blocker) fact.CheckResult {
+		return fact.CheckResult{ID: "1", Hash: two.Hash(), Result: fact.Fail, Blocker: b}
+	}
+	is := func(c fact.Check, r fact.Result) fact.CheckResult {
+		return fact.CheckResult{ID: c.ID, Hash: c.Hash(), Result: r}
+	}
+	for name, c := range map[string]struct {
+		runs []fact.Run // oldest first
+		want int        // of them, from 1; 0 is none
+	}{
+		"it failed":                       {[]fact.Run{{Checks: []fact.CheckResult{is(one, fact.Fail)}}}, 1},
+		"another did":                     {[]fact.Run{{Checks: []fact.CheckResult{is(two, fact.Fail)}}}, 0},
+		"another did since":               {[]fact.Run{{Checks: []fact.CheckResult{is(one, fact.Fail)}}, {Checks: []fact.CheckResult{is(two, fact.Fail)}}}, 1},
+		"another was held since":          {[]fact.Run{{Checks: []fact.CheckResult{is(one, fact.Fail)}}, {Checks: []fact.CheckResult{is(two, fact.Held)}}}, 1},
+		"another stopped":                 {[]fact.Run{{Checks: []fact.CheckResult{{ID: "2", Hash: two.Hash(), Result: fact.Fail, Blocker: stopped}}}}, 0},
+		"it was held since":               {[]fact.Run{{Checks: []fact.CheckResult{is(one, fact.Fail)}}, {Checks: []fact.CheckResult{is(one, fact.Held)}}}, 0},
+		"it passed since":                 {[]fact.Run{{Checks: []fact.CheckResult{is(one, fact.Fail)}}, {Verdict: fact.Pass, Checks: []fact.CheckResult{is(one, fact.Pass)}}}, 1},
+		"in other words":                  {[]fact.Run{{Checks: []fact.CheckResult{old(nil)}}}, 0},
+		"in other words, stopped":         {[]fact.Run{{Checks: []fact.CheckResult{old(stopped)}}}, 1},
+		"in other words, the run stopped": {[]fact.Run{{Blocker: stopped, Checks: []fact.CheckResult{old(nil)}}}, 1},
+	} {
+		w := newWorld()
+		b := w.brief("1", func(b *tree.Brief) { b.Checks = []fact.Check{one, two} })
+		for i := range c.runs {
+			w.add(b, fact.Event{Kind: fact.KRun, By: verifier, Run: &c.runs[i]}, verifier)
+		}
+		got := 0
+		if e := New(w.Tree).subject(b).failedLast(one); e != nil {
+			got = 1 + slices.IndexFunc(c.runs, func(r fact.Run) bool { return &r.Checks[0] == &e.Run.Checks[0] })
+		}
+		if got != c.want {
+			t.Errorf("%s: %d, want %d", name, got, c.want)
+		}
+	}
+}
+
+func TestWhichRunPasses(t *testing.T) {
+	one, two := testCheck("1"), testCheck("2")
+	run := func(v fact.Result, rs ...fact.CheckResult) *fact.Event {
+		return &fact.Event{Kind: fact.KRun, Run: &fact.Run{Verdict: v, Checks: rs}}
+	}
+	for name, c := range map[string]struct {
+		e    *fact.Event
+		want bool
+	}{
+		"it passed":      {run(fact.Pass, fact.CheckResult{ID: "1", Hash: one.Hash(), Result: fact.Pass}), true},
+		"no run":         {nil, false},
+		"it failed":      {run(fact.Fail, fact.CheckResult{ID: "1", Hash: one.Hash(), Result: fact.Fail}), false},
+		"in other words": {run(fact.Pass, fact.CheckResult{ID: "1", Hash: two.Hash(), Result: fact.Pass}), false},
+		"another check":  {run(fact.Pass, fact.CheckResult{ID: "2", Hash: one.Hash(), Result: fact.Pass}), false},
+		"the run failed": {run(fact.Fail, fact.CheckResult{ID: "1", Hash: one.Hash(), Result: fact.Pass}), false},
+	} {
+		if got := passes(c.e, one); got != c.want {
+			t.Errorf("%s: %t", name, got)
 		}
 	}
 }

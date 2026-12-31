@@ -304,11 +304,12 @@ func declines(ws []term, ours func(string) bool, behind, naming bool) bool {
 
 // turnedDown: the decision in a comment is a no. The first word that decides says it: at the start of
 // the comment, or behind a name. A word further on that refuses is the reader's to weigh. here: the
-// comment stands where a no needs no name.
-func turnedDown(body string, ours func(string) bool, here bool) bool {
+// comment stands where a no needs no name. A known commit is no other thing that the no could be to.
+func (g *Gate) turnedDown(body string, ours func(string) bool, here bool) bool {
 	if withdraws(body, ours, here) {
 		return true
 	}
+	other := func(w string) bool { return otherName(w) && !g.isCommit(w) }
 	first := here
 	for _, line := range unquoted(body) {
 		ws := terms(line)
@@ -316,8 +317,8 @@ func turnedDown(body string, ours func(string) bool, here bool) bool {
 			continue
 		}
 		if first && declines(ws, ours, false, false) {
-			at := slices.IndexFunc(ws, func(w term) bool { return ours(w.word) || otherName(w.word) || w.ends() && !option(w.word) })
-			if at < 0 || ours(ws[at].word) || !otherName(ws[at].word) { // else it is a no to something else
+			at := slices.IndexFunc(ws, func(w term) bool { return ours(w.word) || other(w.word) || w.ends() && !option(w.word) })
+			if at < 0 || ours(ws[at].word) || !other(ws[at].word) { // else it is a no to something else
 				return true
 			}
 		}
@@ -327,6 +328,134 @@ func turnedDown(body string, ours func(string) bool, here bool) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// yesAndNo: the comment opens with an approval that is, or may be, one of the brief, and no part of it
+// refuses the brief. A no in it may be a condition or a limit of the yes, so it is no refusal, and the
+// yes is no approval.
+func yesAndNo(body string, ours func(string) bool) bool {
+	return opensWithYes(body, ours) && !withdraws(body, ours, true) && !slices.ContainsFunc(unquoted(body), func(line string) bool {
+		ws := terms(line)
+		for i := range ws {
+			if (i == 0 || strings.ContainsAny(ws[i-1].after, partEnds+":") || ours(ws[i-1].word) || slices.Contains([]string{"but", "and"}, strings.ToLower(ws[i-1].word))) && refusesIt(ws[i:], ours) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+const partEnds = ",.;!?(—–"
+
+// opensWithYes: the first line approves something, and it is not only another brief.
+func opensWithYes(body string, ours func(string) bool) bool {
+	for _, line := range unquoted(body) {
+		ws := terms(line)
+		if len(ws) == 0 || strings.HasPrefix(line, workref.RulingSubjectPrefix) {
+			continue
+		}
+		named := len(ws) > 1 && ours(ws[0].word) // "x/1: approved, but ..."
+		if named {
+			ws = ws[1:]
+		}
+		for len(ws) > 1 && slices.Contains([]string{"i", "we", "yes"}, strings.ToLower(ws[0].word)) {
+			ws = ws[1:]
+		}
+		n, plain := approves(ws)
+		if whole := sentence(ws); n == 0 || strings.Contains(whole[len(whole)-1].after, "?") {
+			return false
+		}
+		end := slices.IndexFunc(ws, func(w term) bool { return strings.ContainsAny(w.after, partEnds) }) + 1
+		if end == 0 {
+			end = len(ws)
+		}
+		if named {
+			return end <= n
+		} else if len(ws) > n && slices.Contains([]string{no, mild}, does(ws[n:])) {
+			return false
+		}
+		part, rest := ws[:end], ws[end:]
+		has := func(ws []term, f func(string) bool) bool {
+			return slices.ContainsFunc(ws, func(w term) bool { return f(w.word) })
+		}
+		if !plain { // it may answer somebody, so it has to go on to the brief, and to nothing that is said of it
+			for n < end && !ours(part[n].word) && (does(part[n:]) == between || slices.Contains([]string{"with", "brief", "delivery"}, strings.ToLower(part[n].word))) {
+				n++
+			}
+			if n == end || !ours(part[n].word) {
+				return false
+			}
+			n++
+			for n < end && slices.Contains([]string{"delivery", "design", "only", "now", "today"}, strings.ToLower(part[n].word)) {
+				n++
+			}
+			return n == end || strings.EqualFold(part[n].word, "but") // any other word goes on to say something of the brief
+		}
+		return has(part, ours) || !has(part, namesBrief) && (!has(part, otherName) || !has(rest, ours))
+	}
+	return false
+}
+
+// approves counts the words of a yes that a line starts with. plain: it is one in any place.
+func approves(ws []term) (n int, plain bool) {
+	switch w := strings.ToLower(ws[0].word); w {
+	case "approve", "approved", "accept", "accepted", "ratify", "ratified":
+		return 1, true
+	case "ok", "okay", "agree", "agreed", "lgtm", "to": // of "yes to"
+		return 1, false
+	case "go":
+		if len(ws) > 1 && strings.EqualFold(ws[1].word, "ahead") {
+			return 2, false
+		}
+	}
+	return 0, false
+}
+
+// refusesIt: a part of a sentence is a no to the brief, or to nothing else that it names: "hold",
+// "not yet", "do not build it before Monday".
+func refusesIt(ws []term, ours func(string) bool) bool {
+	i := 0
+	for i < len(ws) && does(ws[i:]) == between {
+		i++
+	}
+	// closes: from here on there is nothing, the brief, or only when or why.
+	closes := func(at int, bare bool) bool {
+		if at >= len(ws) || at > 0 && strings.Trim(ws[at-1].after, " \t*_~`") != "" {
+			return bare
+		}
+		if as, n := endings.of(ws[at:]); as == object {
+			at, bare = at+n, true
+		} else if ours(ws[at].word) {
+			at, bare = at+1, true
+		}
+		if at >= len(ws) || strings.Trim(ws[at-1].after, " \t*_~`") != "" {
+			return bare
+		}
+		as, _ := endings.of(ws[at:])
+		return bare && (as == reason || slices.Contains([]string{"until", "till", "before", "yet", "on", "off", "back"}, strings.ToLower(ws[at].word)))
+	}
+	if i >= len(ws) {
+		return false
+	}
+	switch does(ws[i:]) {
+	case no:
+		_, n := deciding.of(ws[i:])
+		i += max(n, 1)
+		return closes(i, true) || i < len(ws) && ours(ws[i].word)
+	case mild:
+		if i+1 == len(ws) || strings.Trim(ws[i].after, " \t*_~`") != "" {
+			return true
+		}
+		next := does(ws[i+1:])
+		if strings.HasPrefix(strings.ToLower(ws[i].word), "dont") || i > 0 && strings.EqualFold(ws[i-1].word+ws[i].word, "donot") {
+			if slices.Contains([]string{"merge", "land", "start", "begin", "build", "ship", "deploy", "proceed", "continue", "close"}, strings.ToLower(ws[i+1].word)) && closes(i+2, true) {
+				return true
+			}
+		}
+		return next == hollow || next == agreed || strings.EqualFold(ws[i].word, "no") && strings.EqualFold(ws[i+1].word, "to") && closes(i+2, false) ||
+			next != no && closes(i+2, false)
 	}
 	return false
 }
@@ -392,7 +521,7 @@ func (s *subject) ruling(scope string) []Reason {
 	if _, why = s.author(c, false); why != nil {
 		return why
 	}
-	refuses := turnedDown(c.Body, s.ours, true)
+	refuses := s.turnedDown(c.Body, s.ours, true)
 	switch {
 	case !s.marked(body):
 		return fail("wrong-issue", "author", "the issue is not marked as the decision issue of this brief")
@@ -405,7 +534,7 @@ func (s *subject) ruling(scope string) []Reason {
 	case refuses && scope == "":
 		return nil
 	case refuses:
-		return declined(decision{verdict: fact.Fail})
+		return declined(decision{verdict: fact.Fail, mixed: yesAndNo(c.Body, s.ours)})
 	}
 	if why := s.sameRevision(c, r, scopeDesign); why != nil || scope == "" {
 		return why
@@ -414,8 +543,8 @@ func (s *subject) ruling(scope string) []Reason {
 }
 
 // affirms: the decision in a comment is a yes, or an option of the question. A question is neither.
-func affirms(body string, ours func(string) bool) bool {
-	if turnedDown(body, ours, true) {
+func (g *Gate) affirms(body string, ours func(string) bool) bool {
+	if g.turnedDown(body, ours, true) {
 		return false
 	}
 	first := true
@@ -452,7 +581,7 @@ func (s *subject) takenBack() []Reason {
 			continue
 		}
 		on = r.issue
-		if c, _, why := s.find(r); why == nil && c.At.After(yes) && affirms(c.Body, s.ours) {
+		if c, _, why := s.find(r); why == nil && c.At.After(yes) && s.affirms(c.Body, s.ours) {
 			if _, why := s.author(c, false); why == nil {
 				yes = c.At
 			}
@@ -484,7 +613,7 @@ func (g *Gate) Later(b *tree.Brief) (out []string) {
 		return nil
 	}
 	if v, ok, _ := s.standing(on, scopeDesign, "", func(v voice) bool { return v.first && !v.at.After(after) }); ok {
-		out = append(out, v.login+" said no before the ruling: "+v.link)
+		out = append(out, "a person said no before the ruling: "+v.link)
 	}
 	where, _ := s.places(scopeDelivery, on)
 	for _, p := range where {
@@ -492,9 +621,9 @@ func (g *Gate) Later(b *tree.Brief) (out []string) {
 		own := !p.change && (p.number != s.issue() || s.ownIssue())
 		for _, c := range cs {
 			wrote := c
-			c.Edited = false
+			c.Edited, c.Internal = false, false
 			if who, why := s.author(&c, false); why == nil && s.spokeAt(&wrote).After(after) && (own || s.spokenOf(&c)) &&
-				!s.linked(&c) && !s.alone(&c, s.answerable()) && !turnedDown(c.Body, s.ours, own) {
+				!s.linked(&c) && !s.alone(&c, s.answerable()) && !s.turnedDown(c.Body, s.ours, own) {
 				out = append(out, who+" wrote on this brief after the ruling: "+s.link(p, &c))
 			}
 		}
@@ -529,7 +658,9 @@ func (g *Gate) ruledBy(rec *tree.Record, name string, r ref) []Reason {
 	is := func(name string) bool {
 		return strings.EqualFold(name, rec.ID) || slices.ContainsFunc(on, func(s *subject) bool { return s.answersTo(name) })
 	}
-	if turnedDown(c.Body, is, true) {
+	if yesAndNo(c.Body, is) && g.turnedDown(c.Body, is, true) {
+		return declined(decision{mixed: true})
+	} else if g.turnedDown(c.Body, is, true) {
 		return fail("approval-refused", "human", "the ruling declines the design record "+rec.ID)
 	}
 	if why := g.declined(rec, is, c, r.issue); why != nil {
@@ -554,16 +685,18 @@ func (g *Gate) ruledBy(rec *tree.Record, name string, r ref) []Reason {
 // no.
 func (g *Gate) declined(rec *tree.Record, is func(string) bool, ruling *tree.Comment, on int) (why []Reason) {
 	_, cs, unheard := g.thread(on)
-	settled := affirms(ruling.Body, is)
+	settled := g.affirms(ruling.Body, is)
 	for _, c := range g.inOrder(cs) {
-		at, edited := g.spokeAt(&c), c.Edited
-		c.Edited = false
+		at, edited := g.spokeAt(&c), c.Edited || c.Internal
+		c.Edited, c.Internal = false, false
 		if _, why := g.author(&c, false); why != nil || c.ID == ruling.ID || settled && at.Before(ruling.At) {
 			continue
 		}
-		if turnedDown(c.Body, is, true) {
-			why = fail("approval-refused", "human", "the comment "+g.link(place{number: on}, &c)+" by "+c.Author.Login+" declines the design record "+rec.ID+", and nobody has said yes to it since")
-		} else if !edited && slices.ContainsFunc(g.decisions(&c, is, nil), func(d decision) bool { return d.verdict == fact.Pass }) {
+		if yesAndNo(c.Body, is) && g.turnedDown(c.Body, is, true) {
+			why = held("approval-mixed", "human", "the comment "+g.link(place{number: on}, &c)+" opens with an approval and says no to something as well, so a person has to say what holds for the design record "+rec.ID)
+		} else if g.turnedDown(c.Body, is, true) {
+			why = fail("approval-refused", "human", "the comment "+g.link(place{number: on}, &c)+" declines the design record "+rec.ID+", and nobody has said yes to it since")
+		} else if !edited && slices.ContainsFunc(g.decisions(&c, is, nil, true), func(d decision) bool { return d.verdict == fact.Pass }) {
 			why = nil
 		}
 	}

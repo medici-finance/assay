@@ -57,7 +57,7 @@ func muharRun(tb testing.TB, bin, work string, sp map[string]any, jobs int) (str
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := healthyRun(cmd.Run(), stdout.String()); err != nil {
 		tb.Fatalf("muhar: %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
 	}
 	return stdout.String(), stderr.String(), cmd.ProcessState

@@ -282,6 +282,9 @@ func dispatch(o dispatchOpts) error {
 	if err := roleSecretPinHead(admittedHead, plan); err != nil {
 		return err
 	}
+	if err := orderAdmit(o, plan); err != nil {
+		return err
+	}
 	repo, branch, wtName := plan.repo, plan.branch, plan.wtName
 	plan.now, plan.entropy = dispatchClock, dispatchEntropy
 	role := "implement"
@@ -569,9 +572,9 @@ func dispatch(o dispatchOpts) error {
 				"dispatch it must not make. The claim was %s.", stepWorktreeCreate, wtName, wt.stdout, released), nil))
 	}
 	// From here an abort also removes the home this run created (abortHome), so a refused
-	// dispatch leaves no full checkout behind. A resumed worker's adopted home and a
-	// verifier's custody home are never this run's to discard.
-	if !workerResume(o) && !verifierKit(o.kit) {
+	// dispatch leaves no full checkout behind. A resumed worker's adopted home is never this
+	// run's to discard. A verifier's is until its attestation, which names it (step 5).
+	if !workerResume(o) {
 		held.home = home
 	}
 	// IDENTITY, worktree-scoped (#1490). The dispatched agent's worktree must commit under its
@@ -707,6 +710,7 @@ func dispatch(o dispatchOpts) error {
 	var serr error
 	switch {
 	case o.kit == "verifier":
+		held.home = "" // from here on a record may name this home, so no later abort removes it
 		stamp, serr = attestVerifierDispatchFn(o, repo, home)
 	case o.attestWorker:
 		// The worker pre-work attestation (#3056). A failure at create, stamp, close or readback
@@ -732,7 +736,6 @@ func dispatch(o dispatchOpts) error {
 	}
 	if serr != nil {
 		if o.kit == "verifier" {
-			held.home = "" // retained on purpose, and the message below says how to recover it
 			released := held.release()
 			return held.settle(deskkit.Unverifiable(fmt.Sprintf("verifier attestation failed; NO prompt emitted. Claim %s; retained worktree %s for recovery (deskdispatch --attest-verifier --root <home>). Reacquire the original claim before launching a recovered run: %v", released, home, serr), serr))
 		}
@@ -827,7 +830,8 @@ func (o dispatchOpts) notLaunched(plan dispatchPlan, repo, home string) {
 		"(CLAIMED_TTL_MIN, default %dm). Launch the agent with the emitted prompt, then run `%s progress %q --repo %s "+
 		"--branch %s%s`; or, if it will not be launched, release it with `%s release %q --repo %s%s`.\n",
 		o.item, home, plan.claimKey, int(claimedClaimTTL.Minutes()), int(claimedClaimTTL.Minutes()),
-		tool, plan.claimKey, repo, branch, cred, tool, plan.claimKey, repo, cred)
+		deskkit.ShellQuote(tool), plan.claimKey, repo, deskkit.ShellQuote(branch), cred,
+		deskkit.ShellQuote(tool), plan.claimKey, repo, cred)
 }
 
 // dispatchPlan is what validateCallerPreconditions derives once, so no later step
@@ -1409,8 +1413,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 				"step %s: no decision helper is available, so the human-decision gate cannot be ensured — %s. "+
 					"Dispatching a human-gated item with nothing in front of the human is the failure this "+
 					"gate exists to close, so this refuses rather than skip the gate%s. Installing desk-tools "+
-					"puts %s on PATH.",
-				stepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary), portErr)
+					"puts %s in %s.",
+				stepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary, deskkit.DefaultDeskToolsBin), portErr)
 		}
 		// A recorded ruling is parsed and its corroborating tool probed HERE, before the claim, so a
 		// line this gate cannot accept costs nothing durable (#2079).
@@ -1421,7 +1425,7 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 		if ruling != nil {
 			if _, lerr := lookPath(statusgenBinary); lerr != nil {
 				return plan, deskkit.Unverifiable(fmt.Sprintf(
-					"step %s: %s records a ruling, but %s is not on PATH, so the ruling cannot be corroborated — "+
+					"step %s: %s records a ruling, but %s cannot be started, so the ruling cannot be corroborated — "+
 						"this refuses rather than take the ruling on the brief's word. Nothing was claimed.",
 					stepDecisionGate, ruling.where(briefArg(g)), statusgenBinary), lerr)
 			}
@@ -1655,7 +1659,7 @@ func releaseClaim(o dispatchOpts, script string, auth claimAuth, claimKey, repo 
 	r := runCmdEnv(o.root, auth.env, script, append([]string{"release", claimKey, "--repo", repo}, auth.args...)...)
 	if r.err != nil {
 		return "NOT released (release failed: " + r.run.Said() + ") — release it by hand: " +
-			script + " release " + claimKey + " --repo " + repo + claimCredArg(script, claimRoleForKit(o.kit), repo, dispatcherLoop())
+			deskkit.ShellQuote(script) + " release " + claimKey + " --repo " + repo + claimCredArg(script, claimRoleForKit(o.kit), repo, dispatcherLoop())
 	}
 	return "released"
 }
@@ -1680,7 +1684,7 @@ type heldClaim struct {
 	repo, phrase string
 	auth         claimAuth
 	// home is the worktree this run created, set once it stands; "" when there is none, when
-	// it must be kept (an adopted or custody home, an attestation-bound one), or once abortHome
+	// it must be kept (an adopted home, or a verifier's from its attestation on), or once abortHome
 	// has handled it. A release that succeeds removes it (abortHome); when the release fails
 	// the home stays, and settle names the exact command that reclaims it.
 	home string
@@ -2542,10 +2546,10 @@ var consumerHelpers = []consumerHelper{
 
 // helperLocationsTried states every location this verb looked for the consumer helper rel, for
 // a missing-helper refusal: the file under the resolved root (naming which flag chose that
-// root, and that an explicit --claim-root is authoritative) and PATH — the port that was
-// looked up, or that no port exists to look up. Locations are named in the resolver's order:
-// the PATH port first when one exists, then the file. Both refusals (the claim tool's and the
-// decision gate's) are phrased through this one function.
+// root, and that an explicit --claim-root is authoritative) and the install folder — for the port
+// that was looked up, or that no port exists to look up. The refusal ends on why the port was not
+// taken. Locations are named in the resolver's order: the port first when one exists, then the file.
+// Both refusals (the claim tool's and the decision gate's) are phrased through this one function.
 func helperLocationsTried(o dispatchOpts, rel, scriptsRoot string) string {
 	under := "under --root, since no --claim-root was given"
 	if strings.TrimSpace(o.claimRoot) != "" {
@@ -2565,7 +2569,7 @@ func helperLocationsTried(o dispatchOpts, rel, scriptsRoot string) string {
 		}
 	}
 	if port != "" {
-		return fmt.Sprintf("the pure-Go %s binary is not on PATH, and %s", port, file)
+		return fmt.Sprintf("the pure-Go %s binary cannot be started from %s (why is at the end), and %s", port, deskkit.DefaultDeskToolsBin, file)
 	}
 	return fmt.Sprintf("%s, and no pure-Go port of %s ships, so PATH holds no fallback", file, rel)
 }

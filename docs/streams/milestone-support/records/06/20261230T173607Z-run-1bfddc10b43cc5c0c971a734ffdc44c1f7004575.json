@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "milestone-support/06",
+  "at": "2026-12-30T17:36:07Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "01836458b992aeeac1f8677c29851477a79c26a2",
+  "basis": "recorded",
+  "run": {
+    "tree": "e3fa4caae67baa41b7a4906b74da2e4186bf2452",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "3a8c8a669664742a11ef105e98e89a0535c7494c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4b80ae7ff5e8be81cd5279f1bef5abbe0fe917f7dcffdfae9c8abf38b4c02f5b",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "cc15d61862c6e6879b456cd941a32d20c78fe69f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d4dda8ead663db61b7884e0e3f254dc7477f3b3c04f1aa4dc490466236da522e",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "F2",
+        "hash": "d9a4a51ef4f5103133ecf37ce040b39f35c4f715",
+        "result": "pass",
+        "answer": {
+          "asked": "b748e099bce5bb0e9afcadeaed9fab35fb47fab5",
+          "path": "statusgen/report/milestone/receipt_test.go",
+          "lines": "466-631",
+          "reason": "19 plants in a throwaway clone, each red then green once out. History rewritten: revoked entry dropped or renamed fails at line 475, wiped on a present doubt at 492, marked revoked by an edited or deleted successor at 538. Revoked receipt accepted: block removed, or revocation dropped by core or reader, fails at 473; deleted or edited revocation ignored at 536. Not covered: history is empty when a contributor's own observation is unavailable (domain/milestone.go 488)."
+        }
+      }
+    ],
+    "started": "2026-12-30T17:34:02Z",
+    "verdict": "pass",
+    "base_commit": "a7e2f320f8a76a9cee5cef98cecc40b7a432e782",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

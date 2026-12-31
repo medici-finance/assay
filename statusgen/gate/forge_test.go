@@ -3,6 +3,7 @@ package gate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -343,5 +344,57 @@ func TestWhoWroteTheConversionIsRead(t *testing.T) {
 		if got := slices.Contains(forge.NeedOf(w.Tree, nil).Commits, wrote.Hash); got != (reader != "") {
 			t.Errorf("reader %q: asked for its author: %v", reader, got)
 		}
+	}
+}
+
+// Who changed the file of a rewritten check is read for its brief alone as for the whole board, so the answer
+// is the same.
+func TestWhoRewroteACheckIsReadForItsBriefAlone(t *testing.T) {
+	const file = "docs/streams/x/records/1/import.jsonl"
+	for name, c := range map[string]struct {
+		later func(w *world) *tree.Commit
+		want  string
+	}{
+		"a commit of another":      {func(w *world) *tree.Commit { return w.push(builder, file) }, ""},
+		"a commit of the approver": {func(w *world) *tree.Commit { return w.push(reviewer, file) }, "change-unproven,own-approval"},
+		"a merge inside of a landing": {func(w *world) *tree.Commit {
+			inner := &tree.Commit{Hash: "inner", Parents: []string{w.Git.Head, w.Git.Commits[len(w.Git.Commits)-1].Hash}, Author: reviewer}
+			m := w.push(ada)
+			w.Git.ByHash["inner"], w.Git.Commits, w.Git.Landing[inner] = inner, append(w.Git.Commits, inner), m
+			m.Parents, m.Net = append(m.Parents, "inner"), []string{file}
+			w.RemadeBy(func(sha string) (sides, _ []string, _ error) {
+				if sha == "inner" {
+					return nil, []string{file}, errors.New("the merge holds something of its own")
+				}
+				return w.made(sha)
+			})
+			return inner
+		}, "change-unproven,own-approval"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, b, _ := rewritten()
+			other := w.brief("2", nil)
+			later := c.later(w)
+			w.Git.Delivered[other.ID] = []*tree.Commit{later} // the whole board asks about it for this one too
+			w.Git.Converted, b.DecisionIssue = nil, 7
+			r := newRecorded()
+			r.issue(7, "<!-- decision-gate: x/1 -->", comment(70, reviewer, w.at(900), "approve x/1 check-change "+ChecksDigest(b.Checks)))
+			r.merged(w.Git.Delivered[b.ID][0], "")
+			r.git, r.main, r.held = w.Git, w.Landed(), map[string]string{"inner": "61"}
+			for which, need := range map[string]forge.Need{
+				"the whole board": forge.NeedOf(w.Tree, nil),
+				"it alone":        forge.NeedOf(w.Tree, func(x *tree.Brief) bool { return x == b }, b),
+			} {
+				need.Run = r.run
+				w.Forge = forge.Load(context.Background(), need)
+				if got := codes(New(w.Tree).subject(b).amended(rewriting(b))); got != c.want {
+					t.Errorf("%s: %q, want %q", which, got, c.want)
+				}
+			}
+			rewriting(b).Commit = "older" // then it is proven by who approved that commit
+			if slices.Contains(forge.NeedOf(w.Tree, func(x *tree.Brief) bool { return x == b }, b).Commits, later.Hash) {
+				t.Error("nobody needs to know who changed the file later")
+			}
+		})
 	}
 }

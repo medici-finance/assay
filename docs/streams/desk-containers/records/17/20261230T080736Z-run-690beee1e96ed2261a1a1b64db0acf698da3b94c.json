@@ -1,0 +1,122 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-containers/17",
+  "at": "2026-12-30T08:07:36Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "7fe55813b7921532110e2b83efecc6e0cdf9c2e1",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f5893fd0edfb823a2ff56c11f5075fab655ee0625f45e7fbe393ae2e32814aec",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "ae5cc01537a09e45f3c59d4311e9d98fc10dffdc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:235a33e305d35f123bc4f711c881a8eebc121cbbf2b859aef636a6a2fda60821",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "ac4462cf541361d50706e05e61e575b55b111a3f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f412ef890b0a20a6a4a452de7851febc42f0aecf79c7ec1b3c34c7b49cd9a8d9",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "43665c94dcab930438300433456ca89cba0072df",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:0c9e807524149aef5351ef0bceffd8037fe1826326886a0966460ba9edecadc4",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "37f215ccbfc9f6378e24bfa38086068f64d1c26c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:fb2564b9addbd4c9dbe1a27e1b59775efa5e7e3fc8d9b46ce3fec6851ef5a46f",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6j",
+        "hash": "34a4ad802e5c88d72adc04903d7a73b610886836",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c40409d83979085f71f373fd19ef8520bf5f1e100ebda27298915a6779410bd9",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "0a9ca0b98c37ca1e88e85f2a8294cb9114165b6b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f1a401529bb9647341e0086db1a15586b1d0c211ee7eb1b5d49f977653033dc9",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6a",
+        "hash": "1936b9c85903ef8d5ded87778d35cfd10ec3421d",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:36773567f7d8ab51aaa71299263e92544419def5ad408f5daa2b4dc894c06738",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6b",
+        "hash": "fa6f3208d88d263df9a8ecef7c70c56876a10d48",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ceb3cae84350b89123f3de6fac1934eb717c8bd6b44f68ef132d65fc9b082c7f",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "53bfc20a99e0f6809b87b0322ded40bc77f1bc4a",
+        "result": "pass",
+        "answer": {
+          "asked": "7d5058aadcebec645e46edc87d819148f759eff7",
+          "path": "tools/desk/cmd/cellctl/up_converge.go",
+          "lines": "301-363",
+          "reason": "Hand run on a pty, cell dc17, empty roster, CELL_VERIFY_SHARED_ROOTS=1 set in its cell.env: first up 5 rows up, exit 0; holder and child killed; --plan teal-dune; --apply with code: 4 already-up, verify-desk reconciled+up, exit 0; down exit 0; dirs deleted. Without that setting the first up failed verify-desk, exit 1: deskwt wire-role (872fc0ee93, later than this work) refuses an empty roster, so the check's setup needs it."
+        }
+      },
+      {
+        "id": "F2",
+        "hash": "84d52e0848206dcb302b0f7d42325772dc84170a",
+        "result": "pass",
+        "answer": {
+          "asked": "f415cbfec683eb70839687e248d308e3da42c767",
+          "path": "tools/desk/cmd/cellctl/up_converge_test.go",
+          "lines": "371-396",
+          "reason": "Check 3 exits 1 for the fault planted two ways, each alone: roleGate (up.go) not waiting, and convergeRoles (up_converge.go) opening every role before any gate. Both fail at up_converge_test.go:382 'launches overlapped: [worker-desk started before the-desk was ready ...]'. Each fault out: exit 0, PASS. The test also plants an all-at-once timeline itself (385-395) and requires it refused."
+        }
+      }
+    ],
+    "started": "2026-12-30T07:52:30Z",
+    "verdict": "pass",
+    "base_commit": "40523f81d6a0eed23eede1aa1175064e7fa2459c",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

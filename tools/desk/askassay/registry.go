@@ -190,7 +190,7 @@ func (q Question) Validate() error {
 const (
 	actionReportCmd    = "deskboard actions --json"
 	inventoryReportCmd = "deskboard prs --json"
-	prCountLimit       = "100 open PRs per watched repository. A capped or unreadable repository makes the count unavailable."
+	prCountLimit       = "1000 open PRs per watched repository. A capped or unreadable repository makes the count unavailable."
 )
 
 // registry is the closed set of question classes this pane can answer. A

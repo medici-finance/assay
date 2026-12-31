@@ -170,7 +170,7 @@ func newBrief(c *Call) int {
 		a.OpenMissing, a.NoFresh = "--offline", "--offline"
 	} else {
 		a.Open, a.OpenMissing = c.openPRs(t)
-		if _, err := c.git(t.Root, "fetch", "--quiet", "origin", "main"); err != nil {
+		if err := c.fetch(t.Root, "origin", "main"); err != nil {
 			a.NoFresh = err.Error()
 		} else if a.Fresh, err = c.git(t.Root, "show", "-s", "--format=%cs @ %h", trunk); err != nil {
 			a.NoFresh = err.Error()
@@ -248,7 +248,7 @@ func mergeCheck(c *Call) int {
 	}
 	root := c.Roots[0]
 	if c.Fetch {
-		if _, err := c.git(root, "fetch", "--quiet", "origin"); err != nil {
+		if err := c.fetch(root, "origin"); err != nil {
 			return c.fail("could-not-check: the base would be as old as the last fetch: %v", err)
 		}
 	}
@@ -261,6 +261,7 @@ func mergeCheck(c *Call) int {
 		if at[i], err = tree.Load(c.Ctx, tree.Options{Root: root, Rev: rev, Now: c.Now, Repo: c.Repo}); err != nil {
 			return c.fail("could-not-check: %v", err)
 		}
+		c.trees = append(c.trees, at[i])
 	}
 	p := author.Probe{Asked: c.Text["probe"] != ""}
 	if p.Asked && len(m.Conflicts) == 0 {
@@ -387,10 +388,15 @@ func watchdog(c *Call) int {
 	}
 	root := c.Roots[0]
 	var at time.Time
-	if out, err := c.git(root, "log", "-1", "--format=%cI", "--", "STATUS.md"); err == nil {
+	out, failed := c.git(root, "log", "-1", "--format=%cI", "--", "STATUS.md")
+	if failed == nil {
 		at, _ = time.Parse(time.RFC3339, strings.TrimSpace(out))
+	} else if tree.NoRepo(root, failed.Error()) {
+		failed = nil
+	} else {
+		c.note("when STATUS.md was last committed is not known: %v", failed)
 	}
-	if fi, err := os.Stat(filepath.Join(root, "STATUS.md")); at.IsZero() && err == nil {
+	if fi, err := os.Stat(filepath.Join(root, "STATUS.md")); at.IsZero() && err == nil && failed == nil {
 		at = fi.ModTime()
 	}
 	return c.carry(cards.Watchdog(root, at, c.clock()))

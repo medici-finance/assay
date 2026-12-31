@@ -40,12 +40,10 @@ files:
 checks:
   - id: "1"
     class: host
-    run: |-
-      git grep -nF 'ID: "spec-route"' -- statusgen/rules/limits.go &&
-      git grep -nF '**Routes-to:**' -- statusgen/tree/docs.go
+    run: git grep -niE 'routes-to' -- statusgen/
     expect:
-      - {kind: exit, op: ==, value: '0'}
-      - {kind: lines, op: '>=', value: '2'}
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
     text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-30 @ `814c0cb`)**: no `**Routes-to:**`/header enforcement exists in the lint today. Inverts at implementation'
   - id: "2"
     class: host
@@ -55,12 +53,10 @@ checks:
     text: 'one hit — **DEREFERENCE**: the normative convention this brief enforces is on `main`, so the authority exists and is not asserted'
   - id: "3"
     class: host
-    run: |-
-      git grep -nF 'ID: "spec-waits"' -- statusgen/rules/limits.go &&
-      git grep -nF 'func specWaits(' -- statusgen/rules/limits.go
+    run: git grep -niE 'authoring.?owed|owed-issues' -- statusgen/
     expect:
-      - {kind: exit, op: ==, value: '0'}
-      - {kind: lines, op: '>=', value: '2'}
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
     text: 'exit 1, no output — **DEREFERENCE**: no owed-detector or `--owed-issues` mode exists today, so building it is genuinely this brief. Inverts at implementation'
   - id: "4"
     class: host

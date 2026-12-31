@@ -14,7 +14,7 @@ import (
 // It is never extended by provider data or runtime configuration.
 var ghPointQueries = [...]string{
 	ghOpenChangesQuery, ghListChangesQuery, ghReviewQueueQuery,
-	ghCommentsQuery, ghChangeCommentsWalkQuery, ghIssueCommentsQuery,
+	ghChangeCommentsWalkQuery, ghIssueCommentsQuery,
 	ghListIssuesQuery, ghIssueStateEventsQuery, IssueTrustQuery, PRTrustQuery, IssueEventsQuery,
 	verifierIssueBatchQuery, verifierHistoryBatchQuery, verifierLabelsBatchQuery,
 	issueCommentBatchQuery,

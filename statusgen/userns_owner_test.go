@@ -23,6 +23,13 @@ func sgFixIDMaps(uidMap, gidMap string) func(string) ([]byte, error) {
 	}
 }
 
+// sgOwnedHere is sgHotfixOwnedBy for files that a test made: the test vouches for the user
+// namespace, and owner, modes and parents are checked by the real rule.
+func sgOwnedHere(uid uint32) func(string) error {
+	id := "0 0 4294967295\n"
+	return sgHotfixOwnedByNS(uid, sgFixIDMaps(id, id), "linux")
+}
+
 // sgFixRootOwnedFile is a file that, with every parent, passes the raw uid-0 owner check here:
 // the shell. A host where it does not is skipped, since no test can create a root-owned file.
 func sgFixRootOwnedFile(t *testing.T) string {

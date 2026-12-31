@@ -84,7 +84,7 @@ func run(c *Call) int {
 	if b.Stream != nil && !b.Stream.Native && !c.DryRun { // nobody admitted the verifier, and nothing would say so
 		return c.unconverted(b)
 	}
-	head, err := c.git(t.Root, "rev-parse", cmp.Or(c.Rev, "HEAD")+"^{commit}")
+	head, err := c.commitAt(t.Root, cmp.Or(c.Rev, "HEAD"))
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -102,7 +102,7 @@ func run(c *Call) int {
 			c.note("nobody is named for whom %s runs the checks, so the record would not count: pass --for, or list the bless login under the people of the roster", by.Login)
 		}
 	}
-	checks, err := t.ScriptedAt(c.Ctx, strings.TrimSpace(head), b.Checks) // what runs is the commit's
+	checks, err := t.ScriptedAt(c.Ctx, head, b.Checks) // what runs is the commit's
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -111,7 +111,7 @@ func run(c *Call) int {
 			c.note("check %s waits for a builder and is not run: %s", x.ID, x.Waits)
 		}
 	}
-	req := runner.Request{Brief: b.ID, Files: b.Files, Checks: checks, Commit: strings.TrimSpace(head), By: by, Model: c.env("ASSAY_MODEL"), Tier: c.env("ASSAY_TIER"), Dispatcher: c.env("ASSAY_DISPATCHER")}
+	req := runner.Request{Brief: b.ID, Files: b.Files, Checks: checks, Commit: head, By: by, Model: c.env("ASSAY_MODEL"), Tier: c.env("ASSAY_TIER"), Dispatcher: c.env("ASSAY_DISPATCHER")}
 	if c.set["rows"] { // no name, or a slip in the list, must not start checks that nobody chose
 		for _, id := range strings.Split(c.Only, ",") {
 			if id = strings.TrimSpace(id); id == "" {
@@ -130,7 +130,7 @@ func run(c *Call) int {
 			req.Base = append(req.Base, x.ID)
 		}
 	}
-	if _, err := c.git(t.Root, "merge-base", "--is-ancestor", req.Delivery+"^1", req.Commit); len(req.Base) > 0 && c.Delivery == "" && err != nil {
+	if err := c.within(t.Root, req.Delivery+"^1", req.Commit); len(req.Base) > 0 && c.Delivery == "" && err != nil {
 		req.Delivery = ""
 		if c.Order == "" { // a pod has no neighbours
 			req.There = gate.DeliveredThere(t, b.ID)
@@ -154,8 +154,8 @@ func run(c *Call) int {
 		req.There = gate.DeliveredThere(t, b.ID)
 	}
 	c.forewarn(t, b, by, req.Tier, req.Model)
-	if at, err := c.git(t.Root, "rev-parse", "--quiet", "--verify", trunk); err == nil {
-		if _, err := c.git(t.Root, "merge-base", "--is-ancestor", req.Commit, strings.TrimSpace(at)); err != nil {
+	if at, err := c.commitAt(t.Root, trunk); err == nil {
+		if c.within(t.Root, req.Commit, at) != nil {
 			c.note("%.9s has not landed, so a pass on it does not count, and a change that brings the record is refused; run the checks again after the merge", req.Commit)
 		}
 	}

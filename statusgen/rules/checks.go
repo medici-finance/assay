@@ -3,6 +3,8 @@ package rules
 import (
 	"cmp"
 	"fmt"
+	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -66,15 +68,33 @@ func hiding(_ *tree.Tree, b *tree.Brief, out say) {
 }
 
 // blind: a command whose own words show that its answer says nothing of the work.
-func blind(c fact.Check) []string { return needs.Blind(c.Run) }
+func blind(_ *tree.Tree, c fact.Check) []string { return needs.Blind(c.Run) }
 
 // linuxOnly: only a check of class ci always runs on Linux. Any other may meet the Mac of whoever
 // starts it, and fails there for a reason that is not the work.
-func linuxOnly(c fact.Check) []string {
+func linuxOnly(_ *tree.Tree, c fact.Check) []string {
 	if c.Class == "ci" {
 		return nil
 	}
 	return needs.LinuxOnly(c.Run)
+}
+
+// undeclared names the repositories next door that c reads and does not say. The runner holds such a
+// check. Only the names that the register or the roster lists are known.
+func undeclared(t *tree.Tree, c fact.Check) (names []string) {
+	slugs := slices.Collect(maps.Keys(t.Config.Repos))
+	for _, a := range t.Reg.Aliases {
+		slugs = append(slugs, a.Repo) // "" for one that is not published
+	}
+	var known []string
+	for _, slug := range slugs {
+		if slug != "" {
+			known = append(known, path.Base(slug))
+		}
+	}
+	return slices.DeleteFunc(needs.Of(c.Run, known).Repos, func(n string) bool {
+		return n == path.Base(t.Repo) || slices.ContainsFunc(c.Repos, func(r string) bool { name, _, _ := fact.ParseRepo(r); return name == n })
+	})
 }
 
 // exitWord is an exit code other than 0 in what a check wants to read.
@@ -104,7 +124,7 @@ func onlyBuilt(script string) func(fact.Expect) bool {
 }
 
 // throughGoRun: the code of a failure is lost, and code that does not compile looks like one.
-func throughGoRun(c fact.Check) (why []string) {
+func throughGoRun(_ *tree.Tree, c fact.Check) (why []string) {
 	if !needs.GoRun(c.Run) || slices.ContainsFunc(c.Expect, onlyBuilt(c.Run)) {
 		return nil
 	}
@@ -121,7 +141,7 @@ func throughGoRun(c fact.Check) (why []string) {
 
 // written looks at the command of each check that the change writes, and of every check of a brief
 // that the change closes. Others stay as they are.
-func written(format string, look func(fact.Check) []string) func(*tree.Tree, emit) {
+func written(format string, look func(*tree.Tree, fact.Check) []string) func(*tree.Tree, emit) {
 	ended := func(b *tree.Brief) bool { return b != nil && b.State.Status.Rank() >= fact.Verified.Rank() }
 	each := eachBrief(typed, func(t *tree.Tree, b *tree.Brief, out say) {
 		was := t.Base.ByID[b.ID]
@@ -135,7 +155,7 @@ func written(format string, look func(fact.Check) []string) func(*tree.Tree, emi
 			if !runs || !closes && (was != nil && slices.ContainsFunc(was.Checks, same) || slices.ContainsFunc(b.Events, converted)) {
 				continue
 			}
-			for _, why := range look(command) {
+			for _, why := range look(t, command) {
 				out(c.ID, format, c.ID, why)
 			}
 		}
@@ -297,6 +317,7 @@ var checkRules = []tree.Rule{
 	{ID: "check-blind-new", Sev: tree.Problem, Doc: "The same, told from the words of its command; also for all checks of a brief that a change closes.", Check: written("the answer of check %s says nothing of the work: %s.", blind), Change: true},
 	{ID: "check-go-run-new", Sev: tree.Problem, Doc: "No check that a change adds or closes a brief on expects a failure from go run.", Check: written("check %s expects %q from go run, which ends with 1 for every failure, also when the code does not compile: build the program first and run that.", throughGoRun), Change: true},
 	{ID: "check-linux-new", Sev: tree.Problem, Doc: "No check that a change adds or closes a brief on needs Linux where it may run elsewhere.", Check: written("check %s works only on Linux, and only a check of class ci always runs there: %s.", linuxOnly), Change: true},
+	{ID: "check-neighbour-new", Sev: tree.Problem, Doc: "Every check that a change adds or closes a brief on names the repositories it reads beside this one.", Check: written("check %s reads ../%s and does not declare it, so the runner holds it: name that repository under its repos.", undeclared), Change: true},
 	{ID: "check-script", Sev: tree.Problem, Doc: "A check's script is there and can run.", Check: eachBrief(open, scripts)},
 	{ID: "cluster-probe", Sev: tree.Notice, Doc: "A check that needs the cluster names a script that its owner listed.", Check: eachBrief(typed, probes)},
 	{ID: "cluster-probe-list", Sev: tree.Notice, Doc: "The list of scripts for the cluster names files that are there.", Check: probeList},

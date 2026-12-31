@@ -147,7 +147,7 @@ func TestTheDesignAnswerCannotBeBorrowed(t *testing.T) {
 	yes := func(w *world, card *tree.Issue) { w.comment(card, ada, "yes design"); w.close(card, ada) }
 	for name, do := range map[string]func(w *world, b *tree.Brief, card *tree.Issue, text *string) *world{
 		"a stranger answers": func(w *world, _ *tree.Brief, card *tree.Issue, _ *string) *world {
-			w.comment(card, fact.Actor{Login: "ada", UID: 99, Kind: "human"}, "yes design")
+			w.comment(card, fact.Actor{Login: "ada-login", UID: 99, Kind: "human"}, "yes design")
 			w.close(card, ada)
 			return w
 		},
@@ -256,6 +256,7 @@ func TestTheDesignIsNotAskedYet(t *testing.T) {
 		"the record is gone": func(w *world, _ *tree.Brief) { w.Reg.Decisions = nil },
 		"the link is wrong":  func(_ *world, b *tree.Brief) { b.Ruling = "see the minutes" },
 		"a person said no":   func(w *world, b *tree.Brief) { w.say(b, ada, "reject x/01") },
+		"or half a yes":      func(w *world, b *tree.Brief) { w.say(b, ada, "Approve x/01 design, never on a Monday") },
 		"not built":          func(w *world, b *tree.Brief) { b.State.Status = fact.InProgress; b.Events = nil },
 	} {
 		w, b, _ := unruled(true)

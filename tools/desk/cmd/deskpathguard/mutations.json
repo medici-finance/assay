@@ -90,6 +90,24 @@
       "file": "cmd/deskpathguard/verifysection.go",
       "old": "if section == \"\" || heading {",
       "new": "if heading {"
+    },
+    {
+      "name": "Any failed diff read takes the per-file way, not the too-large refusal alone",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "if deskkit.IsForgeDiffTooLarge(cerr) {",
+      "new": "if cerr != nil {"
+    },
+    {
+      "name": "A brief listed without a patch no longer leaves the change unread",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "len(missing) > 0 {",
+      "new": "false && len(missing) > 0 {"
+    },
+    {
+      "name": "A patch reaches the parser without its file header, so every brief reads as unclear",
+      "file": "cmd/deskpathguard/verifysection.go",
+      "old": "return \"+++ \" + strconv.Quote(\"b/\"+f.Filename) + \"\\n\" + f.Patch",
+      "new": "return f.Patch"
     }
   ]
 }

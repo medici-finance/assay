@@ -43,12 +43,10 @@ files:
 checks:
   - id: "1"
     class: host
-    run: |-
-      git grep -nF 'ID: "risk-files-crossread"' -- statusgen/rules/checks.go &&
-      git grep -nF 't.RiskPath(' -- statusgen/rules/checks.go
+    run: git grep -c 'RiskPathTriggered' -- statusgen/
     expect:
-      - {kind: exit, op: ==, value: '0'}
-      - {kind: lines, op: '>=', value: '2'}
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
     text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: the classification is not reachable from the lint today. Inverts to a hit at implementation'
   - id: "2"
     class: host

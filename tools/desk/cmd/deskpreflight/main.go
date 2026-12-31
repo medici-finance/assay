@@ -120,8 +120,8 @@ type check struct {
 type tools struct {
 	// lookPath reports whether a tool is on PATH (exec.LookPath).
 	lookPath func(name string) (string, error)
-	// output runs name+args with the working directory dir and returns combined
-	// stdout+stderr, the process exit code, and ran=false when the process could
+	// output runs name+args with the working directory dir and returns stdout, with
+	// stderr after it when the process failed, the process exit code, and ran=false when the process could
 	// not be STARTED at all (exec error: not on PATH mid-run, permission, etc.).
 	// A ran=true with a nonzero code is a process that ran and failed — a
 	// different thing from could-not-run, and the checks treat them differently.
@@ -147,10 +147,13 @@ func realOutput(dir, name string, args ...string) (out []byte, code int, ran boo
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	var buf bytes.Buffer
+	var buf, said bytes.Buffer
 	cmd.Stdout = &buf
-	cmd.Stderr = &buf
+	cmd.Stderr = &said
 	err := cmd.Run()
+	if err != nil {
+		buf.Write(said.Bytes())
+	}
 	if err == nil {
 		return buf.Bytes(), 0, true
 	}

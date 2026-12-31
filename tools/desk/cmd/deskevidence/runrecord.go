@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -54,7 +56,7 @@ func checkRunRecord(raw []byte, evidenceRoot, principal string, receipt deskkit.
 	verifier := deskkit.RoleAppLoginOrEmpty("verifier")
 	switch {
 	case e.Kind != fact.KRun || e.Basis != fact.Recorded:
-		return refuse("is a %s %s event; only a recorded run lands here", e.Basis, e.Kind)
+		return refuse("is a %s %s event; only a recorded run lands here, and a status flip needs its own change (single-brief PR required)", e.Basis, e.Kind)
 	case string(e.Brief) != stream+"/"+num:
 		return refuse("is about %s, not the admitted brief %s/%s", e.Brief, stream, num)
 	case e.Commit == "" || e.Commit != receipt.BriefSource():
@@ -78,7 +80,7 @@ func checkRunRecord(raw []byte, evidenceRoot, principal string, receipt deskkit.
 	if err != nil {
 		return fact.Event{}, "", deskkit.Unverifiable("cannot read the admitted brief "+b.Brief, err)
 	}
-	checks, native, err := briefstore.Checks(string(brief))
+	checks, native, err := briefstore.ChecksAt(context.Background(), evidenceRoot, receipt.BriefSource(), string(brief))
 	if err != nil || !native {
 		return fact.Event{}, "", deskkit.Unverifiable("the admitted brief "+b.Brief+" has no typed checks that can be read", err)
 	}
@@ -88,7 +90,7 @@ func checkRunRecord(raw []byte, evidenceRoot, principal string, receipt deskkit.
 	}
 	for _, c := range e.Run.Checks {
 		if asked, known := byID[c.ID]; !known || asked.Hash() != c.Hash {
-			return refuse("reports check %s, which is not a check of the admitted brief as it is worded; run the checks again", c.ID)
+			return refuse("reports check %s, which is not a check of the admitted brief as it is worded, with the script it runs there; run the checks again", c.ID)
 		}
 	}
 	if err := checkWorkRead(e.Run.Checks, byID, receipt); err != nil {
@@ -184,20 +186,47 @@ const tsLayout = "2006-01-02T15:04:05Z07:00"
 
 var runVerdictWords = map[fact.Result]string{fact.Pass: "PASS", fact.Fail: "FAIL", fact.Unknown: "BLOCKED"}
 
+// runWord is the verdict for a reader. A held run states none, and says that.
+func runWord(v fact.Result) string { return cmp.Or(runVerdictWords[v], "HELD") }
+
+// runLanding is the record of one run that passed every check of its own.
+type runLanding struct {
+	fg           deskkit.Forge
+	fr           deskkit.ForgeRepo
+	ac           *auditCtx
+	root         string // where the brief is read and the landing is judged
+	base, target string
+	raw          []byte
+	event        fact.Event
+	board        []boardEdit
+}
+
 // cmdRunRecord lands the record of one run, byte for byte as statusgen wrote it but for the
 // names of repositories that the readers of this one may not know. It asks
 // statusgen whether the repository may hold it; it decides nothing about the brief itself.
 func cmdRunRecord(localFile, repoSlug, owner, name, branch, root string, dryRun bool, ac *auditCtx) error {
+	l, err := prepareRunRecord(localFile, repoSlug, owner, name, branch, root, ac)
+	if err != nil || l == nil {
+		return err
+	}
+	l.recheckBoard()
+	l.recheckGate()
+	return l.land(repoSlug, dryRun)
+}
+
+// prepareRunRecord makes every check that one run has to pass. It returns nil without an error
+// when the branch already holds the record.
+func prepareRunRecord(localFile, repoSlug, owner, name, branch, root string, ac *auditCtx) (*runLanding, error) {
 	if !filepath.IsAbs(localFile) || pathWithin(firstOf(root, "."), localFile) {
-		return deskkit.Refused("refused: --run-record must be an absolute file OUTSIDE --root, because the verifier home must be as it was " +
+		return nil, deskkit.Refused("refused: --run-record must be an absolute file OUTSIDE --root, because the verifier home must be as it was " +
 			"dispatched — move the record out of the home and pass its new path; got " + localFile)
 	}
 	raw, err := os.ReadFile(localFile)
 	if err != nil {
-		return deskkit.Unverifiable("cannot read --run-record "+localFile, err)
+		return nil, deskkit.Unverifiable("cannot read --run-record "+localFile, err)
 	}
 	if len(raw) > maxBytes {
-		return deskkit.Refused(fmt.Sprintf("refused: the run record exceeds %d bytes (%d)", maxBytes, len(raw)))
+		return nil, deskkit.Refused(fmt.Sprintf("refused: the run record exceeds %d bytes (%d)", maxBytes, len(raw)))
 	}
 	clear := raw
 	ac.addRecheck(func() error {
@@ -208,38 +237,38 @@ func cmdRunRecord(localFile, repoSlug, owner, name, branch, root string, dryRun 
 	})
 	draft, err := fact.DecodeEvent(raw)
 	if err != nil {
-		return deskkit.Refused("refused: the run record does not read: " + err.Error())
+		return nil, deskkit.Refused("refused: the run record does not read: " + err.Error())
 	}
 	target := path.Join("docs/streams", draft.Brief.Stream(), "records", draft.Brief.Num(), draft.FileName())
 	if _, ok := briefstore.RecordOf(target); !ok {
-		return deskkit.Refused("refused: " + target + " is not the place of a record")
+		return nil, deskkit.Refused("refused: " + target + " is not the place of a record")
 	}
 	ac.file = target
 
 	fg, fr, receipt, err := admitLanding(root, repoSlug, owner, name, target, branch, ac)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := receipt.CheckEvidenceTarget(target); err != nil {
-		return err
+		return nil, err
 	}
 	evidenceRoot := firstOf(receipt.EvidenceRoot(root), ".")
 	if err := ac.enterPrep(evidenceRoot); err != nil {
-		return err
+		return nil, err
 	}
 	if !briefstore.Converted(evidenceRoot, string(draft.Brief)) {
-		return deskkit.Refused("refused: stream " + draft.Brief.Stream() + " does not keep records; land its run with --evidence-file and --outcome-record")
+		return nil, deskkit.Refused("refused: stream " + draft.Brief.Stream() + " does not keep records; land its run with --evidence-file and --outcome-record")
 	}
 	neighbour := ""
 	if receipt.Binding.Version == 2 {
 		neighbour = receipt.Binding.SourceRepo
 	}
 	if ac.options.roots, err = deskkit.NeighbourRoots(neighbour, receipt.SourceHome); err != nil {
-		return err
+		return nil, err
 	}
 	principal, err := runPerson(repoSlug)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ac.addRecheck(func() error {
 		if again, err := runPerson(repoSlug); err != nil || again != principal {
@@ -249,17 +278,17 @@ func cmdRunRecord(localFile, repoSlug, owner, name, branch, root string, dryRun 
 	})
 	e, bound, err := checkRunRecord(raw, evidenceRoot, principal, receipt)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if bound != target {
-		return deskkit.Refused("refused: the run record belongs at " + bound + ", not at " + target)
+		return nil, deskkit.Refused("refused: the run record belongs at " + bound + ", not at " + target)
 	}
 	if err := publishEvidenceIdentityGate(root, receipt); err != nil {
-		return err
+		return nil, err
 	}
 	hidden, file, err := briefstore.HideReferences(raw, repoSlug, fg.RepoVisibility)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ac.addRecheck(func() error {
 		if again, _, err := briefstore.HideReferences(clear, repoSlug, ac.freshForge.RepoVisibility); err != nil || !bytes.Equal(again, hidden) {
@@ -270,39 +299,48 @@ func cmdRunRecord(localFile, repoSlug, owner, name, branch, root string, dryRun 
 	raw, target = hidden, path.Join(path.Dir(target), file)
 	ac.file = target
 	if err := receipt.CheckEvidenceTarget(target); err != nil {
-		return err
+		return nil, err
 	}
 
 	cur, err := fg.ReadFile(fr, deskkit.ReadFileInput{File: target, Ref: branch})
 	if err != nil && !deskkit.IsForgeNotFound(err) {
-		return err
+		return nil, err
 	}
 	if err == nil {
 		if err := plainFileRead(cur, fr, target, branch, "whether the run is already recorded", false); err != nil {
-			return err
+			return nil, err
 		}
 		if cur.Exists && !bytes.Equal(cur.Content, raw) {
-			return deskkit.Refused("refused: " + target + " already exists on " + branch + " with other bytes, and a record is never edited; run the checks again")
+			return nil, deskkit.Refused("refused: " + target + " already exists on " + branch + " with other bytes, and a record is never edited; run the checks again")
 		}
 		if cur.Exists {
 			ac.successResult = deskkit.ResultNoop
 			ac.detail = fmt.Sprintf("noop: %s is already on %s (sha %s)", target, branch, shortSHA(cur.SHA))
 			_, _ = fmt.Fprintln(stdout, ac.detail)
-			return nil
+			return nil, nil
 		}
 	}
 	if err := evidenceOutboundCheck(repoSlug, target, raw, raw); err != nil {
-		return err
+		return nil, err
 	}
 	if err := publicRepoGateFn(deskkit.ForgeRepoInfoFetcher{Forge: fg}, owner, name); err != nil {
-		return err
+		return nil, err
 	}
 	addVisibilityRecheck(ac, owner, name)
 	ac.bodyDig = deskkit.Sha256Hex(raw)
-	if err := judgeRunRecord(fg, fr, evidenceRoot, branch, target, raw, receipt.Binding.Brief, runVerdictWords[e.Run.Verdict], ac); err != nil {
-		return err
+	l := &runLanding{fg: fg, fr: fr, ac: ac, root: evidenceRoot, base: branch, target: target, raw: raw, event: e}
+	if err := l.verdictWanted(receipt.Binding.Brief, runVerdictWords[e.Run.Verdict]); err != nil {
+		return nil, err
 	}
+	if err := l.judge(); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
 
+// land writes the one record.
+func (l *runLanding) land(repoSlug string, dryRun bool) error {
+	fg, fr, ac, branch, target, raw, e := l.fg, l.fr, l.ac, l.base, l.target, l.raw, l.event
 	suffix, err := deskkit.OnBehalfOfCommitSuffix("", repoSlug)
 	if err != nil {
 		return err
@@ -345,14 +383,13 @@ func cmdRunRecord(localFile, repoSlug, owner, name, branch, root string, dryRun 
 	return nil
 }
 
-// judgeRunRecord asks statusgen about the repository with the record in it, on the board the
-// target branch has now.
-func judgeRunRecord(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branch, target string, raw []byte, brief, verdict string, ac *auditCtx) error {
-	board, err := decisionGateBranchBoardFn(fg, fr, root, branch, target)
-	if err != nil {
+// verdictWanted reads the board of the target branch and asks whether the brief, as it stands
+// there, takes this verdict.
+func (l *runLanding) verdictWanted(brief, verdict string) (err error) {
+	if l.board, err = decisionGateBranchBoardFn(l.fg, l.fr, l.root, l.base, l.target); err != nil {
 		return err
 	}
-	may, reason, err := evidenceVerdictAtTip(root, board, brief, nil, nil, false, verdict, ac.options)
+	may, reason, err := evidenceVerdictAtTip(l.root, l.board, brief, nil, nil, false, verdict, l.ac.options)
 	if err != nil {
 		return err
 	}
@@ -360,38 +397,55 @@ func judgeRunRecord(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branch, target
 		return deskkit.Refused("refused: " + brief + " is already verified or done, and only a PASS or a FAIL is recorded on it (" + reason +
 			"); report this run to the dispatcher and land nothing")
 	}
-	if err := ac.renewCredential(); err != nil {
+	return nil
+}
+
+// judge asks statusgen about the repository with the record in it, and with what lands in the
+// same commit (options.with).
+func (l *runLanding) judge() error {
+	if err := l.ac.renewCredential(); err != nil {
 		return err
 	}
-	introduced, err := lintDiffFn(root, target, raw, ac.options)
+	introduced, err := lintDiffFn(l.root, l.target, l.raw, l.ac.options)
 	if err != nil {
 		return err
 	}
 	if len(introduced) > 0 {
 		return deskkit.Refused(fmt.Sprintf("refused: landing %s would introduce %d new statusgen PROBLEM(s):\n%s",
-			target, len(introduced), strings.Join(introduced, "\n")))
+			l.target, len(introduced), strings.Join(introduced, "\n")))
 	}
-	if err := ac.renewCredential(); err != nil {
+	if err := l.ac.renewCredential(); err != nil {
 		return err
 	}
-	held, err := decisionGateDiffFn(root, target, nil, false, raw, board, ac.options)
+	held, err := decisionGateDiffFn(l.root, l.target, nil, false, l.raw, l.board, l.ac.options)
 	if err != nil {
 		return err
 	}
 	if len(held) > 0 {
-		return deskkit.Refused("refused: landing " + target + " would move a gate: human brief with no human ruling on its decision issue:\n" + strings.Join(held, "\n"))
+		return deskkit.Refused("refused: landing " + l.target + " would move a gate: human brief with no human ruling on its decision issue:\n" + strings.Join(held, "\n"))
 	}
-	ac.addRecheck(func() error {
-		if now, err := decisionGateBranchBoardFn(ac.freshForge, fr, root, branch, target); err != nil || !sameBoard(now, board) {
+	return nil
+}
+
+// recheckBoard has the write window read the board again.
+func (l *runLanding) recheckBoard() {
+	l.ac.addRecheck(func() error {
+		if now, err := decisionGateBranchBoardFn(l.ac.freshForge, l.fr, l.root, l.base, l.target); err != nil || !sameBoard(now, l.board) {
 			return changedSincePrep("the target branch's board", err)
 		}
-		again, err := decisionGateDiffFn(root, target, nil, false, raw, board, ac.options)
+		return nil
+	})
+}
+
+// recheckGate has the write window ask for the decision-gate verdict again.
+func (l *runLanding) recheckGate() {
+	l.ac.addRecheck(func() error {
+		again, err := decisionGateDiffFn(l.root, l.target, nil, false, l.raw, l.board, l.ac.options)
 		if err != nil || len(again) > 0 {
 			return changedSincePrep("the decision-gate verdict", err)
 		}
 		return nil
 	})
-	return nil
 }
 
 func firstOf(a, b string) string {

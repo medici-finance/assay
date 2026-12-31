@@ -246,7 +246,7 @@ var itemBatchKinds = map[ItemKind]itemBatchKind{
 	ItemIssueTrust:     {"issue", issueTrustSelection, []string{"comments"}, itemReadTrust},
 	ItemChangeTrust:    {"pullRequest", itemChangeTrustSelection, []string{"comments", "reviews", "reviewThreads"}, itemReadTrust},
 	ItemIssueStates:    {"issue", issueStatesSelection, []string{"timelineItems", "closedByPullRequestsReferences"}, itemReadStates},
-	ItemChange: {"pullRequest", `state isDraft merged mergedAt mergeCommit{oid} title body url changedFiles headRefOid headRefName baseRefName headRepository{nameWithOwner} baseRepository{nameWithOwner} author{` + itemActor + `}`,
+	ItemChange: {"pullRequest", `state isDraft merged createdAt mergedAt mergeCommit{oid} title body url changedFiles headRefOid headRefName baseRefName headRepository{nameWithOwner} baseRepository{nameWithOwner} author{` + itemActor + `}`,
 		nil, itemReadChange},
 	ItemReviews: {"pullRequest", `reviews(first:100){` + itemPage + ` nodes{url state body submittedAt commit{oid} author{` + itemActor + `}}}`,
 		[]string{"reviews"}, itemReadReviews},
@@ -654,7 +654,8 @@ func itemReadStates(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 func itemReadChange(_ ForgeRepo, n int, raw json.RawMessage) (ItemRead, bool) {
 	type named struct{ NameWithOwner string }
 	var w struct {
-		State, MergedAt, Title, Body, URL    string
+		State, Title, Body, URL              string
+		CreatedAt, MergedAt                  string
 		IsDraft, Merged                      *bool
 		MergeCommit                          *struct{ Oid string }
 		ChangedFiles                         *int
@@ -676,7 +677,7 @@ func itemReadChange(_ ForgeRepo, n int, raw json.RawMessage) (ItemRead, bool) {
 		}
 		return &ghPullRepoWire{FullName: r.NameWithOwner}
 	}
-	pr := &PullRequest{Number: n, State: state, Draft: *w.IsDraft, Merged: *w.Merged, MergedAt: w.MergedAt,
+	pr := &PullRequest{Number: n, State: state, Draft: *w.IsDraft, Merged: *w.Merged, CreatedAt: w.CreatedAt, MergedAt: w.MergedAt,
 		Title: w.Title, Body: w.Body, URL: w.URL, ChangedFiles: *w.ChangedFiles,
 		HeadSHA: w.HeadRefOid, HeadRef: w.HeadRefName, BaseRef: w.BaseRefName,
 		CrossRepo: ghCrossRepo(repoOf(w.HeadRepository), repoOf(w.BaseRepository)),

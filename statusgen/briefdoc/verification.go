@@ -84,9 +84,20 @@ func SplitRowEscaped(line string) []string {
 // command.
 func CodeSpan(cell string) string {
 	s := strings.TrimSpace(cell)
+	before, span, _, _ := nextSpan(s)
+	if before == s {
+		return s
+	}
+	return strings.TrimSpace(span)
+}
+
+// nextSpan splits s at its first run of backticks: the text before the run, the
+// text up to the next run of the same length, and the text after that one. A run
+// that nothing closes spans all that follows it.
+func nextSpan(s string) (before, span, after string, closed bool) {
 	start := strings.Index(s, "`")
 	if start < 0 {
-		return s
+		return s, "", "", false
 	}
 	// Support ``…`` fences (used when the command itself contains a backtick).
 	ticks := 0
@@ -97,9 +108,9 @@ func CodeSpan(cell string) string {
 	rest := s[start+ticks:]
 	end := strings.Index(rest, fence)
 	if end < 0 {
-		return strings.TrimSpace(rest)
+		return s[:start], rest, "", false
 	}
-	return strings.TrimSpace(rest[:end])
+	return s[:start], rest[:end], rest[end+ticks:], true
 }
 
 // ---------------------------------------------------------------------------
@@ -153,22 +164,12 @@ func CodeSpans(cell string) []string {
 	var out []string
 	s := cell
 	for {
-		start := strings.Index(s, "`")
-		if start < 0 {
+		_, span, after, closed := nextSpan(s)
+		if !closed {
 			return out
 		}
-		ticks := 0
-		for start+ticks < len(s) && s[start+ticks] == '`' {
-			ticks++
-		}
-		fence := strings.Repeat("`", ticks)
-		rest := s[start+ticks:]
-		end := strings.Index(rest, fence)
-		if end < 0 {
-			return out
-		}
-		out = append(out, strings.TrimSpace(rest[:end]))
-		s = rest[end+ticks:]
+		out = append(out, strings.TrimSpace(span))
+		s = after
 	}
 }
 
@@ -178,23 +179,13 @@ func proseOutsideSpans(cell string) string {
 	var b strings.Builder
 	s := cell
 	for {
-		start := strings.Index(s, "`")
-		if start < 0 {
+		before, _, after, closed := nextSpan(s)
+		if !closed {
 			b.WriteString(s)
 			break
 		}
-		b.WriteString(s[:start])
-		ticks := 0
-		for start+ticks < len(s) && s[start+ticks] == '`' {
-			ticks++
-		}
-		rest := s[start+ticks:]
-		end := strings.Index(rest, strings.Repeat("`", ticks))
-		if end < 0 {
-			b.WriteString(s[start:])
-			break
-		}
-		s = rest[end+ticks:]
+		b.WriteString(before)
+		s = after
 	}
 	return strings.TrimSpace(b.String())
 }
