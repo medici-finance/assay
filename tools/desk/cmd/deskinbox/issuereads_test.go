@@ -401,3 +401,23 @@ func TestHTMLReadsTheQueueTogether(t *testing.T) {
 	alone := h.sent()
 	t.Logf("html details: %d requests for %d issues; about %d alone", len(sent), len(rows), len(alone)*7)
 }
+
+// A thread that the shared read lost is not shown as an empty one.
+func TestHTMLReadsALostThreadAlone(t *testing.T) {
+	h, _, repo := small(t)
+	h.after = func(shared bool, _ string, env hubObj) {
+		if shared {
+			env["errors"] = []any{hubObj{"message": "internal", "path": []any{"repository", "a4", "comments"}}}
+		}
+	}
+	rows, _ := fetchQueue([]string{repo})
+	got := readDetails(rows)
+	if len(rows) != 12 || len(got) != 11 {
+		t.Fatalf("%d of %d issues", len(got), len(rows))
+	}
+	for i, row := range rows {
+		if _, ok := got[i]; ok == (row.Number == 5) {
+			t.Errorf("#%d: read %v", row.Number, ok)
+		}
+	}
+}
