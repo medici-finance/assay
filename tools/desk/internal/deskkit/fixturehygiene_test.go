@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,4 +125,136 @@ func exprString(e ast.Expr) string {
 		return x.Sel.Name + "()"
 	}
 	return "a call"
+}
+
+// A fourth shape (#10416): a folder under the temp root that nothing removes. The packages that
+// built their binary under test once per process made one on every run, tens of megabytes each.
+// A function that calls os.MkdirTemp on the temp root must hand that folder to os.RemoveAll itself;
+// a folder that has to outlive the function comes from testbin.Dir, which testbin.Run removes. The
+// check reads syntax, so it does not prove the removal runs on every path.
+//
+// regression: #10416
+func TestTempDirsAreRemoved(t *testing.T) {
+	fset := token.NewFileSet()
+	examined := 0
+	for _, root := range []string{cmdDir, filepath.Join("..", "..", "internal")} {
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() && d.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			if d.IsDir() || !strings.HasSuffix(d.Name(), "_test.go") {
+				return nil
+			}
+			f, err := parser.ParseFile(fset, p, nil, 0)
+			if err != nil {
+				return err
+			}
+			kept, n := keptTempDirs(f)
+			examined += n
+			for _, pos := range kept {
+				t.Errorf("%s: os.MkdirTemp makes a folder under the temp root that this function never "+
+					"removes; remove it here (defer or t.Cleanup), or take one that lasts the whole test "+
+					"binary from testbin.Dir", fset.Position(pos))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walking %s: %v", root, err)
+		}
+	}
+	if examined < 30 {
+		t.Fatalf("examined only %d os.MkdirTemp calls; the walk is not reading the test sources", examined)
+	}
+}
+
+// keptTempDirs returns the os.MkdirTemp calls on the temp root (an empty or literal parent, or
+// os.TempDir()) whose folder the enclosing declaration never passes to os.RemoveAll, or to a
+// function of the same file that passes its argument there, and how many such calls it read.
+func keptTempDirs(f *ast.File) (kept []token.Pos, examined int) {
+	isOS := func(e ast.Expr, name string) (*ast.CallExpr, bool) {
+		call, ok := e.(*ast.CallExpr)
+		if !ok || types.ExprString(call.Fun) != "os."+name {
+			return nil, false
+		}
+		return call, true
+	}
+	removes := map[string]bool{"os.RemoveAll": true}
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Body == nil || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 {
+			continue
+		}
+		param := fn.Type.Params.List[0].Names[0].Name
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if e, ok := n.(ast.Expr); ok {
+				if call, ok := isOS(e, "RemoveAll"); ok && types.ExprString(call.Args[0]) == param {
+					removes[fn.Name.Name] = true
+				}
+			}
+			return true
+		})
+	}
+	for _, d := range f.Decls {
+		var made []*ast.CallExpr
+		into, removed := map[*ast.CallExpr]string{}, map[string]bool{}
+		ast.Inspect(d, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.AssignStmt:
+				if call, ok := isOS(x.Rhs[0], "MkdirTemp"); ok {
+					into[call] = types.ExprString(x.Lhs[0])
+				}
+			case *ast.CallExpr:
+				if removes[types.ExprString(x.Fun)] && len(x.Args) == 1 {
+					removed[types.ExprString(x.Args[0])] = true
+				}
+				if _, ok := isOS(x, "MkdirTemp"); ok {
+					_, literal := x.Args[0].(*ast.BasicLit)
+					if _, temp := isOS(x.Args[0], "TempDir"); literal || temp {
+						made = append(made, x)
+					}
+				}
+			}
+			return true
+		})
+		examined += len(made)
+		for _, call := range made {
+			if !removed[into[call]] {
+				kept = append(kept, call.Pos())
+			}
+		}
+	}
+	return kept, examined
+}
+
+// The rule above on sources it must and must not report, so a clean walk is not the walk of a rule
+// that reports nothing.
+//
+// regression: #10416
+func TestTempDirRuleControl(t *testing.T) {
+	for _, c := range []struct {
+		name, body string
+		want       int
+	}{
+		{"built once", `once.Do(func() { d, err := os.MkdirTemp("", "x-bin-"); use(d, err) })`, 1},
+		{"kept in a variable", `d, _ := os.MkdirTemp("", "x-"); kept = d`, 1},
+		{"under /tmp", `d, _ := os.MkdirTemp("/tmp", "x-"); use(d)`, 1},
+		{"never assigned", `use(os.MkdirTemp(os.TempDir(), "x-"))`, 1},
+		{"another folder removed", `d, _ := os.MkdirTemp("", "x-"); use(d); _ = os.RemoveAll(other)`, 1},
+		{"deferred", `d, _ := os.MkdirTemp("", "x-"); defer os.RemoveAll(d)`, 0},
+		{"cleanup", `d, _ := os.MkdirTemp("", "x-"); t.Cleanup(func() { _ = os.RemoveAll(d) })`, 0},
+		{"under an owned parent", `d, _ := os.MkdirTemp(parent, "x-"); use(d)`, 0},
+		{"through a remover", `d, _ := os.MkdirTemp("", "x-"); drop(d)`, 0},
+		{"through another function", `d, _ := os.MkdirTemp("", "x-"); use(d)`, 1},
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "control.go", "package p\nfunc drop(dir string) { _ = os.RemoveAll(dir) }\nfunc f() { "+c.body+" }", 0)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if kept, _ := keptTempDirs(f); len(kept) != c.want {
+			t.Errorf("%s: reported %d, want %d", c.name, len(kept), c.want)
+		}
+	}
 }
