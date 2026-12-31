@@ -22,8 +22,18 @@ func TestCheckNamesStorageFault(t *testing.T) {
 	}
 	root := filepath.Join(cells, "h", "run", "scratch")
 	must(t, os.RemoveAll(root))
+	// Named explicitly: left to resolve, check reads $CLAUDE_CONFIG_DIR or $HOME/.claude and
+	// dies before the storage rows where neither exists.
+	cfgDir := t.TempDir()
 	check := func() (out string, code int) {
-		out = captureStdout(t, func() { code = inproc("check", "h") })
+		t.Helper()
+		out = captureStdout(t, func() { code = inproc("check", "h", cfgDir) })
+		// The summary closes the run. Without it, an absent row or an unchanged exit proves
+		// nothing.
+		lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+		if last := lines[len(lines)-1]; !strings.HasPrefix(last, "[check] ") || strings.HasPrefix(last, "[check] cell=") {
+			t.Fatalf("check stopped before its summary line:\n%s", out)
+		}
 		return out, code
 	}
 	sweep := func(budget int64) {
