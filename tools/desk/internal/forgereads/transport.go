@@ -424,8 +424,9 @@ func (r *read) received(resp *http.Response, old *Entry, started int64) *http.Re
 		r.p.took(r.key, r.question, started)
 		return resp
 	}
-	_ = resp.Body.Close()
-	resp.Body = io.NopCloser(bytes.NewReader(raw))
+	// The caller closes it, as it would have: what it decodes from the answer (a query's cost) is
+	// added to the record of the request until then.
+	resp.Body = readCloser{bytes.NewReader(raw), resp.Body}
 	if r.kind == query {
 		if limited, whole := readGraphQL(raw); limited {
 			r.limited(resp, raw, started, r.resource)

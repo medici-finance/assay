@@ -685,6 +685,43 @@ func TestFilesArePrivate(t *testing.T) {
 	}
 }
 
+type closeWatch struct {
+	io.ReadCloser
+	closed *bool
+}
+
+func (c closeWatch) Close() error { *c.closed = true; return c.ReadCloser.Close() }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Observers under the layer finish a request's record when its body is closed.
+func TestCallerClosesTheBody(t *testing.T) {
+	h := newHost(t)
+	p := h.program("app1-a", true)
+	closed := false
+	p.c.Transport.(*Transport).o.Next = roundTrip(func(r *http.Request) (*http.Response, error) {
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if err == nil {
+			resp.Body = closeWatch{resp.Body, &closed}
+		}
+		return resp, err
+	})
+	req, _ := http.NewRequest("POST", h.forge.URL+"/graphql", strings.NewReader(snapshot("o")))
+	req.Header.Set("Authorization", "token app1-a")
+	resp, err := p.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(resp.Body); err != nil || closed {
+		t.Error("closed before its caller did", err)
+	}
+	if resp.Body.Close(); !closed {
+		t.Error("never closed")
+	}
+}
+
 func TestWritesOnly(t *testing.T) {
 	h := newHost(t)
 	b, w := h.program("app1-a", true), h.program("person", false)

@@ -15,7 +15,7 @@ import (
 
 // regression: a run that read nothing used to be recorded as verb "other" with no reason.
 func TestPerfRecordNamesKindAndReason(t *testing.T) {
-	refused := deskkit.Refused("no key at /home/somebody/secret.pem")
+	refused := deskkit.Refused("no key at private-name.pem")
 	stopped := deskkit.Unverifiable("cannot mint", &deskkit.DeskError{Code: deskkit.ExitDisabled, Msg: "stopped"})
 	cases := map[string]struct {
 		args   []string
