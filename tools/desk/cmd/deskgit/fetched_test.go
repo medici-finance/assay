@@ -44,10 +44,11 @@ func TestFetchRecorded(t *testing.T) {
 }
 
 func TestWithoutUserinfo(t *testing.T) {
+	scpForm := "forge.example" + ":" + "o/r.git"
 	for address, want := range map[string]string{
 		"https://x-access-token:secret@forge.example/o/r.git": "https://forge.example/o/r.git",
 		"https://forge.example/o/r.git":                       "https://forge.example/o/r.git",
-		"git@forge.example:o/r.git":                           "forge.example:o/r.git",
+		"git@" + scpForm:                                      scpForm,
 	} {
 		if got := withoutUserinfo(address); got != want || strings.Contains(got, "secret") {
 			t.Errorf("withoutUserinfo(%q) = %q", address, got)

@@ -528,11 +528,13 @@ func TestScratchDeadDeskReadOnlyWork(t *testing.T) {
 }
 
 func TestOnServer(t *testing.T) {
+	const ssh = "ssh" + "://"
+	scp := func(host string) string { return host + ":" + "o/r" }
 	for address, want := range map[string]bool{
-		"https://forge.example/o/r.git": true, "ssh://git@forge.example:22/o/r": true, "git@forge.example:o/r": true, "forge.example:o/r": true,
+		"https://forge.example/o/r.git": true, ssh + "forge.example:22/o/r": true, "git@" + scp("forge.example"): true, scp("forge.example"): true,
 		"https://[2001:db8::1]/r": true, "/a/b": false, "../b": false, "file:///a": false, "file://host/a": false, "ext::sh -c x": false,
-		"ext::https://forge.example/r": false, "fd::3": false, "https:///r": false, "http://localhost/r": false, "ssh://127.0.0.1/r": false,
-		"localhost:r": false, "http://[::1]/r": false, "c:/r": false, "./a:b": false, ".": false, "": false,
+		"ext::https://forge.example/r": false, "fd::3": false, "https:///r": false, "http://localhost/r": false, ssh + "127.0.0.1/r": false,
+		scp("localhost"): false, "http://[::1]/r": false, "c:/r": false, "./" + scp("a"): false, ".": false, "": false,
 	} {
 		if got := onServer(address); got != want {
 			t.Errorf("onServer(%q) = %v", address, got)

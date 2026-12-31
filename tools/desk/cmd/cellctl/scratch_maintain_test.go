@@ -125,7 +125,7 @@ func TestScratchDeferredSweep(t *testing.T) {
 	}
 	later, _, _ := plantAbandoned(t, root)
 	_ = os.Remove(filepath.Join(root, "maintenance.stamp"))
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(time.Second) // a sweep lists every process, twice
 	if !scratchExists(t, later) {
 		t.Fatal("maintenance outlived its supervisor")
 	}
