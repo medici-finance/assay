@@ -603,7 +603,7 @@ deskdispatch <item-key> [--tier strong|any] [--kit worker] [--repo O/N] [--root 
   escalate-durably, one-workpad-per-PR — the workpad body file is written fresh with `>`, never
   appended with `>>`, and the old workpad is never re-read into the new body) ahead of
   `references/worker-prompt.md` (security-gate refusal,
-  per-invocation scratch-file body files (desk-shell.md §Scratch files), stop-at-`implemented` + the bare-token board-row shape, lineage
+  per-invocation scratch-file body files in the claim's own scratch folder (desk-shell.md §Scratch files), stop-at-`implemented` + the bare-token board-row shape, lineage
   self-check, merge-never-rebase, verify-before-apply, scope + desk write verbs, release-the-claim,
   fail-first evidence, public-body self-containment, changelog fragment where the repo enforces one,
   the defect-class rule for a bug fix, strike two, `## Weight`) —

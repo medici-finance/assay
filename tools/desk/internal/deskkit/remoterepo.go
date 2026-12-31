@@ -3,7 +3,6 @@ package deskkit
 import (
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
@@ -14,7 +13,7 @@ import (
 // It deliberately excludes '@' and ':' so a userinfo or host token that leaks into the
 // owner slot (the ambiguous half of a rewritten/hybrid remote) is REFUSED rather than
 // returned as a bogus owner.
-var slugSegmentRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+var slugSegmentRe = lazyRegexp(`^[A-Za-z0-9._-]+$`)
 
 // ValidRepoSlug reports whether s is exactly one owner segment, one slash and one repo segment,
 // each non-empty, each drawn from slugSegmentRe's charset, and neither a dot-segment ("." or

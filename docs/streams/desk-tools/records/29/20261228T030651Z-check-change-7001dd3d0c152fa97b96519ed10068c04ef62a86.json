@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/29",
+  "at": "2026-12-28T03:06:51.561653Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "13",
+    "old": "a284053dc96d77759d5adde5388d802cf7b497c7",
+    "new": "f7d65916b5fcf738ad2c2112e0605609e990ca15",
+    "why": "The condition looked for a sentence that the test reads itself and never prints. The line that the test passed is what the command shows."
+  }
+}

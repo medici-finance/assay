@@ -17,8 +17,9 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 delivery:
-  - {in: "assay#1266", covers: partial, note: "kit, fixtures and both arms' run artifacts only; the arms carry no observer log, so Task 3's wedge counts and Task 4's decision line remain owed (tracked in assay#2816)"}
-  - {in: "assay#3239", covers: partial, note: "repairs the Verify commands and withdraws the unsupported wedge counts and adoption conclusion; Task 3 and Task 4 remain owed until observer-backed runs exist"}
+  - {in: "assay#1266", covers: partial, note: "kit, fixtures and both arms' run artifacts only; the arms carry no observer log, so Task 3's wedge counts and Task 4's decision line came later, in assay#8593"}
+  - {in: "assay#3239", covers: partial, note: "repairs the Verify commands and withdraws the unsupported wedge counts and adoption conclusion; both came later, from observer-backed runs, in assay#8593"}
+  - {in: "assay#8593", covers: partial, note: "Task 3 and Task 4: both arms run again with an observer log per run, the wedge counts and the decision line (asked for in assay#2816)"}
 schema: brief-v2
 authored: 2026-09-02 by desk-supervision authoring session
 sources:
@@ -197,6 +198,10 @@ count only locates the discussion; it does not prove observer coverage or satisf
 Task 3. No revised offline criterion or new comparison is claimed here. The separate
 row 3 execution-witness parser issue remains tracked in #2679; the byte comparison
 still applies unchanged. Historical verifier receipts below remain historical.
+
+Update, 2026-12-31: the paragraph above describes 2026-10-17. #8593 has since run both
+arms again with an observer log per run, and the report now states the wedge counts and
+the decision line.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

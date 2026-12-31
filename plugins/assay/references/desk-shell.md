@@ -185,6 +185,15 @@ f, _ := os.CreateTemp("", "pr-body-*")                # Go
 A skill body names this mechanism as "a per-invocation scratch file (desk-shell.md §Scratch
 files)" rather than spelling `mktemp` as if every adopter's shell has it.
 
+**Dispatched runs.** A unique name stops an overwrite, not a wrong pick: every run of one desk
+session inherits the same `TMPDIR`. `deskdispatch` therefore gives each dispatch claim its own
+folder, `<TMPDIR>/assay-claim-<uid>/<claim key>/` (no `-<uid>` where the host has no user id),
+and names it in the prompt under **Your scratch folder**. A dispatched run writes every body,
+decision and workpad file there, passes it by full path, and never chooses a file by how recent
+it is. `deskpr`, `deskreply` and `deskfile`, run from a dispatched worktree, refuse a body or
+decision file outside it. The folder stays inside `TMPDIR`, so the scratch owner's clean-up
+covers it. A claim key byte outside `A-Za-z0-9._-` is written `=XX` in the folder name.
+
 ## Managed task scratch
 
 House-cell interactive sessions and cadence passes receive a machine-owned scratch

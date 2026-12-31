@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "harness-portability/11",
+  "at": "2026-12-28T03:07:15.622131Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4a",
+    "old": "f5365a359bcb31f61dd7105f263f524d5feba8e8",
+    "new": "fd434251642e5e9f9e655e4b5b9d0b441f45bd34",
+    "why": "The number to reach was read as words, so the check could never pass."
+  }
+}
