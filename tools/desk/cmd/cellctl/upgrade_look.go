@@ -293,6 +293,33 @@ func (u *upgrade) noWay() string {
 }
 
 // releaseCache is where the first-time line puts the release too.
+// locks are the lock files of git in a checkout and in the worktrees that the desks have of it, quoted.
+func (u *upgrade) locks(repo string) []string {
+	g, err := gitcore.CommonDir(repo)
+	if err != nil {
+		return nil // the fetch says it
+	}
+	out, _ := filepath.Glob(filepath.Join(g, "*.lock"))
+	_ = filepath.WalkDir(filepath.Join(g, "refs"), func(p string, _ os.DirEntry, err error) error {
+		if err == nil && strings.HasSuffix(p, ".lock") {
+			out = append(out, p)
+		}
+		return nil
+	})
+	for _, role := range knownRoles {
+		wt := roleStatePath(filepath.Join(u.c.Dir, "worktrees"), role)
+		if common, err := gitcore.CommonDir(wt); err == nil && common == g {
+			own, _ := gitcore.GitDir(wt)
+			more, _ := filepath.Glob(filepath.Join(own, "*.lock"))
+			out = append(out, more...)
+		}
+	}
+	for i := range out {
+		out[i] = bashQuote(out[i])
+	}
+	return out
+}
+
 func releaseCache() string {
 	return filepath.Join(hostHome(newEnvFromProcess()), ".cache", "assay")
 }
@@ -369,16 +396,18 @@ func (u *upgrade) look1() {
 		u.need("/usr/bin/git must be version 2.%d or later, and the git on your PATH 2.46 or later. %s", max(38, system), how)
 	}
 	for _, r := range rootEntries(c.Env.Get("CELL_ROOTS")) {
+		if locks := u.locks(r[1]); len(locks) > 0 {
+			time.Sleep(upgradePoll / 10) // one of a git that works goes away
+			if again := u.locks(r[1]); slices.ContainsFunc(locks, func(l string) bool { return slices.Contains(again, l) }) {
+				u.need("A git that was cut off left a lock in %s. When no git works there, remove it with: rm %s", r[1], strings.Join(again, " "))
+				continue
+			}
+		}
 		if err := u.fetch(r[1], "origin", "+refs/heads/main:"+mainRef); err != nil {
 			u.need("%v", err)
 			continue
 		}
 		g, err := gitcore.CommonDir(r[1])
-		if lock := filepath.Join(g, "config.lock"); err == nil && exists(lock) { // no desk gets its worktree
-			if time.Sleep(upgradePoll / 10); exists(lock) {
-				u.need("A git that was cut off left a lock in %s. When no git works there, remove it with: rm %s", r[1], bashQuote(lock))
-			}
-		}
 		if err == nil && exists(filepath.Join(g, "shallow")) { // adds history, changes none
 			if err := u.fetch(r[1], "--unshallow", "origin"); err != nil {
 				u.need("The history of %s in %s is cut short, and the rest could not be fetched. %v", r[0], r[1], err)
