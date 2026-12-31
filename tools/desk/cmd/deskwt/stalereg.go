@@ -32,8 +32,8 @@ package main
 //     loss of the worktree's .git file, and clearing the registration deletes it. A
 //     branch-pointing HEAD must name a valid branch that resolves to a commit. Missing,
 //     invalid or unreadable branch targets hold the registration and its lock. A DETACHED
-//     HEAD must be proven reachable from refs/remotes/origin/main via the sweep's
-//     ancestor set — otherwise clearing would strand possibly-unpushed commits, and the
+//     HEAD must be on a branch, a tag or a remote-tracking ref (savedOnRef, the proof Step A
+//     uses) — otherwise clearing would strand possibly-unpushed commits, and the
 //     husk is HELD with that reason. Anything unreadable or unclassifiable is held as
 //     could-not-check. A content-held husk is also excluded from the lock-reclaim pass:
 //     an unlock there would feed it to the post-reclaim bookkeeping prune, which drops
@@ -47,8 +47,8 @@ package main
 // What a clear removes is the REGISTRATION — never the tree: a directory with no .git
 // link is git-inert, so the admin entry can never again map to a functioning worktree.
 // The directory itself is LEFT ON DISK, UNTOUCHED, for the operator or the OS's own temp
-// reaper. (Note what this pass does NOT govern: git's own Step A prune drops an UNLOCKED
-// husk on sight, as it always has — that is git's bookkeeping semantics, unchanged here.)
+// reaper. (Note what this pass does NOT govern: Step A drops an UNLOCKED husk on sight,
+// except one whose HEAD commit is on no ref; keepregistration.go keeps and reports that one.)
 //
 // Fail-closed, as everywhere in this tool: any stat that errors for a reason other than
 // "not there" leaves the entry alone; a prune failure or a still-registered verification
@@ -138,17 +138,24 @@ func judgeStaleRegistrations(guard *pathGuard, sc *sweepCtx, cwd string, roots [
 // syntax alone does not prove the branch exists. The branch lives in the shared git
 // dir, not the admin dir, and the local-branch GC only
 // ever deletes a branch proven on the mainline. A DETACHED HEAD is the admin dir's only
-// ref to its commit, so clearing is allowed only when that commit is in the sweep's
-// mainline ancestor set — already on the remote, so nothing is lost. Anything else
-// (unreadable, unparseable, an ancestor set the sweep could not build) is a
+// ref to its commit, so clearing is allowed only when another ref names that commit too
+// (savedOnRef). Anything else (unreadable, unparseable, refs that cannot be read) is a
 // could-not-check hold.
 func staleRegContentHold(sc *sweepCtx, dir, admin string) string {
 	return adminHeadHold(dir, admin, func(head string) string {
-		if sc.mainAncestors == nil {
-			return "could-not-check: detached HEAD, and the sweep could not build the refs/remotes/origin/main ancestor set"
+		if _, ok := sc.mainAncestors[head]; ok {
+			return ""
 		}
-		if _, ok := sc.mainAncestors[head]; !ok {
-			return "detached HEAD " + head[:12] + " is not reachable from refs/remotes/origin/main — clearing the registration would strand possibly-unpushed commits"
+		saved := false
+		repo, err := sc.open(sc.historyDir)
+		if err == nil {
+			saved, err = savedOnRef(repo, head)
+		}
+		if err != nil {
+			return "could-not-check: whether detached HEAD " + head[:12] + " is on a ref: " + errText(err)
+		}
+		if !saved {
+			return "detached HEAD " + head[:12] + " is on no branch, tag or remote-tracking ref — clearing the registration would strand possibly-unpushed commits"
 		}
 		return ""
 	})
@@ -218,7 +225,7 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		}
 		if e.wasLocked {
 			if _, unlocked := reclaimed[e.path]; !unlocked {
-				why := "locked — the default sweep never retires a lock; --reclaim-stale-locks clears this registration once the lock is PROVEN stale"
+				why := "locked — the default sweep never retires a lock; --reclaim-stale-locks clears this registration once the lock is PROVEN stale, or past --lock-ttl"
 				if strings.TrimSpace(e.lockReason) == gitInitLockReason {
 					why = "locked with git's in-flight `worktree add` lock (\"initializing\") — never retired by any sweep arm"
 				}
@@ -235,7 +242,7 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		return toClear, held, nil, nil
 	}
 
-	if _, perr := runGit(dir, "worktree", "prune"); perr != nil {
+	if _, perr := pruneRegistrations(guard, dir, nil, false); perr != nil {
 		warns = append(warns, "git worktree prune failed while clearing stale registrations: "+errText(perr))
 		restored, err := relockReclaimedHusks(guard, dir, toClear, reclaimed)
 		warns = append(warns, restored...)

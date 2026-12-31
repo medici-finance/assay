@@ -839,11 +839,13 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// stderr and drops nothing. Before this, Step A ran unconditionally and the dry-run
 	// check sat a hundred lines further down inside the candidate loop, so `prune
 	// --dry-run` mutated .git/worktrees/ before it reported anything.
-	dropped, aErr := bookkeepingPrune(dir, opts.dryRun)
+	//
+	// An entry whose HEAD commit is on no ref is kept and reported (keepregistration.go).
+	regs, aErr := pruneRegistrations(guard, dir, nil, opts.dryRun)
 	if aErr != nil {
 		return res, deskkit.Unverifiable("git worktree prune (bookkeeping) failed", aErr)
 	}
-	res.bookkept = dropped
+	res.bookkept = regs.pruned
 
 	// Enumerate AFTER the bookkeeping prune so already-gone entries are not iterated —
 	// but BEFORE the reclaim pass, because Step A1's content judgements (below) must feed
@@ -853,6 +855,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	if lerr != nil {
 		return res, lerr
 	}
+	roots = regs.settled(roots)
 
 	// Lock state, read ONCE up front. A locked worktree is one git will refuse to
 	// deregister; deleting its directory first (before discovering the lock) destroys
@@ -883,6 +886,11 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// would strand possibly-unpushed commits. The sweep's scope gates (shared checkout,
 	// current worktree, sanctioned prefixes) apply exactly as in every other arm.
 	staleVerdicts := judgeStaleRegistrations(guard, sc, cwd, roots, locked)
+	for i := range staleVerdicts {
+		if regs.lost[staleVerdicts[i].entry.path] {
+			staleVerdicts[i].holdReason = "" // a dry run: Step A has judged it, and drops it for real
+		}
+	}
 
 	// Step A2 — OPT-IN lock reclaim. It only UNLOCKS; nothing below this point is relaxed,
 	// so a reclaimed worktree still has to pass every removal gate on its own merits. A
@@ -908,7 +916,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 		for rt := range locked {
 			// With no readable registry, any lock may belong to a pending review.
-			if adminsErr != nil || hasReviewReceipt(admins[rt]) {
+			// A lock that keeps an unpushed commit named stays too.
+			if adminsErr != nil || hasReviewReceipt(admins[rt]) || regs.locked[rt] {
 				except[rt] = true
 			}
 		}
@@ -951,11 +960,12 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// Clear husks behind their rollback boundary before any later bookkeeping or
 	// inventory read can fail. A failed clear has restored its lock by this point.
 	if len(res.reclaimed) > 0 && !opts.dryRun {
-		second, sErr := bookkeepingPrune(dir, false)
+		second, sErr := pruneRegistrations(guard, dir, nil, false)
 		if sErr != nil {
 			return res, deskkit.Unverifiable("git worktree prune (bookkeeping, after lock reclaim) failed", sErr)
 		}
-		res.bookkept += second
+		res.bookkept += second.pruned
+		regs = second
 		// The reclaim changed the state both views were read from: locks it retired
 		// are gone, and the prune above may have dropped newly-droppable entries.
 		// Re-read so the candidate loop judges the registration as it STANDS, never
@@ -964,12 +974,14 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		if lerr != nil {
 			return res, lerr
 		}
+		roots = regs.settled(roots)
 		locked, lkErr = guard.lockedWorktrees(dir)
 		if lkErr != nil {
 			return res, lkErr
 		}
 	}
 
+	res.skips = append(res.skips, regs.kept...)
 	res.warns = append(res.warns, leftoverRemovals(guard, time.Now())...)
 
 	// The sweep's clock, read once: the fresh-worktree safety window's age test and the

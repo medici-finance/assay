@@ -442,7 +442,7 @@ func TestPruneHoldsStaleRegWithUnpushedDetachedHead(t *testing.T) {
 		t.Fatalf("the reclaim pass unlocked a husk the content gate must hold:\n%s", list)
 	}
 	assertExists(t, target)
-	if !strings.Contains(errout, "not reachable from refs/remotes/origin/main") {
+	if !strings.Contains(errout, "is on no branch, tag or remote-tracking ref") {
 		t.Fatalf("expected the unpushed-detached-HEAD hold reason; got:\n%s", errout)
 	}
 	// The commit must still be recoverable — the admin HEAD is intact.

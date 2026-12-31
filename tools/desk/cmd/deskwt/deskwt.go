@@ -228,8 +228,9 @@ func (g *pathGuard) lockedWorktrees(dir string) (map[string]string, error) {
 		case strings.HasPrefix(line, "worktree "):
 			cur = resolvePath(strings.TrimSpace(strings.TrimPrefix(line, "worktree ")))
 		case line == "locked" || strings.HasPrefix(line, "locked "):
-			if cur != "" {
-				locked[cur] = strings.TrimSpace(strings.TrimPrefix(line, "locked"))
+			reason := strings.TrimSpace(strings.TrimPrefix(line, "locked"))
+			if cur != "" && reason != keptRegistrationLock { // our own mark is no owner's lock
+				locked[cur] = reason
 			}
 		}
 	}
@@ -335,7 +336,7 @@ func strandedAfterDeregister(guard *pathGuard, dir string, paths []string) ([]st
 		return nil, nil
 	}
 	gitDir := survivingGitDir(guard, dir, paths)
-	if _, prErr := runGit(gitDir, "worktree", "prune"); prErr != nil {
+	if _, prErr := pruneRegistrations(guard, gitDir, paths, false); prErr != nil {
 		return nil, deskkit.Unverifiable("git worktree prune failed after removing "+strings.Join(paths, ", "), prErr)
 	}
 	set, lerr := worktreePathsFn(guard, gitDir)
