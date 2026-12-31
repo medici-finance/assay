@@ -1166,8 +1166,17 @@ type instanceValidateOptions struct {
 // supersession → Cell expectation. Eligibility is attached for the reader and
 // never changes the state.
 func validateInstanceFile(opts instanceValidateOptions) instanceReport {
+	rep, _, _ := readInstanceFile(opts)
+	return rep
+}
+
+// readInstanceFile also returns the document and the pattern the report is about, from the one read
+// of the file. Both mean something only when the report is checked-clean.
+func readInstanceFile(opts instanceValidateOptions) (instanceReport, workflowInstance, patternDoc) {
+	var inst workflowInstance
+	var pattern patternDoc
 	rep := instanceReport{File: opts.File, Findings: []instanceFinding{}, CouldNotCheck: []instanceFinding{}}
-	finish := func() instanceReport {
+	finish := func() (instanceReport, workflowInstance, patternDoc) {
 		sortFindings(rep.Findings)
 		sortFindings(rep.CouldNotCheck)
 		switch {
@@ -1178,7 +1187,7 @@ func validateInstanceFile(opts instanceValidateOptions) instanceReport {
 		default:
 			rep.State = "checked-clean"
 		}
-		return rep
+		return rep, inst, pattern
 	}
 	schema, err := instanceSchema()
 	if err != nil {
@@ -1190,7 +1199,8 @@ func validateInstanceFile(opts instanceValidateOptions) instanceReport {
 		rep.CouldNotCheck = append(rep.CouldNotCheck, instFinding(ruleInstanceUnreadable, "%v", err))
 		return finish()
 	}
-	inst, fs, refusals := decodeInstance(raw, schema)
+	var fs, refusals []instanceFinding
+	inst, fs, refusals = decodeInstance(raw, schema)
 	rep.Findings = append(rep.Findings, fs...)
 	rep.CouldNotCheck = append(rep.CouldNotCheck, refusals...)
 	if len(refusals) > 0 || len(fs) > 0 {
@@ -1215,6 +1225,7 @@ func validateInstanceFile(opts instanceValidateOptions) instanceReport {
 	pb, pfs, prefs := resolveInstancePattern(root, inst.Pattern.Name)
 	rep.Findings = append(rep.Findings, pfs...)
 	rep.CouldNotCheck = append(rep.CouldNotCheck, prefs...)
+	pattern = pb.Doc
 	if len(pfs) == 0 && len(prefs) == 0 {
 		if pb.Version != inst.Pattern.Version || pb.Digest != inst.Pattern.Digest {
 			rep.Findings = append(rep.Findings, instFinding(ruleInstancePatternDrift,
