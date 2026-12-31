@@ -114,9 +114,10 @@ Directory entries and filesystem metadata are not counted.
 Maintenance serializes other sweeps with a maintenance lease. Recursive inventory runs outside the root admission lock; each eligible run's execution lease remains held through revalidation and deletion. Short root transactions cover enrollment and lifecycle metadata. Live,
 resumable, unacknowledged, and unverified trees stay intact, with a reason in the
 report. Git data does not keep an acknowledged task, nor the work dir of a finished
-task past its handoff grace; it keeps only the build output of a task that never
-finished (see below). The work dir of a finished task past its handoff grace and
-abandoned build output are the only parts of an unacknowledged tree a sweep can
+task past its handoff grace. It does keep an entry of a dead desk unless it is proved
+pushed and clean, and the build output of a task whose desk is not proved ended (see
+below). The work dir of a finished task or a dead desk past the handoff grace, and
+abandoned build output, are the only parts of an unacknowledged tree a sweep can
 remove. The root and destructive operations use Go's confined
 `os.Root`, so a symlink cannot redirect deletion outside the scratch root. While
 planning, the sweep pins the identity (device and inode) of every path it may
@@ -138,10 +139,10 @@ planned directory are removed with it. A failed inspection is reported as partia
 not as a clean observation.
 
 Catchable termination uses the existing process-tree supervisor, then releases
-ownership. After SIGKILL/restart, a free lease *plus* an enrolled process group
-proved empty can recover an acknowledged run. PID existence and age alone never
-authorize recovery. Missing enrollment, inaccessible liveness, surviving children,
-and non-Unix abandoned-process recovery stay could-not-check/kept. Normal
+ownership. A desk that could not do that (kill -9, out of memory, power loss, a full
+disk) is recovered on proof that it has ended; see "Dead desks" below. PID existence
+and age alone never authorize recovery. Missing enrollment, inaccessible liveness,
+surviving children, and non-Unix abandoned-process recovery stay could-not-check/kept. Normal
 completion works with the cross-platform process supervisor. The process group/job
 contract cannot prove inactivity for a child that escapes containment or delegates
 to an unrelated service: do not acknowledge those runs until their separate
@@ -170,7 +171,8 @@ scratch worktrees are copies of pushed work; a verify or worker pass can be re-r
 and work that matters is pushed before its session ends. So an acknowledged task is
 reclaimed with its Git data, bare clones, `.git` directories and repositories at the
 work root included, and so is the work dir of a finished task past its handoff
-grace. Git data keeps only the build output of a task that never finished (below).
+grace. A desk that died handed nothing off, so its Git data is judged first ("Dead
+desks" below).
 The filesystem classifier recognizes Git markers and repository storage/reference
 layouts without running Git or following metadata links. An ordinary output file
 named `HEAD` alone is not a repository marker. Role and worker worktrees outside
@@ -204,6 +206,12 @@ directory being emptied, owner-writable through the same confined `os.Root` and
 retries once. A directory's mode is only widened for its owner (setuid, setgid and
 sticky are kept); file modes are never changed.
 
+A directory its owner cannot even list (mode 0000, as a killed test leaves) also stops
+the measuring that comes before removal. When the task is one whose work this sweep may
+remove, an applied sweep opens such directories for their owner in the same way and
+measures again. In any other task, and in a dry run, the directory is left as it is and
+the entry is kept and named.
+
 ## Quality-history investigation
 
 At the inspected source revision, `docs/quality/diffs.jsonl` is not tracked.
@@ -236,7 +244,7 @@ surviving children, pending/resumable/foreign/Git paths, path escapes, competing
 sweeps, partial deletion and retry, snapshot completeness and bounds, and repeated
 worker/reviewer/verifier passes across the supported host harnesses.
 
-Maintenance streams directory entries and retains at most 262,144 inventory entries per list and 64 directory levels. A walk that only measures bytes retains no entries, so it pages through a tree of any width: after each page of 262,144 entries it checks for cancellation and carries on. A task's work dir is listed the same way, but planning retains a pin and a name for each entry it may delete, so at most 262,144 work entries are examined per task per sweep: a wider work dir is reclaimed one bounded batch per sweep, and the report row says so. Removal empties a directory a page at a time, for at most 64 pages; a directory still not empty after that fails that removal, which reports an error and is retried by a later sweep. Only depth past 64 levels, or the scratch root's own listing past the entry limit, reports partial accounting. When the scratch root's own listing is over the limit, the sweep reclaims nothing. When one entry's walk is over the depth limit, that entry alone is kept, with the reason `over the maintenance inventory limit` in its report row and its name in the sweep's error, and the rest of the plan still runs: fully measured tasks beside it are reclaimed by the usual rules. A task whose execution lease is live or unavailable is kept for that reason before its walk is judged, so it is neither named nor makes the sweep partial. The kept entry's bytes are what the walk counted before it stopped, a lower bound, so the budget rules can only reclaim less, never more. Any other failed inspection still withholds reclamation from the whole sweep. A sweep with a contained over-limit entry is partial, so the periodic sweep records a failed attempt rather than a stamp. A wider legacy inventory returns an error rather than presenting a prefix as complete. These are reversible local safety defaults, not latency objectives.
+Maintenance streams directory entries and retains at most 262,144 inventory entries per list and 64 directory levels. A walk that only measures bytes retains no entries, so it pages through a tree of any width: after each page of 262,144 entries it checks for cancellation and carries on. A task's work dir is listed the same way, but planning retains a pin and a name for each entry it may delete, so at most 262,144 work entries are examined per task per sweep: a wider work dir is reclaimed one bounded batch per sweep, and the report row says so. Removal empties a directory a page at a time, for at most 64 pages; a directory still not empty after that fails that removal, which reports an error and is retried by a later sweep. Only depth past 64 levels, or the scratch root's own listing past the entry limit, reports partial accounting. When the scratch root's own listing is over the limit, the sweep reclaims nothing. When one entry cannot be inspected, that entry alone is kept, with the reason in its report row and its name in the sweep's error, and the rest of the plan still runs: fully measured tasks beside it are reclaimed by the usual rules. That covers a walk over the depth limit (`over the maintenance inventory limit`), a directory that cannot be read, and an entry that changed while it was read. It is safe because no decision about a task reads another task's tree: each deletion rests on that task's own lease, record and pinned identities, checked again at removal. A task whose execution lease is live or unavailable is kept for that reason before its walk is judged, so it is neither named nor makes the sweep partial. The kept entry's bytes are what the walk counted before it stopped, a lower bound, so the budget rules can only reclaim less, never more. Two failures still withhold reclamation from the whole sweep: a fault of the scratch root itself (it cannot be listed, or its path now names another directory) and a stopped sweep. A sweep with a kept, uninspectable entry is partial, so the periodic sweep records a failed attempt rather than a stamp; each such sweep still reclaims the rest, and the wait between them never grows past the ordinary interval. A wider legacy inventory returns an error rather than presenting a prefix as complete. These are reversible local safety defaults, not latency objectives.
 
 For a scratch root listing wider than the default, explicitly raise the maintenance-only budget, for example `ASSAY_MAINTENANCE_ENTRY_LIMIT=524288 cellctl cache house clean` (or the existing scratch sweep command). Values must be 1 through 1,048,576. Invalid values and exhausted budgets fail closed; there is no unlimited fallback. This setting does not change retained-data protections, per-role authority or launch pressure policy. A scratch root listing beyond the finite ceiling, or a tree beyond the depth limit, remains incomplete and requires owner-assisted layout correction.
 
@@ -274,7 +282,32 @@ the scratch root (rotated once past 1 MiB), and a cadenced supervisor also
 prints it on stderr. A failed sweep is logged and never stops the desk.
 
 The periodic sweep applies the same policy as `sweep --apply`. That policy has
-two narrow rules for tasks that were never acknowledged.
+three rules for tasks that were never acknowledged: finished tasks, dead desks, and
+tasks whose desk is not proved ended.
+
+### What starts cleanup, and what does not
+
+- **A running window.** Any house window started by `cellctl desk` or `cellctl up`,
+  interactive or cadenced, cleans the whole cell's scratch, not only its own. At its
+  start it records which desks have died (this reads records and the process list, never
+  a task's files). Ten minutes later it checks whether a sweep is due. No command is
+  typed.
+- **The restart check.** When `cellctl` finds a dead session, asks, and is answered
+  `y`, it records that desk's end too. It deletes nothing.
+- **A person**, with `cellctl scratch <cell> sweep --apply` or `cellctl gc`.
+
+Nothing else does. **If no desk of the cell is started again, nothing is cleaned**: there
+is no timer outside a window. A window that lives less than ten minutes starts the
+wait of dead desks but never sweeps. Closing a window does not sweep. With
+`CELL_SCRATCH_SWEEP_INTERVAL=0` neither recognition nor sweeping runs, and a very long
+interval delays every sweep by as much; there is no upper limit on it.
+
+A dead desk's files therefore go at the first sweep that is due after its 24 hours: up
+to 24 hours plus one interval (6 hours by default) after the next window starts, while a
+window is open. A stamp left by another window delays that sweep by at most one interval
+and never delays recognition.
+
+### Finished tasks
 
 A task that finished without a receipt, whether it failed (non-zero exit) or exited
 zero, loses its whole work dir once its handoff grace has passed. The grace is 24 hours from the
@@ -284,11 +317,81 @@ below apply. Every work entry goes, Git data included, as does a work dir that i
 itself a repository. The record, diagnostics and output tail stay. The report row's
 action is `reclaim-work`.
 
-A task whose session died while it was still running loses only its compiler and
+### Dead desks
+
+A desk killed with `kill -9`, by the system for lack of memory, by a power loss, or
+whose disk was full, cannot write down that it ended. Its record keeps the state
+`running`. A sweep, a starting window or the restart check changes that to `recovered`
+once all of this is proved:
+
+- its execution lease is free, so the supervisor no longer runs the task;
+- the supervisor and the role child it recorded are gone. Each is known by its process
+  number *and* its start time (`processes.json` in the task), so a number the system
+  has since given to another program neither keeps a dead desk nor hides a live one;
+- the child's process group is empty, or its number was given out again, which the
+  system does only after a group has emptied;
+- no live process carries the task's `ASSAY_SCRATCH_ID` in its environment, so a child
+  that left the group still counts.
+
+A restart of the machine since then proves the same at once. The boot is compared by its
+identity, not by the clock.
+
+From that moment the desk has the same 24 hours as a finished task: the time of death
+itself is not known, so the wait starts when the death was recognised, never earlier.
+After it, its work entries go, with one difference. **A crash is not a handoff, so unpushed
+work stays.** An entry that holds a Git repository anywhere inside goes only if every
+repository in it is proved safe to lose:
+
+- no uncommitted, staged or untracked file, no stash, no merge or rebase in progress;
+- every commit of every branch, of HEAD, of its linked worktrees, and every commit made
+  there that only the reflog still names, is on a remote-tracking ref of a remote on a
+  server, or came with the last fetch from one (`FETCH_HEAD`: all that a checkout of a
+  pull request's head leaves). For a clone of a local repository, that repository is asked
+  the same question;
+- no submodule, bare repository, content filter, hidden index mark or other layout that
+  cannot be judged;
+- no kept repository beside it, and no worktree outside the task, still uses its data.
+
+Files the repository ignores are disposable. A copied tag on no branch does not keep a
+clone while its reflog shows that nothing was committed there. A work dir that is itself a
+repository is judged as one. Git is run read-only: without hooks, file monitor, prompts,
+network or configuration from outside the repository, for at most two minutes per
+repository. The proof is repeated right before removal, and the entry is then renamed with
+the ending `.assay-removing`, so a removal that is cut short can be finished later.
+Every kept entry is named with its reason in the row's `kept` list and in the
+maintenance log (`kept_git`). It stays until a person pushes or deletes it, or
+acknowledges the task: an acknowledgment releases the whole task, Git data included.
+
+When something cannot be told, the files stay and the row says what is missing:
+
+- A record from before `processes.json` has no start times. An empty process group is
+  still proof. If its number is in use again, macOS can tell a later process by comparing
+  its start with the time the record was written; on Linux that is not reliable, so the
+  task stays until that process ends.
+- A desk that died before it recorded a child is kept until the machine restarts, and
+  without `processes.json` for good.
+- macOS hides the environment of the programs it ships, such as `/bin/bash`. They are not
+  allowed to hold every task for ever, so they count only when they may be a leftover:
+  a program from `/bin` or `/usr/bin` that lost its parent, is no job of `launchd`, and
+  started during the task's life. Such a process is named in the row and keeps the task
+  until it ends, but no longer than seven days after the task began, because it cannot be
+  tied to any one desk. After that, and for all other hidden processes, the row of a
+  removal says how many there were and names the leftovers. A leftover that hides its environment in some other
+  way is not seen.
+- A process that removed `ASSAY_SCRATCH_ID` from its own environment and left the group
+  cannot be found by either rule.
+
+An earlier `cellctl` in the same cell still reads every record: `record.json` has no new
+field, and `recovered` is a state it knows and takes no more from than from `running`.
+A dry run writes nothing; it says that an applied sweep would record the end.
+
+### Tasks whose desk is not proved ended
+
+A task that says `running` and could not be proved dead loses only its compiler and
 test-binary output, and only when all of these hold:
 
 - it has no receipt and is not resumable;
-- its execution lease is free, so its owner is gone;
+- its execution lease is free;
 - its child process group is recorded as reaped or proved empty;
 - its last recorded activity is older than the retention max-age.
 
@@ -299,8 +402,8 @@ such as `cellctl-bin-123` or `deskpins-bin-4`), which any rebuild regenerates; a
 name such as `go-builder`, `go-build-notes`, `cellctl-bin-` or `-bin-x` is ordinary
 work and stays. Git data is judged per entry: each matching entry is walked in
 full, and one holding Git data anywhere inside it stays, while build output beside
-a Git worktree in the same task can go. An entry that cannot be walked fails the
-sweep closed: the task is kept and the sweep reports partial. Each planned entry
+a Git worktree in the same task can go. An entry that cannot be walked keeps its
+task, and the sweep reports partial. Each planned entry
 is checked again for Git data right before removal, and any change keeps the whole
 task. The age test
 uses the same max-age as the rest of the policy, so `CELL_SCRATCH_MAX_AGE=0`
@@ -316,3 +419,13 @@ sweep into another task's workspace.
 The record, diagnostics, output tail and every other workspace entry stay, so
 an operator can still complete or inspect the handoff. The report row's
 action is `reclaim-build`, and a dry run lists the same rows.
+
+### Reasons in the report
+
+A task without a receipt used to be reported as `pending evidence handoff` whatever its
+state. Each state now has its own reason: `pending evidence handoff; work kept until
+<time>` or `desk died without finishing; work kept until <time>` inside the wait;
+`unfinished task: <why>` for a desk not proved ended; `no evidence handoff, and its
+processes are not proved gone: <why>` for a finished one; and `nothing reclaimable is
+left` for a task already emptied. A reason with `could-not-check` names what could not be
+observed.

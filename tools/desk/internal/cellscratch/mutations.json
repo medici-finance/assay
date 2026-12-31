@@ -642,6 +642,12 @@
       "file": "cmd/cellctl/reconcile.go",
       "old": "ended, err := c.recogniseEndedDesks(context.Background(), \"reconcile\", nil)",
       "new": "ended, err := []string(nil), error(nil)"
+    },
+    {
+      "name": "let a hidden leftover hold for ever",
+      "file": "internal/cellscratch/ended.go",
+      "old": "if time.Since(r.Created) > StrayHold {",
+      "new": "if false {"
     }
   ]
 }

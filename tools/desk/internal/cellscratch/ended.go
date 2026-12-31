@@ -38,6 +38,11 @@ type processes struct {
 	ChildStart      string `json:"child_start"`
 }
 
+// StrayHold is how long after a task began a leftover process that hides its
+// environment may still keep it. Such a process cannot be tied to a desk, so one that
+// runs for ever would otherwise keep every older task for ever.
+var StrayHold = 7 * 24 * time.Hour
+
 func processesName(id string) string { return id + "/processes.json" }
 
 // system is every observation the judgement makes outside the scratch root; tests
@@ -186,7 +191,8 @@ func (s *Store) groupEnded(r Record, p *processes) (bool, string) {
 
 // unused proves that no live process carries the task's id. A process that hides its
 // environment cannot answer, so one that may be a leftover of this desk (a stray: see
-// cellstop.ScratchUse) holds the task when it started during the task's life.
+// cellstop.ScratchUse) holds the task when it started during the task's life, up to
+// StrayHold. The row of a later removal still names it (unseen).
 func (s *Store) unused(r Record) (bool, string) {
 	use, err := s.holders()
 	if err != nil {
@@ -196,11 +202,14 @@ func (s *Store) unused(r Record) (bool, string) {
 		return false, fmt.Sprintf("a process it started is still running: pid %v", pids)
 	}
 	for _, stray := range use.Strays {
+		if time.Since(r.Created) > StrayHold {
+			break
+		}
 		// Once the desk was recognised as ended, a newer stray cannot be its.
 		if !stray.Started.IsZero() && (stray.Started.Before(r.Created.Truncate(time.Second)) || r.State == "recovered" && stray.Started.After(r.Finished)) {
 			continue
 		}
-		return false, fmt.Sprintf("could-not-check: pid %d (%s) lost its parent and hides its environment, so it may be this desk's; the task is kept until it ends", stray.PID, stray.Program)
+		return false, fmt.Sprintf("could-not-check: pid %d (%s) lost its parent and hides its environment, so it may be this desk's; the task is kept until it ends, at the latest until %s", stray.PID, stray.Program, r.Created.Add(StrayHold).Format(time.RFC3339))
 	}
 	return true, ""
 }
@@ -222,7 +231,11 @@ func (s *Store) unseen() string {
 	if s.use == nil || s.use.Hidden == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; %d running processes hide their environment and were not matched to a task", s.use.Hidden)
+	note := fmt.Sprintf("; %d running processes hide their environment and were not matched to a task", s.use.Hidden)
+	for _, stray := range s.use.Strays[:min(len(s.use.Strays), 5)] {
+		note += fmt.Sprintf(", leftover pid %d (%s) among them", stray.PID, stray.Program)
+	}
+	return note
 }
 
 // recognise turns a "running" record whose desk provably ended into "recovered" and

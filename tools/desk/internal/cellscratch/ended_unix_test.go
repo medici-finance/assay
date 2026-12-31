@@ -240,6 +240,13 @@ func TestScratchEndedEvidence(t *testing.T) {
 		}, "could-not-check: the process list"},
 		{"hidden leftover from its life", stray(time.Second), "pid 77 (/bin/bash)"},
 		{"hidden leftover from before it", stray(-time.Hour), ""},
+		{"hidden leftover past its hold", func(s *Store, r *Run) {
+			rec, err := s.record(r.Record.ID)
+			must(t, err)
+			rec.Created = rec.Created.Add(-StrayHold - time.Hour)
+			must(t, s.save(rec))
+			stray(-time.Hour)(s, r)
+		}, ""},
 		{"restarted since, pids reused", func(s *Store, _ *Run) {
 			s.sys.boot = func() (string, error) { return "boot-2", nil }
 			s.sys.probe, s.sys.group = alive("100.000001"), busy
