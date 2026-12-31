@@ -13,6 +13,7 @@ depends: []
 unblocks: ["desktools-v2/02", "desktools-v2/03", "desktools-v2/04", "desktools-v2/05", "desktools-v2/06", "desktools-v2/08", "desktools-v2/09", "desktools-v2/10"]
 effort: M
 gate: model
+decision-issue: 10207
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
@@ -26,7 +27,7 @@ sources:
   - "freshness-checked 2026-09-17 @ 57509073 — `forge_github.go` runs on go-gh with a minted token (not a shelled gh); `forgeban` ceiling is 5 (down from 24); the desk verbs are ~mostly migrated; `grep -rn 'exec.Command(\"gh\"' statusgen --include='*.go'` excluding tests finds 26 sites in 15 files, and statusgen is NOT under forgeban"
 exec-tier: any
 domain: complicated
-version: 2
+version: 3
 id: 4041a2e5-62b9-47de-9d42-82e530c571b9
 files:
     - docs/streams/desktools-v2/inventory.md
@@ -60,11 +61,26 @@ checks:
     text: count >= 1 (the forgeban reconciliation note is present)
   - id: "5"
     class: host
-    run: sh -c 'for f in $(grep -rl "exec.Command(\"gh\"" statusgen --include="*.go"); do case "$f" in *_test.go) continue;; esac; grep -qF -- "$f" docs/streams/desktools-v2/inventory.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $f"; exit 1; fi; done; echo all-present'
+    run: |-
+      C=fabe4926eb07253a2dda6d52f88c1a377793f5d4
+      I=docs/streams/desktools-v2/inventory.md
+      git cat-file -e "$C^{commit}" 2>/dev/null || { echo "could-not-check: $C is not in this clone"; exit 3; }
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git archive "$C" statusgen | tar -x -C "$T" || exit 3
+      n=0; bad=0
+      for f in $(cd "$T" && grep -rl 'exec.Command("gh"' statusgen --include='*.go'); do
+        case "$f" in *_test.go) continue;; esac
+        n=$((n+1))
+        grep -qF -- "$f" "$I" || { bad=$((bad+1)); echo "MISSING $f"; }
+      done
+      echo "files=$n missing=$bad"
+      test "$n" -ge 1 && test "$bad" -eq 0
     expect:
       - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: contains, value: all-present}
-    text: exit 0; prints `all-present` (every non-test statusgen file that shells `gh` IN THE TREE AT VERIFY TIME appears in the inventory — the set is derived from the tree, not from a list written here, so no file can be silently omitted)
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: stdout, op: regex, value: '(?m)^files=[1-9][0-9]* missing=0$'}
+    text: exit 0; prints `files=<n> missing=0` with n at least 1 — every non-test statusgen file that shells `gh` in the tree at `fabe4926e`, the commit that the inventory names as its tree state, appears in the inventory. The set is derived from that tree, not from a list written here, so no file can be silently omitted. The inventory is frozen, and the code has moved on since then. A file that the inventory leaves out is printed as `MISSING` and fails, and so does a tree without a launch site. A clone without that commit is could-not-check (exit 3)
   - id: "6"
     class: host
     run: |-
