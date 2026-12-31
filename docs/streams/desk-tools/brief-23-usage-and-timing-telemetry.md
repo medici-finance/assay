@@ -365,8 +365,8 @@ facts (read at `48725dc0`, 2026-09-14):
 
 facts — the design:
 
-- **The record.** `PerfRecord` is written as one JSON line and carries exactly these fields
-  and no others:
+- **The record.** This brief's record, `perf-v1`, is written as one JSON line and carries
+  exactly these fields and no others (later record versions add fields; see the next point):
 
   | Field | Type | Source |
   |-------|------|--------|
@@ -385,14 +385,37 @@ facts — the design:
   | `sourceSHA` | string | `deskkit.Version()`'s build stamp |
   | `install` | string | 32 hex chars from `crypto/rand`, generated once, host-anonymous |
 
-- **What the record does NOT carry, enumerated so the absence is a contract and not an
-  oversight:** no repo or owner, no PR or issue number, no branch or ref, no head SHA, no file
-  path or directory, no argv and no `argsDigest`, no body and no `bodyDigest`, no `detail` or
-  any other free-text field, no title, no session tag, no user name, no host name, no
-  environment variable value, no forge URL or endpoint, no token or credential of any shape.
-  The struct has no `string` field beyond the six enumerated above, each of which is either a
-  constant, a roster member, a build stamp, or random hex — so there is no field for content
-  to travel in even if a caller tried.
+- **What the record does NOT carry by default, enumerated so the absence is a contract and
+  not an oversight.** This list holds for `perf-v1`, and for every later record written while no
+  profile is selected, which is the default: no repo or owner, no PR or issue number, no
+  branch or ref, no head SHA, no file path or directory, no argv and no `argsDigest`, no body
+  and no `bodyDigest`, no `detail` or any other free-text field, no title, no session tag, no
+  user name, no host name, no environment variable value, no forge URL or endpoint, no token
+  or credential of any shape.
+  `perf-v1` has no `string` field beyond the eight in the table above, each of which is a
+  constant, a roster member, a timestamp, a build stamp, or random hex — so there is no field
+  for content to travel in even if a caller tried.
+  **Correction, re-read 2026-12-30 @ `01836458b` (origin/main), recorded rather than dropped:**
+  the list used to stand here without a limit, and that is no longer true of every record.
+  desktools-v2/63 added `perf-v3` and its two profiles, and desktools-v2/67 carried the same
+  fields into the `perf-v4` format, which the readers accept and no tool writes yet.
+
+  | Setting | What it records |
+  |---------|-----------------|
+  | `ASSAY_TELEMETRY` not exactly `1` (the default) | nothing |
+  | `ASSAY_TELEMETRY=1`, no profile | none of the excluded fields |
+  | the same with `ASSAY_PERF_PROFILE=tool` | none of the excluded fields; adds a random id per invocation and forge request timings |
+  | the same with `ASSAY_PERF_PROFILE=workflow` | may also carry the repository, the brief id or issue number, the forge's host name (such as `github.com`), session, agent and parent ids, and the assigned role |
+
+  For `cellctl`, the cell's own configuration or the machine defaults can also set
+  `ASSAY_TELEMETRY`, with the variable unset in the shell; the value must still be exactly `1`.
+  The flag `--perf-profile`, on the tools that accept it, selects a profile as the variable
+  does, and still needs `ASSAY_TELEMETRY=1`. The workflow values are set for this purpose by
+  the caller or by the tool that starts an agent; they are never guessed from Git or from the
+  rest of the command line. They identify the work, so such a file is not anonymous. Both
+  settings are off by default, and the files stay on the local machine under every setting.
+  The rest of the list holds for the workflow profile too: no branch, path, argv, title, body,
+  error text, user name, machine host name or credential.
 - **`install` is an identifier of the INSTALL, not of a person or a machine.** It is 16 random
   bytes from `crypto/rand`, written once to `<perf dir>/install-id` mode 0600 and read back
   thereafter. It is never derived from a hostname, user name, MAC address, home directory or
@@ -542,8 +565,8 @@ facts — the design:
 - `ASSAY_TELEMETRY=1` + any wrapped verb writes exactly one record to
   `~/.config/assay/perf/<UTC date>.jsonl`; with the variable unset or any other value, the
   `perf/` directory does not exist after the run.
-- The record contains none of the excluded fields, proven against a fixture whose argv carries
-  a repo slug, a PR number, a branch name and an absolute path.
+- With no profile selected, the record contains none of the excluded fields, proven against a
+  fixture whose argv carries a repo slug, a PR number, a branch name and an absolute path.
 - `audit.jsonl` is byte-identical before and after a wrapped verb runs with the switch armed.
 - Day files older than 7 UTC days are gone after any write; `install-id` and every
   non-day-file name survive.
