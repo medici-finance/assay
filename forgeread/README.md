@@ -32,7 +32,10 @@ credential either way.
 A requested repository is exactly one of: read (possibly with no open issues), or unavailable with a
 reason and a class (`unreadable`, `truncated`, `offline`, `missing`). A provider that keeps
 paginating past the walk ceiling yields `truncated` and no list, because a consumer reads an
-issue's absence from a list as evidence about it. An envelope with an unknown schema or kind is
+issue's absence from a list as evidence about it. For the same reason an open-issue list of more
+than one page is walked by the provider's cursor, or, by page number, read again until a pass still
+holds every item of the pass before it: an issue that closes mid-walk otherwise moves an open one onto
+a page already read. A list that never settles is `unreadable`. An envelope with an unknown schema or kind is
 refused (`ErrUnsupportedSchema`), not best-effort read.
 
 ## Versions
