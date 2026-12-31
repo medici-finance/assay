@@ -130,10 +130,20 @@ checks:
   - id: "9"
     class: ci
     tags: [dereference]
-    run: statusgen --root . --consumers --brief forge-neutral/17
+    run: |
+      d=f4e4da9904f8e9ee523707dafd4b9c5817f06f1e
+      git merge-base --is-ancestor "$d" HEAD || exit 1
+      o=$(statusgen --root . --consumers --brief forge-neutral/17 --delivery "$d" --base 1470343e86359001c42aee3944b70fb05a012151) || exit 1
+      printf '%s\n' "$o"
+      has() { printf '%s\n' "$o" | grep -q -e "$1" || { echo "missing: $1"; exit 1; }; }
+      has '^summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing$'
+      has '^  CORROBORATED  tools/desk/internal/deskkit/forge\.go: '
+      has '^  CORROBORATED  tools/desk/cmd/deskrun: '
+      has '^  CORROBORATED  docs/streams/forge-gitlab/inventory\.md: '
+      has '^  UNCHECKED     tools/desk/internal/forgeban/allowlist\.go: out-of-scope '
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: every `consumers:` routing claim is corroborated against this branch's own diff, not merely counted as present
+    text: the delivery of this brief (#2382), which HEAD contains, corroborates the three `consumers:` entries that name a changed file, by name, and disproves none. The fourth says that the forgeban allowlist is out of scope, which no diff can prove, so it has to be listed as unchecked and a reviewer judges it
   - id: "10"
     class: ci
     tags: [mutation, risk-bearing]
