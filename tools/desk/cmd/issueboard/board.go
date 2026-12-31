@@ -267,13 +267,12 @@ func (r *issueReader) fetchIssueBlessed(num int) (bool, error) {
 // Forge.IssueContentEvents, paginated) rather than the trust gate's deliberately-bounded
 // single page.
 func (r *issueReader) fetchIssueTrustPayload(num int) (bodyEdited time.Time, events []deskkit.ContentEvent, complete bool, err error) {
-	f, fr, repo := r.forge, r.repo, r.repo.Slug()
 	if ahead := r.trust[num]; ahead != nil {
 		return ahead.BodyEdited, ahead.Events, ahead.Complete, nil
 	}
-	tp, terr := f.IssueTrustEvents(fr, num)
+	tp, terr := r.forge.IssueTrustEvents(r.repo, num)
 	if terr != nil {
-		return time.Time{}, nil, false, deskkit.Unverifiable(fmt.Sprintf("cannot read events for %s#%d", repo, num), terr)
+		return time.Time{}, nil, false, r.eventsUnread(num, terr)
 	}
 	return tp.BodyEdited, tp.Events, tp.Complete, nil
 }
@@ -296,15 +295,18 @@ func (r *issueReader) fetchIssueTrustPayload(num int) (bodyEdited time.Time, eve
 // renders the rest of the board — an overflowed thread is never read as "no escalation owed",
 // and one long thread never fails the whole board again.
 func (r *issueReader) fetchIssueEvents(num int) (events []deskkit.ContentEvent, complete bool, err error) {
-	f, fr, repo := r.forge, r.repo, r.repo.Slug()
-	if ahead := r.events.take(num); ahead != nil {
-		return ahead.Events, ahead.Complete, nil
+	tp, terr := r.events.take(num)
+	if tp == nil && terr == nil {
+		tp, terr = r.forge.IssueContentEvents(r.repo, num)
 	}
-	tp, terr := f.IssueContentEvents(fr, num)
 	if terr != nil {
-		return nil, false, deskkit.Unverifiable(fmt.Sprintf("cannot read events for %s#%d", repo, num), terr)
+		return nil, false, r.eventsUnread(num, terr)
 	}
 	return tp.Events, tp.Complete, nil
+}
+
+func (r *issueReader) eventsUnread(num int, err error) error {
+	return deskkit.Unverifiable(fmt.Sprintf("cannot read events for %s#%d", r.repo.Slug(), num), err)
 }
 
 // labelHistoryHold is the issue board's SUPERSET test over an issue's label history
@@ -341,13 +343,12 @@ func labelHistoryHold(h *deskkit.LabelHistory) (held, unverifiable bool, reason 
 // returned as could-not-check and fails the board as fetchIssueEvents's does; an incomplete
 // history is NOT an error — the caller degrades that one row.
 func (r *issueReader) fetchLabelHistory(num int) (*deskkit.LabelHistory, error) {
-	f, fr, repo := r.forge, r.repo, r.repo.Slug()
-	if ahead := r.histories.take(num); ahead != nil {
-		return ahead, nil
+	h, herr := r.histories.take(num)
+	if h == nil && herr == nil {
+		h, herr = r.forge.IssueLabelHistory(r.repo, num)
 	}
-	h, herr := f.IssueLabelHistory(fr, num)
 	if herr != nil {
-		return nil, deskkit.Unverifiable(fmt.Sprintf("cannot read the label history for %s#%d", repo, num), herr)
+		return nil, deskkit.Unverifiable(fmt.Sprintf("cannot read the label history for %s#%d", r.repo.Slug(), num), herr)
 	}
 	return h, nil
 }
@@ -747,7 +748,9 @@ func computeProjection(root string, now time.Time, slaDays int, toFilter string,
 		if err != nil {
 			return nil, nil, err
 		}
-		reader.planReads(issues, byKey, projection, toFilter)
+		if err := reader.planReads(issues, byKey, projection, toFilter); err != nil {
+			return nil, nil, err
+		}
 		seen := map[string]bool{}
 
 		for _, iss := range issues {

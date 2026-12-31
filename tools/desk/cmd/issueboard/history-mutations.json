@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer)$'",
+  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait)$'",
   "control": {
     "name": "discard successful native observations",
     "file": "internal/deskkit/issuecomments.go",
@@ -150,6 +150,12 @@
       "file": "cmd/issueboard/readahead.go",
       "old": "!goOn {",
       "new": "!goOn && false {"
+    },
+    {
+      "name": "go on with single reads when the forge says to wait",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "if a.wait != nil {",
+      "new": "if false && a.wait != nil {"
     }
   ]
 }

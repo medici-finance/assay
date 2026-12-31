@@ -15,8 +15,8 @@ import (
 // is known from the listing, and for an untrusted author from the first, so they are asked for together
 // where the forge can do that. The rows are still judged one by one in the order of the listing. An issue
 // that a shared answer does not hold is read by itself when its turn comes, so what could not be read
-// fails or marks the board as it did when every issue was read by itself. Nothing is kept for another
-// repository or run.
+// fails or marks the board as it did when every issue was read by itself. When the forge says to wait,
+// nothing more is read and the board is could-not-check. Nothing is kept for another repository or run.
 
 // slowReadAhead is how long a shared read may take before the next one asks for half as many issues. The
 // forge gives up on a query after about ten seconds.
@@ -29,20 +29,22 @@ const minReadAhead = 10
 type readAhead[T any] struct {
 	numbers []int
 	size    int
-	read    func([]int) (map[int]*T, bool)
+	read    func([]int) (map[int]*T, bool, error)
 	got     map[int]*T
+	wait    error // the forge's word to wait
 	now     func() time.Time
 }
 
-func newReadAhead[T any](size int, read func([]int) (map[int]*T, bool)) *readAhead[T] {
+func newReadAhead[T any](size int, read func([]int) (map[int]*T, bool, error)) *readAhead[T] {
 	return &readAhead[T]{size: size, read: read, now: time.Now}
 }
 
-// take gives the answer for n, or nil when n must be read by itself. It asks for the next issues only
+// take gives the answer for n, or nil when n must be read by itself. An error means that nothing must be
+// read, because the forge said to wait. It asks for the next issues only
 // when the first of them is wanted, so a board that fails early asks for no more.
-func (a *readAhead[T]) take(n int) *T {
+func (a *readAhead[T]) take(n int) (*T, error) {
 	if a == nil {
-		return nil
+		return nil, nil
 	}
 	if at := slices.Index(a.numbers, n); at >= 0 {
 		end := min(at+a.size, len(a.numbers))
@@ -50,7 +52,7 @@ func (a *readAhead[T]) take(n int) *T {
 		a.numbers = a.numbers[end:]
 		start := a.now()
 		var goOn bool
-		if a.got, goOn = a.read(group); !goOn {
+		if a.got, goOn, a.wait = a.read(group); !goOn {
 			a.numbers = nil
 		}
 		if a.now().Sub(start) > slowReadAhead {
@@ -59,7 +61,10 @@ func (a *readAhead[T]) take(n int) *T {
 	}
 	v := a.got[n]
 	delete(a.got, n)
-	return v
+	if a.wait != nil {
+		return nil, a.wait
+	}
+	return v, nil
 }
 
 // issueFacts is what the listing and the local placeholder say about one open issue.
@@ -120,18 +125,18 @@ func (f issueFacts) classifyInput() issueClassifyInput {
 // listing. An untrusted author's comments and label history are listed only once a shared trust answer
 // has blessed the issue: nothing more is read of a quarantined one. A listing that names an issue twice
 // keeps its separate reads.
-func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRow, projection issueflow.Projection, toFilter string) {
+func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRow, projection issueflow.Projection, toFilter string) error {
 	full, ok := r.forge.(deskkit.Forge)
 	if !ok || !deskkit.CanBatchItems(full) {
-		return
+		return nil
 	}
-	events := newReadAhead(deskkit.IssueCommentBatchSize, func(ns []int) (map[int]*deskkit.TrustPayload, bool) {
+	events := newReadAhead(deskkit.IssueCommentBatchSize, func(ns []int) (map[int]*deskkit.TrustPayload, bool, error) {
 		return deskkit.ReadAheadIssueComments(r.forge, r.repo, ns)
 	})
-	histories := newReadAhead(deskkit.ItemBatchSize, func(ns []int) (map[int]*deskkit.LabelHistory, bool) {
+	histories := newReadAhead(deskkit.ItemBatchSize, func(ns []int) (map[int]*deskkit.LabelHistory, bool, error) {
 		return deskkit.ReadAheadIssueLabels(full, r.repo, ns)
 	})
-	trust := newReadAhead(deskkit.ItemBatchSize, func(ns []int) (map[int]*deskkit.TrustPayload, bool) {
+	trust := newReadAhead(deskkit.ItemBatchSize, func(ns []int) (map[int]*deskkit.TrustPayload, bool, error) {
 		return deskkit.ReadAheadIssueTrust(full, r.repo, ns)
 	})
 
@@ -139,7 +144,7 @@ func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRo
 	var chosen []ghIssue
 	for _, candidate := range issues {
 		if seen[candidate.Number] {
-			return
+			return nil
 		}
 		seen[candidate.Number] = true
 		if !factsOf(r.repo.Slug(), candidate, byKey).selected(projection, toFilter) {
@@ -153,7 +158,10 @@ func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRo
 	r.trust = map[int]*deskkit.TrustPayload{}
 	for _, candidate := range chosen {
 		if !deskkit.TrustedAuthor(candidate.Author.Login) {
-			payload := trust.take(candidate.Number)
+			payload, err := trust.take(candidate.Number)
+			if err != nil {
+				return r.eventsUnread(candidate.Number, err)
+			}
 			if payload == nil {
 				continue
 			}
@@ -172,4 +180,5 @@ func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRo
 		}
 	}
 	r.events, r.histories = events, histories
+	return nil
 }

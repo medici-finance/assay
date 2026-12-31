@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -49,6 +50,7 @@ type snapshotForge struct {
 	fault   func(kind string, numbers []int) (status int, broken map[int]string)
 	onAsk   func(kind string)
 	noAfter bool
+	message string // of a refusal
 }
 
 const snapshotRepo = "/repos/example-org/tracker/issues"
@@ -143,7 +145,7 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 	case r.Method == "GET" && at != nil:
 		n, _ := strconv.Atoi(at[1])
 		if status, _ := count("timeline", []int{n}); status != 0 {
-			return reply(status, header, map[string]string{"message": "no answer"})
+			return reply(status, header, map[string]string{"message": cmp.Or(s.message, "no answer")})
 		}
 		rows := []any{}
 		all := s.issues[n].events
@@ -219,7 +221,7 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 		}
 		status, broken := count(kind, numbers)
 		if status != 0 {
-			return reply(status, header, map[string]string{"message": "no answer"})
+			return reply(status, header, map[string]string{"message": cmp.Or(s.message, "no answer")})
 		}
 		home := map[string]string{"nameWithOwner": "example-org/tracker"}
 		repository, errs := map[string]any{}, []any{}
@@ -285,8 +287,8 @@ var boardViews = map[string][]string{
 func TestReadAheadSameBoardFewRequests(t *testing.T) {
 	s := newSnapshotForge(t, 1603)
 	// Requests for the tracker alone: 17 pages of issues, then the shared reads. The other
-	// repositories of the roster are empty and cost one request each. A server that gives no cursors has
-	// its 17 pages read twice.
+	// repositories of the roster are empty and cost one request each. A server that gives no cursors is
+	// asked for pages that overlap, which are 19.
 	most := map[string]int{"default": 36, "intake": 36, "work-ready": 32, "to worker": 20, "inbox": 18}
 	s.fault = func(kind string, numbers []int) (int, map[int]string) {
 		for _, n := range numbers {
@@ -313,8 +315,8 @@ func TestReadAheadSameBoardFewRequests(t *testing.T) {
 			}
 			s.noAfter = true
 			defer func() { s.noAfter = false }()
-			if _, byNumber, n := s.board(false, args...); byNumber != got || n != after+17 {
-				t.Errorf("%d requests without cursors, want %d", n, after+17)
+			if _, byNumber, n := s.board(false, args...); byNumber != got || n != after+2 {
+				t.Errorf("%d requests without cursors, want %d", n, after+2)
 			}
 		})
 	}
@@ -470,6 +472,60 @@ func TestReadAheadWithoutSharedQueries(t *testing.T) {
 	}
 }
 
+// When the forge says to wait, the board stops there, as it does at a single read that is refused. It does
+// not go on with single reads, which are many times the requests that were refused. A limit that is used
+// up for shared queries alone is another matter: label histories are not read by such a query, so a board
+// that needs only those is still whole.
+// regression: class issueboard-read-ahead
+func TestReadAheadStopsWhenTheForgeSaysToWait(t *testing.T) {
+	const wait = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+	s := newSnapshotForge(t, 640)
+	// Requests after the refusal: none by a shared read, and the empty repositories come after this one.
+	for kind, says := range map[string]string{"trust": "cannot read events for ", "comments": "cannot read events for ", "labels": "cannot read the label history for "} {
+		for _, from := range []int{1, 2} {
+			refused, later := 0, 0
+			s.fault = func(k string, _ []int) (int, map[int]string) {
+				if refused > 0 {
+					later++
+				}
+				if k == kind && s.asked[kind] >= from {
+					refused++
+					s.message = wait
+					return 403, nil
+				}
+				return 0, nil
+			}
+			code, out, _ := s.board(false)
+			if refused == 0 {
+				if from == 1 {
+					t.Errorf("no %s were asked for", kind)
+				}
+				continue
+			}
+			if code != deskkit.ExitUnverifiable || !strings.Contains(out, says) || refused != 1 || later != 0 {
+				t.Errorf("%s, request %d: exit %d, %d refused and %d requests after that, want exit %d and none: %s",
+					kind, from, code, refused, later, deskkit.ExitUnverifiable, out[max(0, len(out)-300):])
+			}
+		}
+	}
+
+	s = newSnapshotForge(t, 240)
+	for _, is := range s.issues { // nothing that needs a trust query or comments
+		is.author, is.labels = "shared-agent", nil
+	}
+	_, want, _ := s.board(true)
+	s.fault = func(k string, _ []int) (int, map[int]string) {
+		if k == "labels" {
+			s.message = "API rate limit exceeded for installation ID 1."
+			return 403, nil
+		}
+		return 0, nil
+	}
+	if code, got, _ := s.board(false); code != 0 || got != want {
+		t.Errorf("with the limit of shared queries used up: exit %d; the board changed at %s", code, firstDifference(want, got))
+	}
+}
+
 // An issue that closes while the list is read hides no other from the board.
 // regression: class open-walk
 func TestBoardKeepsAnIssueWhenAnotherClosesMidList(t *testing.T) {
@@ -491,18 +547,18 @@ func TestBoardKeepsAnIssueWhenAnotherClosesMidList(t *testing.T) {
 func TestReadAheadShrinksAfterASlowAnswer(t *testing.T) {
 	clock := time.Unix(0, 0)
 	var sizes []int
-	a := newReadAhead(40, func(ns []int) (map[int]*int, bool) {
+	a := newReadAhead(40, func(ns []int) (map[int]*int, bool, error) {
 		sizes = append(sizes, len(ns))
 		clock = clock.Add(slowReadAhead + time.Second)
-		return map[int]*int{ns[0]: &ns[0]}, true
+		return map[int]*int{ns[0]: &ns[0]}, true, nil
 	})
 	a.now = func() time.Time { return clock }
 	for n := range 100 {
 		a.numbers = append(a.numbers, n)
 	}
 	for n := range 100 {
-		if v := a.take(n); v != nil && *v != n {
-			t.Fatal("the answer of another issue", n, *v)
+		if v, err := a.take(n); err != nil || v != nil && *v != n {
+			t.Fatal("an error, or the answer of another issue", n, v, err)
 		}
 	}
 	if want := []int{40, 20, 10, 10, 10, 10}; !slices.Equal(sizes, want) {
