@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskevidence/ -count=1 -run 'TestBatchReadsTheBoardOnce|TestBatchSeesTheBranchMove|TestBoardRead|TestBatchLints|TestBatchRefusesOnNoLentAnswer'",
+  "test": "go test ./cmd/deskevidence/ -count=1 -run 'TestBatchReadsTheBoardOnce|TestBatchSeesTheBranchMove|TestBoardRead|TestBatchLints|TestBatchLendsNoStandingProblem|TestBatchRefusesOnNoLentAnswer'",
   "control": {
     "name": "CONTROL — an answer read at a commit is never found again (every entry reads the whole board twice)",
     "file": "cmd/deskevidence/boardread.go",
@@ -72,6 +72,12 @@
       "file": "cmd/deskevidence/lintdiff.go",
       "old": "\tafter, err = statusgenLintFn(root, options)\n",
       "new": "\tif after, err = options.befores.ask(root, options); err == nil && options.befores != nil {\n\t\tafter = before\n\t}\n"
+    },
+    {
+      "name": "a commit with problems of its own counts as clean",
+      "file": "cmd/deskevidence/lintbefore.go",
+      "old": "err == nil && len(lines) == 0 {",
+      "new": "err == nil {"
     }
   ]
 }

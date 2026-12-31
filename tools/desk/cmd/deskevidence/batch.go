@@ -165,7 +165,7 @@ func landBatch(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, owner, name str
 
 	ac.reads = newBoardReads()
 	ac.reads.tips = map[string]*deskkit.RepoCommit{}
-	ac.options.befores = &lintBefores{said: map[string][]string{}}
+	ac.options.befores = &lintBefores{clean: map[string]bool{}}
 	var runs []*runLanding
 	about := map[fact.ID]bool{}
 	for _, e := range entries {

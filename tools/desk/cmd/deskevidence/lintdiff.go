@@ -67,7 +67,7 @@ func lintDiffAt(root, targetRepoPath string, newContent []byte, options childOpt
 		written = append(written, e.Path)
 	}
 	introduced, excused := attributeIntroduced(before, after, landingScopeOf(written...))
-	if len(introduced)+len(excused) > 0 && options.befores.takeBack() {
+	if len(after) > 0 && options.befores.takeBack() {
 		return lintDiffAt(root, targetRepoPath, newContent, options) // see lintbefore.go
 	}
 	printExcused(lintDiffStderr, targetRepoPath, excused)

@@ -15,13 +15,14 @@ import (
 // pair is the same question again. It walks the repository's history and, where that is allowed,
 // asks the forge.
 //
-// Only that first lint is lent. The one with the record in it is always run, and nothing is
-// refused on a lent answer: a pair that shows something new is made again, both lints afresh.
+// Only the answer "no PROBLEM at all" is lent, so a lent answer cannot excuse one: a commit with
+// the record in it that is clean as well introduces nothing, whatever its own first lint would
+// have said, and any PROBLEM in it has the pair made again, both lints afresh, before it counts.
 
-// lintBefores holds the answers of one run of the tool. A nil one keeps nothing.
+// lintBefores holds the clean commits of one run of the tool. A nil one keeps nothing.
 type lintBefores struct {
-	said map[string][]string
-	lent string // the key of the answer the last pair was given, "" when it asked itself
+	clean map[string]bool
+	lent  string // the key of the answer the last pair was lent, "" when it asked itself
 }
 
 // key names everything the first lint reads besides the forge and the operator's own files, or is
@@ -55,13 +56,13 @@ func (b *lintBefores) ask(root string, options childOptions) ([]string, error) {
 	if key == "" {
 		return statusgenLintFn(root, options)
 	}
-	if lines, ok := b.said[key]; ok {
+	if b.clean[key] {
 		b.lent = key
-		return lines, nil
+		return nil, nil
 	}
 	lines, err := statusgenLintFn(root, options)
-	if err == nil {
-		b.said[key] = lines
+	if err == nil && len(lines) == 0 {
+		b.clean[key] = true
 	}
 	return lines, err
 }
@@ -71,7 +72,7 @@ func (b *lintBefores) takeBack() bool {
 	if b == nil || b.lent == "" {
 		return false
 	}
-	delete(b.said, b.lent)
+	delete(b.clean, b.lent)
 	b.lent = ""
 	return true
 }

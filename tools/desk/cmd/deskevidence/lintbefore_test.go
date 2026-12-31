@@ -146,3 +146,15 @@ func TestBatchRefusesOnNoLentAnswer(t *testing.T) {
 		t.Errorf("a problem that no record brought was held against one:\n%s", r.out)
 	}
 }
+
+// TestBatchLendsNoStandingProblem: a board that already has a problem is asked about for each
+// home, as a lent list could excuse a problem that a record brings back.
+func TestBatchLendsNoStandingProblem(t *testing.T) {
+	r, lints := worktreeRound(t, 3, func(int, string, string) []string { return []string{"PROBLEM: it stands"} })
+	r.land(deskkit.ExitOK)
+	r.landed(r.targets...)
+	all := strings.Join(r.targets, "\n")
+	if want := []string{"", r.targets[0], "", r.targets[1], "", r.targets[2], "", all}; !slices.Equal(*lints, want) {
+		t.Errorf("linted %q\nwant %q", *lints, want)
+	}
+}
