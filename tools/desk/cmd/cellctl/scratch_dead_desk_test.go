@@ -137,6 +137,9 @@ wait
 		t.Fatalf("fixture: a killed desk leaves %+v", r)
 	}
 	live := w.startDesk(t, bin, "review-desk")
+	if b, err := os.ReadFile(filepath.Join(filepath.Dir(live.work), "processes.json")); err != nil || !strings.Contains(string(b), `"worktree":"`+filepath.Join(w.cellDir, "worktrees", "review-desk")) {
+		t.Fatalf("the desk's worktree is not recorded: %s %v", b, err)
+	}
 	if !scratchGone(filepath.Join(dead.work, "tmp.AbC"), 60*time.Second) {
 		t.Fatalf("dead desk's work never reclaimed: %+v\n%s", state(), live.out)
 	}
@@ -163,6 +166,23 @@ wait
 		}
 	}
 	t.Logf("maintenance log:\n%s", log)
+}
+
+// Asking servers belongs to a person's sweep alone.
+//
+// regression: #5353
+func TestScratchAskServersFlag(t *testing.T) {
+	w := newCLIWorld(t, "")
+	for _, kv := range w.baseEnv() {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	if code := inproc("scratch", "example", "sweep", "--ask-servers"); code != 0 {
+		t.Fatalf("sweep --ask-servers: exit %d", code)
+	}
+	if code := inproc("scratch", "example", "ack", "--ask-servers", "--id", "x", "--receipt", "y"); code == 0 {
+		t.Fatal("ack took --ask-servers")
+	}
 }
 
 // plantDeadDesk leaves a "running" task whose supervisor and child have both exited.

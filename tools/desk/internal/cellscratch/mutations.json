@@ -628,26 +628,26 @@
     {
       "name": "excuse a leftover of unknown age",
       "file": "internal/cellscratch/ended.go",
-      "old": "if !cellstop.StartedBefore(stray.Start, from) && ",
-      "new": "if stray.Start != \"\" && !cellstop.StartedBefore(stray.Start, from) && "
+      "old": "return !cellstop.StartedBefore(start, p.SupervisorStart)",
+      "new": "return start != \"\" && !cellstop.StartedBefore(start, p.SupervisorStart)"
     },
     {
       "name": "hold for every later process",
       "file": "internal/cellscratch/ended.go",
-      "old": " && !cellstop.StartedBefore(to, stray.Start)",
-      "new": " && (true || to != \"\")"
+      "old": "if p != nil && cellstop.StartedBefore(p.Recognised, start) {",
+      "new": "if false && p != nil && cellstop.StartedBefore(p.Recognised, start) {"
     },
     {
       "name": "take another machine's boot for a restart",
       "file": "internal/cellscratch/ended.go",
-      "old": "m == \"\" || m != p.Machine",
-      "new": "false && m != p.Machine"
+      "old": "m != \"\" && m == p.Machine",
+      "new": "m != \"\""
     },
     {
       "name": "take a boot without a machine for a restart",
       "file": "internal/cellscratch/ended.go",
-      "old": "m == \"\" || m != p.Machine",
-      "new": "m != \"\" && m != p.Machine"
+      "old": "m != \"\" && m == p.Machine",
+      "new": "(m == \"\" || m == p.Machine)"
     },
     {
       "name": "look past another process namespace",
@@ -670,8 +670,8 @@
     {
       "name": "excuse annotated tags",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "if !proofs[o.sha] {",
-      "new": "if false && !proofs[o.sha] {"
+      "old": "return proofs[o.sha] })",
+      "new": "return true || proofs[o.sha] })"
     },
     {
       "name": "ignore reflog rows",
@@ -682,8 +682,8 @@
     {
       "name": "trust packed refs whatever their age",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "st.ModTime().After(birth.ModTime())",
-      "new": "false && st.ModTime().After(birth.ModTime())"
+      "old": "st.ModTime().After(mark.ModTime())",
+      "new": "false && st.ModTime().After(mark.ModTime())"
     },
     {
       "name": "trust the times of a copied repository",
@@ -694,14 +694,14 @@
     {
       "name": "trust packed refs of a local clone",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "if !cloned || !onServer(from) || ",
-      "new": "if !cloned || from == \"\" || "
+      "old": "dir == common && onServer(clonedFrom(rows[0]))",
+      "new": "dir == common && clonedFrom(rows[0]) != \"\""
     },
     {
       "name": "trust a remote's present address",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "row.at > since && ",
-      "new": "(row.at > since || true) && "
+      "old": "address == born || dated && !config.included && at > since",
+      "new": "address == born || dated && !config.included && (at > since || true)"
     },
     {
       "name": "accept a remote helper as a server",
@@ -742,14 +742,80 @@
     {
       "name": "ignore open files",
       "file": "internal/cellstop/scratchuse_linux.go",
-      "old": "u.ids = append(u.ids, pathIDs(target)...)\n\t\t}\n\t\tmaps",
-      "new": "_ = append(u.ids, pathIDs(target)...)\n\t\t}\n\t\tmaps"
+      "old": "u.ids = append(u.ids, pathIDs(target)...)\n\t\t\tif strings",
+      "new": "_ = append(u.ids, pathIDs(target)...)\n\t\t\tif strings"
     },
     {
       "name": "excuse an adopted leftover",
       "file": "internal/cellstop/scratchuse.go",
       "old": "tied = parents || own > 0 && own == session(up)",
       "new": "tied = parents || own > 0"
+    },
+    {
+      "name": "trust rows of a clone from elsewhere",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "cloned && !onServer(born)",
+      "new": "false && cloned && !onServer(born)"
+    },
+    {
+      "name": "believe a row over FETCH_HEAD",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "named && !elsewhere[row.new] && ",
+      "new": "named && "
+    },
+    {
+      "name": "accept an address of its own for pushes",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "len(all) == 1 && !pushed[name] && onServer(all[0])",
+      "new": "onServer(all[0])"
+    },
+    {
+      "name": "do not ask the source about tags",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "\tf.others = slices.DeleteFunc(f.others",
+      "new": "\tif !missingOK && len(f.others) > 0 {\n\t\treturn nil\n\t}\n\tf.others = slices.DeleteFunc(f.others"
+    },
+    {
+      "name": "ask a server in every sweep",
+      "file": "internal/cellscratch/store.go",
+      "old": "\ts.rewrites = nil\n",
+      "new": "\ts.rewrites = nil\n\ts.AskServers()\n"
+    },
+    {
+      "name": "count any ref a server shows",
+      "file": "internal/cellscratch/servers.go",
+      "old": "savedRef.MatchString(ref)",
+      "new": "(ref != \"\" || savedRef.MatchString(ref))"
+    },
+    {
+      "name": "show the address with its password",
+      "file": "internal/cellscratch/servers.go",
+      "old": "return u.Scheme + \"://\" + u.Host + u.EscapedPath()",
+      "new": "return address"
+    },
+    {
+      "name": "follow the user's rewrite to a local path",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\"GIT_ALLOW_PROTOCOL=https:http:ssh:git\"",
+      "new": "\"GIT_ALLOW_PROTOCOL=file:https:http:ssh:git\""
+    },
+    {
+      "name": "ignore the desk's worktree",
+      "file": "internal/cellscratch/ended.go",
+      "old": "p != nil && p.Worktree != \"\"",
+      "new": "false && p.Worktree != \"\""
+    },
+    {
+      "name": "excuse hours of clock error",
+      "file": "internal/cellscratch/ended.go",
+      "old": "const oldProcess = 26 * time.Hour",
+      "new": "const oldProcess = time.Hour"
+    },
+    {
+      "name": "take a stopped listing for an answer",
+      "file": "internal/cellstop/scratchuse.go",
+      "old": "if err := ctx.Err(); err != nil {",
+      "new": "if err := ctx.Err(); false {"
     }
   ]
 }

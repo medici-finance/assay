@@ -294,7 +294,8 @@ tasks whose desk is not proved ended.
   typed.
 - **The restart check.** When `cellctl` finds a dead session, asks, and is answered
   `y`, it records that desk's end too. It deletes nothing.
-- **A person**, with `cellctl scratch <cell> sweep --apply` or `cellctl gc`.
+- **A person**, with `cellctl scratch <cell> sweep --apply` or `cellctl gc`, and for clones
+  that no local record clears, with `sweep --ask-servers` ("Clones that stay" below).
 
 Nothing else does. **If no desk of the cell is started again, nothing is cleaned**: there
 is no timer outside a window. A window that lives less than ten minutes starts the
@@ -363,29 +364,75 @@ repository in it is proved safe to lose:
   reflog row, `FETCH_HEAD`, `ORIG_HEAD` and the HEAD of every linked worktree is recorded to
   have come from a server, or gone to one. No kind of ref is excused, and a tracking ref
   is no proof of itself;
-- no submodule, bare or mirror repository, content filter, hidden index mark or other
-  layout that cannot be judged;
+- no submodule, content filter, hidden index mark or other layout that cannot be judged;
 - no kept repository beside it, and no worktree outside the task, still uses its data.
 
 A server is an address over https, http, ssh or git, or in the form `host:path`, that is
 not this machine. A path, `file://` and every remote helper such as `ext::` are not. These
 records count:
 
-- `FETCH_HEAD`, and `assay-fetched`, which `deskgit fetch --pr` and `--branch` write in
-  the same form because their own fetch leaves no trace in Git. Both hold the address used;
-- the first reflog row of a clone, which names the address it came from, and the
-  `packed-refs` file that clone wrote, while nothing has rewritten it. This covers the
-  server's tags. After `git gc` or `git pack-refs` it no longer counts, and a clone with a
-  tag on no branch is then kept;
-- a reflog row of a fetch or push that names a remote, if every address of that remote is a
-  server and the repository's configuration has not been written since. `git push -u`
-  writes it afterwards, so a clone that only pushed that way is kept until it fetches.
+- `FETCH_HEAD`, with the address Git really used;
+- `assay-fetched` in the repository's Git directory. `deskgit fetch`, in every form, writes
+  there what it brought, and `deskgit push` what the server accepted, after it succeeded
+  and without any user name or password. The file is kept under about 1 MiB by dropping its
+  older half;
+- the first reflog row of a clone, which names the address it came from, and the branches
+  and tags that clone wrote. They are recognised by order: the clone writes them before
+  its `<remote>/HEAD`, which `git gc`, `git pack-refs` and `git reflog expire` leave alone. A
+  tag that was repacked afterwards is newer, and no longer counts;
+- a reflog row of a fetch or push that names a remote, when that remote's address is known
+  to have been a server's at that moment. It is known when it is the very address the
+  repository was cloned from, or when the repository's configuration has not been written
+  since. Other writes to the configuration, by `git push -u`, a tracking branch or
+  `git config`, do not matter in the first case. A second address, one only for pushes, or a
+  rule that rewrites addresses voids it, and so does a clone from anywhere but a server.
 
-A clone of a repository on this machine proves nothing by itself. Its commits may still be
-found by the same records in that repository, if it still exists. Commits that nothing
-names any more, such as a dropped stash, are not found. An address that the user's own
-Git configuration rewrites to a local path is recorded by Git as it was typed, except in
-`FETCH_HEAD`, and is not noticed.
+The last kind takes one thing for granted: that nobody pointed the remote somewhere else and
+back again between the clone and now, or did the same for one command with `git -c`. Git keeps
+no trace of that, except in `FETCH_HEAD`, which is believed over a row. A rewriting rule in
+the user's own Git configuration, as `cellctl` sees it, voids those rows too.
+
+An annotated tag is proved by itself. That its commit is on a server does not show that its
+text is.
+
+A clone of a repository on this machine proves nothing by itself. Its commits and tags may
+still be found by the same records in that repository, if it still exists. Commits that
+nothing names any more, such as a dropped stash, are not found.
+
+#### Clones that stay
+
+These are kept until a person deals with them, although nothing in them may be unsaved:
+
+- one with an annotated tag that `git gc` has repacked, or that a plain `git fetch` brought
+  before another one, which overwrote `FETCH_HEAD`;
+- a bare or mirror clone, in which Git records no origin;
+- one fetched with `deskgit` from before it wrote `assay-fetched`;
+- a repository without a server, such as a test's fixture;
+- and, rightly, every one with a commit, tag, note or stash made there and not pushed, or
+  with uncommitted files.
+
+Every sweep judges a kept clone again. That is a few Git reads each: 24 kept clones of a
+large repository took about 15 seconds of processor time in one measurement.
+
+To clear them, a person can let the sweep ask their servers:
+
+```sh
+cellctl scratch <cell> sweep --ask-servers           # dry run: shows what would go
+cellctl scratch <cell> sweep --ask-servers --apply
+```
+
+For each clone that no local record clears, this asks the server in that clone's
+configuration, once per address, which branches, tags and pull or merge request heads it
+has now (`git ls-remote`). Exactly those objects and their ancestors then count as saved. All
+other checks stay as they are: the 24 hours, the processes, uncommitted files, stashes. The
+row names what goes (`removes`) and what stays, and the report lists each server asked and
+its answer. If a server does not answer within 30 seconds, or not without a prompt, its
+clones are kept with that reason. The question uses your own Git configuration for access,
+never the clone's, and only https, http, ssh and git addresses; a password in an address is
+not used, and neither it nor Git's own message is shown. A commit that was replaced on the
+server by a force push is not there any more, so its clone stays.
+
+**The periodic sweep never uses the network**, and neither does any sweep without this flag.
 
 Files outside any repository, notes and evidence among them, and files a repository
 ignores, such as `.env`, go like any other scratch file after the wait. No proof covers
@@ -414,12 +461,19 @@ When something cannot be told, the files stay and the row says what is missing:
   (on Linux in the same session, because any process can adopt an orphan), a job of
   `launchd`, or one of the system's own services. There is no time limit. The row names
   its number and program; find out what it is, and the task goes once it has ended.
-- If the process list or `lsof` fails or takes over a minute, every dead desk is kept.
+- For a task without `processes.json`, macOS compares such a process with the time the record
+  was created. Linux cannot do that exactly, because it derives start times from the clock as
+  it is set now. There a process is excused only if it started more than 26 hours before the
+  record, more than any mistaken time zone explains. Process 1 is never a leftover.
+- If the process list or `lsof` fails or takes over a minute, every dead desk is kept. Both end when the sweep is stopped.
 - A desk that ran in a container is kept once that container has been replaced, even
   after the host restarts. Remove such a task by hand.
 - A process of another user that this user may not inspect, and one that shows both
   its environment and its files but has nothing of the task in either, are not taken for
-  leftovers.
+  leftovers, with one exception. A process that works in the desk's own worktree, or has a
+  file open there, names no task at all and may have started during the desk's life, could
+  be one that opens the task's files only now and then. It keeps the task until it ends.
+  One of the same kind that sits anywhere else is not noticed.
 - A window or tmux server that was started from inside a desk carries that desk's id for
   as long as it runs, and keeps its task.
 - On a disk with no space at all, the end of a desk cannot be recorded. Each check tries

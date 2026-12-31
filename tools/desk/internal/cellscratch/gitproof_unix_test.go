@@ -676,9 +676,15 @@ func TestScratchAskServers(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(at("dirty"), "new"), []byte("new"), 0600))
 	forge.git("", "clone", "-q", "--bare", forgeURL+"repo.git", at("bare.git"))
 	forge.git("", "clone", "-q", "--mirror", forgeURL+"repo.git", at("mirror.git"))
+	// A server may show refs it keeps for itself; only branches, tags and pull request
+	// heads are taken for saved.
+	forge.clone(at("internal"))
+	forge.commit(at("internal"), "mine")
+	forge.git(at("internal"), "push", "-q", "origin", "HEAD:refs/keep/x")
+	forget(filepath.Join(at("internal"), ".git"))
 
 	quiet := rowOf(t, s, r, false)
-	if len(quiet.Kept) != 8 || pull == "" {
+	if len(quiet.Kept) != 9 || pull == "" || strings.Contains(strings.Join(quiet.Kept, " "), "asked") {
 		t.Fatalf("an ordinary sweep cleared a clone without a record: %+v", quiet)
 	}
 	asked := askForge(t, s, forge)
@@ -698,7 +704,7 @@ func TestScratchAskServers(t *testing.T) {
 		if want := []string{"build", "bare.git", "mirror.git", "saved"}; len(row.Removes) != len(want) {
 			t.Fatalf("apply=%v removes %v, want %v", apply, row.Removes, want)
 		}
-		for name, why := range map[string]string{"unsaved": "asked and does not show it", "tagged": "refs/tags/note", "dirty": "uncommitted", "stashed": "stash", "offline": "could not be asked: unreachable"} {
+		for name, why := range map[string]string{"unsaved": "asked and does not show it", "internal": "asked and does not show it", "tagged": "refs/tags/note", "dirty": "uncommitted", "stashed": "stash", "offline": "could not be asked: unreachable"} {
 			if !slices.ContainsFunc(row.Kept, func(k string) bool { return strings.HasPrefix(k, name+": ") && strings.Contains(k, why) }) {
 				t.Fatalf("apply=%v %s not kept for %q: %q", apply, name, why, row.Kept)
 			}
