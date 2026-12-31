@@ -2,7 +2,6 @@ package deskkit
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 )
 
@@ -17,7 +16,7 @@ func NormalizeForgeHost(host string) (string, error) {
 }
 
 // A bare git host can contain DNS label characters and underscores in local names.
-var bareGitHost = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+var bareGitHost = lazyRegexp(`^[A-Za-z0-9._-]+$`)
 
 // IsBareGitHost reports whether host can be used as a git transport hostname
 // without a port, user information, or URL delimiters.

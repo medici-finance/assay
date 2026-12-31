@@ -152,6 +152,42 @@ func TestHostShareOfReads(t *testing.T) {
 	}
 }
 
+// TestHostShareOfDirectReads: a read that makes several requests sends them one at a time when other
+// commands hold every lock, also when the command calls it directly instead of handing it to Ahead.
+func TestHostShareOfDirectReads(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(EnvTokenConcurrencyTrip, "16")
+	repo := ForgeRepo{Owner: "example", Name: "repo"}
+	var holders []*ReadAhead
+	for range 8 {
+		holders = append(holders, NewReadAhead(&GitHubForge{Token: "fixture"}))
+	}
+	peakOf := func() int32 {
+		f, peak, _ := overlapForge(t, map[string]string{
+			"/status": `{"state":"success","total_count":0,"statuses":[]}`, "/check-runs": `{"total_count":0,"check_runs":[]}`,
+			"/protection/required_status_checks": "HTTP 403", "/branches/main": `{"protected":false}`, "/rules/branches/main": `[]`,
+		})
+		r := NewReadAhead(f)
+		defer r.Stop()
+		if _, err := r.Forge().ChecksAtHead(repo, "abc"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Forge().RequiredStatusChecks(repo, "main"); err != nil {
+			t.Fatal(err)
+		}
+		return peak.Load()
+	}
+	if p := peakOf(); p != 1 {
+		t.Errorf("with every lock held a direct read had %d requests in flight, want 1", p)
+	}
+	for _, h := range holders {
+		h.Stop()
+	}
+	if p := peakOf(); p < 2 {
+		t.Errorf("with the locks free a direct read had %d request in flight, want its requests together", p)
+	}
+}
+
 // Without a place for the host's locks the host's share is unknown, so reads are made in turn.
 func TestReadAheadInTurnWithoutLocks(t *testing.T) {
 	home := t.TempDir()

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -48,7 +47,7 @@ type CommitRead struct {
 }
 
 // fullSHARe is a commit's whole name. An answer with anything else in its place names no commit.
-var fullSHARe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var fullSHARe = lazyRegexp(`^[0-9a-f]{40}$`)
 
 // ReadCommits reads commits of one repository, at most parallel at a time, in the order asked for.
 func ReadCommits(f Forge, repo ForgeRepo, shas []string, parallel int) []CommitRead {

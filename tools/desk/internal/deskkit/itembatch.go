@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -278,7 +277,7 @@ func itemBatchQuery(kind ItemKind) string {
 const ForgeLimitSpentText = "the forge's rate limit is used up"
 
 // rateLimitText is the forge's word for a used-up limit, in whichever answer it stands.
-var rateLimitText = regexp.MustCompile(`(?i)rate.?limit|too many requests|abuse detection`)
+var rateLimitText = lazyRegexp(`(?i)rate.?limit|too many requests|abuse detection`)
 
 // ForgeLimitSpent reports whether err says that the forge's rate limit is used up. It is wider than
 // IsForgeRateLimited, which decides whether a poller goes on: it reads the forge's message too.
@@ -288,7 +287,7 @@ func ForgeLimitSpent(err error) bool {
 }
 
 // graphQLQuotaText is how GitHub says that a quota for the hour is used up.
-var graphQLQuotaText = regexp.MustCompile(`(?i)API rate limit (?:already )?exceeded`)
+var graphQLQuotaText = lazyRegexp(`(?i)API rate limit (?:already )?exceeded`)
 
 // GraphQLQuotaSpent reports whether err says that the points for GraphQL are used up, and only those:
 // REST has a quota of its own, so its reads may go on. A secondary limit is about both, and so is any

@@ -37,7 +37,6 @@ package deskkit
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -77,25 +76,25 @@ func (r ItemRef) String() string {
 
 // itemRefShortRe matches the short forms: an optional `owner/repo`, an optional `#`/`!`
 // sigil, and the number.
-var itemRefShortRe = regexp.MustCompile(`^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?([#!]?)([0-9]+)$`)
+var itemRefShortRe = lazyRegexp(`^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?([#!]?)([0-9]+)$`)
 
 // itemRefURLRe matches a forge web URL for one numbered object: everything between the host
 // and the kind segment is the project path, and the kind segment names the kind. GitLab
 // spells a project-scoped path with a `/-/` separator; GitHub does not. The groups are
 // (scheme, host, project path, `-/` separator, kind segment, number); parseItemURL is the
 // only reader of them.
-var itemRefURLRe = regexp.MustCompile(`^(https?)://([^/]+)/(.+?)/(-/)?(issues|pull|pulls|merge_requests)/([0-9]+)/?$`)
+var itemRefURLRe = lazyRegexp(`^(https?)://([^/]+)/(.+?)/(-/)?(issues|pull|pulls|merge_requests)/([0-9]+)/?$`)
 
 // itemURLHostRe is the host an item web URL may carry: a DNS name (letters, digits, dots
 // and hyphens, starting and ending alphanumeric) with an optional numeric port. itemRefURLRe
 // captures the host as anything up to the first `/`, so this is what keeps user info,
 // whitespace, mention or Markdown syntax out of a URL that is otherwise read as a reference.
-var itemURLHostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`)
+var itemURLHostRe = lazyRegexp(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`)
 
 // itemURLSegRe is the charset of one project-path segment — the same characters the short
 // form's `owner/repo` accepts, so a URL cannot carry into ItemRef.Repo a value the short form
 // would refuse.
-var itemURLSegRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+var itemURLSegRe = lazyRegexp(`^[A-Za-z0-9_.-]+$`)
 
 // itemURL is one web URL read by itemRefURLRe: the parsed reference plus the URL facts a
 // caller that has to tell the forges apart needs (the comment-permalink parser).

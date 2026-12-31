@@ -809,10 +809,9 @@ func TestAnUnusedKeptListGoes(t *testing.T) {
 	h.answer = nil
 	h.same("first", "open issues")
 	old(7)
-	t.Setenv(EnvRepoForges, "o/r=github")
-	ReloadConfig()
-	t.Cleanup(ReloadConfig)
-	_, _ = ForgeFor(keptRepoOR, "a role that nobody has")
+	installRoster(t, "ASSAY_ALLOWED_REPOS=o/r:ci:private\nASSAY_REPO_FORGES=o/r=github\n")
+	_, err := ForgeFor(keptRepoOR, "a role that nobody has")
+	t.Log(err) // whatever it says about the role: the lists are looked through before
 	if left := keptFiles(t); len(left) != 0 {
 		t.Errorf("after a command that keeps no list: %q are left", left)
 	}

@@ -63,6 +63,8 @@ type Need struct {
 	Now      time.Time
 	Workflow bool // in a CI job: read with the job's own token, which reaches this repository only
 
+	Receipt *Receipt // keep here what each read was answered; nil keeps nothing
+
 	// Run reads one envelope; nil runs the installed read verb.
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
 }
@@ -102,7 +104,9 @@ func (n Need) reader(used *usage) *reader {
 	do := r.Run
 	r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		if name != "deskread" {
-			return do(ctx, name, args...)
+			raw, err := do(ctx, name, args...)
+			n.Receipt.add(ctx, name, args, raw, err)
+			return raw, err
 		}
 		if r.Workflow {
 			args = append(args, "--ci-workflow-token")
@@ -116,6 +120,7 @@ func (n Need) reader(used *usage) *reader {
 		if err == nil {
 			r.none.heard(r.Repo, raw)
 		}
+		n.Receipt.add(ctx, name, args, raw, err)
 		return raw, err
 	}
 	return r
@@ -1097,7 +1102,7 @@ func (n *Need) other(t *tree.Tree, ref string) {
 
 // NeedOf is what the gate will ask about the briefs that can still move, or about some of them.
 // The issues that hold work back are read for all: they are few, and the board shows them. Finished
-// briefs are asked about only when they are named.
+// briefs are asked about only when they are named, and archived ones also when the change touches them.
 func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Need {
 	n := Need{Repo: t.Repo, Now: t.Now}
 	if t.Config != nil {
@@ -1118,10 +1123,15 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 			n.Issues, n.PRs = append(n.Issues, number), append(n.PRs, number)
 		}
 	}
-	for _, r := range t.Reg.Decisions {
-		link, _ := r.Fields["ruling"].(string)
+	approved := func(r *tree.Record) {
+		for _, link := range t.Rulings(r) {
+			ruling(link)
+		}
+	}
+	for i := range t.Reg.Decisions {
+		r := &t.Reg.Decisions[i]
 		if t.Base != nil && !slices.ContainsFunc(t.Base.Reg.Decisions, func(o tree.Record) bool { return o.ID == r.ID && reflect.DeepEqual(o.Fields, r.Fields) }) {
-			ruling(link) // judged when it comes in, and taken as it stands from then on
+			approved(r) // judged when it comes in, and taken as it stands from then on
 		}
 	}
 	behind := func(c *tree.Commit, heard bool) { // who delivered it: the opener of its pull request, or whoever made it on main
@@ -1208,196 +1218,203 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 			}
 		}
 	}
+	board := map[*tree.Brief]bool{}
 	for _, s := range t.Streams {
 		for _, b := range s.Briefs {
-			st := b.State.Status
-			if (st == fact.Done || st == fact.Withdrawn) && t.Base == nil && !slices.Contains(named, b) {
-				continue
+			board[b] = true
+		}
+	}
+	for b := range t.All() {
+		if !board[b] && !slices.Contains(named, b) && (t.Base == nil || about != nil && !about(b)) {
+			continue // the archive is judged only where a change touches it or somebody names it
+		}
+		st := b.State.Status
+		if (st == fact.Done || st == fact.Withdrawn) && t.Base == nil && !slices.Contains(named, b) {
+			continue
+		}
+		for _, e := range slices.Concat(b.Gates, b.Feathers) {
+			if i := t.Issue(e.Ref); i > 0 {
+				n.Issues, n.Ended = append(n.Issues, i), append(n.Ended, i)
 			}
-			for _, e := range slices.Concat(b.Gates, b.Feathers) {
-				if i := t.Issue(e.Ref); i > 0 {
-					n.Issues, n.Ended = append(n.Issues, i), append(n.Ended, i)
+			n.other(t, e.Ref)
+		}
+		for _, e := range b.Events { // the board says whose turn it is, also where no verdict hinges on it
+			if e.Run != nil && e.Run.Blocker != nil && strings.EqualFold(e.Run.Blocker.Kind, "human-action") && (st == fact.Implemented || st == fact.Verified) {
+				at, _, _ := strings.Cut(e.Run.Blocker.Ref, " ") // people explain themselves after the issue
+				if i := t.Issue(at); i > 0 {
+					n.Issues = append(n.Issues, i)
 				}
-				n.other(t, e.Ref)
+				n.other(t, at)
 			}
-			for _, e := range b.Events { // the board says whose turn it is, also where no verdict hinges on it
-				if e.Run != nil && e.Run.Blocker != nil && strings.EqualFold(e.Run.Blocker.Kind, "human-action") && (st == fact.Implemented || st == fact.Verified) {
-					at, _, _ := strings.Cut(e.Run.Blocker.Ref, " ") // people explain themselves after the issue
-					if i := t.Issue(at); i > 0 {
-						n.Issues = append(n.Issues, i)
-					}
-					n.other(t, at)
+		}
+		if about != nil && !about(b) {
+			continue
+		}
+		open[plain(b.ID)] = true
+		if t.Base != nil || b.Gate == "human" || b.Risk.Any() {
+			for i := range t.Reg.Decisions {
+				if r := &t.Reg.Decisions[i]; b.Design != "" && r.ID == b.Design {
+					approved(r) // a person may have taken it back there, and who signs or reviews is shown its text
 				}
 			}
-			if about != nil && !about(b) {
-				continue
-			}
-			open[plain(b.ID)] = true
-			if t.Base != nil || b.Gate == "human" || b.Risk.Any() {
-				for _, r := range t.Reg.Decisions {
-					if link, _ := r.Fields["ruling"].(string); b.Design != "" && r.ID == b.Design {
-						ruling(link) // a person may have taken it back there, and who signs or reviews is shown its text
-					}
+		}
+		// Who did the work matters once somebody has answered every check, or the one that a consumer
+		// waits for, or judges a change of the brief.
+		run := slices.DeleteFunc(slices.Clone(b.Checks), func(c fact.Check) bool { return c.Class == "human" })
+		covered, _ := b.State.Covered(run) // what only a person answers is asked on the card
+		judged := t.Base != nil || covered == fact.Pass || len(run) == 0 && len(b.Checks) > 0 || slices.Contains(named, b) ||
+			slices.ContainsFunc(b.Handoffs, func(h fact.Handoff) bool { return b.State.Result[h.Contract].Result == fact.Pass })
+		// A person may say no where the work came in, so that is read wherever a word of theirs, or a run,
+		// can count.
+		heard := judged || b.Gate == "human" || b.Risk.Any() || slices.ContainsFunc(b.Events, func(e fact.Event) bool {
+			return e.Kind == fact.KCheckChange || e.Kind == fact.KRun && e.Basis == fact.Recorded
+		})
+		told[plain(b.ID)] = heard
+		if b.DecisionIssue > 0 {
+			n.Issues = append(n.Issues, b.DecisionIssue)
+		}
+		if _, at, _, _ := tree.CommentRef(b.Ruling); at != b.DecisionIssue {
+			ruling(b.Ruling)
+		}
+		var was *tree.Brief
+		if t.Base != nil {
+			was = t.Base.ByID[b.ID]
+		}
+		if was != nil && was.DecisionIssue > 0 {
+			n.Issues = append(n.Issues, was.DecisionIssue) // a change cannot move the question away from its answers
+		}
+		if b.Gate != "human" && !b.Risk.Any() {
+			cited := b.Cited(was)
+			if b.Placeholder { // it takes no steps, so it answers only when it comes in
+				if cited = nil; t.Base != nil {
+					cited = b.Recited(was)
 				}
 			}
-			// Who did the work matters once somebody has answered every check, or the one that a consumer
-			// waits for, or judges a change of the brief.
-			run := slices.DeleteFunc(slices.Clone(b.Checks), func(c fact.Check) bool { return c.Class == "human" })
-			covered, _ := b.State.Covered(run) // what only a person answers is asked on the card
-			judged := t.Base != nil || covered == fact.Pass || len(run) == 0 && len(b.Checks) > 0 || slices.Contains(named, b) ||
-				slices.ContainsFunc(b.Handoffs, func(h fact.Handoff) bool { return b.State.Result[h.Contract].Result == fact.Pass })
-			// A person may say no where the work came in, so that is read wherever a word of theirs, or a run,
-			// can count.
-			heard := judged || b.Gate == "human" || b.Risk.Any() || slices.ContainsFunc(b.Events, func(e fact.Event) bool {
-				return e.Kind == fact.KCheckChange || e.Kind == fact.KRun && e.Basis == fact.Recorded
+			for _, ref := range cited {
+				if i := t.Issue(ref); i > 0 {
+					n.Labels = append(n.Labels, i)
+				}
+			}
+			if t.Base != nil && !b.Placeholder {
+				n.Labels = append(n.Labels, t.SourceIssues(b, was)...)
+			}
+		}
+		// A card of finished work is asked for only when the change under judgement finishes it.
+		if st != fact.Done && st != fact.Withdrawn || st == fact.Done && (was == nil || was.State.Status != fact.Done || len(was.Holds) > 0) {
+			n.Cards = append(n.Cards, b.Name, string(b.ID))
+		}
+		for _, e := range b.Events {
+			if e.Run != nil && e.Run.Signed != "" {
+				if i := t.Issue(e.Run.Signed); i > 0 {
+					n.Edits = append(n.Edits, i)
+				}
+			} else if e.Kind == fact.KCheckChange || e.Kind == fact.KRun && e.Basis == fact.Recorded && e.Run != nil && slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.Result == fact.Pass }) {
+				wrote := t.Writers(&e)
+				if e.Kind == fact.KCheckChange && e.Basis == fact.Imported && e.Commit == "" { // it counts with a yes of somebody who never changed its file
+					wrote = append(wrote, t.LandedWriters(e.File())...)
+				}
+				for _, c := range wrote {
+					n.Commits = append(n.Commits, c.Hash)
+				}
+			}
+			if e.Run != nil && e.Run.Blocker != nil && (st == fact.Implemented || st == fact.Verified) {
+				if i := t.Issue(e.Run.Blocker.Ref); i > 0 {
+					n.Issues = append(n.Issues, i) // whether it was done, and whether it asks a person
+				}
+			}
+			if a := e.Approval; a != nil && strings.EqualFold(a.Repo, t.Repo) && a.Issue > 0 {
+				// The record does not say which kind of thread it names; the wrong one is just missing.
+				n.Issues, n.PRs = append(n.Issues, a.Issue), append(n.PRs, a.Issue)
+			}
+			if e.Delivery != nil && t.Git != nil {
+				behind(t.Landed().ByHash[e.Delivery.Merge], heard)
+				if judged {
+					inside(t.Landed().ByHash[e.Delivery.Merge])
+				}
+			}
+			if e.Delivery != nil && e.Delivery.PR > 0 {
+				n.Merges = append(n.Merges, e.Delivery.PR)
+				if heard {
+					n.Told = append(n.Told, e.Delivery.PR)
+				}
+			} else if e.Delivery != nil && e.Delivery.Merge == "" && t.Git != nil {
+				behind(t.Landed().Carrier(&e), heard)
+				if judged {
+					inside(t.Landed().Carrier(&e))
+				}
+			}
+		}
+		finishes := st == fact.Done && t.Base != nil && (was == nil || was.State.Status != fact.Done)
+		if judged && (st == fact.Implemented || st == fact.Verified || finishes) { // a change of its fields since needs a review
+			if first := t.FirstDelivery(b); first != nil {
+				edits, _ := t.PageEdits(b, first)
+				for _, e := range edits {
+					behind(e.Landing, false)
+					inside(e.Landing)
+				}
+			}
+		}
+		if was != nil && t.Git != nil { // who changes the page, when it takes somebody else's word
+			if c := t.Git.Touched[b.Path]; c != nil && t.Landed().ByHash[c.Hash] == nil {
+				n.Commits = append(n.Commits, c.Hash)
+			}
+			for _, c := range t.ScriptEdits(b, was) {
+				n.Commits = append(n.Commits, c.Hash)
+			}
+		}
+		if judged && t.Git != nil && (b.Stream == nil || !b.Stream.Native) { // who took an answer off its page
+			gone, _ := t.Erased(b) // the gate finds the same error and says so
+			for _, x := range gone {
+				if x.ID != "" && !slices.ContainsFunc(b.Checks, func(c fact.Check) bool { return c.ID == x.ID && c.Hash() == x.Hash }) {
+					continue // to a question that is no longer asked
+				}
+				for _, c := range x.Gone {
+					n.Commits = append(n.Commits, c.Hash)
+				}
+			}
+		}
+		if t.Git != nil {
+			// A merge that only its title ties to the brief counts when it changed the brief's files.
+			other := slices.DeleteFunc(slices.Clone(titled[plain(b.ID)]), func(c *tree.Commit) bool {
+				files, _ := t.Brings(c).Files()
+				return !slices.ContainsFunc(files, b.Plans)
 			})
-			told[plain(b.ID)] = heard
-			if b.DecisionIssue > 0 {
-				n.Issues = append(n.Issues, b.DecisionIssue)
-			}
-			if _, at, _, _ := tree.CommentRef(b.Ruling); at != b.DecisionIssue {
-				ruling(b.Ruling)
-			}
-			var was *tree.Brief
-			if t.Base != nil {
-				was = t.Base.ByID[b.ID]
-			}
-			if was != nil && was.DecisionIssue > 0 {
-				n.Issues = append(n.Issues, was.DecisionIssue) // a change cannot move the question away from its answers
-			}
-			if b.Gate != "human" && !b.Risk.Any() {
-				cited := b.Cited(was)
-				if b.Placeholder { // it takes no steps, so it answers only when it comes in
-					if cited = nil; t.Base != nil {
-						cited = b.Recited(was)
-					}
-				}
-				for _, ref := range cited {
-					if i := t.Issue(ref); i > 0 {
-						n.Labels = append(n.Labels, i)
-					}
-				}
-				if t.Base != nil && !b.Placeholder {
-					n.Labels = append(n.Labels, t.SourceIssues(b, was)...)
+			landed := slices.Concat(t.Git.Delivered[b.ID], other)
+			for _, c := range landed {
+				behind(c, heard)
+				if judged {
+					inside(c)
 				}
 			}
-			// A card of finished work is asked for only when the change under judgement finishes it.
-			if st != fact.Done && st != fact.Withdrawn || st == fact.Done && (was == nil || was.State.Status != fact.Done || len(was.Holds) > 0) {
-				n.Cards = append(n.Cards, b.Name, string(b.ID))
-			}
-			for _, e := range b.Events {
-				if e.Run != nil && e.Run.Signed != "" {
-					if i := t.Issue(e.Run.Signed); i > 0 {
-						n.Edits = append(n.Edits, i)
-					}
-				} else if e.Kind == fact.KCheckChange || e.Kind == fact.KRun && e.Basis == fact.Recorded && e.Run != nil && slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.Result == fact.Pass }) {
-					wrote := t.Writers(&e)
-					if e.Kind == fact.KCheckChange && e.Basis == fact.Imported && e.Commit == "" { // it counts with a yes of somebody who never changed its file
-						wrote = append(wrote, t.LandedWriters(e.File())...)
-					}
-					for _, c := range wrote {
-						n.Commits = append(n.Commits, c.Hash)
-					}
-				}
-				if e.Run != nil && e.Run.Blocker != nil && (st == fact.Implemented || st == fact.Verified) {
-					if i := t.Issue(e.Run.Blocker.Ref); i > 0 {
-						n.Issues = append(n.Issues, i) // whether it was done, and whether it asks a person
-					}
-				}
-				if a := e.Approval; a != nil && strings.EqualFold(a.Repo, t.Repo) && a.Issue > 0 {
-					// The record does not say which kind of thread it names; the wrong one is just missing.
-					n.Issues, n.PRs = append(n.Issues, a.Issue), append(n.PRs, a.Issue)
-				}
-				if e.Delivery != nil && t.Git != nil {
-					behind(t.Landed().ByHash[e.Delivery.Merge], heard)
-					if judged {
-						inside(t.Landed().ByHash[e.Delivery.Merge])
-					}
-				}
-				if e.Delivery != nil && e.Delivery.PR > 0 {
-					n.Merges = append(n.Merges, e.Delivery.PR)
-					if heard {
-						n.Told = append(n.Told, e.Delivery.PR)
-					}
-				} else if e.Delivery != nil && e.Delivery.Merge == "" && t.Git != nil {
-					behind(t.Landed().Carrier(&e), heard)
-					if judged {
-						inside(t.Landed().Carrier(&e))
-					}
+			for i := range b.Events {
+				if e := &b.Events[i]; e.Delivery != nil {
+					landed = append(landed, cmp.Or(t.Landed().ByHash[e.Delivery.Merge], t.Landed().Carrier(e)))
 				}
 			}
-			finishes := st == fact.Done && t.Base != nil && (was == nil || was.State.Status != fact.Done)
-			if judged && (st == fact.Implemented || st == fact.Verified || finishes) { // a change of its fields since needs a review
-				if first := t.FirstDelivery(b); first != nil {
-					edits, _ := t.PageEdits(b, first)
-					for _, e := range edits {
-						behind(e.Landing, false)
-						inside(e.Landing)
-					}
+			var came func([]fact.Check) error
+			read := slices.ContainsFunc(b.Events, func(e fact.Event) bool {
+				if e.Approval != nil && e.Approval.Earlier != nil {
+					came = func([]fact.Check) error { return nil }
 				}
+				return e.Approval != nil && e.Approval.Compared != nil && e.Approval.Compared.Reader != ""
+			}) // its checks count with a reviewer who made none of them
+			if judged && (read || came != nil) { // the reviewer of the conversion counts too, if none of it is theirs
+				inside(t.Landed().Converted)
 			}
-			if was != nil && t.Git != nil { // who changes the page, when it takes somebody else's word
-				if c := t.Git.Touched[b.Path]; c != nil && t.Landed().ByHash[c.Hash] == nil {
-					n.Commits = append(n.Commits, c.Hash)
-				}
-				for _, c := range t.ScriptEdits(b, was) {
-					n.Commits = append(n.Commits, c.Hash)
-				}
-			}
-			if judged && t.Git != nil && (b.Stream == nil || !b.Stream.Native) { // who took an answer off its page
-				gone, _ := t.Erased(b) // the gate finds the same error and says so
-				for _, x := range gone {
-					if x.ID != "" && !slices.ContainsFunc(b.Checks, func(c fact.Check) bool { return c.ID == x.ID && c.Hash() == x.Hash }) {
-						continue // to a question that is no longer asked
-					}
-					for _, c := range x.Gone {
-						n.Commits = append(n.Commits, c.Hash)
-					}
-				}
-			}
-			if t.Git != nil {
-				// A merge that only its title ties to the brief counts when it changed the brief's files.
-				other := slices.DeleteFunc(slices.Clone(titled[plain(b.ID)]), func(c *tree.Commit) bool {
-					files, _ := t.Brings(c).Files()
-					return !slices.ContainsFunc(files, b.Plans)
-				})
-				landed := slices.Concat(t.Git.Delivered[b.ID], other)
+			if judged && (read || came != nil || b.Gate != "human" && !b.Risk.Any()) { // another agent may approve what they made of its checks
+				first := -1
 				for _, c := range landed {
-					behind(c, heard)
-					if judged {
-						inside(c)
-					}
+					first = max(first, slices.Index(chain, c))
 				}
-				for i := range b.Events {
-					if e := &b.Events[i]; e.Delivery != nil {
-						landed = append(landed, cmp.Or(t.Landed().ByHash[e.Delivery.Merge], t.Landed().Carrier(e)))
-					}
-				}
-				var came func([]fact.Check) error
-				read := slices.ContainsFunc(b.Events, func(e fact.Event) bool {
-					if e.Approval != nil && e.Approval.Earlier != nil {
-						came = func([]fact.Check) error { return nil }
-					}
-					return e.Approval != nil && e.Approval.Compared != nil && e.Approval.Compared.Reader != ""
-				}) // its checks count with a reviewer who made none of them
-				if judged && (read || came != nil) { // the reviewer of the conversion counts too, if none of it is theirs
-					inside(t.Landed().Converted)
-				}
-				if judged && (read || came != nil || b.Gate != "human" && !b.Risk.Any()) { // another agent may approve what they made of its checks
-					first := -1
-					for _, c := range landed {
-						first = max(first, slices.Index(chain, c))
-					}
-					if first >= 0 {
-						editors.Go(func() {
-							by, _, _ := t.CheckEditors(b, chain[first], came) // the gate finds the same error and says so
-							one.Lock()
-							defer one.Unlock()
-							for _, c := range by {
-								edited = append(edited, c.Hash)
-							}
-						})
-					}
+				if first >= 0 {
+					editors.Go(func() {
+						by, _, _ := t.CheckEditors(b, chain[first], came) // the gate finds the same error and says so
+						one.Lock()
+						defer one.Unlock()
+						for _, c := range by {
+							edited = append(edited, c.Hash)
+						}
+					})
 				}
 			}
 		}

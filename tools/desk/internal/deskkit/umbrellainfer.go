@@ -46,7 +46,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -62,7 +61,7 @@ const CIPinPlatform = "linux-amd64"
 const SameTagExemptMarker = "same-tag: exempt"
 
 // bareUmbrellaTag is a strict bare vMAJOR.MINOR.PATCH with no `<component>/` prefix.
-var bareUmbrellaTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+var bareUmbrellaTag = lazyRegexp(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 // UmbrellaInference is what InferUmbrellaFromPins proved.
 type UmbrellaInference struct {

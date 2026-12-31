@@ -4,8 +4,8 @@
   its owner only) and ask only for what was updated since. A repeat takes one request instead of up
   to one for every 25 or 100 items, or a few where more than that was updated in the last 20 minutes.
   The first read takes one more than before. A list is shared only between callers of the same App,
-  installation and permissions. It is removed after 7 unused days, and at once when GitHub does not
-  show the repository any more. A kept list is used only when the forge's own count and names, and the
+  installation and permissions. It is removed after 7 unused days, and earlier when one of these reads,
+  or a REST read of the repository, finds that GitHub does not show it any more. A kept list is used only when the forge's own count and names, and the
   repository's id, confirm it in that same read; otherwise the list is read whole, as before. The
   whole list is read again every 12 hours; until then a changed label or title that GitHub served more
   than 20 minutes late can be missing. `--live` reads everything from the forge. GitLab, and jobs that

@@ -50,7 +50,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
@@ -127,7 +126,7 @@ func hostOfRemote(raw string) (string, error) {
 }
 
 // urlPort is the optional port that ends a URL authority.
-var urlPort = regexp.MustCompile(`:[0-9]*$`)
+var urlPort = lazyRegexp(`:[0-9]*$`)
 
 // plainRemoteURL reports whether the user, host and path of a scheme:// remote are plain by
 // gitcore.SCPHost's and gitcore.PlainSSHPath's rules. An http(s) remote is not checked: its
