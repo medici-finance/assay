@@ -522,13 +522,13 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | intake-class-routing | 04 [exec:strong] | implemented | 2300 | 0 | 43d | CI auto-flip | none: every check passed, the next flip run moves it | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
 | milestone-support | 11 [exec:strong] | verified | 2300 | 2 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-11-21 assay-verifier-app[bot] @ 2aafcfe48 | — |
 | statusgen | 23 [exec:strong] | verified | 2300 | 2 | 45d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
-| graph-execution | 08 [exec:strong] | verified | 2000 | 0 | 8h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
+| graph-execution | 08 [exec:strong] | verified | 2000 | 0 | 9h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | desk-supervision | 19 [exec:strong] | verified | 1800 | 1 | 45d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | desktools-go-git | 06 | verified | 1800 | 1 | 45d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 22 [exec:strong] | implemented | 1800 | 1 | 45d | CI auto-flip | none: every check passed, the next flip run moves it | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | statusgen | 17 | verified | 1800 | 1 | 45d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | statusgen | 24 [exec:strong] | verified | 1800 | 1 | 45d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desktools-v2 | 19 [exec:strong] | verified | 1500 | 1 | 11h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 19 [exec:strong] | verified | 1500 | 1 | 12h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 21 [exec:strong] | verified | 1500 | 1 | 11h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 44 [exec:strong] | verified | 1500 | 1 | 11h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 47 [exec:strong] | verified | 1500 | 1 | 11h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
