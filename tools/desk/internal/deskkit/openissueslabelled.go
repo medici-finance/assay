@@ -156,7 +156,7 @@ func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []Issue
 				out = append(out, is)
 				for i, l := range asked {
 					// A name that the repository does not have can only be another spelling of one that it has.
-					if slices.ContainsFunc(is.Labels, func(have string) bool { return have == l || !known[l] && strings.EqualFold(have, l) }) {
+					if slices.ContainsFunc(is.Labels, func(have string) bool { return have == l || !known[l] && sameLabel(have, l) }) {
 						carry[i]++
 					}
 				}
