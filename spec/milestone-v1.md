@@ -554,9 +554,12 @@ expiry or subject change. It also remains when a contributor or a prerequisite c
 contributor is no longer `done` or has lost its support, when the manifest, the contract or the policy
 cannot be read, and when nobody can say whether a source is merged. Such an entry is `Unchecked`: the
 acceptance is on record, it was not judged again in full, and it never supports the milestone or serves as
-another milestone's historical prerequisite. Without the policy nobody can say who may decide, so then the
-entry is the word of a person of the human map and no more, and the report repeats none of it. What was
-observed and speaks against the receipt or the person still leaves no history. An unreadable manifest is
+another milestone's historical prerequisite: for such a prerequisite the host reports an error, not
+"never accepted". A file that cannot be read hides what it says itself and no more. Without the contract the
+receipt is held to its own contributors, criteria and prerequisites; without the policy the duties are not
+judged, but the claims must still belong to the record. Nor can anybody say then who may decide, so the
+entry is the word of a person of the human map and no more, a revocation is an unknown, and the report
+repeats none of it. What was observed and speaks against the receipt or the person still leaves no history. An unreadable manifest is
 looked for under the milestone and contract that are asked about. Current applicability additionally checks every selected
 Evidence pointer, exact source/subject, explicit evaluator and time bounds, prerequisite
 availability and shared `readercaps.Assess`; no freshness duration is defaulted.

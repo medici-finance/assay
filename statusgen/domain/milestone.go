@@ -384,21 +384,63 @@ func (a *MilestoneAssessment) problem(e error) {
 // selection and protected-branch proofs remain adapter responsibilities. No
 // observation, supported result or historical receipt authorizes an effect.
 // semantic: S-verification-domain
-func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAssessment) {
+func AssessMilestone(m MilestoneManifest, in MilestoneInputs) MilestoneAssessment {
+	raw, _ := m.Canonical()
+	return RecordedMilestone(m, ContentDigest(raw), in, MilestoneLost{})
+}
+
+// MilestoneLost names the files that an acceptance was judged by and that cannot be read now.
+type MilestoneLost struct{ Manifest, Contract, Authority bool }
+
+// RecordedMilestone is AssessMilestone for a receipt with this digest of which files may be lost. A
+// lost file hides what it says itself and no more: everything still known is judged, and what speaks
+// against the receipt leaves no history. An acceptance that is left is unchecked and supports nothing.
+// semantic: S-verification-domain
+func RecordedMilestone(m MilestoneManifest, digest string, in MilestoneInputs, lost MilestoneLost) (out MilestoneAssessment) {
 	// Normalize every return, including an early refusal, for stable reports.
 	defer func() { out.stable() }()
 	out = newMilestoneAssessment()
 	block := func(why ...string) { out.Blockers = append(out.Blockers, why...) }
 	doubt := func(why ...string) { out.Unknowns = append(out.Unknowns, why...) }
-	if e := m.Validate(); e != nil {
-		out.problem(e)
-		return out
+	if !lost.Manifest {
+		if e := m.Validate(); e != nil {
+			out.problem(e)
+			return out
+		}
 	}
-	raw, _ := m.Canonical()
-	digest := ContentDigest(raw)
 	def := in.Definition
+	switch {
+	case lost.Manifest: // nothing is left to hold the contract against
+		def.Contributors, def.Prerequisites, def.Criteria = nil, nil, nil
+	case lost.Contract: // the receipt is held to what it says of itself
+		def.CoverageKnown, def.Contributors, def.Prerequisites, def.Criteria = true, nil, nil, nil
+		def.CriterionContributors = map[string][]string{}
+		var briefs []string
+		for _, c := range m.Contributors {
+			pin, e := workref.Resolve(c.Brief, &in.Owner, in.Registry, workref.TypedBrief)
+			if e != nil {
+				block("contributor-missing")
+				continue
+			}
+			def.Contributors = append(def.Contributors, pin)
+			briefs = append(briefs, c.Brief)
+		}
+		for _, p := range m.Prerequisites {
+			def.Prerequisites = append(def.Prerequisites, p.Milestone)
+		}
+		for _, c := range m.Criteria {
+			def.Criteria = append(def.Criteria, c.ID)
+			def.CriterionContributors[c.ID] = briefs // whose it is to prove is not known
+		}
+	}
 	// These reasons speak of the present only. Every other one speaks against the receipt itself.
 	present, ok := out.sources(m, in)
+	for name, gone := range map[string]bool{"receipt": lost.Manifest, "contract": lost.Contract, "authority": lost.Authority} {
+		if gone {
+			doubt(name + "-unavailable")
+			present++
+		}
+	}
 	if !ok {
 		return out
 	}
@@ -450,7 +492,15 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 			doubt("brief-evidence-support")
 			present++
 		}
-		duty, err := EvaluateDuty(o.Record, o.Assessment, in.Policy.Duty, o.Selector, o.Claims)
+		var duty DutyResult
+		var err error
+		if !lost.Authority {
+			duty, err = EvaluateDuty(o.Record, o.Assessment, in.Policy.Duty, o.Selector, o.Claims)
+		} else if err = o.Assessment.CheckCurrent(o.Record); err == nil {
+			// Which duty is asked for is not known. The claims must still be of this record.
+			_, err = claimsByDuty(o.Record, o.Selector, o.Claims)
+			duty.State = "satisfied"
+		}
 		if err != nil {
 			out.problem(err)
 			continue
@@ -469,7 +519,7 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 			for l := range p.lineage() {
 				lineages[l] = true
 			}
-			if p.Duty == in.Policy.Duty.Duty {
+			if lost.Authority || p.Duty == in.Policy.Duty.Duty {
 				for _, criterion := range m.Criteria {
 					if p.Evidence == criterion.Provenance.Digest && p.Executor == criterion.Verifier && p.Environment.ManifestDigest == m.Subject.Environment && p.Capture.ObservedAt == criterion.ObservedAt && slices.Contains(c.Evidence, criterion.Provenance) {
 						if selected[criterion.Provenance] == nil {
@@ -521,37 +571,19 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 	}
 	// Historical qualification precedes current applicability. Later unavailability,
 	// expiry, revocation or a different subject never rewrites an accepted receipt.
-	return out.decide(m, digest, in, lineages, len(out.Blockers)+len(out.Unknowns) == present, present > 0)
-}
-
-// RecordedMilestone keeps what was decided on a receipt when files that it was judged by cannot be
-// read now, which are the reasons. m and in are as much as is known. The work, the proof and the
-// prerequisites are not judged, so every acceptance is unchecked and the milestone is never supported.
-// semantic: S-verification-domain
-func RecordedMilestone(m MilestoneManifest, digest string, in MilestoneInputs, reasons ...string) (out MilestoneAssessment) {
-	defer func() { out.stable() }()
-	out = newMilestoneAssessment()
-	present, ok := out.sources(m, in)
-	ok = ok && len(out.Blockers)+len(out.Unknowns) == present
-	out.Unknowns = append(out.Unknowns, reasons...)
-	lineages := map[string]bool{}
-	for _, o := range in.Briefs {
-		for _, claim := range o.Claims {
-			if p, err := Corroborate(claim, o.Selector); err == nil {
-				for l := range p.lineage() {
-					lineages[l] = true
-				}
-			}
-		}
-	}
-	return out.decide(m, digest, in, lineages, ok, true)
+	return out.decide(m, digest, in, lineages, len(out.Blockers)+len(out.Unknowns) == present, present > 0, lost.Authority)
 }
 
 // decide reads the decisions on a receipt and then its present state. An acceptance is history if
-// nothing that was observed speaks against the receipt.
-func (out MilestoneAssessment) decide(m MilestoneManifest, digest string, in MilestoneInputs, lineages map[string]bool, historicalOK, unchecked bool) MilestoneAssessment {
+// nothing that was observed speaks against the receipt. Without the policy nobody can say who may take
+// one back, so a successor is then an unknown.
+func (out MilestoneAssessment) decide(m MilestoneManifest, digest string, in MilestoneInputs, lineages map[string]bool, historicalOK, unchecked, anybody bool) MilestoneAssessment {
 	block := func(why string) { out.Blockers = append(out.Blockers, why) }
 	doubt := func(why string) { out.Unknowns = append(out.Unknowns, why) }
+	taken := block
+	if anybody {
+		taken = doubt
+	}
 	var accepted []MilestoneDecision
 	var successors []MilestoneDecision
 	var restrictedSuccessors []MilestoneDecision
@@ -647,10 +679,10 @@ func (out MilestoneAssessment) decide(m MilestoneManifest, digest string, in Mil
 		for _, d := range replacements {
 			if d.Payload.Disposition == "revoke" {
 				out.History[i].Revoked = true
-				block("receipt-revoked")
+				taken("receipt-revoked")
 			} else {
 				out.History[i].Superseded = true
-				block("receipt-superseded")
+				taken("receipt-superseded")
 			}
 		}
 	}

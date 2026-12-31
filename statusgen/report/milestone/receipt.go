@@ -26,6 +26,8 @@ type Sources interface {
 	// Contract gives the policy that the record's "Acceptance authority" selects, and what the repository held at that commit.
 	Contract(domain.EvidencePointer) (authority domain.EvidencePointer, paths map[string]tree.PathKind, err error)
 	Brief(domain.MilestoneContributor) (domain.MilestoneBriefObservation, error)
+	// Prerequisite gives an error where that receipt's own acceptance is Unchecked: nobody can say then
+	// whether it holds. Historical is false only if it was seen that it was never accepted.
 	Prerequisite(domain.MilestonePrerequisite) (domain.MilestonePrereqObservation, error)
 	// Decisions lists the comments the host knows were posted there: one that is gone may have been
 	// a no, and the forge does not say so. An error means that the list may lack some.
@@ -54,12 +56,12 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 		raw, err := src.ReadAt(p)
 		return raw, err == nil && domain.ContentDigest(raw) == p.Digest
 	}
-	var lost []string // the files that cannot be read now
+	var lost domain.MilestoneLost
 	in := sel.Current
 	var m domain.MilestoneManifest
 	raw, ok := exactly(sel.Manifest)
 	if !ok {
-		lost = append(lost, "receipt-unavailable")
+		lost.Manifest = true
 		// It is looked for as the receipt of what is asked about.
 		m.Milestone, m.Contract = in.CurrentMilestone, in.CurrentContract
 		m.Authority.Repository = m.Contract.Repository
@@ -79,13 +81,13 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 	if err != nil {
 		authority = m.Authority
 	}
-	if len(lost) > 0 {
+	if lost.Manifest {
 		m.Authority = authority
 	}
 	contract, ok := exactly(m.Contract)
 	p, r, defined := &plan{}, record{}, m.Milestone
 	if err != nil || !ok {
-		lost = append(lost, "contract-unavailable")
+		lost.Contract = true
 	} else if r, ok = parse(p, sc, path.Base(path.Dir(path.Dir(m.Contract.Path))), m.Contract.Path, string(contract), paths); !ok {
 		return held("contract-unavailable")
 	} else if !slices.Contains(r.evidence, sel.Manifest.Path) {
@@ -106,7 +108,7 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 	}
 	in.Policy = domain.MilestoneAuthority{}
 	if raw, ok = exactly(authority); !ok {
-		lost = append(lost, "authority-unavailable")
+		lost.Authority = true
 		// Nobody can say who may decide, so everybody known is heard and nothing they say is proof.
 		in.Policy = domain.MilestoneAuthority{Schema: domain.MilestoneAuthoritySchema, Milestone: m.Milestone, DecisionIssue: sel.DecisionIssue, SeparateAcceptor: true}
 		if t.Config != nil {
@@ -140,10 +142,7 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 		in.Evidence = append(in.Evidence, o)
 	}
 	in.Decisions, in.DecisionsComplete = decisions(t, m, in.Policy, src)
-	if len(lost) > 0 {
-		return domain.RecordedMilestone(m, sel.Manifest.Digest, in, lost...)
-	}
-	return domain.AssessMilestone(m, in)
+	return domain.RecordedMilestone(m, sel.Manifest.Digest, in, lost)
 }
 
 // decisions are what was said on the decision issue, and whether that is all of it. One comment is
@@ -217,8 +216,8 @@ func Accepted(a domain.MilestoneAssessment) (Acceptance, bool) {
 		out.State = streamview.AcceptanceOutstanding
 	}
 	for _, h := range a.History {
-		if h.Unchecked {
-			continue
+		if h.Unchecked && open {
+			continue // who may say so, or to what, is itself in doubt
 		}
 		if h.Revoked {
 			out.State = "revoked"
