@@ -330,6 +330,18 @@ func TestKeptStrays(t *testing.T) {
 	d.wantAlive("cleared")
 }
 
+// The end of a desk that left nothing: what every desk pays.
+func BenchmarkStopNothing(b *testing.B) {
+	start, _, _ := deskkit.ProcessStart(os.Getpid())
+	for b.Loop() {
+		w := newWatch("task-bench", newTrace(os.Getpid(), start))
+		close(w.done)
+		if r := w.StopStrays(func() []int { return nil }); len(r.Left) > 0 || r.Stopped > 0 || r.Err != nil {
+			b.Fatalf("%+v", r)
+		}
+	}
+}
+
 func BenchmarkWatch(b *testing.B) {
 	table, err := processTable()
 	if err != nil {

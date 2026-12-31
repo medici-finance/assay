@@ -254,14 +254,18 @@ func (w *Watch) StopStrays(protect func() []int) Report {
 		if quiet == 2 || over {
 			break
 		}
-		time.Sleep(50 * time.Millisecond)
+		if quiet == 0 { // the second look at a desk that left nothing follows at once
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
 	for id := range asked {
 		if !stillStarted(id.PID, id.Start) {
 			rep.Stopped++
 		}
 	}
-	rep.Left = w.topmost(rep.Left)
+	if len(rep.Left) > 0 {
+		rep.Left = w.topmost(rep.Left)
+	}
 	if w.path != "" {
 		_ = os.Remove(w.path)
 	}

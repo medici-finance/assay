@@ -11,7 +11,7 @@
       "name": "accept a reused pid as a watched one",
       "file": "internal/cellstop/strays.go",
       "old": "ok && seen.Start == r.start {",
-      "new": "ok && seen.Start != \"\" {"
+      "new": "ok && seen.Start != \"\" && r.pid > 0 {"
     },
     {
       "name": "take another run's id for a live desk's no longer",
