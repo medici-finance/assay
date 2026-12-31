@@ -88,7 +88,7 @@ func (c *Call) inJob() bool {
 }
 
 func (c *Call) tree(root string, w want) (*tree.Tree, error) {
-	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files, Here: c.Command.Here && !c.Workflow && !c.inJob()}
+	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files, Boards: c.receipt != nil, Here: c.Command.Here && !c.Workflow && !c.inJob()}
 	if w.docs {
 		for _, one := range strings.Split(strings.Join(c.Budget, ","), ",") {
 			file, _, _ := strings.Cut(strings.TrimSpace(one), ":")
@@ -167,6 +167,7 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	slices.Sort(need.Issues)
 	slices.Sort(need.PRs)
 	need.Issues, need.PRs = slices.Compact(need.Issues), slices.Compact(need.PRs)
+	need.Receipt = c.receipt
 	t.Forge = forge.Load(c.Ctx, need)
 	c.nameless(t)
 	if c.Workflow {
