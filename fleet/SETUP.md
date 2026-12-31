@@ -19,10 +19,10 @@ Keys go from your computer straight into the cluster. Never paste one into a cha
 | Your computer | `docker`, `kubectl`, `openssl`, `git`, `gh`, Go 1.27, and a checkout of this repository. |
 | Model key | A key of its own, made for the fleet, with a monthly limit set at the provider. The fleet has a daily limit too (step 7). Or, for a trial of your own work, [your Claude subscription](#with-your-claude-subscription), or [a pool of Codex logins](#with-a-pool-of-codex-logins). |
 
-Until the fleet is on `main`, it is only on its branch. Run every command from the top folder of that checkout:
+Run every command from the top folder of that checkout, with the newest `main`:
 
 ```sh
-git fetch origin && git switch claude/fleet-service
+git switch main && git pull
 ```
 
 ## 2. The test repository

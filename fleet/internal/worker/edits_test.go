@@ -102,6 +102,7 @@ func TestWhatAChangeLeavesOutOfOneOfSeveralModules(t *testing.T) {
 		"an ignore line":               {nil, map[string]string{"svc/go.mod": mod("svc", "ignore ./api\n")}, takes + "svc/api."},
 		"everything ignored":           {nil, map[string]string{"lib/go.mod": mod("lib", "ignore ./in\n"), "svc/go.mod": mod("svc", "ignore ./api\n")}, takes + "lib/in, svc/api."},
 		"names that git would quote":   {map[string]string{"o\"\t/go.mod": mod("o", ""), "o\"\t/p/a.go": "package p\n"}, map[string]string{"o\"\t/go.mod": mod("o", "ignore ./p\n")}, takes + "o\"\t/p."},
+		"a name with a space first":    {map[string]string{" o/go.mod": mod("o", ""), " o/p/a.go": "package p\n"}, map[string]string{" o/go.mod": mod("o", "ignore ./p\n")}, takes + " o/p."},
 		"a module in a module":         {nil, map[string]string{"svc/api/go.mod": mod("api", "")}, takes + "svc/api."},
 		"no module any more":           {nil, map[string]string{"svc/go.mod": ""}, takes + "svc, svc/api."},
 		"it cannot be read now":        {nil, map[string]string{"svc/go.mod": "neither\n"}, silent + ` "./..." means in svc,`},

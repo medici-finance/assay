@@ -203,9 +203,13 @@ as "no":
 * The checks noticed wrong results, and nothing else in the next section was found that the owner has to look at.
 * The reviewer approved exactly this commit, that approval is posted, and all checks passed on the candidate that lands.
 
-Anything else waits for a person, who sees why. A person who releases a held commit has looked at it: it then goes on like any other. If it is built
-again later and is held for word for word the same, it is not held a second time, but waits for a person before it lands. That is only for fixtures and
-files that the brief does not name; anything that can act or loosen a check before the merge is asked about each time (`askAgain`).
+Anything else waits for a person, who sees why. A person who releases a job that was held for its files has looked at them: it goes on, and waits for
+a person once more before it lands. If it is built again and has the same files with the same content, for the same reason, it is not held a second
+time; the hold names what is new or different. That is only for fixtures and files that the brief does not name; anything that can act or loosen a
+check before the merge is asked about each time (`brief.OnceIsEnough`).
+
+When the reviewer's account is taken away, a job whose approval was not posted yet waits for a person. It stays with that person, and keeps the
+sentence about it, also when the account comes back.
 
 ## What the checks notice
 

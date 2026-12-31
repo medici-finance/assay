@@ -71,14 +71,17 @@ func TestWithoutAReviewerAPersonAgrees(t *testing.T) {
 func TestAReviewerWhoIsTakenAwayLeavesItToAPerson(t *testing.T) {
 	r, c := trainRig(t)
 	set(t, c, "approve", 1, 1000) // so that nothing goes on to land here
-	r.queue(t, c, "waits", "said")
+	r.queue(t, c, "waits", "said", "noted")
 	r.sql(t, `UPDATE jobs SET state='ready', head_sha='h', ready_at=now()`)
 	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload,state) SELECT 'approve:'||id, id, 'approve_pr', '{"sha":"h"}', CASE key WHEN 'said' THEN 'done' ELSE 'wanted' END FROM jobs`)
 	r.train(t, c)
-	r.expect(t, "with a reviewer", "model model", `SELECT string_agg(gate,' ') FROM jobs`)
+	r.expect(t, "with a reviewer", "model model model", `SELECT string_agg(gate,' ') FROM jobs`)
 	c.Reviewer = nil
+	r.sql(t, `UPDATE jobs SET reason='The review notes: '||repeat('n',1980) WHERE key='noted'`)
 	r.train(t, c)
-	r.expect(t, "without", "said model , waits human "+noReviewer, `SELECT string_agg(key||' '||gate||' '||reason,', ' ORDER BY key) FROM jobs`)
+	r.train(t, c)
+	notes := "The review notes: " + strings.Repeat("n", 1782)
+	r.expect(t, "without", "noted human "+notes+" "+noReviewer+", said model , waits human "+noReviewer, `SELECT string_agg(key||' '||gate||' '||reason,', ' ORDER BY key) FROM jobs`)
 }
 
 // An approval that cannot be given is the owner's to look at, if the commit still waits to land.

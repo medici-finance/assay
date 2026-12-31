@@ -336,7 +336,7 @@ func TestStopWaitsWithoutHoldingUpOthers(t *testing.T) {
 					t.Fatal("the two stops do not wait")
 				}
 			}
-			// It goes on in the order that everybody keeps, so it does not ask for a job before the one that it has.
+			// It goes on in the order in which a stop takes them, so it does not ask for a job before the one that it has.
 			for _, q := range []string{`SELECT 1 FROM jobs WHERE id>=(SELECT min(id) FROM jobs WHERE ` + first + `) ORDER BY id FOR UPDATE`, `UPDATE attempts SET seen_at=now()`} {
 				if _, err := other.Exec(t.Context(), q); err != nil {
 					t.Fatalf("held up by a stop that waits: %v", err)
