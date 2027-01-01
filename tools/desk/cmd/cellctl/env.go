@@ -10,9 +10,9 @@ import (
 
 // scrubbedEnvKeys is the allowlist a scrubbed cell's launch is COMPOSED from: `env -i` plus
 // exactly these, in this order — the parent shell contributes nothing by default. This list is
-// the SINGLE source the [plan] lines, the live `env -i` launch and docs/cellctl.md's env table
-// all read — the scrubbed-cell brief states it once, and the port's own brief diffs the two
-// implementations against each other.
+// the SINGLE source the [plan] lines and the live `env -i` launch read. docs/cellctl.md's env
+// table is written by hand and held to it in both directions by TestScrubbedEnvTableMatchesCode;
+// the port's own brief diffs the two implementations against each other.
 //
 // The two harness-namespaced entries (CODEX_HOME / CLAUDE_CONFIG_DIR) are mutually exclusive —
 // only the ACTIVE harness's var is ever exported — and DESK_ROOTS/TERM/LANG are present only
@@ -23,6 +23,16 @@ var scrubbedEnvKeys = []string{
 	"CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "DESK_LOOP", "DESK_SESSION", "DESK_ROOTS", "TERM", "LANG",
 	envCellDBDSN, envCellDBPassfile, "GITLAB_API_BASE",
 }
+
+// scrubbedOwnKeys is every key whose value the composed launch carries and which must come from
+// the cell's own configuration: its cell.env, or the machine-wide defaults file where that file
+// may set the key. loadCell drops a value only the launching shell supplied, because Env also
+// holds the process environment and the launch would otherwise inherit it.
+//
+// CELL_PATH and DESK_TOOLS_BIN are parts of PATH; CELL_ROOTS is DESK_ROOTS; the CELL_DB_ pair is
+// the database pointer. A key a composed value newly reads belongs here too, unless
+// docs/cellctl.md names the launching shell as one of its sources.
+var scrubbedOwnKeys = []string{"CELL_PATH", "DESK_TOOLS_BIN", "CELL_ROOTS", "CELL_DB_DSN", "CELL_DB_PASSFILE"}
 
 // scrubbedHarnessPath resolves the harness binary ONCE, on the PARENT shell's PATH — the one
 // parent-derived element the composed PATH keeps, named and pinned, never a bare inherited PATH.
@@ -171,8 +181,9 @@ func (c *Cell) scrubbedComposeEnvOn(composedPath, role, harness, session string)
 }
 
 // scrubbedComposedPath is the composed launch PATH: the cell's shim directory, the desk tools,
-// the resolved harness directory, then the trailing system part — CELL_PATH when cell.env sets
-// it. The launch and `check`'s Codex probe (codexProbe) both read it from here. An empty
+// the resolved harness directory, then the trailing system part — CELL_PATH when the cell's
+// configuration sets it. Neither CELL_PATH nor DESK_TOOLS_BIN is ever the launching shell's
+// (scrubbedOwnKeys). The launch and `check`'s Codex probe (codexProbe) both read it from here. An empty
 // harnessDir (check, with no harness on PATH) is left out rather than composed as an empty
 // element, which a PATH lookup would read as the current directory.
 func (c *Cell) scrubbedComposedPath(harnessDir string) string {

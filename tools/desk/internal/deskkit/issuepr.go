@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -14,7 +13,7 @@ import (
 
 // Placeholder stems may include the source repository's short name. It is a display
 // label, not a repository identity. Read the actual repository from the placeholder.
-var issuePlaceholderStem = regexp.MustCompile(`^(?:[a-zA-Z0-9_.-]+-)?issue-([1-9][0-9]*)$`)
+var issuePlaceholderStem = lazyRegexp(`^(?:[a-zA-Z0-9_.-]+-)?issue-([1-9][0-9]*)$`)
 
 func PlaceholderIssueNumber(stem string) int {
 	m := issuePlaceholderStem.FindStringSubmatch(stem)
@@ -124,6 +123,7 @@ type IssuePRIndex struct {
 	// board from the one that delivers it: both carry `Issue: #N`. nil counts every one as a delivery.
 	Files     func(string, int) ([]ChangedFile, error)
 	windows   map[string]issuePRWindow
+	files     map[string][]ChangedFile // what Files gave, by repository#number: a merged change keeps its files
 	exhausted error
 }
 
@@ -202,9 +202,17 @@ func (idx *IssuePRIndex) delivery(issue DispatchIssue, links []RepresentedPR) (R
 	}
 	for _, link := range links {
 		if idx.Files != nil {
-			files, err := idx.Files(issue.Repo, link.Number)
-			if err != nil {
-				return RepresentedPR{}, fmt.Errorf("cannot tell whether merged PR %s#%d delivers the issue: %w", issue.Repo, link.Number, err)
+			key := fmt.Sprintf("%s#%d", strings.ToLower(issue.Repo), link.Number)
+			files, ok := idx.files[key]
+			if !ok {
+				var err error
+				if files, err = idx.Files(issue.Repo, link.Number); err != nil {
+					return RepresentedPR{}, fmt.Errorf("cannot tell whether merged PR %s#%d delivers the issue: %w", issue.Repo, link.Number, err)
+				}
+				if idx.files == nil {
+					idx.files = map[string][]ChangedFile{}
+				}
+				idx.files[key] = files
 			}
 			if IssueIntakeOnly(issue.Number, files) {
 				continue

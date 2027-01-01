@@ -59,11 +59,6 @@ files:
     - docs/streams/windows-port/portability-audit.md
     - changelog/windows-port-11-pollers.md
 checks:
-  - id: "1"
-    class: host
-    run: cd tools/desk && go vet ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/ && go test -count=1 ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/
-    expect:
-      - {kind: exit, op: ==, value: "0"}
   - id: "2"
     class: host
     tags: [dereference]
@@ -104,23 +99,6 @@ checks:
     text: |-
       **Negative (C) — burst**:
       PASS
-  - id: "6"
-    class: host
-    tags: [dereference]
-    run: |-
-      T=$(mktemp -d) || exit 3
-      trap 'rm -rf "$T"' 0
-      GOWORK=off go build -C tools/desk -o "$T/desktick" ./cmd/desktick || exit 3
-      bash plugins/assay/scripts/tick-summary.sh regexp > "$T/a" || exit 4
-      "$T/desktick" regexp > "$T/b" || exit 5
-      grep -q '^^tick role=(' "$T/a" || exit 6
-      cmp "$T/a" "$T/b" && echo "same grammar"
-    expect:
-      - {kind: exit, op: ==, value: '0'}
-      - {kind: stdout, op: ==, value: same grammar}
-    text: |-
-      Tick grammar equality:
-      `rc=0`
   - id: "7"
     class: host
     run: test -n "$(git ls-tree --name-only HEAD tools/desk/cmd/scanloop/)" && { git grep -n '"/bin/bash"' HEAD -- tools/desk/cmd/scanloop/ || [ $? -eq 1 ]; } | wc -l
@@ -129,12 +107,6 @@ checks:
     text: |-
       No hard-coded interpreter:
       output is `0` — no quoted `"/bin/bash"` literal anywhere under `tools/desk/cmd/scanloop/` at HEAD. A reintroduced literal prints its match count and fails the output check; a `git grep` error (any status other than no-match) fails the row's exit status; a missing or renamed `scanloop/` directory fails the `ls-tree` leg rather than passing on an empty search. _Re-written 2026-09-30 per #1699: the former `git grep … | wc -l` exited 1 on the success path, because `git grep` exits 1 when it matches nothing and the witness shell runs with `pipefail`. The row failed exactly when the property held, and its bare `0` Expect was not machine-decidable, so a present literal would have passed on exit status alone._
-  - id: "8"
-    class: host
-    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: 'Windows build of the three verbs:'
   - id: "9"
     class: host
     tags: [flow]
@@ -278,3 +250,15 @@ VERIFY: PASS
 Gate: **model**. Reviewer's questions: (1) row 2 — do the fixtures cover the four degraded
 cases of §B, or only the happy poll? (2) did `ParseMonitorOutput` change (it must not)? (3) is
 parity mode the ONLY path that touches bash, and does it LookPath rather than assume?
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The command `desktick` is deleted (#9760), and it is one of the three that this check tests. The check asked that `go vet` finds nothing in `deskmonitor`, `desktick` and `scanloop` and that all their tests pass. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 6:** The command `desktick` is deleted (#9760), and this check builds it. The check asked that `desktick regexp` prints the same tick grammar as `tick-summary.sh regexp`. The run of 30 September 2026 used an earlier form of the check; the verifier noted then that both had printed the same 183 bytes. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 8:** The command `desktick` is deleted (#9760), and it is one of the three that this check builds. The check asked that `deskmonitor`, `desktick` and `scanloop` build for Windows. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+
+**What still watches the rest.** CI runs `go vet` and all tests of `tools/desk` for every pull request, so also those of `deskmonitor` and `scanloop`. No other check here names `TestParityPRMonitor`, which compares `deskmonitor pr` with its script; it is among the tests that CI runs, and check 9 of desk-tools/08 runs all tests of `tools/desk` as well. The Windows build of `deskmonitor` and `scanloop` is in check 5 of windows-port/00, which builds every command of `tools/desk`, and in each release. `TestRegexpEqualsScript` compares the grammar in Go with the one of the script; it stays in CI and moves with the grammar to the folder `tools/desk/internal/tick`.
+
+**What nothing watches any more** is what the built command `desktick` prints. That goes with the command.

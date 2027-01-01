@@ -1180,3 +1180,34 @@ func TestRulingGateEdgeCases(t *testing.T) {
 		w.assertNoPush(t)
 	})
 }
+
+// A merge commit that cannot be recorded, because another process holds HEAD of the scratch
+// worktree locked, ends the run as could-not-check: nothing is pushed, the message names the
+// lock, and no worktree is left.
+func TestLockedHeadStopsMergeBeforePush(t *testing.T) {
+	withScratchTemp(t)
+	w := newWorld(t, map[string]string{"pr.txt": "a\n"}, map[string]string{"main.txt": "b\n"})
+	w.install(t, defaultPR(), true)
+	rul := w.rulingsFile(t, signOffURL)
+	inner := gitcoreCommit
+	gitcoreCommit = func(dir string, opts gitcore.CommitOpts) (string, error) {
+		gitDir := git(t, dir, "rev-parse", "--absolute-git-dir")
+		if err := os.WriteFile(filepath.Join(gitDir, "HEAD.lock"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return inner(dir, opts)
+	}
+	t.Cleanup(func() { gitcoreCommit = inner })
+
+	code, out := cli(verbMerge, "-R", testRepo, "7", "--repo-root", w.root, "--rulings", rul)
+	if code != deskkit.ExitUnverifiable {
+		t.Errorf("exit %d, want %d\n%s", code, deskkit.ExitUnverifiable, out)
+	}
+	if !strings.Contains(out, "nothing was pushed") || !strings.Contains(out, "HEAD.lock") {
+		t.Errorf("the message must say that nothing was pushed and name the lock:\n%s", out)
+	}
+	w.assertNoPush(t)
+	if leaked := leakedWorktrees(t, w.root); len(leaked) != 0 {
+		t.Errorf("scratch worktrees left: %v", leaked)
+	}
+}

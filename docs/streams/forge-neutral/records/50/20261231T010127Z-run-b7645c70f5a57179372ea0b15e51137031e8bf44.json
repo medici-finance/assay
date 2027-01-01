@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/50",
+  "at": "2026-12-31T01:01:27Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "85bd82037a264d97cc3a158f4caa65c030c8729a",
+  "basis": "recorded",
+  "run": {
+    "tree": "f59103e07c3787c1c3bfe5b5b4fa2ac7120ded00",
+    "main": "260d0516c99d0024cc6a6b1a9ed0bef40c29add4",
+    "checks": [
+      {
+        "id": "F1",
+        "hash": "7e079e021fa97ac046b25d74fafcd03debe1ffdb",
+        "result": "pass",
+        "answer": {
+          "asked": "f11fa61246cfdf74bc32164aeaa8fc3b77efbc6a",
+          "path": "forgeread/mirror/presence_test.go",
+          "lines": "14-41",
+          "reason": "Planted alone in a copy, each fails, clean copy passes. T=mirroringest_test.go, P=presence_test.go. 1: mapper or native read call removed, T:172 (T:174 with a made-up time). 2: outer scope match removed T:290; lower native scope removed T:316. 3: incomplete read as complete T:400, in the planner T:423. 4: BodyKnown dropped P:39, T:174; empty labels, reviewers or GitHub reviews to nil P:39. 7: baseline check removed P:82. Gap: empty GitLab approvals to nil passes; this mapper never fills them."
+        }
+      }
+    ],
+    "started": "2026-12-31T01:01:27Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

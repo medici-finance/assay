@@ -48,7 +48,6 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestDeclaredNameAddBack$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestDeclaredNameAddBack '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. An inherited value of a declared name reaches only the row whose tag declares it; an untagged row, and a tagged row for a name it does not declare, receive no `ASSAY_TEST_*` value; every other inherited `ASSAY_*` value is still stripped; mutations: add back an undeclared `ASSAY_TEST_*` name; add a declared name back on an untagged row; pass another `ASSAY_*` name through; each must fail the named test'
   - id: "2"
     class: ci
@@ -56,7 +55,6 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestDeclaredDockerNameScrubbed$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestDeclaredDockerNameScrubbed '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. An inherited `ASSAY_TEST_DOCKER_HOST` is scrubbed on a row whose tag declares it, and `--lint` reports the declaration as a PROBLEM; mutation: drop the `ASSAY_TEST_DOCKER_` exclusion from the add-back, or from the allow-list, and the named test must fail'
   - id: "3"
     class: ci
@@ -64,7 +62,6 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestDisposablePostgresDeclarationLint$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestDisposablePostgresDeclarationLint '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. A bare `service:disposable-postgres` cell receives nothing from the add-back, and a `disposable-postgres` cell that does not declare `ASSAY_TEST_POSTGRES_DSN` is a lint PROBLEM; mutation: accept the undeclared cell, and the named test must fail'
   - id: "4"
     class: ci
@@ -72,7 +69,6 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestDeclaredNameCouldNotRun$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestDeclaredNameCouldNotRun '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. An untagged row reading `$ASSAY_TEST_POSTGRES_DSN` is could-not-run with the scrub note, with and without an inherited value; a tagged row that declares the name with no value is could-not-run with the "declares NAME, but this run has no value" note; neither records the row''s own fail; mutations: stop counting `ASSAY_TEST_*` in `admittedRowScrubbedRefs`; pass the run-wide env instead of the row''s to that call; let a declared, unset name run; each must fail the named test'
   - id: "5"
     class: ci
@@ -80,14 +76,12 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestRowRedactionAndOrigin$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestRowRedactionAndOrigin '' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: 'and named PASS; fail-first: absent at the base. Every declared value the row receives is absent from the captured output, the output-hash input, the witness and stderr, and the witness note records each one''s origin (`inherited` here); a row whose redaction set or origin record cannot be built is could-not-check; mutations: leave an inherited value out of the redaction set; record a value with the wrong origin; add a value back without the redaction and origin path; each must fail the named test'
   - id: "6"
     class: ci
     run: '(cd statusgen && grep -q ''^func TestDeclaredNameAddBack('' declaredaddback_test.go && out=$(mktemp) && trap ''rm -f "$out"'' 0 && for t in TestAdmittedScrubbedInputCouldNotRun TestAdmittedRowScrubbedRefs TestAdmittedRowEnvShape TestAdmittedRowsDropForgeTokens TestAdmittedEnvDropsForgeTokens TestAdmittedEnvNarrowOnly; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Its tests went with the old statusgen. The new ones don't compare the whole environment that a check gets; such a test has to be written.
     text: each existing test is run alone and prints its own named PASS; the untagged-row scrub and the forge-credential stripping are unchanged
   - id: "7"
     class: host
@@ -100,7 +94,6 @@ checks:
     run: '(grep -q ''^func TestDeclaredNameAddBack('' statusgen/declaredaddback_test.go && out=$(mktemp) && trap ''rm -f "$out"'' 0 && statusgen --root . --consumers --brief verifyrun-services/02 --delivery 8e2d03dbace4d691813d3a0e17d819313f58937d --base 42ba97dfdee40e6f2d1aa5350c057d964f332d07 > "$out" && grep -F ''summary: 6 corroborated, 0 disproved, 0 unchecked,'' "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: and the printed summary `6 corroborated, 0 disproved, 0 unchecked`; every declared site or follow-up reference corroborates; completeness is not proved
   - id: "9"
     class: host
@@ -111,7 +104,6 @@ checks:
   - id: F2
     class: model
     target: 'Do checks 1, 2, 3, 4 and 5 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutations: add back an undeclared `ASSAY_TEST_*` name; add a declared name back on an untagged row; pass another `ASSAY_*` name through; each must fail the named test. Check 2: mutation: drop the `ASSAY_TEST_DOCKER_` exclusion from the add-back, or from the allow-list, and the named test must fail. Check 3: mutation: accept the undeclared cell, and the named test must fail. Check 4: mutations: stop counting `ASSAY_TEST_*` in `admittedRowScrubbedRefs`; pass the run-wide env instead of the row''s to that call; let a declared, unset name run; each must fail the named test. Check 5: mutations: leave an inherited value out of the redaction set; record a value with the wrong origin; add a value back without the redaction and origin path; each must fail the named test. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
 ---
 
 # Brief 02 — Per-row redaction, origin record and declared-name add-back for admitted rows
