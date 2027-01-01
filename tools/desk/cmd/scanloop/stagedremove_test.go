@@ -47,7 +47,8 @@ func TestScanWorktreeWithStagedFileIsKept(t *testing.T) {
 	if err := remove(false); err == nil || !strings.Contains(err.Error(), "docs/guide") || ran != nil {
 		t.Fatalf("%v, ran %q", err, ran)
 	}
-	scanGit(t, held, "reset", "--hard")
+	write(held, "guide\n")
+	scanGit(t, held, "add", "docs") // `git reset --hard` believes the note too, and leaves the entry
 	if err := remove(false); err != nil || len(ran) != 1 {
 		t.Fatalf("%v, ran %q", err, ran)
 	}

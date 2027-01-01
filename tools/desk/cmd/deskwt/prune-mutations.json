@@ -599,7 +599,7 @@
       "name": "review retirement takes git's word for what is staged",
       "file": "cmd/deskwt/reviewretire.go",
       "old": "} else if len(staged) > 0 {",
-      "new": "} else if false {"
+      "new": "} else if len(staged) < 0 {"
     },
     {
       "name": "a dry run does not ask whether git reads other objects than gitcore (replace refs)",

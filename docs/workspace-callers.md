@@ -142,7 +142,7 @@ A missing census or missing source tree is a skipped (could-not-check) run, neve
 | `tools/desk/cmd/muhar/harness.go` | `copyTree` | copy | snapshot | WS-08 | the copy is a cellscratch snapshot of the exact subject; no recursive copy of a live checkout |
 | `tools/desk/cmd/muhar/README.md` | `-` | recipe | temporary-compatibility | WS-10 | the document describes the allocator path (or states why its command is a non-cell developer step) when shipped recipes are rerouted |
 | `tools/desk/cmd/scanloop/lane.go` | `scanCarrierPRLane.carry` | create | managed | WS-07 | scan and reconcile attempts run in managed workspaces; the inline worktree code is deleted |
-| `tools/desk/cmd/scanloop/lane.go` | `scanCarrierPRLane.carry` | remove | managed | WS-07 | scan and reconcile attempts run in managed workspaces; the inline worktree code is deleted |
+| `tools/desk/cmd/scanloop/lane.go` | `removeScanWorktree` | remove | managed | WS-07 | scan and reconcile attempts run in managed workspaces; the inline worktree code is deleted |
 | `tools/desk/cmd/verifyloop/dispatch_native.go` | `gitDetachedWorktree` | create | managed | WS-08 | the detached check/verification worktree is a managed allocation retired by the allocator; the inline add/remove pair is deleted |
 | `tools/desk/cmd/verifyloop/dispatch_native.go` | `gitDetachedWorktree` | prompt | managed | WS-08 | the detached check/verification worktree is a managed allocation retired by the allocator; the inline add/remove pair is deleted |
 | `tools/desk/cmd/verifyloop/dispatch_native.go` | `gitDetachedWorktree` | remove | managed | WS-08 | the detached check/verification worktree is a managed allocation retired by the allocator; the inline add/remove pair is deleted |
