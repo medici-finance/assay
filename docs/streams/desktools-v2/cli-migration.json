@@ -358,11 +358,6 @@
     },
     {
       "class": "test",
-      "pattern": ".github/scripts/go-test-shard.py",
-      "reason": "CI test-partition helper run only by ci.yml's build-test-shard legs (and its own --self-test there); splits go list output across shards and refuses a partition that drops or repeats a package; never installed or released as an operator entrypoint"
-    },
-    {
-      "class": "test",
       "pattern": ".github/scripts/main-rerun.py",
       "reason": "CI helper run only by main-rerun.yml: picks the delivered briefs, runs their checks again through statusgen verifyrun and reports; never installed or released as an operator entrypoint"
     },
@@ -623,6 +618,25 @@
     }
   ],
   "entrypoints": [
+    {
+      "executable": "go-test-shard.py",
+      "path": ".github/scripts/go-test-shard.py",
+      "kind": "script",
+      "module": "python3",
+      "release": "never installed or released; the test legs of release.yml and ci.yml run it from the checkout to share packages out",
+      "consumers": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        "ci/staged-workflows/release.yml",
+        "statusgen/test-sharded.sh"
+      ],
+      "parser": "Python argparse",
+      "complexity": "simple",
+      "basis": "about 210 lines, 3 flags at 1739346bd",
+      "owner": "desktools-v2/17",
+      "state": "exempt",
+      "reason": "A helper of the test jobs, excluded as a test until release.yml began to use it on 2027-01-01. No operator invokes it and it reads no login. It keeps its parser until the test jobs no longer split packages by a script; desktools-v2/17 then drops the row."
+    },
     {
       "executable": "deskd",
       "path": "deskd/cmd/deskd",
