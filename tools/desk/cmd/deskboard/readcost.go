@@ -563,10 +563,9 @@ func touch(path string) {
 	}
 }
 
-// pruneBoardCache removes cache files not used for cacheMaxAge, and the pull request lists that
-// the planners keep. Best effort: a failure leaves files behind until the next sweep.
+// pruneBoardCache removes cache files not used for cacheMaxAge. Best effort: a failure leaves files
+// behind until the next sweep.
 func pruneBoardCache(now time.Time) {
-	deskkit.PruneChangeHistory(now)
 	root, err := boardCacheDir()
 	if err != nil || root == "" {
 		return
