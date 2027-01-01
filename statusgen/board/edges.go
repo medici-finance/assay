@@ -1,6 +1,7 @@
 package board
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -166,8 +167,8 @@ func receipt(g judge, t *tree.Tree, b *tree.Brief, p gate.Counted, h *fact.Hando
 	case d == nil:
 		return fact.Fail, "producer's worker", "awaiting-delivery"
 	}
-	if state, owner, detail = g.Handed(b); state != fact.Pass {
-		return state, owner, detail
+	if h := g.Handed(b); h.Result != fact.Pass {
+		return h.Result, h.Owner, h.Detail
 	}
 	switch {
 	case fact.CheckOf(p.Checks, h.Contract).Waits != "":
@@ -182,6 +183,8 @@ func receipt(g judge, t *tree.Tree, b *tree.Brief, p gate.Counted, h *fact.Hando
 		return fact.Unknown, "verifier", "the contract check did not finish"
 	case t.Config.OnGitLab(run.By):
 		return fact.Unknown, "operator", "the contract check was run by an account on GitLab, and a handoff does not rest on such a run"
+	case !t.Forge.Asked("prs") && slices.ContainsFunc(p.Doubt[h.Contract], func(r gate.Reason) bool { return gate.NeedsForge(r.Code) }):
+		return fact.Unknown, "operator", gate.Unobserved
 	case p.Doubt[h.Contract] != nil:
 		return fact.Unknown, "operator", p.Doubt[h.Contract][0].Detail
 	}

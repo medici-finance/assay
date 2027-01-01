@@ -947,11 +947,9 @@ func (s says) YesFinishes(*tree.Brief) bool                   { return s.yes }
 func (s says) BeforeYes(*tree.Brief) []gate.Reason            { return s.before }
 func (s says) Questions(*tree.Brief) (open, back []tree.Hold) { return s.open, s.back }
 func (s says) Counted(b *tree.Brief) gate.Counted             { return gate.Counted{Brief: b} }
-func (s says) Handed(*tree.Brief) (fact.Result, string, string) {
-	return fact.Pass, "", ""
-}
-func (s says) Ruled(fact.ID) gate.Verdict { return gate.Verdict{} }
-func (s says) Untaken(*tree.Brief) string { return s.untaken }
+func (s says) Handed(*tree.Brief) gate.Handover               { return gate.Handover{Result: fact.Pass} }
+func (s says) Ruled(fact.ID) gate.Verdict                     { return gate.Verdict{} }
+func (s says) Untaken(*tree.Brief) string                     { return s.untaken }
 
 func (s says) ApprovedSince(*tree.Brief, *fact.Event) bool { return s.approved }
 

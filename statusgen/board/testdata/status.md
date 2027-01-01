@@ -53,7 +53,7 @@ _Nothing can start: every open brief is held._
 
 ## Waiting on a delivery
 
-| Consumer | Producer | Hold | Owner |
+| Consumer | Producer | Receipt or hold | Owner |
 |---|---|---|---|
 | b/04 | b/03 | awaiting-delivery | producer's worker |
 

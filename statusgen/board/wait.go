@@ -429,7 +429,7 @@ type judge interface {
 	Questions(*tree.Brief) (open, back []tree.Hold)
 	Decide(fact.ID, fact.Status) gate.Verdict
 	Counted(*tree.Brief) gate.Counted
-	Handed(*tree.Brief) (got fact.Result, owner, detail string)
+	Handed(*tree.Brief) gate.Handover
 	Ruled(fact.ID) gate.Verdict
 	Untaken(*tree.Brief) string
 	ApprovedSince(*tree.Brief, *fact.Event) bool

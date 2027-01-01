@@ -27,7 +27,7 @@ type Edge struct {
 }
 
 // Transfer is an edge that lets Consumer start before Producer is verified. A satisfied one names
-// the commit to start from; the desks keep Digest, which changes when any of the other facts do.
+// the commit to start from; the desks keep Digest, which changes when any of the facts above Main do.
 type Transfer struct {
 	Repo     string `json:"repo,omitempty"`
 	Producer string `json:"producer"`
@@ -41,6 +41,10 @@ type Transfer struct {
 	Landing  string `json:"landing_commit,omitempty"`
 	Result   string `json:"result,omitempty"`
 	Digest   string `json:"digest,omitempty"`
+	Parent   string `json:"first_parent,omitempty"` // of Landing: what the delivery is compared with
+	PR       int    `json:"pr,omitempty"`           // that delivered it
+	Source   string `json:"source,omitempty"`       // the record that says Result
+	Main     string `json:"main_head,omitempty"`    // what this was worked out against; not in Digest, or every commit would change that
 }
 
 // stateWord names an edge state in the words the desk tools compare with.
@@ -77,10 +81,15 @@ func (b *Board) Transfers(d *Decision) (out []Transfer) {
 		if x == nil || startable(p) {
 			continue
 		}
+		from := b.gate.Handed(row)
+		if from.Landing == nil { // the edge would not be satisfied
+			continue
+		}
+		run := p.State.ByCheck[x.Contract]
 		h := Transfer{Producer: dep, Consumer: string(d.ID), Needs: x.Needs, Contract: x.Contract, State: stateWord[fact.Pass],
-			Landing: p.State.Delivery.Delivery.Merge, Result: "pass"}
-		sum := sha256.Sum256(fmt.Appendf(nil, "%q %q %d", h, p.State.Result[x.Contract].Hash, p.State.ByCheck[x.Contract].At.Unix()))
-		h.Digest = "cr1-" + hex.EncodeToString(sum[:12])
+			Landing: from.Landing.Hash, Result: "pass", Parent: from.Landing.Parents[0], PR: from.PR, Source: run.File()}
+		sum := sha256.Sum256(fmt.Appendf(nil, "%+v %q %d", h, p.State.Result[x.Contract].Hash, run.At.Unix()))
+		h.Digest, h.Main = "cr1-"+hex.EncodeToString(sum[:12]), b.t.Landed().Head
 		out = append(out, h)
 	}
 	return out

@@ -60,11 +60,49 @@ func TestHandedInParts(t *testing.T) {
 			}
 			return tree.Since{Revision: 1}, nil
 		})
-		if got, _, detail := New(w.Tree).Handed(b); got != c.want {
-			t.Errorf("%s: %s %s, want %s", name, got, detail, c.want)
+		if got := New(w.Tree).Handed(b); got.Result != c.want {
+			t.Errorf("%s: %s %s, want %s", name, got.Result, got.Detail, c.want)
 		}
 		if v := Decide(w.Tree, b.ID, fact.Implemented); (v.Result == fact.Pass) != (c.want == fact.Pass) && len(parts) > 0 {
 			t.Errorf("%s: the gate says %s (%+v), and who builds on it hears %s", name, v.Result, v.Reasons, c.want)
+		}
+	}
+}
+
+// A receipt names the commit that the default branch got, and what that stood on: a converted record may
+// name the head of the merged branch, whose parent is another one.
+func TestHandedLanding(t *testing.T) {
+	for name, c := range map[string]struct {
+		tip   bool // the record names the head of the branch
+		first bool // nothing came before the landing
+		want  fact.Result
+	}{
+		"the merge":              {false, false, fact.Pass},
+		"the head of the branch": {true, false, fact.Pass},
+		"the first commit":       {false, true, fact.Unknown},
+	} {
+		w := newWorld()
+		b := w.brief("1", func(*tree.Brief) {})
+		m := w.merge(b, builder)
+		work := &tree.Commit{Hash: "work", Parents: []string{"elsewhere"}, Author: builder, At: m.At, Code: true, Files: []string{"app/x.go"}, Briefs: m.Briefs}
+		w.Git.ByHash["elsewhere"] = &tree.Commit{Hash: "elsewhere", Parents: m.Parents, Author: builder, At: m.At}
+		w.Git.ByHash["work"], w.Git.Commits = work, append(w.Git.Commits, work)
+		before := m.Parents[0]
+		m.Parents = append(m.Parents[:1:1], "work")
+		if c.first {
+			m.Parents = nil
+		}
+		named := m.Hash
+		if c.tip {
+			named = "work"
+		}
+		w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Basis: fact.Imported, Delivery: &fact.Delivery{Repo: repo, PR: m.PR, Merge: named}}, writer)
+		w.SinceBy(func(*tree.Brief, *tree.Commit) (tree.Since, error) { return tree.Since{Revision: 1}, nil })
+		got := New(w.Tree).Handed(b)
+		if got.Result != c.want || (got.Landing != nil) != (c.want == fact.Pass) {
+			t.Errorf("%s: %+v, want %s", name, got, c.want)
+		} else if got.Landing != nil && (got.Landing != m || got.Landing.Parents[0] != before || got.PR != m.PR) {
+			t.Errorf("%s: %s on %s by %d, want %s on %s by %d", name, got.Landing.Hash, got.Landing.Parents, got.PR, m.Hash, before, m.PR)
 		}
 	}
 }
