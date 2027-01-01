@@ -445,19 +445,32 @@ A repository can have its objects, its refs or its whole Git directory somewhere
 entry that a repository which stays needs stays too and is named, in every kind of task,
 also when it looks like an ordinary folder. Repositories that stay are looked for in the
 whole scratch of this cell and of the other cells under the same cells root, live desks
-included; another task that the same sweep would take counts as one that stays, so what it
-uses goes one sweep later. Followed are, through any number of steps, `objects/info/alternates`, a
+included, however many files that is. Another task that the same sweep would take counts as one
+that stays, so what it uses goes one sweep later. Two dead tasks whose repositories use each
+other therefore both stay, until a person removes one. Followed are, through any number of steps, `objects/info/alternates`, a
 `.git` file, `commondir`, every link inside a Git directory, `core.worktree`, included configuration
 files, and the pointers of Jujutsu, Got, Mercurial, Sapling and Bazaar.
 
-- A path that leads nowhere here, as one written in a container does, keeps every entry it
-  could mean: one of the same name, or all of the task it names.
-- A folder that cannot be read may hold a repository, and a pointer that cannot be read may
-  mean anything. Either keeps every entry with Git data, in every task, until it can be read;
-  the row names it. Other files still go.
-- The search is repeated for each task right before its removal.
+- A path to something that is gone keeps nothing when it lies in a scratch root searched here.
+  Any other path that leads nowhere, as one written in a container does, keeps a task whose id
+  is in it, and an entry when `work/<name>` is in it. A single equal word is not enough.
+- A folder or pointer file that cannot be read holds up its own task only. The report lists it
+  (`unread`), because it may hide a repository that uses another task's entries.
+- The whole search is done once for the plan. Right before each removal the task itself is searched
+  again, and everything else only when the last search is ten times as old as it took. So the
+  searches add little more than twice the time of one, however many tasks go.
 
-**Repositories outside the scratch are not looked for.** One that borrows objects from a clone in
+Not seen, and so able to lose something:
+
+- **A repository in a folder that cannot be read**, in another task. From a dead desk it can
+  lose objects that lie in a plain folder there, or contents that were staged and not
+  committed. Its commits are safe in a dead desk's clone, which stays while it holds one
+  that is on no server. A finished or handed-off task's clone goes without that proof, as it
+  always did, and takes the commits of such a hidden worktree with it.
+- **A repository in another task that starts to use an entry while the sweep runs**, between the
+  last whole search and the removal.
+- **Repositories outside the scratch.** Nothing outside is listed or read, so a use that leads
+  through such a repository and back is not seen either. One that borrows objects from a clone in
 the scratch (`git clone --shared` or `--reference` of it) loses them when that clone goes. Make such a
 copy with a plain `git clone`, or run `git repack -ad` in it.
 
