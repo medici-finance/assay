@@ -252,8 +252,8 @@ func handsOver(t *tree.Tree, b *tree.Brief, out say, report emit) {
 	}
 }
 
-// oneSided: the board counts a brief as waiting for another only when both say so. An edge to work that
-// is over needs no mending, and only a brief of this repository can be mended here.
+// oneSided: the board counts an edge towards the critical tier only when both briefs name it. An edge to
+// work that is over needs no mending, and only a brief of this repository can be mended here.
 func oneSided(t *tree.Tree, b *tree.Brief, out say) {
 	for _, side := range []struct {
 		key, back   string
