@@ -35,6 +35,14 @@ func detachedOnlyCopy(t *testing.T, work, name string) (target, sha string) {
 	return target, sha
 }
 
+func commitFile(t *testing.T, wt, name, text string) string {
+	t.Helper()
+	writeFile(t, filepath.Join(wt, name), text+"\n")
+	mustGit(t, wt, "add", name)
+	mustGit(t, wt, "commit", "-m", name+" "+text)
+	return mustGit(t, wt, "rev-parse", "HEAD")
+}
+
 // unlink breaks a worktree the way a partial delete does: its .git file, or the whole folder.
 func unlink(t *testing.T, target string, wholeFolder bool) {
 	t.Helper()
@@ -497,5 +505,23 @@ func TestRemovalAsksNothingWithoutBrokenEntries(t *testing.T) {
 	})
 	if rc, out := runCapErr(t, []string{"remove", other}); rc != deskkit.ExitOK || !registered(t, work, locked) {
 		t.Fatalf("rc = %d: %s", rc, out)
+	}
+}
+
+// A commit id of a SHA-256 repository is a commit id.
+func TestPruneSavesCommitOfSHA256Repository(t *testing.T) {
+	work := filepath.Join(t.TempDir(), "work")
+	mustGit(t, "", "init", "--object-format=sha256", "-b", "main", work)
+	withEnv(t, work)
+	mustGit(t, work, "config", "user.email", "t@e.st")
+	mustGit(t, work, "config", "user.name", "Test")
+	commitFile(t, work, "README.md", "seed")
+	lost := filepath.Join(tmpBaseDir, "lost")
+	mustGit(t, work, "worktree", "add", "--detach", lost)
+	sha := commitFile(t, lost, "work.txt", "not pushed")
+	unlink(t, lost, true)
+	out := pruneOK(t, "--no-singleton", "--no-maintenance")
+	if len(sha) != 64 || registered(t, work, lost) || !slices.Equal(savedCommits(t, work), []string{sha}) {
+		t.Fatalf("saved %v, want %s:\n%s", savedCommits(t, work), sha, out)
 	}
 }

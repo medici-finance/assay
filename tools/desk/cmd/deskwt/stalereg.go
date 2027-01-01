@@ -170,9 +170,10 @@ func adminHeadHold(dir, admin string, detachedProof func(head string) string) st
 	return detachedProof(head)
 }
 
-// isFullSHA reports whether s is a full lowercase-or-uppercase hex commit id.
+// isFullSHA reports whether s is a full lowercase-or-uppercase hex commit id, of SHA-1 or
+// SHA-256.
 func isFullSHA(s string) bool {
-	if len(s) != 40 {
+	if len(s) != 40 && len(s) != 64 {
 		return false
 	}
 	for _, c := range s {
