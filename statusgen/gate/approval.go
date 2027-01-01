@@ -881,35 +881,61 @@ func decidedBy(rec *tree.Record) string {
 // unnamed: a public record may keep the name of its human to itself.
 func unnamed(name string) bool { return strings.HasPrefix(name, "<") }
 
-// edited judges a record that is not as it landed. A ruling was given on what the record said
-// then, so other words under the same link need a new one.
+// edited judges a record that is not as it landed. A ruling was given on what its header said
+// then, so other fields there need a new one, whether the record links it or a brief that cites it.
 func (g *Gate) edited(rec *tree.Record) []Reason {
-	ruling := func(r *tree.Record) ref {
-		link, _ := r.Fields["ruling"].(string)
-		to, _ := parseRef(link)
-		return to
+	links := g.t.Rulings(rec)
+	if len(links) > 0 && g.reworded(rec) {
+		if links = slices.DeleteFunc(links, g.ruledBefore(rec.ID)); len(links) == 0 {
+			return held("design-edited", "human", "the design record "+rec.ID+" says something else than when it was ruled on; comment \"approve "+rec.ID+"\" on it as it stands, and link that")
+		}
 	}
-	if g.t.Base != nil && ruling(rec) != (ref{}) && decidedBy(rec) != "" && slices.ContainsFunc(g.t.Base.Reg.Decisions, func(o tree.Record) bool {
-		return o.ID == rec.ID && decidedBy(&o) != "" && ruling(&o) == ruling(rec) && canon(o.Fields) != canon(rec.Fields)
-	}) {
-		return held("design-edited", "human", "the design record "+rec.ID+" says something else than when it was ruled on; comment \"approve "+rec.ID+"\" on it as it stands, and link that")
-	}
-	return g.decided(rec)
+	return g.decided(rec, links)
 }
 
-// decided: the record's own word proves nothing. The comment it links must be a mapped human's,
-// and name the record or a brief that rests on it.
-func (g *Gate) decided(rec *tree.Record) []Reason {
+// reworded: the record had been decided, and says something else now than where its ruling is.
+func (g *Gate) reworded(rec *tree.Record) bool {
+	if g.recordLanded(rec) || decidedBy(rec) == "" {
+		return false
+	}
+	words := func(r *tree.Record) string {
+		fields := maps.Clone(r.Fields)
+		delete(fields, "ruling")
+		return canon(fields)
+	}
+	return slices.ContainsFunc(g.t.Base.Reg.Decisions, func(o tree.Record) bool {
+		return o.ID == rec.ID && decidedBy(&o) != "" && words(&o) != words(rec)
+	})
+}
+
+// ruledBefore tells of a link whether the record of this id, or any brief, had it at the base.
+func (g *Gate) ruledBefore(id string) func(link string) bool {
+	var old []ref
+	add := func(link string) {
+		if r, ok := parseRef(link); ok {
+			old = append(old, r)
+		}
+	}
+	for _, o := range g.t.Base.Reg.Decisions {
+		if link, _ := o.Fields["ruling"].(string); o.ID == id {
+			add(link)
+		}
+	}
+	for _, b := range g.base.all {
+		add(b.Ruling)
+	}
+	return func(link string) bool {
+		r, ok := parseRef(link)
+		return ok && slices.ContainsFunc(old, func(o ref) bool { return o.comment == r.comment && strings.EqualFold(o.repo, r.repo) })
+	}
+}
+
+// decided: the record's own word proves nothing. One of the comments that these links lead to must be a
+// mapped human's, and name the record or a brief that rests on it.
+func (g *Gate) decided(rec *tree.Record, links []string) []Reason {
 	name := decidedBy(rec)
 	if name == "" {
 		return held("needs-design", "human", "the design record "+rec.ID+" has not been decided by a human")
-	}
-	link, _ := rec.Fields["ruling"].(string)
-	links := []string{link}
-	for _, b := range g.head.all {
-		if link == "" && b.Design == rec.ID && b.Ruling != "" {
-			links = append(links, b.Ruling) // the decision on the brief it was written for
-		}
 	}
 	why := held("needs-design", "human", "neither the design record "+rec.ID+" nor a brief that cites it links a ruling comment; leave decided-by empty until a human has ruled")
 	for _, link := range links {

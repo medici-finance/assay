@@ -834,7 +834,7 @@ lead time inflates by pure reporting latency. The Age column measures exactly th
 desk posts goes out under the role App via the desk verbs (`deskpr` / `deskreply` /
 `deskfile --raised-by verifier`), resolved with `desktoken --no-rotate verifier --repo <slug>` —
 never a bare forge call.
-For comments, use `deskfile attach` on issues or `deskreply` on this desk's own PRs;
+For comments, use `deskfile attach` on issues (and for the run confirmation on a merged GitLab change, see `references/records.md`) or `deskreply` on this desk's own PRs;
 `deskpost comment` is reserved for `review-desk`.
 
 ### Break-glass — `deskevidence`

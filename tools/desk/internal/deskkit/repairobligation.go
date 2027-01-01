@@ -27,7 +27,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -515,12 +514,12 @@ const FilingKeyVersion = "fk1"
 const FilingKeyMarkerPrefix = "filing-key"
 
 var (
-	filingKeyRe       = regexp.MustCompile(`^` + FilingKeyVersion + `/[0-9a-f]{16}$`)
-	filingCaseRe      = regexp.MustCompile(`^(repair|receipt)/[0-9a-f]{16}$`)
-	filingKeyMarkerRe = regexp.MustCompile(`<!--\s*` + FilingKeyMarkerPrefix + `:\s*(` + FilingKeyVersion + `/[0-9a-f]{16})\s*-->`)
+	filingKeyRe       = lazyRegexp(`^` + FilingKeyVersion + `/[0-9a-f]{16}$`)
+	filingCaseRe      = lazyRegexp(`^(repair|receipt)/[0-9a-f]{16}$`)
+	filingKeyMarkerRe = lazyRegexp(`<!--\s*` + FilingKeyMarkerPrefix + `:\s*(` + FilingKeyVersion + `/[0-9a-f]{16})\s*-->`)
 	// filingKeyClaimRe is a superset of filingKeyMarkerRe: any spelling of the marker prefix with
 	// a colon, in any case or spacing. A caller body carrying one is a forged identity record.
-	filingKeyClaimRe = regexp.MustCompile(`(?i)filing[\s_-]*key\s*:\s*fk\d+\s*/`)
+	filingKeyClaimRe = lazyRegexp(`(?i)filing[\s_-]*key\s*:\s*fk\d+\s*/`)
 )
 
 // FilingKey derives the canonical filing key. The brief resolves through CanonicalBriefID — the

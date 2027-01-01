@@ -43,7 +43,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -131,7 +130,7 @@ var (
 	// user, no machine and no directory — while a real leaked path always carries at least
 	// one component. So the one shape the scan must tolerate is exactly the one that carries
 	// no information.
-	reAbsMachinePath = regexp.MustCompile(`(?:/Users/|/home/|/private/tmp/|/private/var/folders/|/tmp/tracker-)[^\s"'` + "`" + `)\]>,;]+`)
+	reAbsMachinePath = lazyRegexp(`(?:/Users/|/home/|/private/tmp/|/private/var/folders/|/tmp/tracker-)[^\s"'` + "`" + `)\]>,;]+`)
 	// reWinUsersPath and reWinUNCPath are the Windows half of the same class
 	// (desktools-v2/12): a drive-letter path under the Users root (`C:` + `\Users\` or its
 	// forward-slash form, any case — every profile, AppData and temp directory lives there)
@@ -152,15 +151,15 @@ var (
 	// JSON or Go string escape doubles every backslash, and must not slip past by that alone.
 	// findAbsMachinePath drops the two shapes that are not UNC at all: a run after `:` (a URL
 	// scheme's `//`) and a run after a letter or digit (a doubled separator inside a path).
-	reWinUsersPath = regexp.MustCompile(`(?i)\b[a-z]:[\\/]+users[\\/]+[\p{L}\p{N}_$][^\s"'` + "`" + `)\]>,;]*`)
-	reWinUNCPath   = regexp.MustCompile(`[\\/]{2,}[\p{L}\p{N}][\p{L}\p{N}._$-]+[\\/]+[\p{L}\p{N}_$][^\s"'` + "`" + `)\]>,;]*`)
+	reWinUsersPath = lazyRegexp(`(?i)\b[a-z]:[\\/]+users[\\/]+[\p{L}\p{N}_$][^\s"'` + "`" + `)\]>,;]*`)
+	reWinUNCPath   = lazyRegexp(`[\\/]{2,}[\p{L}\p{N}][\p{L}\p{N}._$-]+[\\/]+[\p{L}\p{N}_$][^\s"'` + "`" + `)\]>,;]*`)
 	// reRegexEscapeBody matches one backslash-delimited segment of a UNC-shaped match that is
 	// really a regex or string escape body (#7838): `x` and two hex digits, `u` and four, or
 	// `U` and eight, optionally trailed by the range or name punctuation a character class
 	// puts next to it (`x00-`). A JSON-escaped or Go-quoted character class holding a
 	// control-character range is a run of backslashes, one such body as "host" and the next
 	// as "share"; it names no machine.
-	reRegexEscapeBody = regexp.MustCompile(`^(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})[._$-]*$`)
+	reRegexEscapeBody = lazyRegexp(`^(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})[._$-]*$`)
 	// reWorktreeName matches a scratch worktree directory name written WITHOUT its leading
 	// path — `tracker-<item>` — which is how it most often reaches a body (a command line, a
 	// "my worktree is …" sentence). deskwt mints exactly this shape (cmd/deskwt).
@@ -172,7 +171,7 @@ var (
 	// prefix word in the middle of a compound (a finding-block class label) refused a body
 	// that named no worktree. RE2 has no lookbehind, so the boundary byte is part of the
 	// match; group 1 is the name, and worktreeNameFinder reports only that.
-	reWorktreeName = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(tracker-[A-Za-z0-9][A-Za-z0-9._-]*)`)
+	reWorktreeName = lazyRegexp(`(?:^|[^A-Za-z0-9_-])(tracker-[A-Za-z0-9][A-Za-z0-9._-]*)`)
 	// reSessionUUID matches the session id shape the agent tooling mints (a lowercase hex
 	// UUID). Anchored on the full 8-4-4-4-12 grouping so an ordinary hyphenated word or a
 	// git SHA cannot match it.
@@ -186,30 +185,30 @@ var (
 	// fixture marker (test files, testdata, schema examples, spec text), never a leaked
 	// session. A first group with any non-zero digit — all zeros but one included — is not
 	// exempt, and a body, commit message, ref or title never is.
-	reSessionUUID = regexp.MustCompile(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+	reSessionUUID = lazyRegexp(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	// reAgentID matches the dispatch tooling's agent-directory id (`agent-<hex>`).
-	reAgentID = regexp.MustCompile(`\bagent-[0-9a-f]{8,}\b`)
+	reAgentID = lazyRegexp(`\bagent-[0-9a-f]{8,}\b`)
 	// reQualifiedRef matches an `owner/name` slug, optionally with a `#N` issue reference.
 	// Group 1 is the slug, group 2 the number (empty when absent).
-	reQualifiedRef = regexp.MustCompile(`\b([A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*)(?:#([0-9]+))?`)
+	reQualifiedRef = lazyRegexp(`\b([A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*)(?:#([0-9]+))?`)
 	// reShortRef matches a bare short-name issue reference — `alias#N`.
-	reShortRef = regexp.MustCompile(`\b([A-Za-z0-9][A-Za-z0-9._-]*)#([0-9]+)`)
+	reShortRef = lazyRegexp(`\b([A-Za-z0-9][A-Za-z0-9._-]*)#([0-9]+)`)
 	// reBareRef matches a bare `#N` that is NOT preceded by a name (reShortRef's case) and
 	// not part of a fragment or a markdown heading.
-	reBareRef = regexp.MustCompile(`(^|[\s(\[,;])#([0-9]+)\b`)
+	reBareRef = lazyRegexp(`(^|[\s(\[,;])#([0-9]+)\b`)
 	// reBriefID matches a `<slug>/<NN>` brief id.
-	reBriefID = regexp.MustCompile(`\b([a-z0-9][a-z0-9-]*)/([0-9]{1,3})\b`)
+	reBriefID = lazyRegexp(`\b([a-z0-9][a-z0-9-]*)/([0-9]{1,3})\b`)
 	// reBriefFrontmatterID is the ONE line shape the session-id arm exempts (#2022): a
 	// brief-v2 frontmatter `id:` line whose WHOLE value is a lowercase hex UUID, bare or
 	// double-quoted (the two spellings the brief files carry). Anchored on both ends of the
 	// raw line, so leading indentation (a nested key), a trailing comment or any text after
 	// the UUID, a CR, an uppercase or undashed UUID, or any other key all fall outside it.
-	reBriefFrontmatterID = regexp.MustCompile(
+	reBriefFrontmatterID = lazyRegexp(
 		`^id: (?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")$`)
 	// reFrontmatterIDKey matches ANY top-level `id` key line, however spelled (quoted key,
 	// space before the colon). It counts keys, so a frontmatter carrying a second `id`
 	// key — a duplicate YAML key — earns no exemption at all.
-	reFrontmatterIDKey = regexp.MustCompile(`^["']?id["']?\s*:`)
+	reFrontmatterIDKey = lazyRegexp(`^["']?id["']?\s*:`)
 )
 
 // briefIDExemptLine returns the 1-based line of scanned that the session-id arm exempts, or
@@ -356,6 +355,10 @@ func SelfContainApplies(repo string) bool {
 	return VisibilityRiskClassed(repo)
 }
 
+// NamesSession reports whether s holds a session or agent id that the self-containment pass
+// refuses, so a tool can leave out an id it would otherwise publish by default.
+func NamesSession(s string) bool { return reSessionUUID.MatchString(s) || reAgentID.MatchString(s) }
+
 // SelfContainCheck runs the public-repo self-containment scan over content and returns a
 // Refused error (exit 5) naming the first offending span and its category, or nil.
 //
@@ -434,7 +437,7 @@ func findAbsMachinePath(s string) []int {
 	if loc := reAbsMachinePath.FindStringIndex(s); loc != nil {
 		best = loc
 	}
-	for _, re := range [...]*regexp.Regexp{reWinUsersPath, reWinUNCPath} {
+	for _, re := range [...]matcher{reWinUsersPath, reWinUNCPath} {
 		for _, loc := range re.FindAllStringIndex(s, -1) {
 			if best != nil && loc[0] >= best[0] {
 				break

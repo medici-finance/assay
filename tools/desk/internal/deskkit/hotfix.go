@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -337,7 +336,7 @@ func hotfixPinName(tool string) string {
 	return "desk-tools"
 }
 
-var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var fullSHA = lazyRegexp(`^[0-9a-f]{40}$`)
 
 // IsFullSHA reports whether s is a 40-hex lowercase commit id.
 func IsFullSHA(s string) bool { return fullSHA.MatchString(s) }

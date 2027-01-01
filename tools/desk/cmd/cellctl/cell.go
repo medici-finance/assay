@@ -229,6 +229,19 @@ func (e *Env) Source(k string) string {
 	return layerCompiled
 }
 
+// dropLaunchingShell removes each of keys that only the process environment supplied, so it
+// resolves as if the launching shell had never exported it. A value cell.env or the machine-wide
+// defaults file assigned stays.
+func (e *Env) dropLaunchingShell(keys []string) {
+	for _, k := range keys {
+		if e.src[k] == layerProcess {
+			delete(e.vals, k)
+			delete(e.set, k)
+			delete(e.src, k)
+		}
+	}
+}
+
 // parseCellEnv overlays one cell.env file onto e. The oracle SOURCEs the file, so this has to
 // honour the shell forms `cellctl new` itself writes — bare values, double-quoted values
 // (ROLES="a b c"), and the %q-quoted single-quoted values a container cell carries — plus
@@ -664,6 +677,8 @@ func loadCell(name string) *Cell {
 			die("cell.env: CELL_ROOTS (the <owner>/<repo>=<abs path>,... stream-root map) is not set — a %s cell needs it", c.Kind)
 		}
 	case "scrubbed":
+		// Before anything reads them: the launch, `check` and the shims all resolve these from e.
+		e.dropLaunchingShell(scrubbedOwnKeys)
 		if e.GetOr("DESKD", "0") != "0" {
 			die("scrubbed cells do not run host deskd")
 		}
