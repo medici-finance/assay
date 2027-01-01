@@ -100,7 +100,7 @@ func shownAddress(address string) string {
 	if u, err := url.Parse(address); err == nil && u.Scheme != "" && u.Host != "" {
 		return u.Scheme + "://" + u.Host + u.EscapedPath()
 	}
-	if _, rest, ok := strings.Cut(address, "@"); ok {
+	if user, rest, ok := strings.Cut(address, "@"); ok && !strings.Contains(user, "/") { // user@host:path, and no path
 		return rest
 	}
 	return address

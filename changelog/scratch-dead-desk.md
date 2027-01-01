@@ -13,4 +13,4 @@
 - `cellctl` scratch: a finished task that was not recorded as cleaned up is kept while a live process still carries its id or uses its files.
 
 ### Added
-- `cellctl scratch <cell> sweep --ask-servers`: a person can have the sweep ask each kept clone's own server, read-only, which branches, tags and pull or merge request heads it has. It prints each address before the first contact, and contacts none that your Git configuration sends to this machine. A dry run unless `--apply` is given. The periodic sweep never uses the network.
+- `cellctl scratch <cell> sweep --ask-servers`: a person can have the sweep ask each kept clone's own server, read-only, which branches, tags and pull or merge request heads it has. A dry run unless `--apply` is given. The periodic sweep never uses the network.

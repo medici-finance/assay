@@ -1320,6 +1320,12 @@
       "file": "internal/cellscratch/gitproof.go",
       "old": "\t\tat = at.Unmap()\n",
       "new": ""
+    },
+    {
+      "name": "show a local path cut at its @",
+      "file": "internal/cellscratch/servers.go",
+      "old": "ok && !strings.Contains(user, \"/\") {",
+      "new": "ok && user != \"\" {"
     }
   ]
 }

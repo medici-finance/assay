@@ -801,8 +801,15 @@ func TestScratchListServer(t *testing.T) {
 	if !redirects(t.Context(), configEnv(os.Environ())) {
 		t.Fatal("the user's rewrite to a local path was not noticed")
 	}
-	if got := shownAddress("https://user:secret@forge.example/r?token=x"); got != "https://forge.example/r" {
-		t.Fatal(got)
+	scpForm := "forge.example" + ":" + "o/r"
+	for address, want := range map[string]string{
+		"https://user:secret@forge.example/r?token=x": "https://forge.example/r",
+		"git@" + scpForm:      scpForm,
+		"/srv/git@" + scpForm: "/srv/git@" + scpForm,
+	} {
+		if got := shownAddress(address); got != want {
+			t.Errorf("shownAddress(%q) = %q", address, got)
+		}
 	}
 }
 

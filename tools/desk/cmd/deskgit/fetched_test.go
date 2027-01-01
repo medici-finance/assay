@@ -133,6 +133,11 @@ func TestWithoutUserinfo(t *testing.T) {
 		"https://x-access-token:secret@forge.example/o/r.git": "https://forge.example/o/r.git",
 		"https://forge.example/o/r.git":                       "https://forge.example/o/r.git",
 		"git@" + scpForm:                                      scpForm,
+		// Not a server's, and nothing may be left that looks like one.
+		"/srv/git@" + scpForm:        "/srv/git@" + scpForm,
+		"../git@" + scpForm:          "../git@" + scpForm,
+		"file:///srv/git@" + scpForm: "file:///srv/git@" + scpForm,
+		"ext::ssh git@" + scpForm:    "ext::ssh git@" + scpForm,
 	} {
 		if got := withoutUserinfo(address); got != want || strings.Contains(got, "secret") {
 			t.Errorf("withoutUserinfo(%q) = %q", address, got)
