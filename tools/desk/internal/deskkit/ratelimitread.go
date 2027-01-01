@@ -135,20 +135,22 @@ func boundedPointsFor(want string, now time.Time) (mine []auditPoint, ok bool) {
 	lines, read := 0, int64(0)
 	undetermined := false
 
+	// open counts the walks that are needed and not terminated. There is one walk per change the
+	// tool has touched, tens of thousands in a long ledger, and done is asked for every line.
+	open := 0
+	observe := func(w *breakerWalk, result string, recent bool) {
+		if w.needed && !w.terminated {
+			open--
+		}
+		w.observe(result, recent)
+		if w.needed && !w.terminated {
+			open++
+		}
+	}
 	// done reports that no entry older than the cursor can change any meter's verdict:
 	// every budget window is settled, and every breaker walk that could still be open has
 	// terminated the way breakerRun would have terminated it.
-	done := func() bool {
-		if !windowSettled {
-			return false
-		}
-		for _, w := range walks {
-			if w.needed && !w.terminated {
-				return false
-			}
-		}
-		return true
-	}
+	done := func() bool { return windowSettled && open == 0 }
 
 	for i := len(paths) - 1; i >= 0 && !undetermined && !done(); i-- {
 		serr := scanBackwards(paths[i], func(line []byte) bool {
@@ -193,9 +195,9 @@ func boundedPointsFor(want string, now time.Time) (mine []auditPoint, ok bool) {
 					w = &breakerWalk{trip: BreakerTrip}
 					walks[key] = w
 				}
-				w.observe(p.result, recent)
+				observe(w, p.result, recent)
 			}
-			walks["*"].observe(p.result, recent)
+			observe(walks["*"], p.result, recent)
 			return !done()
 		})
 		if serr != nil && !os.IsNotExist(serr) {
