@@ -455,6 +455,79 @@ func TestPatternsEffectAfterContain(t *testing.T) {
 	}
 }
 
+// A node id names one node. Were two allowed, an effect node that shares the
+// containment node's id would leave the graph with it and go unseen.
+// regression: #10031
+func TestPatternsNodeIDUnique(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "patterns", "good-signal-example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := string(raw)
+	cut := func(from, to string) string {
+		i, j := strings.Index(good, from), strings.Index(good, to)
+		if i < 0 || j < i {
+			t.Fatalf("anchors %q and %q not found in order in the good fixture", from, to)
+		}
+		return good[i:j]
+	}
+	intake := cut("  - id: intake\n", "  - id: contain\n")
+	contain := cut("  - id: contain\n", "  - id: root-cause\n")
+	// effect is a node that reads the signal and pushes, under the given id.
+	effect := func(id string) string {
+		return strings.NewReplacer(
+			"id: intake", "id: "+id,
+			"kind: check", "kind: effect",
+			"outputs: [signal-record]\n", "outputs: [signal-record, b]\n    effects: [{kind: push, target: b}]\n",
+		).Replace(intake)
+	}
+	// second is a pushing node that reads no signal, under the id contain.
+	const second = "  - {id: contain, kind: effect, role: worker, outputs: [b], effects: [{kind: push, target: b}]}\n"
+	noIntake := strings.Replace(good, "  - {from: intake, to: contain}\n", "", 1)
+
+	const dup, early = "is declared more than once", "without passing the containment node"
+	tests := []struct {
+		name, doc string
+		want      []string // one substring per finding, in order
+	}{
+		{"unique ids", good, nil},
+		{"effect before containment", strings.Replace(noIntake, intake+contain, effect("contain")+contain, 1), []string{dup}},
+		{"effect after containment", strings.Replace(noIntake, intake+contain, contain+effect("contain"), 1), []string{dup}},
+		{"second node beside the signal node", strings.Replace(good, contain, contain+second, 1), []string{dup}},
+		{"id declared three times", strings.Replace(good, contain, second+contain+second, 1), []string{dup}},
+		{"control: effect under its own id", strings.Replace(good, intake, effect("intake"), 1), []string{early}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.want != nil && tc.doc == good {
+				t.Fatal("the edit did not change the good fixture")
+			}
+			got := lintSignalDoc(t, tc.doc)
+			if len(got) != len(tc.want) {
+				t.Fatalf("findings = %q, want %d", got, len(tc.want))
+			}
+			for i, w := range tc.want {
+				if !strings.Contains(got[i], w) {
+					t.Errorf("finding %q does not say %q", got[i], w)
+				}
+				if w == dup && !strings.Contains(got[i], "["+rulePatternSchemaViolation+"]") {
+					t.Errorf("finding without the rule's tag: %s", got[i])
+				}
+			}
+		})
+	}
+
+	// The rule holds for every pattern, not only one with a signal input.
+	plain, err := os.ReadFile(filepath.Join("testdata", "patterns", "good-research-v1.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := strings.Replace(string(plain), "nodes:\n", "nodes:\n  - {id: twin, kind: artifact, role: worker}\n  - {id: twin, kind: artifact, role: worker}\n", 1)
+	if got := lintSignalDoc(t, doc); len(got) != 1 || !strings.Contains(got[0], dup) {
+		t.Errorf("pattern without a signal input: findings = %q, want one that says %q", got, dup)
+	}
+}
+
 // The shipped signal-triggered pattern lints clean, and each mutation of it under
 // testdata/patterns/signal-triggered/ fails for the rule it is named for.
 // valid.yaml is a byte-identical copy of the shipped file, so a fixture can

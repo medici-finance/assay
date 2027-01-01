@@ -58,7 +58,7 @@ be represented as one.
 
 | Field | Type | Requirement |
 |---|---|---|
-| `id` | string | REQUIRED. Unique within the pattern. |
+| `id` | string | REQUIRED. Unique within the pattern: an id declared on two nodes is a finding (`pattern-schema-violation`), because every rule that follows `edges` finds a node by its id. |
 | `kind` | string | REQUIRED. Exactly one of `artifact`, `check`, `decision`, `effect`. |
 | `role` | string | REQUIRED. Exactly one of `desk`, `reviewer`, `verifier`, `worker` — a `topology.yaml` `apps:` role name — or `human`. `human` is not a topology role and binds no identity; it is permitted only on effect-free `kind: decision` nodes, closed by an external authenticated human act (instance §8). A node names a role, never a login or an id: binding a role to an identity is the roster's job, not the pattern's. |
 | `inputs` | array of `{artifact, revision?}` or `{signal: {source, liveness-check, classes}}` | OPTIONAL. What the node needs before it runs. Each item names exactly one of `artifact` (an artifact kind the node consumes) or `signal` (an external signal that starts an instance; §4.3). In a `signal`, `source` names where the signal comes from, `liveness-check` states in words a verifier can check how a dead source is detected, and `classes` (at least one) names the `signal-classes` ids the input admits. |
