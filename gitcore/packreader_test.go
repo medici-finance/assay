@@ -1,6 +1,7 @@
 package gitcore
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -61,8 +62,8 @@ func TestPackReaderIsSharedByWorktrees(t *testing.T) {
 	}
 }
 
-// What was written after the reader looked at the store is still found, and a reader is not used for
-// another repository.
+// What was written after the reader looked at the store is still found. For another repository the
+// reader has no answer: neither its objects, nor that a folder is whole.
 func TestPackReaderAddsOnly(t *testing.T) {
 	f, trees := packedWorktrees(t, 1)
 	packs := NewPackReader(NewObjectCache())
@@ -89,6 +90,13 @@ func TestPackReaderAddsOnly(t *testing.T) {
 		t.Error(got, err)
 	}
 	if look, err := o.LookTracked(); err != nil || look.Changed != "" {
+		t.Error(look, err)
+	}
+	if got, err := o.FileAt(later, "later"); err == nil {
+		t.Errorf("read %q from a store that has it not", got)
+	}
+	spoilTree(t, other, "a/b", "missing") // the first repository has the same folder
+	if look, err := o.LookTracked(); !errors.Is(err, ErrObjectStoreIncomplete) {
 		t.Error(look, err)
 	}
 }

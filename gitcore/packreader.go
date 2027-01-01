@@ -49,20 +49,22 @@ func (p *PackReader) Close() error {
 	return p.objects.Close()
 }
 
-// over is st with its objects read through p first. p belongs to the first repository it is given.
-func (p *PackReader) over(st storage.Storer, common string) storage.Storer {
+// over is st with its objects read through p first, and p. p belongs to the first repository it is
+// given: for another one st is as it was, and there is no reader.
+func (p *PackReader) over(st storage.Storer, common string) (storage.Storer, *PackReader) {
 	tolerant, ok := st.(extensionTolerantStorer)
 	if p == nil || !ok {
-		return st
+		return st, nil
 	}
 	if p.objects == nil {
 		p.common = common
 		p.objects = filesystem.NewObjectStorageWithOptions(dotgit.New(osfs.New(common)), p.cache, filesystem.Options{KeepDescriptors: true})
 	}
-	if p.common == common {
-		tolerant.packs = p
+	if p.common != common {
+		return st, nil
 	}
-	return tolerant
+	tolerant.packs = p
+	return tolerant, p
 }
 
 func (s extensionTolerantStorer) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {

@@ -461,6 +461,13 @@ func TestTrackedWalkDamagedIndex(t *testing.T) {
 		if !whole.decode(raw) || len(whole.entries) != 7 || len(whole.folders) != 5 {
 			t.Fatalf("version %s: %+v", version, whole)
 		}
+		body := raw[:len(raw)-20]
+		if !(&indexFile{}).decode(sealed(append(bytes.Clone(body), "NOTE\x00\x00\x00\x01x"...))) {
+			t.Error("an extension that may be skipped is not")
+		}
+		if (&indexFile{}).decode(sealed(append(bytes.Clone(body), "link\x00\x00\x00\x01x"...))) {
+			t.Error("an extension that may not be skipped is")
+		}
 		for i := range raw {
 			for _, bad := range [][]byte{raw[:i], slices.Concat(raw[:i], []byte{raw[i] ^ 1}, raw[i+1:])} {
 				if (&indexFile{}).decode(bad) {

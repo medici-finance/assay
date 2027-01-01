@@ -201,9 +201,9 @@ func treeName(name string) bool {
 func (r *Repo) stagedChanges(w *trackedWalk) (map[string]git.StatusCode, error) {
 	packs, store := r.packs, r.repo.Storer
 	if packs == nil {
-		packs = NewPackReader(NewObjectCache())
-		store = packs.over(store, r.commonDir)
-		defer func() { _ = packs.Close() }() // only read from
+		own := NewPackReader(NewObjectCache())
+		defer func() { _ = own.Close() }() // only read from
+		store, packs = own.over(store, r.commonDir)
 	}
 	head, err := r.headTree(store, packs)
 	if err != nil {

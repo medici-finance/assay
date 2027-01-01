@@ -77,8 +77,8 @@
     {
       "name": "an index written while the walk ran is answered from",
       "file": "trackedwalk.go",
-      "old": "if now, err := os.Lstat(indexPath); err != nil ||",
-      "new": "if now, err := os.Lstat(indexPath); false && err != nil && now.Mode().IsRegular() ||  false &&"
+      "old": "if now, err := os.Lstat(indexPath); err != nil || !os.SameFile(now, idx.stat) || now.Size() != idx.stat.Size() || !now.ModTime().Equal(idx.stat.ModTime()) {",
+      "new": "if _, err := os.Lstat(indexPath); err != nil {"
     },
     {
       "name": "the submodules go-git reads from .gitmodules are passed over",
@@ -125,14 +125,14 @@
     {
       "name": "a reader answers for another repository",
       "file": "packreader.go",
-      "old": "\tif p.common == common {\n\t\ttolerant.packs = p\n\t}\n",
-      "new": "\ttolerant.packs = p\n"
+      "old": "if p.common != common {",
+      "new": "if false {"
     },
     {
       "name": "each worktree reads the packs for itself",
       "file": "packreader.go",
-      "old": "\tif p.common == common {\n\t\ttolerant.packs = p\n\t}\n",
-      "new": ""
+      "old": "\ttolerant.packs = p\n\treturn tolerant, p\n",
+      "new": "\treturn tolerant, nil\n"
     }
   ]
 }

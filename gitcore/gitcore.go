@@ -152,7 +152,7 @@ func openWith(dir string, objects ObjectCache, memo *ConfigMemo, packs *PackRead
 	if dir, err := commonDirOf(gitDir); err == nil && dir != "" {
 		common = dir
 	}
-	st = packs.over(st, common)
+	st, packs = packs.over(st, common)
 	r, err := git.Open(st, osfs.New(worktreeDir))
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
