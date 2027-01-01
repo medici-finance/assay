@@ -496,7 +496,7 @@ func TestQuickStatusReadsIgnoreLinesAsGit(t *testing.T) {
 		"two slashes at the end":          {root: "data/logs//\n"},
 		"two slashes inside":              {root: "data//logs\n"},
 		"two slashes in front":            {root: "//data/logs\n"},
-		"*** in a ! line":                 {root: "logs/\n!/***/logs/\n"},
+		"*** in a ! line":                 {root: "logs/\n!/***/data/logs/\n"},
 		"a zero byte in a ! line":         {root: "logs/\n!/data/logs/\x00x\n"},
 		"a byte order mark and a ! line":  {root: "logs/\n", data: "\ufeff!logs/\n"},
 		"a line too long for go-git":      {root: "logs/\n", data: "#" + strings.Repeat("x", 70_000) + "\n!logs/\n"},
