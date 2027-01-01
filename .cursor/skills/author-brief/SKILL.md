@@ -749,6 +749,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-own-brief` | Whoever wrote a brief is not the only one who verifies it. | fatal |
 | `gate-own-work`, `gate-actor-forged`, `gate-actor-unknown`, `gate-actor-unlisted`, `gate-actor-unnamed`, `gate-runner-unconfirmed`, `gate-runner-unread`, `gate-no-principal`, `gate-principal-unlisted`, `gate-signed-unread`, `gate-signed-refused` | Whoever did the work does not verify it, for themselves or through an app; the forge says who ran the checks. | fatal |
 | `gate-page-changed` | A change of a field on the page of a delivered brief was reviewed, or a person signed the brief off after it. | fatal |
+| `gate-park-too-long` | A finding is parked for at most 90 days at a time, whoever allows it. | fatal |
 | `gate-relabel`, `gate-drop`, `gate-flag-lost`, `gate-risk-unanswered`, `gate-risk-label` | The risk of a brief, and with it the need for a person, cannot be edited away. | fatal |
 | `gate-retired-open` | A placeholder leaves the board only with its issue, and where a person decides only a person ends that. | fatal |
 | `gate-risk-source` | An issue that a brief links as a source may ask for a person too. | advisory |

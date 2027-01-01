@@ -204,6 +204,71 @@ func TestWhatLoosensAnEntryNamesSomebody(t *testing.T) {
 	}
 }
 
+// TestAParkHasALimit: nobody can allow a park that ends more than 90 days from now, however it came
+// to be so long. One that is on main already is not judged again.
+// regression: #2013
+func TestAParkHasALimit(t *testing.T) {
+	until := func(days int) tree.Record {
+		return with(open, "parked-until", newWorld().Now.AddDate(0, 0, days).Format(time.DateOnly), "parked-by", "human:ada", "parked-reason", "later")
+	}
+	for name, c := range map[string]struct {
+		was  []tree.Record
+		now  tree.Record
+		long bool
+	}{
+		"90 days":                {[]tree.Record{open}, until(90), false},
+		"91 days":                {[]tree.Record{open}, until(91), true},
+		"for good":               {[]tree.Record{open}, until(36500), true},
+		"a new one":              {nil, until(91), true},
+		"longer":                 {[]tree.Record{until(60)}, until(90), false},
+		"longer by too much":     {[]tree.Record{until(60)}, until(91), true},
+		"longer again":           {[]tree.Record{until(400)}, until(401), true},
+		"whole only now":         {[]tree.Record{with(until(91), "parked-reason", "")}, until(91), true},
+		"as it landed":           {[]tree.Record{until(400)}, until(400), false},
+		"shorter than it landed": {[]tree.Record{until(400)}, until(399), false},
+	} {
+		w := entered(c.was, []tree.Record{c.now})
+		w.on(12, ada, w.yes("F-a"))
+		w.reviewed(ada, "APPROVED", w.Git.Head)
+		if c.long {
+			stopped(t, w, "park-too-long")
+		} else {
+			clean(t, w)
+		}
+		if t.Failed() {
+			t.Fatal(name)
+		}
+	}
+}
+
+// TestNoOtherFieldWillDo: she said yes, but the entry names her for something else.
+// regression: #2013
+func TestNoOtherFieldWillDo(t *testing.T) {
+	for name, c := range map[string]struct {
+		kv           []any
+		right, wrong string
+	}{
+		"resolved":    {[]any{"resolved", true}, "authorized-by", "parked-by"},
+		"narrowed":    {[]any{"affects", []string{"x/01"}}, "authorized-by", "parked-by"},
+		"emptied":     {[]any{"affects", []string{}}, "authorized-by", "parked-by"},
+		"ack dropped": {[]any{"ack", ""}, "authorized-by", "parked-by"},
+		"parked":      {[]any{"parked-until", "2027-01-20", "parked-reason", "later"}, "parked-by", "authorized-by"},
+	} {
+		for _, field := range []string{c.right, c.wrong} {
+			w := entered([]tree.Record{open}, []tree.Record{with(with(open, c.kv...), field, "human:ada")})
+			w.on(12, ada, w.yes("F-a"))
+			if field == c.right {
+				clean(t, w)
+			} else {
+				stopped(t, w, "needs-human")
+			}
+			if t.Failed() {
+				t.Fatal(name, field)
+			}
+		}
+	}
+}
+
 // TestEachNameAnswersForItself: two things that two people allowed need the word of both.
 func TestEachNameAnswersForItself(t *testing.T) {
 	bob := fact.Actor{Login: "bob-login", UID: 2, Kind: "human"}
