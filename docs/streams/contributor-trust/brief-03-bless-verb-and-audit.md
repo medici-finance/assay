@@ -44,17 +44,19 @@ exec-tier-why: >-
   so a caller that is missed leaves two readers disagreeing about what is admitted.
 consumers:
   - "tools/desk/cmd/deskbless/main.go: follow-up contributor-trust/03 (this brief; the new verb)"
-  - "deskcore/trust/identity.go: follow-up contributor-trust/03 (this brief; the marker's text, and the one function that says whether a comment body carries it, as a whole line of its own, for a given item)"
+  - "deskcore/trust/identity.go: follow-up contributor-trust/03 (this brief; the marker's text, and the one function that says whether a comment body carries it, as its first line, for a given item)"
   - "statusgen/intake/trust.go: follow-up contributor-trust/03 (this brief; a comment counts as the authority's blessing only when it is marked)"
   - "tools/desk/internal/deskkit/trust.go: follow-up contributor-trust/03 (this brief; the same for the desk tools, and `ItemTrusted`, which admits on authorship alone, goes)"
   - "tools/desk/internal/deskkit/trustfetch.go: follow-up contributor-trust/03 (this brief; the GitHub reads fetch the body of each conversation comment)"
-  - "tools/desk/internal/deskkit/forge_github.go: follow-up contributor-trust/03 (this brief; `IssueContentEvents` carries the body on)"
+  - "tools/desk/internal/deskkit/itembatch.go: follow-up contributor-trust/03 (this brief; its own query for many items at once fetches the body too; `scanloop` judges admission from it, and `deskread` prints it)"
+  - "tools/desk/internal/deskkit/forge_github.go: follow-up contributor-trust/03 (this brief; the trust read hands the body on; `IssueContentEvents` feeds only the escalation clock of `issueboard` and needs no change)"
   - "tools/desk/internal/deskkit/forge_gitlab.go: follow-up contributor-trust/03 (this brief; the same for GitLab notes)"
   - "tools/desk/internal/deskkit/trusttier.go: follow-up contributor-trust/03 (this brief; a ledger row gains an optional `item`; how a tier is resolved stays as it is)"
   - "plugins/assay/skills/intake-desk/SKILL.md: follow-up contributor-trust/03 (this brief; its trust gate says that a comment by the authority is enough)"
   - "tools/desk/cmd/deskboard/board.go: follow-up contributor-trust/03 (this brief; its message tells the maintainer that any comment admits)"
   - "tools/desk/cmd/issueboard/board.go: follow-up contributor-trust/03 (this brief; its message tells the maintainer that any comment admits)"
   - "tools/desk/cmd/scanloop/trust.go: follow-up contributor-trust/03 (this brief; its message tells the maintainer that any comment admits)"
+  - "tools/desk/cmd/scanloop/main.go: follow-up contributor-trust/03 (this brief; its help says that a comment admits)"
   - "tools/desk/cmd/deskpost/github.go: follow-up contributor-trust/03 (this brief; its message tells the maintainer that any comment admits)"
   - "tools/desk/cmd/issueboard/main.go: follow-up contributor-trust/03 (this brief; its help says that a comment admits)"
   - "tools/desk/cmd/deskpost/main.go: follow-up contributor-trust/03 (this brief; its command description says the same)"
@@ -66,7 +68,7 @@ consumers:
   - "the readers that take the authority's words as a ruling or an order (deskclose, deskmerge, deskinbox, deskdigest, statusgen/gate): out-of-scope (they read what a decision says; they admit no outside item)"
   - "statusgen/intake/trust.go lastWord and labelHold: out-of-scope (they time the authority's newest comment against a label or an earlier act; they admit no outside item)"
   - "docs/contributor-trust.md: follow-up contributor-trust/03 (this brief; the published model gains the sanctioned admission path)"
-  - "CONTRIBUTING.md: follow-up contributor-trust/06 (the contributor-facing statement of how admission happens is authored there, against the wording decision recorded for that brief, not here)"
+  - "CONTRIBUTING.md: follow-up contributor-trust/03 (this brief; its bullet on how an item is admitted says that a maintainer's comment admits; contributor-trust/06 wrote that bullet and is implemented)"
 version: 1
 files:
     - deskcore/trust/identity.go
@@ -77,6 +79,7 @@ files:
     - tools/desk/internal/deskkit/trust.go
     - tools/desk/internal/deskkit/trust_test.go
     - tools/desk/internal/deskkit/trustfetch.go
+    - tools/desk/internal/deskkit/itembatch.go
     - tools/desk/internal/deskkit/forge_github.go
     - tools/desk/internal/deskkit/forge_gitlab.go
     - tools/desk/internal/deskkit/trusttier.go
@@ -88,6 +91,8 @@ files:
     - tools/desk/internal/gitexec/gitexec.go
     - tools/desk/cmd/deskboard/board.go
     - tools/desk/cmd/deskboard/deskboard_test.go
+    - tools/desk/cmd/deskboard/publicauthorgate_test.go
+    - tools/desk/cmd/deskboard/trustedreview_test.go
     - tools/desk/cmd/deskdispatch/rolesecret_test.go
     - tools/desk/cmd/deskpost/github.go
     - tools/desk/cmd/deskpost/main.go
@@ -99,8 +104,10 @@ files:
     - tools/desk/cmd/issueboard/board.go
     - tools/desk/cmd/issueboard/main.go
     - tools/desk/cmd/issueboard/issueboard_test.go
+    - tools/desk/cmd/scanloop/main.go
     - tools/desk/cmd/scanloop/trust.go
     - tools/desk/cmd/scanloop/trust_test.go
+    - tools/desk/cmd/scanloop/trustahead_test.go
     - tools/desk/README.md
     - statusgen/intake/trust.go
     - statusgen/intake/scan_test.go
@@ -108,9 +115,14 @@ files:
     - statusgen/testdata/roster_coupling.json
     - docs/performance-entrypoints.json
     - docs/contributor-trust.md
+    - CONTRIBUTING.md
     - plugins/assay/skills/intake-desk/SKILL.md
     - plugins/assay/skills/the-desk/SKILL.md
     - plugins/assay/skills/worker-desk/SKILL.md
+    - .cursor/skills/intake-desk/SKILL.md
+    - .cursor/skills/the-desk/SKILL.md
+    - .cursor/skills/worker-desk/SKILL.md
+    - .cursor/assay-managed.json
     - changelog/contributor-trust-bless.md
 checks:
   - id: "1"
@@ -216,7 +228,7 @@ checks:
     expect:
       - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLedgerInPublicCheckout \('}
       - {kind: exit, op: ==, value: "0"}
-    text: 'exit 0; named PASS of `TestLedgerInPublicCheckout` (with the ledger inside a git checkout that has a public or an `internal` repository among its remotes, the verb exits 5, posts nothing and leaves the ledger as it was; cases: directly, in a linked worktree, through a symlink, and with that repository only as a push URL, as a second URL, as another remote than `origin`, or in worktree-scope config)'
+    text: 'exit 0; named PASS of `TestLedgerInPublicCheckout` (with the ledger inside a git checkout that has a public or an `internal` repository among its remotes, the verb exits 5, posts nothing and leaves the ledger as it was; cases: directly, in a linked worktree, through a symlink, and with that repository only as a push URL, as a second URL, as another remote than `origin`, or in worktree-scope config; also when the configured table calls it private and the live read does not, and when the visibility of another remote cannot be read)'
   - id: "14"
     class: host
     tags: [mutation]
@@ -231,7 +243,7 @@ checks:
     expect:
       - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLedgerPlaceAllowed \('}
       - {kind: exit, op: ==, value: "0"}
-    text: 'exit 0; named PASS of `TestLedgerPlaceAllowed` (the control: with the ledger outside any checkout, or in a checkout of a private repository, the same call exits 0 and writes exactly one `blessed-once` row)'
+    text: 'exit 0; named PASS of `TestLedgerPlaceAllowed` (the control: with the ledger outside any checkout, or in a checkout of a private repository, the same call exits 0 and writes exactly one `blessed-once` row; after a ledger that does not end in a newline, the old rows and the new one all load)'
   - id: "16"
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/deskbless/ -run '^TestBlessKeepsStandingTier$' -count=1 -v
@@ -250,11 +262,11 @@ checks:
   - id: "18"
     class: host
     tags: [mutation]
-    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run '^TestBlessMarkerWholeLine$' -count=1 -v
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run '^TestBlessMarkerFirstLine$' -count=1 -v
     expect:
-      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestBlessMarkerWholeLine \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestBlessMarkerFirstLine \('}
       - {kind: exit, op: ==, value: "0"}
-    text: 'exit 0; named PASS of `TestBlessMarkerWholeLine` (a comment by the authority that has the marker for the right item only in a quotation, in a code fence or in the middle of a line admits nothing, and neither does one that was read without its body; the same marker on a line of its own admits)'
+    text: 'exit 0; named PASS of `TestBlessMarkerFirstLine` (a comment by the authority admits nothing when it has the marker for the right item only in a quotation, on an unmarked continuation line of one, in inline code, in an indented block, in a code fence, in a fence inside another fence, in the middle of a line, or on a line of its own after other text; neither does a first line with a space before the marker or inline code around it, nor a comment that was read without its body; the same marker as the exact first line admits)'
   - id: "19"
     class: host
     tags: [mutation]
@@ -278,7 +290,23 @@ checks:
     expect:
       - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNoTextSaysAnyCommentAdmits \('}
       - {kind: exit, op: ==, value: "0"}
-    text: 'exit 0; named PASS of `TestNoTextSaysAnyCommentAdmits` (the texts that tell a reader how to admit an item, in `deskboard`, `issueboard`, `scanloop`, `deskpost`, `tools/desk/README.md` and the three desk skills, name `deskbless` and no longer say that a comment admits)'
+    text: 'exit 0; named PASS of `TestNoTextSaysAnyCommentAdmits` (the texts that tell a reader how to admit an item, in `deskboard`, `issueboard`, `scanloop`, `deskpost`, `tools/desk/README.md`, `CONTRIBUTING.md` and the three desk skills, name `deskbless` and no longer say that a comment admits)'
+  - id: "22"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskbless/ -run '^TestUnreadableLedgerStops$' -count=1 -v
+    expect:
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestUnreadableLedgerStops \('}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; named PASS of `TestUnreadableLedgerStops` (the author has a valid `contributor` row and one other line of the ledger is damaged: the verb exits 6, posts nothing and leaves the ledger as it was; the same when the author''s account number or the caller''s account cannot be read)'
+  - id: "23"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskbless/ -run '^TestNothingPostedWithoutRight$' -count=1 -v
+    expect:
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNothingPostedWithoutRight \('}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; named PASS of `TestNothingPostedWithoutRight` (through the faked forge and without `--fixture`: no ledger path configured, and a credential whose live account is not the authority although the configured name is, each exit 5; a dry run by the authority exits 0; none of the three posts a comment or changes the ledger)'
 ---
 
 # Brief 03 — The blessing verb and its audit row
@@ -288,7 +316,11 @@ checks:
 files:
 - `deskcore/trust/identity.go` — the shared rule. It gains the marker's text and the function that reads it.
 - `tools/desk/internal/deskkit/trust.go` and `statusgen/intake/trust.go` — the two callers. Each marks a comment as the authority's blessing only when the marker is there.
-- `tools/desk/internal/deskkit/trustfetch.go`, `forge_github.go`, `forge_gitlab.go` — the reads behind the desk tools' caller. They fetch no comment body today.
+- `tools/desk/internal/deskkit/trustfetch.go`, `itembatch.go`, `forge_github.go`, `forge_gitlab.go` — the
+  reads behind the desk tools' caller. They fetch no comment body today. `itembatch.go` has its own
+  query for many items at once. `scanloop` reads the comments of a whole queue through it
+  (`tools/desk/cmd/scanloop/trustahead.go`) and judges admission from them, so without the body
+  there no marker would ever count in `scanloop`. `deskread` uses it too.
 - `statusgen/testdata/roster_coupling.json` — the shared vector file, extended with the marker cases; both callers are tested over it.
 - `tools/desk/cmd/deskbless/main.go` (new) — the verb: post a marked blessing comment on one item, with a scope and a reason, and write the ledger row. `--dry-run` makes every check and prints. It posts nothing and leaves the ledger alone; only its audit line, marked as a dry run, is written.
 - `tools/desk/cmd/deskbless/testdata/` — fixtures for each evaluator case below.
@@ -297,17 +329,19 @@ files:
   `docs/performance-entrypoints.json` — where a new verb is registered. The README's blessing
   paragraph also says that one comment or review admits.
 - `tools/desk/cmd/deskboard/board.go`, `tools/desk/cmd/issueboard/board.go` and `main.go`,
-  `tools/desk/cmd/scanloop/trust.go`, `tools/desk/cmd/deskpost/github.go` and `main.go` — each
+  `tools/desk/cmd/scanloop/trust.go` and `main.go`, `tools/desk/cmd/deskpost/github.go` and `main.go` — each
   tells its reader that a comment admits. The held queue is where a maintainer looks when an item
   stays held, so these texts must name the verb. Correct the code comments beside them too.
 - `tools/desk/internal/gitexec/gitexec.go` — the allowlist of git calls gets `deskbless` with `remote`.
-- The nine `_test.go` files under `tools/desk/cmd/` in the frontmatter, `assertedhumans_test.go`
+- The twelve `_test.go` files under `tools/desk/cmd/` in the frontmatter, `assertedhumans_test.go`
   and `forge_gitlab_trust_test.go` in `deskkit`, and `statusgen/intake/scan_test.go` — their
   fixtures admit on a plain comment today. Check 2 runs the last one and is red until that file is
   edited. `statusgen/intake/trust_test.go` (planned) is new.
 - `docs/contributor-trust.md` — the sanctioned admission path and the ledger's place, added to the published model.
+- `CONTRIBUTING.md` — its bullet "How an item is admitted" says that a maintainer's comment admits.
 - The skills `intake-desk`, `the-desk` and `worker-desk` under `plugins/assay/skills/` — one
-  sentence of the trust gate in each.
+  sentence of the trust gate in each. Their copies under `.cursor/skills/` are generated, and CI
+  compares them: regenerate them with `deskinstall --harness cursor`, never by hand.
 - `changelog/contributor-trust-bless.md` (new).
 
 single-point-of-failure: the marker match. Behind it, two independent layers that fail for
@@ -334,11 +368,15 @@ facts:
   GitLab an issue and a merge request can share a number. `--item 1` names an issue or, on GitHub,
   also a pull request; `--item '!1'` names a merge request on GitLab. A marker for another item is
   no marker here.
-- The marker counts only as a whole line of its own, not in a quotation and not in a code fence.
-  Otherwise the authority would admit an item by quoting somebody else's marker.
-  `HasVerdictMarkerLine` with `SkipFenced` (`tools/desk/internal/deskkit/verdictmarker.go`) has
-  this rule for verdicts. `deskcore/trust` needs the same rule, because `statusgen` cannot import
-  `deskkit`.
+- The marker counts only as the first line of the comment, character for character as the verb
+  writes it: no space before or after it, and nothing removed around it. The scope and the reason
+  follow on the next lines. So nobody has to read Markdown to judge it, and a marker that the
+  authority quotes, fences, indents or puts in inline code admits nothing.
+- Do not take `HasVerdictMarkerLine` (`tools/desk/internal/deskkit/verdictmarker.go`) as the
+  model, not even with `SkipFenced`. It strips backticks around a line and it closes a fence at
+  any line that starts with three backticks or tildes. So it counts a marker in inline code, in an
+  indented block, in a fence shown inside another fence, and on a continuation line of a
+  quotation.
 - `Blessed` and the functions that turn a forge's answer into events get no repository and no
   number. So the comparison is made in each reader, where the events are built, with the
   repository, kind and number that the reader asked the forge for.
@@ -367,6 +405,16 @@ facts:
   `blessed-once` for an admission. Today that tier selects the same review lanes as `unknown`.
 - An author who already resolves to `contributor` or `maintainer` gets no ledger row. A later
   `blessed-once` row would otherwise lower that person as soon as the last matching row decides.
+- `ResolveTier` returns no error. For a ledger with one damaged line it returns `unknown`, for
+  everybody, and only its second value, `default-unreadable`, says so. The verb must look at that
+  value, or load the ledger itself and take the loader's error. An unreadable ledger is exit 6
+  before anything is posted. Taken for an unknown author, a standing contributor would be
+  admitted, get a `blessed-once` row and be lowered by it later.
+- The row starts on a line of its own. When the file does not end in a newline, the verb writes
+  one first. Joined to the row before it, the new row would make the whole ledger unreadable.
+- The caller is the live account, login and number, of the credential that posts the comment. A
+  configured name says nothing about who is calling. If the account cannot be read, that is exit
+  6.
 - The ledger names people, so it must not lie where it can be published. Before anything is
   posted or written, the verb resolves the symlinks of the ledger file (of its directory when the
   file does not exist yet) and asks whether the result is inside a git checkout. Outside any
@@ -375,7 +423,8 @@ facts:
   - One repository with any other visibility, `internal` included: exit 5.
   - Exit 6 when there is no remote, git reports an error, a URL names no host, owner and
     repository, or a visibility cannot be read. If both apply, 5 wins.
-  - The message says to move the file out of the checkout, which always works. It names no row.
+  - The message says to move the file out of the checkout, which always works. It names no row,
+    and a URL in it loses its user part first.
 - Ask git itself for the URLs: `git remote`, then `git remote get-url --all <remote>` and the same
   with `--push`, through `gitexec.Run`. Only git's own answer covers `pushurl`, a second URL,
   `insteadOf`, `pushInsteadOf` and the global and worktree scopes of its configuration.
@@ -390,13 +439,15 @@ facts:
   it wraps `ErrNotRepository` also for a `.git` that exists but is empty or has no `HEAD`. So
   "outside any checkout" needs more than that error: no `.git` entry in the directory or above it.
   A `.git` that exists and does not open is exit 6.
-- Limit: the verb looks when it writes. A ledger that is moved, copied or published by other
-  means, or a repository that becomes public later, is seen at the next run at the earliest.
+- Limits: the verb looks when it writes. A ledger that is moved, copied or published by other
+  means, or a repository that becomes public later, is seen at the next run at the earliest. A git
+  directory kept apart from its work tree without a `.git` entry is not found. `gitexec` does not
+  pass on `XDG_CONFIG_HOME`, so a global git configuration in a place set that way is not seen.
 - Exits, as in `tools/desk/internal/deskkit/exitcodes.go`: 0 ok; 3 switched off by the kill
   switch; 4 rate-limited; 5 refused: the caller is not the blessing authority, no ledger path is
   configured, the ledger lies in a checkout with a repository that is not private, or `--fixture`
-  came without `--dry-run`; 6 unverifiable: the item, its author's account number, the ledger or
-  its place cannot be read.
+  came without `--dry-run`; 6 unverifiable: the item, its author's account number, the caller's
+  account, the ledger or its place cannot be read.
 - The comment is posted first, then the row is written. If the row cannot be written, the item is
   admitted without one: the verb says so and exits 6. A second run finds the valid marked comment,
   posts no other and adds only the row that is missing. It never adds a second row for the item.
@@ -467,35 +518,43 @@ NEEDS_CONTEXT. Do not start before #10371 is merged: it decides which of several
 1. Put the marker and the function that reads it into `deskcore/trust`, have both callers use it,
    and fetch the comment bodies for the desk tools on GitHub and GitLab. Remove `ItemTrusted`.
    Extend the shared vector file in the same change, so a divergence fails a test rather than a
-   review. The marker counts only as a whole line outside quotations and code fences. A read that
-   brought no body counts as unmarked.
+   review. The marker counts only as the exact first line of the comment. A read that brought no
+   body counts as unmarked.
 2. Check the ledger's place, as `facts:` says, in the verb: every remote, fetch and push URLs,
    each asked of the forge on its own host. It runs before the comment is posted and also under
    `--dry-run`.
-3. `deskbless`: validate the caller is the blessing authority, post the marked comment with
-   scope and reason, write the `blessed-once` ledger row unless the author already stands higher,
-   append the audit row. Kill switch first, one audit line per invocation, the exits listed under
-   `facts:`, fail closed. A second run completes a half-finished blessing and repeats nothing.
+3. `deskbless`: validate that the live account behind the credential is the blessing authority,
+   load the ledger and stop when it cannot be read, post the comment with the marker as its first
+   line and then the scope and the reason, write the `blessed-once` ledger row unless the author
+   already stands higher, append the audit row. Kill switch first, one audit line per invocation,
+   the exits listed under `facts:`, fail closed. A second run completes a half-finished blessing
+   and repeats nothing.
 4. Fixtures and tests: marked comment by the authority admits; marked comment by anybody else does
    not; unmarked comment by the authority does not; a marked blessing followed by an edit to the
    item does not; a marked blessing on a different item does not admit this one; a marker that
-   came in by an edit does not; a quoted marker, one in a code fence and one in the middle of a
-   line do not; a comment read without its body does not. Put the quoted and the fenced case into
-   the shared vector file, so that both callers are held to them. For the ledger's place: a public
+   came in by an edit does not; a marker that is not the exact first line does not, in each form
+   that check 18 names; a comment read without its body does not. Put all of these forms into the
+   shared vector file, so that both callers are held to them. For the ledger's place: a public
    checkout, an `internal` one, a linked worktree, a symlink into one, a public push URL, a public
    second URL, a public remote beside a private `origin`, a public URL in worktree-scope config, a
    host other than the forge's with the same owner and name, a checkout without a remote, a broken
-   `.git`, one without `HEAD`, an unreadable visibility, a private checkout, and no checkout. For
-   the run itself: a ledger write that fails, the second run after it, and the audit line of a
-   refusal. Build the checkouts in a temporary directory and fake the forge; no test reads the
-   network. A `--fixture` file supplies everything that the verb would read elsewhere: the caller,
-   the item, the ledger's path and the visibility of each remote's repository. Checks 3, 8 and 9
-   then give the same answer on every host. `--fixture` without `--dry-run` is refused with exit
-   5, so no made-up answer can lead to a real comment or row.
+   `.git`, one without `HEAD`, an unreadable visibility, that one beside a public remote, a
+   repository that the configured table calls private and the live read public, a private
+   checkout, and no checkout. For the run itself: a ledger with a standing contributor and one
+   damaged line, a ledger without a final newline, an account number that cannot be read (the
+   author's, and the caller's), no ledger path, a dry run without `--fixture`, a ledger write that
+   fails, the second run after it, and the audit line of a refusal. Build the checkouts in a
+   temporary directory and fake the forge; no test reads the network. A `--fixture` file supplies
+   everything that the verb would read elsewhere: the caller, the item, the ledger's path and the
+   visibility of each remote's repository. Checks 3, 8 and 9 then give the same answer on every
+   host. `--fixture` without `--dry-run` is refused with exit 5, so no made-up answer can lead to
+   a real comment or row.
 5. Add the sanctioned admission path and the rule about the ledger's place to the published model,
-   and add the changelog fragment. Correct every text that says a comment admits: the messages and
-   help of the four commands, the blessing paragraph in `tools/desk/README.md` and the trust gates
-   of the three desk skills. Each names `deskbless`.
+   and add the changelog fragment. That model says today that the structured act writes a
+   `blessed-once` or `contributor` row; correct it to `blessed-once` only. Correct every text that
+   says a comment admits: the messages and help of the four commands, the blessing paragraph in
+   `tools/desk/README.md`, the bullet on admission in `CONTRIBUTING.md` and the trust gates of the
+   three desk skills. Each names `deskbless`. Then regenerate the copies under `.cursor/skills/`.
 
 ## Verify (executable — no prose-only DoD items)
 
@@ -512,16 +571,19 @@ second remote is public. "The place cannot be determined, or another host answer
 verb writes anyway" is caught by row 14. "The place check refuses everything, so nobody can bless"
 is caught by row 15. "A blessing lowers somebody who already had a standing grant" is caught by
 row 16. "A made-up fixture leads to a real comment or row" is caught by row 17. "The authority
-quotes a marker to say that it does not work, and the quotation admits" is caught by row 18. "A
-refusal leaves no trace" is caught by row 19. "A blessing stops half-way, and the next run posts
-twice or never writes the row" is caught by row 20. "The held queue still tells the maintainer to
-leave a comment" is caught by row 21. "A later reader takes the tier `blessed-once` for an
-admission of the item": no row, because no such reader exists yet; the review of each brief that
-wires a tier looks for it. The rows that name a test expect that test's own PASS line: `go test
--run` with a name that matches nothing also ends in `PASS`. "A maintainer types an approval by
-hand and the item silently stays held" — no row; this is the accepted consequence of the
-narrowing, mitigated by the held queue's visibility and by the published guidance, and it is what
-the human gate is confirming.
+shows a marker to say that it does not work, and the comment admits" is caught by row 18, in every
+form of showing it. "A refusal leaves no trace" is caught by row 19. "A blessing stops half-way,
+and the next run posts twice or never writes the row" is caught by row 20. "One damaged line in
+the ledger makes a standing contributor look unknown, and the blessing lowers them" is caught by
+row 22. "The new row is joined to the last one and the whole ledger stops loading" is caught by
+row 15. "A configured name passes for the caller, or a dry run posts" is caught by row 23. "The
+held queue still tells the maintainer to leave a comment" is caught by row 21. "A later reader
+takes the tier `blessed-once` for an admission of the item": no row, because no such reader exists
+yet; the review of each brief that wires a tier looks for it. The rows that name a test expect
+that test's own PASS line: `go test -run` with a name that matches nothing also ends in `PASS`. "A
+maintainer types an approval by hand and the item silently stays held" — no row; this is the
+accepted consequence of the narrowing, mitigated by the held queue's visibility and by the
+published guidance, and it is what the human gate is confirming.
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
