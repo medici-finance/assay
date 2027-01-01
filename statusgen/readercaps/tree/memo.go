@@ -62,7 +62,7 @@ func (p *prover) frontmatter(path string) (block []byte, fenced, ok bool) {
 	if err != nil {
 		return nil, false, false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // opened to read
 	if p.buf == nil {
 		p.buf = make([]byte, frontChunk)
 	}

@@ -80,7 +80,7 @@ func pruneKept(dir, keep string, now time.Time) {
 		return
 	}
 	for _, e := range entries {
-		if e.Name() == keep || !(len(e.Name()) == 32 || strings.HasPrefix(e.Name(), ".tmp-")) {
+		if e.Name() == keep || len(e.Name()) != 32 && !strings.HasPrefix(e.Name(), ".tmp-") {
 			continue
 		}
 		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && now.Sub(info.ModTime()) > keptStale {
