@@ -224,41 +224,61 @@ const requestLead = "Opened by `cellctl upgrade`. No reviewer has seen this requ
 // a break. Other requests of the desk tools stay drafts with a merge hold until a reviewer approves.
 // This one is ready at once: the person who ordered it at the terminal looks at it and merges it.
 // Two guards in internal/deskkit name this function as their one exception.
-func (u *upgrade) openReady(f deskkit.Forge, title, body string) (*deskkit.PullRequest, error) {
+func (u *upgrade) openReady(f deskkit.Forge, title, body string) error {
 	repo, branch := u.repo(), u.branch()
 	if !upgradeBranch.MatchString(branch) {
-		return nil, plainf("%s is not a branch of an upgrade, so no request is opened for it.", branch)
+		return plainf("%s is not a branch of an upgrade, so no request is opened for it.", branch)
 	}
 	pr, err := f.OpenChangeForBranch(repo, branch)
 	if err != nil {
-		return nil, err
-	}
-	if pr != nil && (pr.BaseRef != "main" || !strings.HasPrefix(pr.Body, strings.TrimSpace(requestLead))) {
-		return nil, plainf("The request %s comes from the branch %s, but it does not go to main or `cellctl upgrade` did not open it. Close it, then type `cellctl upgrade` again.", pr.URL, branch)
+		return err
+	} else if mine, err := u.mine(f, pr); err != nil {
+		return err
+	} else if pr != nil && !mine {
+		return plainf("The request %s comes from the branch %s, but it does not go to main or `cellctl upgrade` did not open it. Close it, then type `cellctl upgrade` again.", pr.URL, branch)
 	}
 	if pr == nil {
 		u.st.Opened = true // if this is broken off right after it, the next run finds the request
 		if err := u.save(); err != nil {
-			return nil, err
+			return err
 		}
 		quiet := deskkit.SetOutboundNoticeWriter(io.Discard) // the text is this program's own
 		ref, err := f.CreateDraftChange(repo, deskkit.DraftChangeInput{Title: title, Body: requestLead + body, Head: branch, Base: "main"})
 		quiet()
 		if err != nil {
-			u.st.Opened = false
-			return nil, errors.Join(err, u.save())
+			if there, e := f.OpenChangeForBranch(repo, branch); e == nil && there == nil { // else it may be there all the same
+				u.st.Opened = false
+				err = errors.Join(err, u.save())
+			}
+			return err
 		}
 		pr = &deskkit.PullRequest{Number: ref.Number, NodeID: ref.NodeID, URL: ref.URL, Draft: true}
 	}
-	if pr.Draft {
+	u.st.Number, u.st.URL = pr.Number, pr.URL
+	if err := u.save(); err != nil {
+		return err
+	}
+	if pr.Draft { // a break may have left it so
 		if err := deskkit.HoldUntilGate(pr.Body, repo, f); err != nil {
-			return nil, err
+			return err
 		}
 		if err := f.MarkReadyForReview(pr.NodeID); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return pr, nil
+	return nil
+}
+
+// mine: the request goes to main, has the text of this command, and is the one whose number is kept or
+// was opened by the account that asks.
+func (u *upgrade) mine(f deskkit.Forge, pr *deskkit.PullRequest) (bool, error) {
+	if pr == nil || pr.BaseRef != "main" || !strings.HasPrefix(pr.Body, strings.TrimSpace(requestLead)) {
+		return false, nil
+	} else if pr.Number == u.st.Number {
+		return true, nil
+	}
+	me, err := accountOf(f)
+	return err == nil && me.Login != "" && strings.EqualFold(me.Login, pr.Author.Login), err
 }
 
 // request brings commit to the forge as one request and waits until a person has merged or closed
@@ -270,10 +290,11 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 		return false, err
 	}
 	ask := func() (*deskkit.PullRequest, error) { return f.GetPullRequest(repo, u.st.Number) }
+	draft := false
 	if u.st.Number != 0 {
 		if pr, err := ask(); err != nil {
 			return false, err
-		} else if pr.Merged {
+		} else if draft = pr.Draft; pr.Merged {
 			return u.merged(pr)
 		} else if pr.State == "closed" {
 			return false, nil
@@ -282,19 +303,12 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 	if err := u.push(commit, branch); err != nil {
 		return false, err
 	}
-	if u.st.Number == 0 {
-		pr, err := u.openReady(f, title, body)
-		if err != nil {
+	if u.st.Number == 0 || draft {
+		if err := u.openReady(f, title, body); err != nil {
 			return false, err
 		}
-		u.st.Number, u.st.URL = pr.Number, pr.URL
-		u.st.Changes = append(u.st.Changes, [2]string{})
 	}
-	u.st.Changes[len(u.st.Changes)-1] = [2]string{u.main, commit}
-	if err := u.save(); err != nil {
-		return false, err
-	}
-	build := u.build
+	base, build := u.main, u.build
 	if u.st.Back {
 		build = u.undo
 	}
@@ -347,17 +361,14 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 			if err != nil || len(u.person) > 0 {
 				return false, errors.Join(err, plain(strings.Join(u.person, "\n")))
 			}
-			had, err := changed(u.c.Repo, u.st.Changes[len(u.st.Changes)-1][0], commit)
+			had, err := changed(u.c.Repo, base, commit)
 			if has, err2 := changed(u.c.Repo, u.main, again); errors.Join(err, err2) == nil && slices.Equal(had, has) {
 				continue // the change still says all
 			}
 			if err := u.push(again, branch); err != nil {
 				return false, err
 			}
-			commit, u.st.Changes[len(u.st.Changes)-1] = again, [2]string{u.main, again}
-			if err := u.save(); err != nil {
-				return false, err
-			}
+			base, commit = u.main, again
 			say("Somebody changed main, so I brought the request up to date. I'm still waiting for its merge.")
 		}
 	}
@@ -405,11 +416,12 @@ func (u *upgrade) remind() {
 
 // ours: the request brings to main what this program put on its branch.
 func (u *upgrade) ours(pr *deskkit.PullRequest) bool {
-	return slices.Contains(u.st.Heads, pr.HeadSHA) && pr.BaseRef == "main" && pr.CrossRepo != deskkit.CrossRepoFork
+	return slices.ContainsFunc(u.st.Pushed, func(p pushed) bool { return p.Head == pr.HeadSHA }) && pr.BaseRef == "main" && pr.CrossRepo != deskkit.CrossRepoFork
 }
 
 // merged ends the wait. What main lacks after it is another change, of another request.
 func (u *upgrade) merged(pr *deskkit.PullRequest) (bool, error) {
+	u.keep(pr)
 	u.st.Number, u.st.Opened = 0, false
 	if err := u.save(); err != nil {
 		return false, err
@@ -418,6 +430,17 @@ func (u *upgrade) merged(pr *deskkit.PullRequest) (bool, error) {
 		return false, plainf("The request %s was merged with the commit %.12s, and I did not put that there. Look at what came into main with it. To go on with main as it is now, type `cellctl upgrade` again.", u.st.URL, pr.HeadSHA)
 	}
 	return true, nil
+}
+
+// keep notes what the merged request changed: with the head it had then, else with the last one from here.
+func (u *upgrade) keep(pr *deskkit.PullRequest) {
+	i := slices.IndexFunc(u.st.Pushed, func(p pushed) bool { return p.Head == pr.HeadSHA })
+	if i < 0 {
+		i = len(u.st.Pushed) - 1
+	}
+	if i >= 0 {
+		u.st.Changes = append(u.st.Changes, [2]string{u.st.Pushed[i].Main, u.st.Pushed[i].Commit})
+	}
 }
 
 // push brings commit's content to branch, always forwards: what is there already stays in its history.
@@ -430,13 +453,25 @@ func (u *upgrade) push(commit, branch string) error {
 	if err != nil {
 		return err
 	}
+	note := func(head, commit string) error { // before it is there: a person may merge it at once
+		u.st.Pushed = append(u.st.Pushed, pushed{Head: head, Main: u.main, Commit: commit})
+		return u.save()
+	}
 	const seen = "refs/assay-upgrade/seen"
+	head := commit
 	// Without the branch the fetch fails; for any other reason the push fails too, and says it.
 	if u.fetch(u.c.Repo, "origin", "+refs/heads/"+branch+":"+seen) == nil {
-		if same(u.c.Repo, seen, commit) {
-			at, err := commitAt(u.c.Repo, seen)
-			u.st.Heads = append(u.st.Heads, at)
+		// What main has already, from an upgrade that was taken back since, brings it nothing.
+		had, err := repoAt(u.c.Repo, func(r *gitcore.Repo) (bool, error) { return r.IsAncestor(seen, u.main) })
+		if err != nil {
 			return err
+		}
+		if !had && same(u.c.Repo, seen, commit) {
+			at, err := commitAt(u.c.Repo, seen)
+			if err != nil {
+				return err
+			}
+			return note(at, commit)
 		}
 		if on, err := repoAt(u.c.Repo, func(r *gitcore.Repo) (bool, error) { return r.IsAncestor(seen, commit) }); err != nil {
 			return err
@@ -445,22 +480,24 @@ func (u *upgrade) push(commit, branch string) error {
 			if err != nil {
 				return err
 			}
-			commit = strings.TrimSpace(out)
+			head = strings.TrimSpace(out)
 		}
 	}
 	// So that the way back finds it.
-	if _, err := sh(u.c.Repo, "git", "update-ref", "refs/assay-upgrade/"+branch, commit); err != nil {
+	if _, err := sh(u.c.Repo, "git", "update-ref", "refs/assay-upgrade/"+branch, head); err != nil {
+		return err
+	}
+	if err := note(head, commit); err != nil {
 		return err
 	}
 	g, err := gitcore.Open(u.c.Repo)
 	if err != nil {
 		return err
 	}
-	if _, err := g.PushUpdated(gitcore.PushOpts{URL: end.Opts.URL, RefSpecs: []string{commit + ":refs/heads/" + branch}, Auth: end.Opts.Auth}); err != nil {
+	if _, err := g.PushUpdated(gitcore.PushOpts{URL: end.Opts.URL, RefSpecs: []string{head + ":refs/heads/" + branch}, Auth: end.Opts.Auth}); err != nil {
 		return plainf("The branch %s could not be brought to %s: %v", branch, u.slug(), err)
 	}
-	u.st.Heads = append(u.st.Heads, commit)
-	return u.save()
+	return nil
 }
 
 // asRootScript gives root the deskinstall of a release: out of a copy of the archive that no user
@@ -561,7 +598,11 @@ func (u *upgrade) tools() error {
 	// Root reads the pins at this very commit, here on the disk. It fetches nothing, as its session may have no login.
 	args := []string{"--pinned", u.c.Repo, "--assets", u.assets(), "--commit", u.main}
 	if _, err := fileAt(u.c.Repo, u.main, "tools/plugin-sync.sh"); err == nil {
-		args = append(args, "--cells-root", u.c.Root, "--claude-config-dirs", u.config())
+		root, err := u.syncRoot()
+		if err != nil {
+			return err
+		}
+		args = append(args, "--cells-root", root, "--claude-config-dirs", u.config())
 	}
 	if err := u.still(true); err != nil {
 		return err
@@ -571,17 +612,68 @@ func (u *upgrade) tools() error {
 		return err
 	}
 	if now := releaseOf(filepath.Join(toolsDir, "deskboot")); now != u.st.To {
-		return errors.Join(plainf("The tools in %s say that they are %s and not %s, so the desks are not started and the old tools come back. Please report it at %s", toolsDir, orWord(now, "of no release"), u.st.To, reportAt),
-			u.asRoot("--pinned", u.c.Repo, "--assets", u.dir, "--back"))
+		err := plainf("The tools in %s say that they are %s and not %s, so the desks are not started. Please report it at %s", toolsDir, orWord(now, "of no release"), u.st.To, reportAt)
+		if !u.kept() {
+			return err
+		}
+		return errors.Join(err, plain("The old tools come back."), u.asRoot("--pinned", u.c.Repo, "--assets", u.dir, "--back"))
 	}
 	u.programs = toolsDir
 	return nil
+}
+
+// syncRoot is the folder of cells for the project's own plugin sync, which also writes into the desks'
+// checkouts of codex and cursor cells. Where another cell is such a one, it is a folder with this cell alone.
+func (u *upgrade) syncRoot() (string, error) {
+	alone := true
+	for name := range u.otherCells() {
+		alone = alone && envWithFileForCursor(filepath.Join(u.c.Root, name, "cell.env"), nil).GetOr("CELL_HARNESS", "claude") == "claude"
+	}
+	if alone {
+		return u.c.Root, nil
+	}
+	root := filepath.Join(u.dir, "cells")
+	if err := errors.Join(os.RemoveAll(root), os.MkdirAll(root, 0o700)); err != nil {
+		return "", err
+	}
+	_, err := newLinker().link(u.c.Dir, filepath.Join(root, u.c.Ref))
+	return root, err
 }
 
 // placed: the tools are those of the release To, and root's own.
 func (u *upgrade) placed() bool {
 	p := filepath.Join(toolsDir, "deskboot")
 	return releaseOf(p) == u.st.To && rootOwned(p) == nil
+}
+
+// kept: root has the programs of the version before for the way back.
+func (u *upgrade) kept() bool {
+	before := toolsDir + ".before"
+	return deskkit.OwnToolsFolder(before, rootOwned) && releaseOf(filepath.Join(before, "deskboot")) == u.st.From
+}
+
+// toolsAt is where the folder of root's tools is when the folder above both, /opt, is behind a link. What
+// a link in place of the folder itself leads to is somebody else's.
+func toolsAt() string {
+	up := filepath.Dir(filepath.Dir(toolsDir))
+	return realPath(up) + strings.TrimPrefix(toolsDir, up)
+}
+
+func realPath(dir string) string {
+	if at, err := filepath.EvalSymlinks(dir); err == nil {
+		return at
+	}
+	return dir
+}
+
+// foreign is the folder of the tools that others than root can change, or a link; root sets that one aside.
+func foreign() string {
+	for _, dir := range []string{filepath.Dir(toolsDir), toolsDir} {
+		if _, err := os.Lstat(dir); err == nil && !deskkit.OwnToolsFolder(dir, rootOwned) {
+			return dir
+		}
+	}
+	return ""
 }
 
 func (u *upgrade) config() string {
@@ -598,27 +690,50 @@ func (u *upgrade) aside() error {
 	if err != nil {
 		return err
 	}
-	for _, dir := range u.oldFolders() {
-		old := filepath.Join(dir, oldDir)
-		if !slices.Contains(u.st.Moved, dir) {
-			if err := errors.Join(os.RemoveAll(old), os.MkdirAll(old, 0o755)); err != nil {
-				u.stale = append(u.stale, dir)
+	dirs := u.oldFolders()
+	for _, old := range u.st.Moved { // it was broken off, and what makes it one of them may be moved already
+		if dir := filepath.Dir(old); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	for _, dir := range dirs {
+		var move []string
+		for _, e := range ours {
+			p := filepath.Join(dir, e.Name())
+			if at, _ := os.Readlink(p); !e.IsDir() && at != filepath.Join(toolsDir, e.Name()) {
+				move = append(move, e.Name())
+			}
+		}
+		at := slices.IndexFunc(u.st.Moved, func(old string) bool { return filepath.Dir(old) == dir })
+		if at < 0 {
+			if !slices.ContainsFunc(move, func(name string) bool { return exists(filepath.Join(dir, name)) }) {
 				continue
 			}
-			u.st.Moved = append(u.st.Moved, dir)
+			old := filepath.Join(dir, oldDir)
+			for n := 2; exists(old); n++ { // an earlier upgrade left it, and its programs may be nowhere else
+				old = filepath.Join(dir, fmt.Sprintf("%s%d", oldDir, n))
+			}
+			at, u.st.Moved = len(u.st.Moved), append(u.st.Moved, old)
 			if err := u.save(); err != nil {
 				return err
 			}
 		}
-		for _, e := range ours {
-			p, now := filepath.Join(dir, e.Name()), filepath.Join(toolsDir, e.Name())
-			if at, _ := os.Readlink(p); e.IsDir() || at == now || !exists(p) {
+		old := u.st.Moved[at]
+		if err := os.MkdirAll(old, 0o755); err != nil {
+			u.st.Moved, u.stale = slices.Delete(u.st.Moved, at, at+1), append(u.stale, dir)
+			continue
+		}
+		for _, name := range move {
+			p, kept := filepath.Join(dir, name), exists(filepath.Join(old, name))
+			if exists(p) == kept { // it was never here, or somebody put another one here since
 				continue
 			}
-			if err := os.Rename(p, filepath.Join(old, e.Name())); err != nil {
-				return err
+			if !kept {
+				if err := os.Rename(p, filepath.Join(old, name)); err != nil {
+					return err
+				}
 			}
-			if _, err := newLinker().link(now, p); err != nil {
+			if _, err := newLinker().link(filepath.Join(toolsDir, name), p); err != nil {
 				return err
 			}
 		}
@@ -631,9 +746,10 @@ const oldDir = ".assay-before"
 // oldFolders are the folders outside of /opt from which the person's shell or the desks run Assay.
 func (u *upgrade) oldFolders() []string {
 	var out []string
+	own, _ := filepath.EvalSymlinks(u.st.Old)
 	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), u.st.Old) {
 		dir, err := filepath.EvalSymlinks(dir)
-		if err != nil || !filepath.IsAbs(dir) || dir == toolsDir || strings.HasPrefix(dir, releaseCache()) || slices.Contains(out, dir) {
+		if err != nil || inCell(dir) || dir != own && u.belongs(dir) || !filepath.IsAbs(dir) || dir == toolsAt() || strings.HasPrefix(dir, realPath(releaseCache())) || slices.Contains(out, dir) {
 			continue
 		}
 		if exists(filepath.Join(dir, "deskboot")) || exists(filepath.Join(dir, "statusgen")) || exists(filepath.Join(dir, "cellctl")) {
@@ -643,19 +759,58 @@ func (u *upgrade) oldFolders() []string {
 	return out
 }
 
+// belongs: another cell's settings name dir as the folder of its tools.
+func (u *upgrade) belongs(dir string) bool {
+	for name := range u.otherCells() {
+		tools := envWithFileForCursor(filepath.Join(u.c.Root, name, "cell.env"), nil).Get("DESK_TOOLS_BIN")
+		if at, err := filepath.EvalSymlinks(tools); err == nil && at == dir {
+			return true
+		}
+	}
+	return false
+}
+
+// tellFolders names all that the upgrade and the way back write into, besides the project on the forge.
+func (u *upgrade) tellFolders() {
+	dirs := append([]string{u.c.Dir, u.c.Repo, filepath.Dir(u.rosterPath()), releaseCache()}, u.oldFolders()...)
+	if u.c.Harness == "claude" {
+		dirs = append(dirs, u.config())
+	}
+	msg := "\n  " + filepath.Dir(toolsDir) + ", as root, and temporary files beside it"
+	for i, dir := range dirs {
+		if !slices.ContainsFunc(dirs[:i], func(in string) bool { return strings.HasPrefix(dir+"/", in+"/") }) {
+			msg += "\n  " + dir
+		}
+	}
+	say("It writes only into these folders and the ones for temporary files; the desks work where they always do:%s", msg)
+}
+
+// inCell: dir is a cell's folder or in one. The wrappers there are the cell's own, and `cellctl up` makes
+// them anew for the tools of the day.
+func inCell(dir string) bool {
+	for ; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if exists(filepath.Join(dir, "cell.env")) {
+			return true
+		}
+	}
+	return false
+}
+
 // aback puts the old programs back.
 func (u *upgrade) aback() error {
-	for _, dir := range u.st.Moved {
-		olds, err := os.ReadDir(filepath.Join(dir, oldDir))
-		if err != nil {
+	for _, old := range u.st.Moved {
+		olds, err := os.ReadDir(old)
+		if errors.Is(err, os.ErrNotExist) { // nothing was moved yet, or it is back already
+			continue
+		} else if err != nil {
 			return err
 		}
 		for _, e := range olds {
-			if err := os.Rename(filepath.Join(dir, oldDir, e.Name()), filepath.Join(dir, e.Name())); err != nil {
+			if err := os.Rename(filepath.Join(old, e.Name()), filepath.Join(filepath.Dir(old), e.Name())); err != nil {
 				return err
 			}
 		}
-		if err := os.Remove(filepath.Join(dir, oldDir)); err != nil {
+		if err := os.Remove(old); err != nil {
 			return err
 		}
 	}
@@ -868,16 +1023,27 @@ func (u *upgrade) asBefore() error {
 	if err := u.startOld(); err != nil {
 		return err
 	}
-	return errors.Join(os.Remove(u.statePath()), u.sweep())
+	return u.end(os.Remove)
 }
 
 func (u *upgrade) lastPath() string { return filepath.Join(u.dir, "last.json") }
+
+// end lets go of the state, by removing or renaming it. That comes last: as long as the state is there,
+// the same command goes on from here.
+func (u *upgrade) end(state func(path string) error) error {
+	if err := u.sweep(); err != nil {
+		return err
+	}
+	saving()
+	defer saving()
+	return state(u.statePath())
+}
 
 // sweep removes what can be made again.
 func (u *upgrade) sweep() error {
 	_, _ = sh(u.c.Repo, "git", "worktree", "remove", "--force", filepath.Join(u.dir, "repo"))
 	var err error
-	for _, name := range []string{"repo", "pins", "back.patch"} {
+	for _, name := range []string{"repo", "pins", "back.patch", "cells"} {
 		err = errors.Join(err, os.RemoveAll(filepath.Join(u.dir, name)))
 	}
 	return err
@@ -885,7 +1051,6 @@ func (u *upgrade) sweep() error {
 
 // tidy ends the upgrade. What the way back needs stays.
 func (u *upgrade) tidy() error {
-	err := errors.Join(u.save(), os.Rename(u.statePath(), u.lastPath()), os.RemoveAll(filepath.Join(releaseCache(), u.st.To)), u.sweep())
 	say("\nAssay %s is running. The desks need a moment to boot; to look at them: cellctl up %s", u.st.To, u.c.Name)
 	if left := regexp.MustCompile(`(?m)^ +MISS +desk(d|cli) .*\n?`).ReplaceAllString(u.missing, ""); left != u.missing {
 		u.missing = strings.TrimSuffix(left, "\n")
@@ -900,6 +1065,12 @@ func (u *upgrade) tidy() error {
 	for _, dir := range u.stale {
 		say("Your shell still finds the old programs in %s. This replaces them: sudo ln -sf %s/* %s/", dir, toolsDir, bashQuote(dir))
 	}
+	if p, err := exec.LookPath("cellctl"); err == nil {
+		at := filepath.Dir(realPath(p)) // with the links that were put there
+		if at != toolsAt() && (inCell(at) && !strings.HasPrefix(at, realPath(u.c.Dir)+"/") || u.belongs(at)) {
+			say("Your shell finds the cellctl in %s first. That folder belongs to another cell, so I left it as it is.", filepath.Dir(p))
+		}
+	}
 	envs, _ := filepath.Glob(filepath.Join(u.c.Root, "*", "cell.env"))
 	for _, p := range envs {
 		var had upgradeState
@@ -909,6 +1080,7 @@ func (u *upgrade) tidy() error {
 			say("The cell %[1]s has the new tools too, and wants its own upgrade now: cellctl upgrade %[1]s", name)
 		}
 	}
+	u.tellClosed()
 	if slices.ContainsFunc(u.st.Lines, func(l wrote) bool { return l.File == u.rosterPath() }) {
 		say("One thing can wait: the checks on the forge have their own copy of the settings. Until it is new too, they count briefs with a risk as not verified.\n%s", u.copyHint())
 	}
@@ -916,8 +1088,11 @@ func (u *upgrade) tidy() error {
 	if lostWithThePod() {
 		say("This pod has its tools from an image, so they are the old ones again when the pod is made anew. This line in its Dockerfile keeps the new ones:\n%s", u.imageLine())
 	}
-	return err
+	return errors.Join(os.RemoveAll(filepath.Join(releaseCache(), u.st.To)), u.end(u.asLast))
 }
+
+// asLast keeps the state for the way back.
+func (u *upgrade) asLast(state string) error { return os.Rename(state, u.lastPath()) }
 
 func (u *upgrade) copyHint() string {
 	web := u.webBase()
@@ -972,23 +1147,35 @@ func (u *upgrade) goBack() error {
 		}
 		return err
 	}
-	if u.st.Number != 0 && !u.st.Back {
+	if (u.st.Number != 0 || u.st.Opened) && !u.st.Back {
 		var err error
-		if f, err = forgeFor(u.repo(), "worker"); err == nil {
+		if f, err = forgeFor(u.repo(), "worker"); err == nil && u.st.Number == 0 { // it was broken off right then
+			var there *deskkit.PullRequest
+			if there, err = f.OpenChangeForBranch(u.repo(), u.branch()); err == nil {
+				var mine bool
+				if mine, err = u.mine(f, there); mine {
+					u.st.Number, u.st.URL = there.Number, there.URL
+				}
+			}
+		}
+		if err == nil && u.st.Number != 0 {
 			err = look()
 		}
 		if err != nil {
-			return err
+			return plainf("The forge does not say how the request of the upgrade stands: %s\nNothing was changed. Type the same command again.", ending(err.Error(), 1))
 		}
 	}
 	exchange := func() bool {
 		return u.st.Old == toolsDir && releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.From
 	}
+	if exchange() && !u.kept() {
+		return plainf("This upgrade can't be undone with --back: root keeps only programs that were its own, and there are none of %s in %s.before. Nothing was changed.", orWord(u.st.From, "the version before"), toolsDir)
+	}
 	shared := func() bool { return exchange() || len(u.st.Moved) > 0 } // the folders of the old programs too
 	if !u.st.Back {
 		merged := len(u.st.Changes)
-		if pr != nil && !pr.Merged {
-			merged--
+		if pr != nil && pr.Merged {
+			merged++
 		}
 		u.st.Early = merged == 0 && !shared() && len(u.st.Lines) == 0
 	}
@@ -1002,6 +1189,7 @@ func (u *upgrade) goBack() error {
 		if len(u.st.Changes) > 0 {
 			say("If the request of the upgrade is merged already, I open one that takes it back, and you merge it. What the desks recorded in the briefs since that merge, such as results of checks, goes with it, because %s cannot read it: those checks have to run again.", orWord(u.st.From, "the old version"))
 		}
+		u.tellFolders()
 		u.lookEnded()
 		if err := u.onlyYou(); err != nil {
 			return err
@@ -1026,7 +1214,8 @@ func (u *upgrade) goBack() error {
 				}
 				say("Closed %s; it was not merged.", u.st.URL)
 			}
-			u.st.Changes = u.st.Changes[:len(u.st.Changes)-1]
+		} else {
+			u.keep(pr)
 		}
 		u.st.Number, u.st.URL, u.st.Opened = 0, "", false
 	}
@@ -1066,7 +1255,6 @@ func (u *upgrade) goBack() error {
 			return err
 		}
 		if !merged {
-			u.st.Changes = u.st.Changes[:len(u.st.Changes)-1]
 			return u.stay("The request was closed.")
 		}
 		if err := errors.Join(u.readMain(), u.follow()); err != nil {
@@ -1098,10 +1286,11 @@ func (u *upgrade) goBack() error {
 		say("Somebody changed the same lines of %s in %s since the upgrade, so I left that file as it is. For %s it has to change like this:\n%s", jobFile, u.slug(), u.st.From, u.jobsBack)
 	}
 	say("\nAssay %s is back, and its desks are starting. %s", orWord(u.st.From, "as before"), orWord(u.atOldDesks(), "To look at them: cellctl up "+u.c.Name))
+	u.tellClosed()
 	if strings.Contains(string(u.pins), "assay "+u.st.To+"\n") {
 		say("The main branch of %s still pins %s, because it was not this upgrade that changed it. As long as it does, `cellctl upgrade` goes there again.", u.slug(), u.st.To)
 	}
-	return errors.Join(os.Remove(u.statePath()), os.RemoveAll(u.lastPath()), u.sweep())
+	return errors.Join(os.RemoveAll(u.lastPath()), u.end(os.Remove))
 }
 
 // stay ends a way back that did not work out: forwards is open again, and what is new runs.
@@ -1113,7 +1302,10 @@ func (u *upgrade) stay(why string) error {
 	if releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.To {
 		return plainf("%s\nThe cell is between two versions. Type `cellctl upgrade` to go forward to %s.", why, u.st.To)
 	}
-	if err := errors.Join(os.Rename(u.statePath(), u.lastPath()), u.up(toolsDir, u.st.To)); err != nil {
+	if err := u.up(toolsDir, u.st.To); err != nil {
+		return err
+	}
+	if err := u.end(u.asLast); err != nil {
 		return err
 	}
 	return plainf("%s\nThe cell stays at %s, and its desks run.", why, u.st.To)

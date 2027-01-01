@@ -36,21 +36,24 @@ type upgradeState struct {
 	Main   string   `json:"main"`   // what main was before
 	Old    string   `json:"old"`    // the folder of the old programs
 	Config string   `json:"config"` // the Claude configuration the desks ran with
-	Moved  []string `json:"moved"`  // folders whose old programs now stand aside
+	Moved  []string `json:"moved"`  // folders with the old programs that now stand aside
 	Number int      `json:"number"` // the request
 	URL    string   `json:"url"`
 	Back   bool     `json:"back"`   // on the way back
 	Early  bool     `json:"early"`  // nothing was merged or exchanged when that began
 	Opened bool     `json:"opened"` // this upgrade opened the request; else it found one that was open
-	// Changes are what the requests changed: main before, and the commit.
+	// Changes are what the merged requests changed: main before, and the commit.
 	Changes [][2]string `json:"changes"`
-	Heads   []string    `json:"heads"` // what this program put on the branches of its requests
+	Pushed  []pushed    `json:"pushed"` // what this program put on the branches of its requests
 	Lines   []wrote     `json:"lines"`
 	Cockpit string      `json:"cockpit"` // where the desks had their windows
 	Stopped []string    `json:"stopped"` // desks that were closed while others still worked
 	Known   []string    `json:"known"`   // desks that worked when they were paused
 	Ends    []string    `json:"ends"`    // the programs of ended desks that the yes was for
 }
+
+// pushed is a head of a branch, and the commit with this content that was made on Main.
+type pushed struct{ Head, Main, Commit string }
 
 // wrote is a line that the upgrade put into a settings file, and the one that was there.
 type wrote struct{ File, Key, Was, Now string }
@@ -181,6 +184,9 @@ func (u *upgrade) whole(back bool) error {
 	}
 	u.closed = u.agreed && !u.running() // a run before this one closed them
 	err := do()
+	if !exists(u.statePath()) { // it looked and has nothing to go on with
+		err = errors.Join(err, u.sweep())
+	}
 	u.remind()
 	if err != nil {
 		return plain(err.Error() + u.closedNow())
@@ -359,11 +365,16 @@ func upgradeDir(c *Cell) string { return filepath.Join(c.Dir, "upgrade") }
 
 func (u *upgrade) statePath() string { return filepath.Join(u.dir, "state.json") }
 
+// saving is called right before and right after each change of the state file; tests break off there.
+var saving = func() {}
+
 func (u *upgrade) save() error {
 	raw, err := json.MarshalIndent(u.st, "", "  ")
 	if err != nil {
 		return err
 	}
+	saving()
+	defer saving()
 	return writePrivateFile(u.statePath(), append(raw, '\n'))
 }
 
@@ -561,6 +572,9 @@ func (u *upgrade) plan(request bool) []string {
 	var out []string
 	if u.installed != u.st.To {
 		out = append(out, "the desk tools in "+toolsDir)
+		if dir := foreign(); dir != "" && u.st.Old == toolsDir {
+			out[0] += ". " + dir + " isn't root's own, so it becomes " + dir + ".old, and this upgrade can't be undone with --back"
+		}
 		if old := u.oldFolders(); len(old) > 0 {
 			out[0] += "; those in " + strings.Join(old, " and ") + " become links to them"
 		}
@@ -591,6 +605,7 @@ func (u *upgrade) ask(request bool) error {
 	for _, l := range u.plan(request) {
 		say("  - %s", l)
 	}
+	u.tellFolders()
 	if u.oldGitLab != "" {
 		say("GitLab %s is older than 17.9: review desks can't judge merge requests that touch a brief there, as before.", u.oldGitLab)
 	}

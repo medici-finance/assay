@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"net/http"
 	"os"
 	"os/exec"
@@ -179,7 +180,10 @@ func (u *upgrade) oldPrograms() string {
 		dirs = append(dirs, filepath.Dir(p))
 	}
 	for _, d := range dirs {
-		if isExecFile(filepath.Join(d, "deskboot")) && !strings.HasPrefix(d, u.c.Dir+"/") {
+		if at, err := filepath.EvalSymlinks(d); err == nil && isExecFile(filepath.Join(d, "deskboot")) && !inCell(at) {
+			if at == toolsAt() {
+				return toolsDir
+			}
 			return d
 		}
 	}
@@ -348,6 +352,7 @@ func (u *upgrade) look() error {
 		u.programs = toolsDir // nothing to fetch
 		return nil
 	}
+	u.tryRoot()
 	if err := u.stage(); err != nil && !u.agreed {
 		return plainf("%v\nNothing was changed.", err)
 	} else if err != nil || !newer(u.st.To, cellctlVersion) {
@@ -480,6 +485,20 @@ func atLeast(version string, major, minor int) bool {
 	return err == nil && (a > major || a == major && b >= minor)
 }
 
+// tryRoot tries whether anything can be written where the tools go. A report doesn't, because it writes nothing.
+func (u *upgrade) tryRoot() {
+	if releaseOf(filepath.Join(toolsDir, "deskboot")) == u.st.To || euid() != 0 && !onPath("sudo") { // lookRoot has said it
+		return
+	}
+	try, err := os.MkdirTemp(u.rootFolder(), ".assay-")
+	if err == nil {
+		err = os.Remove(try)
+	}
+	if errors.Is(err, syscall.EROFS) || euid() == 0 && err != nil {
+		u.need("The new tools go into %s, and nothing can be written there: %v. Put this line into the image of the pod instead, and start the pod again:\n%s", filepath.Dir(toolsDir), err, u.imageLine())
+	}
+}
+
 // lookRoot: the tools must be root's own, so somebody has to be able to become root here.
 func (u *upgrade) lookRoot() {
 	if releaseOf(filepath.Join(toolsDir, "deskboot")) == u.st.To {
@@ -490,13 +509,7 @@ func (u *upgrade) lookRoot() {
 	} else if err := rootOwned("/opt"); err != nil && exists("/opt") {
 		u.need("Nobody but root may change /opt, where the desk tools go: %v. Correct it with: sudo chown root /opt && sudo chmod go-w /opt", err)
 	}
-	try, err := os.MkdirTemp(u.rootFolder(), ".assay-")
-	if err == nil {
-		err = os.Remove(try)
-	}
-	if errors.Is(err, syscall.EROFS) || euid() == 0 && err != nil {
-		u.need("The new tools go into %s, and nothing can be written there: %v. Put this line into the image of the pod instead, and start the pod again:\n%s", filepath.Dir(toolsDir), err, u.imageLine())
-	} else if euid() != 0 && !onPath("sudo") {
+	if euid() != 0 && !onPath("sudo") {
 		u.need("The new tools must be placed by root, and there is no sudo here. Put this line into the image of the pod instead, and start the pod again:\n%s", u.imageLine())
 	}
 	cache, desks := "", 0 // what `up` wants to find free, in MB, in a cell that keeps its own Go cache
@@ -550,19 +563,35 @@ func (u *upgrade) others() error {
 // lookCells: programs that are exchanged under a running desk make it fail in the middle of its work.
 // A cell of which it cannot be told counts as running.
 func (u *upgrade) lookCells() {
-	envs, _ := filepath.Glob(filepath.Join(u.c.Root, "*", "cell.env"))
-	for _, p := range envs {
-		dir := filepath.Dir(p)
-		name := filepath.Base(dir)
-		if name == u.c.Ref {
-			continue
-		}
-		roles, _ := filepath.Glob(filepath.Join(dir, "run", "cadence", "*"))
-		if exec.Command("tmux", "has-session", "-t", tmuxTarget(name+"-cell")).Run() == nil || slices.ContainsFunc(roles, func(role string) bool {
-			busy, err := cellcadence.Probe(role)
-			return busy || err != nil
-		}) {
+	for name, runs := range u.otherCells() {
+		if runs {
 			u.need("The cell %s runs with the same tools. When its work is done, stop it with: CELLS_ROOT=%s cellctl down %s", name, bashQuote(u.c.Root), name)
+		}
+	}
+}
+
+// tellClosed names the cells that may have been stopped for this.
+func (u *upgrade) tellClosed() {
+	for name, runs := range u.otherCells() {
+		if !runs {
+			say("The cell %[1]s is still closed: cellctl up %[1]s", name)
+		}
+	}
+}
+
+// otherCells are those of this machine, in the order of their names, and whether each one runs.
+func (u *upgrade) otherCells() iter.Seq2[string, bool] {
+	return func(yield func(string, bool) bool) {
+		envs, _ := filepath.Glob(filepath.Join(u.c.Root, "*", "cell.env"))
+		for _, p := range envs {
+			dir := filepath.Dir(p)
+			roles, _ := filepath.Glob(filepath.Join(dir, "run", "cadence", "*"))
+			if name := filepath.Base(dir); name != u.c.Ref && !yield(name, exec.Command("tmux", "has-session", "-t", tmuxTarget(name+"-cell")).Run() == nil || slices.ContainsFunc(roles, func(role string) bool {
+				busy, err := cellcadence.Probe(role)
+				return busy || err != nil
+			})) {
+				return
+			}
 		}
 	}
 }
@@ -1090,7 +1119,7 @@ func (u *upgrade) needWriter(why string, who deskkit.Account, mail string) {
 		new = append([]string{"sed -i.bak " + strings.Join(edits, " ") + " " + bashQuote(file)}, new...)
 	}
 	text := why + " " + known + "\n" + strings.Join(new, " && ") + replaces
-	if u.c.Forge == "gitlab" {
+	if u.c.Forge == "gitlab" && u.roster == "" && u.models == "" { // else the last lines say it, when the upgrade has written there too
 		text += "\nThe jobs on GitLab have their own copy of that file. " + u.copyHint()
 	}
 	u.need("%s", text)

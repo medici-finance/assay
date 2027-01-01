@@ -11,6 +11,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,16 +41,19 @@ type upgradeWorld struct {
 	gl           *gitlabtest.Server
 	forge        string
 	said         string
-	merge, close bool // what the person does with an open request
+	merge, close bool   // what the person does with an open request
+	declines     bool   // he merges only what goes back
+	silent       string // the call that gets no answer: "create", "ready" or "all" that ask for a request
 	onRequest    func()
 	refuses      bool // the forge lets nobody close a request
 	args         []string
 	late         bool // the person acts right after a look, not before it
+	fatal        func(...any)
 }
 
 const upgradeStub = `#!/bin/sh
 # a program of release REL
-W=WORLD; name=$(basename "$0"); [ "$name $1" = "statusgen --version" ] && { echo REL; exit 0; }; [ "$1" = --version ] && { echo "$name releaseTag=REL"; exit 0; }
+W=WORLD; name=$(basename "$0"); case "$name $1" in "statusgen --version" | "cellctl --version") echo REL; exit 0 ;; esac; [ "$1" = --version ] && { echo "$name releaseTag=REL"; exit 0; }
 [ "$name $1 $2" != "cellctl upgrade --help" ] || exit 0
 [ "$name $1" != "deskinstall --help" ] || { [ REL = v1.0.0 ] || echo "  --commit"; exit 0; }
 [ "$name $1" = "cellctl check" ] || echo "$name-REL $*" >> $W/log
@@ -71,7 +75,7 @@ case "$name $1" in
   echo signed > $2/assets/$(cut -d' ' -f1 $W/asset).tar.gz.sigstore.json
   [ -f $W/running ] || [ ! -f $W/at-stage ] || { mv $W/at-stage $W/staging; while [ -f $W/staging ]; do sleep 0.05; done; } ;;
 "deskinstall --pinned") B=$W/opt/desk-tools/bin; case "$*" in
-  *--back) mv $B $B.next; mv $B.before $B; mv $B.next $B.before ;;
+  *--back) mv $B $B.next; mv $B.before $B; mv $B.next $B.before; [ ! -f $W/at-back ] || . $W/at-back ;;
   *) [ "$3 $5" = "--assets --commit" ] && git -C "$2" show "$6:.assay-versions" | grep -q '^desk-tools' || { echo "no pins at $6" >&2; exit 1; }
     mkdir -p $(dirname $B); rm -rf $B.before; [ ! -d $B ] || mv $B $B.before; mkdir $B; cp $W/new/* $B/ ;; esac ;;
 esac
@@ -80,8 +84,13 @@ exit 0
 
 func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 	t.Helper()
-	w := &upgradeWorld{t: t, dir: t.TempDir(), forge: forge, merge: true}
+	dir := filepath.Join(t.TempDir(), "w") // behind a link, as the folder for temporary files is on macOS
+	if err := errors.Join(os.Mkdir(dir+".real", 0o755), os.Symlink(dir+".real", dir)); err != nil {
+		t.Fatal(err)
+	}
+	w := &upgradeWorld{t: t, dir: dir, forge: forge, merge: true, fatal: t.Fatal}
 	w.app = filepath.Join(w.dir, "app")
+	machine := os.Getenv("PATH")
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("could-not-check: git not on PATH")
@@ -90,13 +99,32 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 	if forge == "gitlab" {
 		host = "gitlab.example.test"
 	}
-	for _, kv := range [][2]string{{"HOME", w.dir}, {"PATH", filepath.Join(w.dir, "old") + ":" + filepath.Join(w.dir, "bin") + ":" + os.Getenv("PATH")}, {"CELLS_ROOT", filepath.Join(w.dir, "cells")},
-		{"ASSAY_CONFIG_HOME", filepath.Join(w.dir, "config")}, {"GIT_CONFIG_GLOBAL", filepath.Join(w.dir, "gitconfig")}, {"GIT_CONFIG_NOSYSTEM", "1"}, {"CELL_ROOTS", ""}, {"GITLAB_API_BASE", ""}, {"SUDO_USER", ""}} {
+	for _, kv := range os.Environ() { // nothing of who runs it, such as the settings of a desk's window
+		name, _, _ := strings.Cut(kv, "=")
+		t.Setenv(name, "") // so that it comes back
+		_ = os.Unsetenv(name)
+	}
+	if err := os.Mkdir(filepath.Join(w.dir, "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, kv := range [][2]string{{"HOME", w.dir}, {"TMPDIR", filepath.Join(w.dir, "tmp")}, {"PATH", filepath.Join(w.dir, "old") + ":" + filepath.Join(w.dir, "bin") + ":" + filepath.Join(w.dir, "system")}, {"CELLS_ROOT", filepath.Join(w.dir, "cells")},
+		{"ASSAY_CONFIG_HOME", filepath.Join(w.dir, "config")}, {"GIT_CONFIG_GLOBAL", filepath.Join(w.dir, "gitconfig")}, {"GIT_CONFIG_NOSYSTEM", "1"}, {"CELL_ROOTS", ""}, {"GITLAB_API_BASE", ""}} {
 		t.Setenv(kv[0], kv[1])
 	}
 	_ = os.Unsetenv("CELL_ROOTS")
 	_ = os.Unsetenv("GITLAB_API_BASE")
 	w.write("gitconfig", "[user]\n\tname = Ada\n\temail = ada@example.test\n[init]\n\tdefaultBranch = main\n[url \""+w.dir+"/origin.git\"]\n\tinsteadOf = https://"+host+"/acme/app.git\n")
+	// Of the machine a world has these programs and no folder: an Assay that is installed there is none of its own.
+	if err := os.Mkdir(filepath.Join(w.dir, "system"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range strings.Fields("basename cat chmod cp cut dirname env grep gzip id kill ln mkdir mktemp mv ps rm sed sh sha256sum shasum sleep sort stty tar touch true tty uname") {
+		if p, err := findIn(machine, name); err == nil {
+			if err := os.Symlink(p, filepath.Join(w.dir, "system", name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	for dir, release := range map[string]string{"old": "v1.0.0", "new": "v2.0.0", "beside": "v2.0.0"} {
 		for _, name := range []string{"cellctl", "deskboot", "statusgen", "upgrade-assay", "deskinstall"} {
 			w.write(dir+"/"+name, strings.NewReplacer("REL", release, "WORLD", w.dir).Replace(upgradeStub))
@@ -194,6 +222,9 @@ type personForge struct {
 }
 
 func (f *personForge) GetPullRequest(repo deskkit.ForgeRepo, n int) (*deskkit.PullRequest, error) {
+	if f.w.silent == "all" {
+		return nil, errNoAnswer
+	}
 	f.w.person(n)
 	pr, err := f.Forge.GetPullRequest(repo, n)
 	if f.w.late {
@@ -231,7 +262,7 @@ func (w *upgradeWorld) person(n int) {
 	switch {
 	case w.close:
 		c.State = "closed"
-	case w.merge:
+	case w.merge && (!w.declines || strings.HasSuffix(c.Source, "-back")):
 		w.log("person merges")
 		git := w.dir + "/origin.git"
 		tree := strings.Fields(w.sh(git, "git", "merge-tree", "--write-tree", "main", c.Source))[0]
@@ -282,9 +313,44 @@ func (w *upgradeWorld) pin() string {
 	return first
 }
 
+func findIn(path, name string) (string, error) {
+	for _, dir := range filepath.SplitList(path) {
+		if p := filepath.Join(dir, name); isExecFile(p) {
+			return p, nil
+		}
+	}
+	return "", fs.ErrNotExist
+}
+
+// strange are the folders that an upgrade would find in its settings and that are not of this world.
+func (w *upgradeWorld) strange() (out []string) {
+	home, err := filepath.EvalSymlinks(w.dir) // the folder for temporary files can be behind a link
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	dirs := []string{toolsDir}
+	for _, kv := range os.Environ() {
+		_, value, _ := strings.Cut(kv, "=")
+		dirs = append(dirs, slices.DeleteFunc(filepath.SplitList(value), func(p string) bool { return !filepath.IsAbs(p) || strings.HasPrefix(p, "//") })...)
+	}
+	dirs = append(dirs, deskToolsBin(envWithFileForCursor(filepath.Join(w.dir, "cells/acme/cell.env"), nil))) // the machine's own if there is no line
+	for _, dir := range dirs {
+		at := dir
+		for ; !exists(at); at = filepath.Dir(at) { // what is not there yet would be made there
+		}
+		if at, err := filepath.EvalSymlinks(at); err != nil || !strings.HasPrefix(at+"/", home+"/") && at != "/proc" { // there nothing can be made
+			out = append(out, dir)
+		}
+	}
+	return out
+}
+
 // types runs the command as a person who answers with these lines.
 func (w *upgradeWorld) types(answers string, back bool) error {
 	w.t.Helper()
+	if dirs := w.strange(); len(dirs) > 0 {
+		w.fatal(fmt.Sprintf("this upgrade would change %s, which is not of this test", dirs))
+	}
 	in, out := filepath.Join(w.dir, "in"), filepath.Join(w.dir, "out")
 	w.write("in", answers)
 	r, err := os.Open(in)
@@ -347,7 +413,7 @@ func (w *upgradeWorld) upgraded() {
 	if got := w.read("cells/acme/cell.env"); !strings.Contains(got, "CELL_ROOTS=acme/app="+w.app+"\n") || !strings.Contains(got, "DESK_TOOLS_BIN="+toolsDir+"\n") {
 		w.t.Errorf("cell.env:\n%s", got)
 	}
-	if got := releaseOf("cellctl"); got != "v2.0.0" {
+	if got := releaseOf("deskboot"); got != "v2.0.0" {
 		w.t.Errorf("the shell of the person finds cellctl %s", got)
 	}
 	if !exists(filepath.Join(w.dir, "running")) || !strings.Contains(w.said, "Assay v2.0.0 is running.") {
@@ -540,6 +606,60 @@ func TestUpgradePluginPinnedOrRefused(t *testing.T) {
 
 // startedOld: the old desks run, and know where their tools are, also when only the shell of the
 // person said it.
+// An upgrade in a test never comes to the programs of who runs it.
+func TestUpgradeWorldIsItsOwn(t *testing.T) {
+	theirs := t.TempDir()
+	for _, name := range []string{"cellctl", "deskboot", "statusgen"} {
+		if err := os.WriteFile(filepath.Join(theirs, name), []byte("#!/bin/sh\necho releaseTag=v1.5.0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", theirs+":"+os.Getenv("PATH"))
+	t.Setenv("DESK_TOOLS_BIN", theirs)
+	t.Setenv("CELLS_ROOT", theirs)
+	w := newUpgradeWorld(t, "gitlab")
+	if err := w.types("y\n", false); err != nil {
+		t.Fatal(err, "\n", w.said)
+	}
+	w.upgraded()
+	if entries, err := os.ReadDir(theirs); err != nil || len(entries) != 3 || isLink(filepath.Join(theirs, "cellctl")) {
+		t.Errorf("the installed programs were changed: %v %v", entries, err)
+	}
+	link := filepath.Join(w.dir, "link")
+	if err := os.Symlink(theirs, link); err != nil {
+		t.Fatal(err)
+	}
+	mine, tools, env := os.Getenv("PATH"), toolsDir, w.read("cells/acme/cell.env")
+	for name, plant := range map[string]func(){
+		"on the PATH":     func() { t.Setenv("PATH", mine+":"+theirs) },
+		"behind a link":   func() { t.Setenv("PATH", link+":"+mine) },
+		"the root's own":  func() { toolsDir = deskkit.DefaultDeskToolsBin },
+		"another HOME":    func() { t.Setenv("HOME", theirs) },
+		"by no setting":   func() { w.write("cells/acme/cell.env", "") },
+		"in the settings": func() { w.write("cells/acme/cell.env", "DESK_TOOLS_BIN="+theirs+"\n") },
+	} {
+		if plant(); len(w.strange()) != 1 {
+			t.Errorf("%s: %q", name, w.strange())
+		}
+		refused, done := false, make(chan struct{})
+		w.fatal = func(...any) { refused = true; runtime.Goexit() }
+		go func() {
+			defer close(done)
+			_ = w.types("n\n", false)
+		}()
+		if <-done; !refused {
+			t.Errorf("%s: it ran", name)
+		}
+		t.Setenv("PATH", mine)
+		t.Setenv("HOME", w.dir)
+		toolsDir = tools
+		w.write("cells/acme/cell.env", env)
+	}
+	if got := w.strange(); got != nil {
+		t.Errorf("%q is strange", got)
+	}
+}
+
 func (w *upgradeWorld) startedOld() {
 	w.t.Helper()
 	if got := releaseOf(filepath.Join(w.dir, "cells/acme/shim/deskboot")); !exists(filepath.Join(w.dir, "running")) || got != "v1.0.0" {
@@ -944,6 +1064,7 @@ func (w *upgradeWorld) binary(args ...string) (string, int) {
 
 // The upgrade itself needs a person at a terminal.
 func TestUpgradeApplyRefusesOffTTY(t *testing.T) {
+	cellctlBinary(t) // the world has no compiler
 	w := newUpgradeWorld(t, "gitlab")
 	for _, args := range [][]string{nil, {"--back"}, {"--json"}} {
 		if out, code := w.binary(args...); code != 5 || !strings.Contains(out, "not-interactive") {
@@ -955,10 +1076,50 @@ func TestUpgradeApplyRefusesOffTTY(t *testing.T) {
 	}
 }
 
+// Nor does it run in a desk, of this cell or of another one, whose wrappers are first on the PATH there.
+func TestUpgradeRefusesInADesk(t *testing.T) {
+	cellctlBinary(t) // the world has no compiler
+	for _, cell := range []string{"acme", "other"} {
+		w := newUpgradeWorld(t, "gitlab")
+		w.other()
+		w.write("cells/"+cell+"/shim/cellctl", "#!/bin/sh\n# the wrapper\n")
+		t.Setenv("PATH", filepath.Join(w.dir, "cells", cell, "shim")+":"+os.Getenv("PATH"))
+		t.Setenv("ASSAY_CELL", cell)
+		master, slave, err := openPTY()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(cellctlBinary(t), "upgrade", "acme")
+		var said strings.Builder
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, &said
+		_ = cmd.Run()
+		_, _ = slave.Close(), master.Close()
+		if code := cmd.ProcessState.ExitCode(); code != 5 || !strings.Contains(said.String(), "desk-session") {
+			t.Errorf("in a desk of %s: exit %d\n%s", cell, code, said.String())
+		}
+		if w.steps() != "" || len(w.gl.Changes) != 0 || exists(filepath.Join(w.dir, "cells/acme/upgrade")) || w.read("cells/"+cell+"/shim/cellctl") != "#!/bin/sh\n# the wrapper\n" {
+			t.Errorf("it did something: %s", w.steps())
+		}
+	}
+}
+
 // Programs get a report, an agent too.
 func TestUpgradeEmitsCellOpV1(t *testing.T) {
+	cellctlBinary(t) // the world has no compiler
 	w := newUpgradeWorld(t, "gitlab")
+	looked := func() (out string) { // the program itself knows no other folder than the real one
+		for _, dir := range []string{"/opt", filepath.Dir(deskkit.DefaultDeskToolsBin)} {
+			if fi, err := os.Stat(dir); err == nil {
+				out += fmt.Sprint(dir, fi.ModTime().UnixNano(), " ")
+			}
+		}
+		return out
+	}
+	before := looked()
 	out, _ := w.binary("--plan", "--json")
+	if after := looked(); after != before {
+		t.Errorf("a report wrote into the folder of the installed tools: %s, now %s", before, after)
+	}
 	if r := upDoc(t, out); r.Verb != "upgrade" || r.Cell != "acme" {
 		t.Errorf("%+v", r)
 	}
@@ -1010,7 +1171,7 @@ func TestUpgradeRequestClosed(t *testing.T) {
 	if got := w.steps(); got != "cellctl-v2.0.0 down\ncellctl-v1.0.0 up" {
 		t.Errorf("steps:\n%s", got)
 	}
-	if w.pin() != "assay v1.0.0" || releaseOf("cellctl") != "v1.0.0" || exists(toolsDir) {
+	if w.pin() != "assay v1.0.0" || releaseOf("deskboot") != "v1.0.0" || exists(toolsDir) {
 		t.Error("the old version is not whole")
 	}
 	w.startedOld()
@@ -1145,7 +1306,7 @@ func TestUpgradeMergedBetweenTwoLooks(t *testing.T) {
 
 func TestUpgradeBack(t *testing.T) {
 	old := func(w *upgradeWorld) string {
-		return w.main("") + w.read("config/roster.env") + w.read("cells/acme/cell.env") + releaseOf("cellctl")
+		return w.main("") + w.read("config/roster.env") + w.read("cells/acme/cell.env") + releaseOf("deskboot")
 	}
 	t.Run("after the end", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
@@ -1181,7 +1342,7 @@ func TestUpgradeBack(t *testing.T) {
 		if err := w.types("y\n", false); err != nil {
 			t.Fatal(err)
 		}
-		w.sh(w.dir, "sed", "-i.orig", "s/=v1.0.0/=v0.9.0/", "opt/desk-tools/bin.before/deskboot")
+		w.write("at-back", "sed -i.orig s/=v1.0.0/=v0.9.0/ $B/deskboot\n")
 		w.write("log", "")
 		err := w.types("y\n", true)
 		if err == nil || !strings.Contains(err.Error(), "say that they are v0.9.0 and not v1.0.0, so the desks are not started") {
@@ -1189,6 +1350,38 @@ func TestUpgradeBack(t *testing.T) {
 		}
 		if strings.Contains(w.steps(), " up") || strings.Contains(w.said, "is back") {
 			t.Errorf("steps:\n%s\nsaid:\n%s", w.steps(), w.said)
+		}
+	})
+	t.Run("a folder that others can change", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.installed("v1.0.0")
+		rootOwned = func(p string) error {
+			if exists(filepath.Join(p, "deskinstall")) && !exists(filepath.Join(p, "desknew")) {
+				return errors.New("uid 7")
+			}
+			return nil
+		}
+		const notice = "bin.old, and this upgrade can't be undone with --back"
+		if err := w.types("y\n", false); err != nil || !strings.Contains(w.said, notice) || strings.Index(w.said, notice) > strings.Index(w.said, "Go on?") {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		before, requests := old(w)+w.steps(), len(w.gl.Changes)
+		err := w.types("y\n", true)
+		if err == nil || !strings.Contains(err.Error(), "can't be undone with --back") || strings.Contains(w.said, "Go on?") {
+			t.Errorf("got %v\n%s", err, w.said)
+		}
+		if old(w)+w.steps() != before || len(w.gl.Changes) != requests || !exists(filepath.Join(w.dir, "running")) || exists(filepath.Join(w.dir, "cells/acme/upgrade/state.json")) {
+			t.Errorf("something was changed:\n%s", w.steps())
+		}
+	})
+	t.Run("another cell was closed for it", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.other()
+		const closed = "The cell other is still closed: cellctl up other"
+		for _, back := range []bool{false, true} {
+			if err := w.types("y\n", back); err != nil || strings.Count(w.said, closed) != 1 {
+				t.Errorf("%v\n%s", err, w.said)
+			}
 		}
 	})
 	t.Run("settings that somebody changed since stay", func(t *testing.T) {
@@ -1362,7 +1555,7 @@ func TestUpgradeBack(t *testing.T) {
 		if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), ".assay-versions") || !strings.Contains(err.Error(), "its desks run") {
 			t.Errorf("got %v", err)
 		}
-		if !exists(filepath.Join(w.dir, "running")) || releaseOf("cellctl") != "v2.0.0" {
+		if !exists(filepath.Join(w.dir, "running")) || releaseOf("deskboot") != "v2.0.0" {
 			t.Error("the new version does not run")
 		}
 	})
@@ -1637,12 +1830,16 @@ func TestUpgradeOpensReadyOnlyItsOwn(t *testing.T) {
 		t.Errorf("a draft of somebody else: %v", err)
 	}
 	w.gl.Changes[50].Body = requestLead + "Hold-until: #99\n"
+	if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "did not open it") || !w.gl.Changes[50].Draft {
+		t.Errorf("a draft of somebody else with our words: %v", err)
+	}
+	w.gl.Changes[50].Author = 10
 	if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "holds this change until #99 merges") || !w.gl.Changes[50].Draft {
 		t.Errorf("a draft with a hold: %v", err)
 	}
 	f, _ := w.roleForge("worker")
 	for _, to := range []string{"", "v2", "v2.0.0-other", "v2.0.0/../main"} {
-		if _, err := (&upgrade{c: &Cell{Repo: w.app}, st: upgradeState{To: to}}).openReady(f, "t", "b"); err == nil || !strings.Contains(err.Error(), "not a branch of an upgrade") {
+		if err := (&upgrade{c: &Cell{Repo: w.app}, st: upgradeState{To: to}}).openReady(f, "t", "b"); err == nil || !strings.Contains(err.Error(), "not a branch of an upgrade") {
 			t.Errorf("%q: %v", to, err)
 		}
 	}
@@ -1681,6 +1878,7 @@ func TestUpgradeOpensReadyOnlyItsOwn(t *testing.T) {
 
 // No part of an address that is a name or a token, and nothing that moves the cursor, reaches the screen.
 func TestUpgradeCleanScreen(t *testing.T) {
+	cellctlBinary(t) // the world has no compiler
 	if got := clean("a https://me:glpat-1@h.test/x\tb\nssh://git@github.com/y \x1b[2J\u202e"); got != `a https://h.test/x b`+"\n"+`ssh://github.com/y \x1b[2J\u202e` {
 		t.Errorf("%q", got)
 	}
@@ -1791,7 +1989,7 @@ func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
 			w.commit("Jobs")
 			err := w.types("y\n", false)
 			if c.asks {
-				if err == nil || !strings.Contains(err.Error(), "Your token for it belongs to keeper.") || !strings.Contains(err.Error(), copyThis) || !strings.Contains(err.Error(), "Nothing was changed.") || strings.Contains(err.Error(), "takes the place") {
+				if err == nil || !strings.Contains(err.Error(), "Your token for it belongs to keeper.") || strings.Contains(err.Error(), copyThis) || !strings.Contains(err.Error(), "Nothing was changed.") || strings.Contains(err.Error(), "takes the place") {
 					t.Fatalf("got %v", err)
 				}
 				_, line, _ := strings.Cut(err.Error(), "type:\n   ")
@@ -2245,7 +2443,7 @@ func TestUpgradeSeesALeftoverLock(t *testing.T) {
 		if out, err := sh(w.app, "git", needs...); err == nil || !strings.Contains(out, "File exists") {
 			t.Errorf("git does not mind %s.lock: %v %s", lock, err, out)
 		}
-		w.unchanged("y\n", "When no git works there, remove it with: rm "+w.app+"/.git/"+lock+".lock\n")
+		w.unchanged("y\n", "When no git works there, remove it with: rm "+realPath(w.app)+"/.git/"+lock+".lock\n")
 		_ = os.Remove(filepath.Join(w.app, ".git", lock+".lock"))
 	}
 	if err := w.types("y\n", false); err != nil {

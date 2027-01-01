@@ -384,6 +384,7 @@ func (w *upgradeWorld) edit(change func(*upgradeState)) {
 
 // `cellctl up` does not get far while an upgrade has closed the desks or paused them.
 func TestUpNamesAnUnfinishedUpgrade(t *testing.T) {
+	cellctlBinary(t) // the world has no compiler
 	w := newUpgradeWorld(t, "gitlab")
 	w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"CELL_ROOTS=acme/app="+w.app+"\n")
 	up := func() string {
