@@ -28,9 +28,18 @@ func take(t *testing.T, dir string) *Lease {
 func good() Result {
 	return Result{Outcome: "noop", Summary: "tick role=worker-desk outcome=noop swept=1 acted=0 filed=0 duration=1"}
 }
+
+// A test that passes never waits this long; the bounds are for what hangs, also on a machine at a third of
+// its speed. A wait ends before the run that it looks at is cut off, so that the cut is not taken for
+// what the test waits for.
+const (
+	waitBound = 20 * time.Second
+	runBound  = 60 * time.Second
+)
+
 func waitState(t *testing.T, dir string, accept func(State) bool) State {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(waitBound)
 	for time.Now().Before(deadline) {
 		s, err := Read(dir)
 		if err == nil && accept(s) {
@@ -262,7 +271,7 @@ func TestBudgetAndGuard(t *testing.T) {
 				}
 			}
 			// Bound a missing guard without racing cancellation against its result.
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), runBound)
 			defer cancel()
 			done := make(chan error, 1)
 			go func() {
@@ -301,7 +310,7 @@ func TestCadenceHeartbeatGuard(t *testing.T) {
 		return nil
 	}
 	// Bound a missing heartbeat guard; the healthy path returns in a few beats.
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), runBound)
 	defer cancel()
 	var launches atomic.Int32
 	passErr := make(chan error, 1)
@@ -358,7 +367,7 @@ func TestCadenceMaintenanceHeartbeatGuard(t *testing.T) {
 		return ctx.Err()
 	}
 	// Bound a missing maintenance guard; the healthy path returns in a few beats.
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), runBound)
 	defer cancel()
 	var launches atomic.Int32
 	err := l.Run(ctx, cfg, func(context.Context) Result { launches.Add(1); return good() })
