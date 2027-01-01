@@ -3636,7 +3636,7 @@ and deletes in one step.
   nor `core.ignorecase` a file, nor `core.trustctime` or `core.checkStat` an edit.
 - **A worktree whose own configuration could name a program** keeps it, unread. `git status` runs
   the clean filter its configuration names, and `config.worktree` is written by whoever worked
-  there, so git is not started in a tree whose `config.worktree` sets anything but keys known to
+  there, so no `git status` is started in a tree whose `config.worktree` sets anything but keys known to
   be harmless to a local read: identity (`user.*`, `author.*`, `committer.*` names and emails),
   `assay.*`, `credential.*` helpers and user names, `remote.<name>.url`, `pushurl` and `fetch`,
   the sparse-checkout switches, `extensions.worktreeConfig`, `core.bare`, `core.worktree`,

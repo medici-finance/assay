@@ -582,7 +582,7 @@ build or dist directory anywhere else holds. So do:
   - an edit hidden by assume-unchanged or skip-worktree
   - an inventory that cannot be read in full
   - a setting in the worktree's own config.worktree that is not known to be harmless, such as a
-    filter program: git is not started there, so nothing the worktree names runs, dry run or not
+    filter program: no git status is started there, so nothing it names runs, dry run or not
 A live run and --dry-run both name the files (paths only, at most five of each kind and a
 count), and the check runs again just before the delete. To let a named worktree go, commit or
 copy out what should be kept and delete the named paths (not a submodule's directory).
