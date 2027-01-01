@@ -133,7 +133,7 @@ func changedAfter(t *tree.Tree, b *tree.Brief, run *fact.Event) (newest *tree.Co
 	}
 	changes := slices.Clone(t.Git.Delivered[b.ID])
 	for _, f := range b.Files {
-		if c := lastWork(t.Git, f); c != nil {
+		if c := lastWork(t.Git, f); c != nil && !cutAt(t.Git, c) {
 			changes = append(changes, c)
 		}
 	}
@@ -141,7 +141,7 @@ func changedAfter(t *tree.Tree, b *tree.Brief, run *fact.Event) (newest *tree.Co
 	for _, ref := range named {
 		n := cmp.Or(t.Issue(ref), t.Issue("#"+ref)) // a number alone is an issue here
 		for _, c := range t.Git.Commits {
-			if n > 0 && c.Code && fact.HasWord(c.Subject, "#"+strconv.Itoa(n)) {
+			if n > 0 && c.Code && !cutAt(t.Git, c) && fact.HasWord(c.Subject, "#"+strconv.Itoa(n)) {
 				changes = append(changes, c)
 			}
 		}
@@ -157,6 +157,9 @@ func changedAfter(t *tree.Tree, b *tree.Brief, run *fact.Event) (newest *tree.Co
 	}
 	return newest, len(b.Files)+len(b.Issues)+len(changes) > 0 && t.Git.Err == nil && !t.Git.Shallow
 }
+
+// cutAt: a shallow clone begins at this commit, which then seems to have written every file there is.
+func cutAt(g *tree.Git, c *tree.Commit) bool { return g.Shallow && len(c.Parents) == 0 }
 
 // lastWork is the newest commit that changed the file, but for the one that converted the
 // repository: that writes the same things another way, and does no work.
