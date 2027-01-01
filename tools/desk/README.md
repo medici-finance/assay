@@ -3682,7 +3682,14 @@ and deletes in one step.
 - **What git status hides** keeps it: a submodule directory with anything in it but its `.git` file
   (push its commits and copy out any other file, then run `git submodule deinit` on it in that
   worktree; deleting the directory reads as an edit),
-  and an edited file marked assume-unchanged or skip-worktree.
+  an edited file marked assume-unchanged or skip-worktree, and a file that is staged while
+  `git status` calls the tree clean. Git notes in the index which tree each folder had when it was
+  last compared, and looks no further where that is HEAD's. GitPython stages a file and leaves the
+  old note, so git does not see it; `git reset --hard` does not either, and leaves it staged. The
+  check compares the entries of the index themselves. `git add` on the named file puts the note
+  right. The other way round, a note that has HEAD's tree but a wrong number of files can make git
+  list changes where there are none: a dry run may then say the tree would be removed, and the live
+  run keeps it.
 - **An inventory that fails, warns or is cut short** keeps it, as `could-not-check`.
   `status.showUntrackedFiles`, `core.fsmonitor` and `core.untrackedCache` cannot hide a file,
   nor `core.ignorecase` a file, nor `core.trustctime` or `core.checkStat` an edit.

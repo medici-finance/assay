@@ -6,10 +6,15 @@
   kept nowhere else no longer goes through the same files again: it asks git only about what stands
   beside the tracked ones. Before a worktree is deleted everything is checked anew, and a third
   time after a `before_remove` hook. A dry run and a live run hold the same worktrees for the same
-  reasons. One reason can differ from before: a worktree that has both a changed file and a folder
-  that cannot be listed is now held as changed, not as one that could not be checked. The checks
-  that ask about tracked files only in `cellctl`, `deskpr` and `deskevidence` get the same answers
-  the same way.
+  reasons, but for one case that the README of the desk tools names.
+- What keeps a worktree is as before, with these differences; no file is lost by any of them. An
+  untracked folder that holds no file no longer keeps a worktree when its name is unusual, such as
+  `con` or one with a line break: that was a worktree that could not be checked. One with a
+  folder that cannot be listed is still kept, but the reason can read differently: a changed file
+  is named first, and an untracked folder is reported by the check for files that are kept nowhere
+  else.
+- The checks that ask about tracked files only in `cellctl`, `deskpr` and `deskevidence` get the same
+  answers the same way.
 - `deskwt prune` opens each pack file of the repository once per sweep and keeps one copy of its
   index in memory, not one for each worktree.
 - `gitcore.Repo.StagedPaths()` lists what is staged by comparing the entries of the index with
