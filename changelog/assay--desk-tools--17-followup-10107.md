@@ -1,0 +1,2 @@
+### Fixed
+- Check 6 of `desk-tools/17` runs every test of `tools/desk` and now has room to finish. The check may take up to 45 minutes and each package up to 40. Both limits were 10 minutes: the first stopped the same command in `desk-tools/07` without a result, and the second, which is Go's own, stopped seven packages in a trial run on a loaded machine and made the check fail. The tests that run are unchanged. A person has to approve the changed command before a pass counts.
