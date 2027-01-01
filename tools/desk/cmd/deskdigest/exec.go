@@ -87,7 +87,7 @@ func ghArgvMutates(argv []string) (string, bool) {
 	return "", false
 }
 
-// allowWrite, allowWriteRepoWide and bodyCheck are deskkit's outward-write guards, behind
+// allowWrite, allowWriteRepoWide, bodyCheck and outboundCheck are deskkit's outward-write guards, behind
 // variables so the guard-wiring tests can prove each one is CONSULTED — a stub that errors
 // must stop the write — without manufacturing audit lines or a body that trips the real
 // scanner. Deleting the call site (not the stub) is then a mutation the suite catches: the
@@ -103,4 +103,5 @@ var (
 	bodyCheck = func(body []byte) error {
 		return deskkit.BodyCheck(body)
 	}
+	outboundCheck = deskkit.OutboundCheck
 )

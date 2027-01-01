@@ -229,7 +229,7 @@ func (a *auditCtx) releasePrep() {
 
 // addRecheck registers a check that enterWriteWindow re-runs under the audit lock, immediately
 // before the write: preparation's reads that the write relies on (admission, the local input,
-// visibility, the board and the decision-gate verdict) are re-read there and the landing
+// visibility, the board and what the decision-gate verdict rests on) are re-read there and the landing
 // refuses when one changed. Preparation itself runs without the audit lock (#5023), so nothing
 // it read may be carried into the write unchecked.
 func (a *auditCtx) addRecheck(fn func() error) {
@@ -317,8 +317,8 @@ func acquirePrepLock(key, abs string, wait time.Duration) (*prepLock, error) {
 //
 // Because preparation runs without the audit lock, the write window does not trust what it
 // read: every input the write relies on (admission and its attestation, the local input
-// pinned by digest, visibility, the on-behalf-of principal, the board and the decision-gate
-// verdict; on the outcome path the record bytes, join facts and redaction) is re-read there
+// pinned by digest, visibility, the on-behalf-of principal, the board and what the decision-gate
+// verdict rests on; on the outcome path the record bytes, join facts and redaction) is re-read there
 // through the uncached forge, and a change refuses before the budget is spent (addRecheck).
 // Only the expensive staged gates stay in preparation, their inputs pinned by those re-reads.
 // The preparation lock is keyed on the parsed --root (and the root admission names), made

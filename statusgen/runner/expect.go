@@ -373,8 +373,8 @@ func fileIn(tree, name string) ([]byte, bool) {
 }
 
 var (
-	// a shell's own report that a command was missing, wherever in a pipeline it stood.
-	shellNotFoundRe = regexp.MustCompile(`(?m)^\S+: (?:line )?\d+: .+: (?:command )?not found$`)
+	// Bash 3.2 can omit the line number under either name. Require the shell name and full diagnostic.
+	shellNotFoundRe = regexp.MustCompile(`(?m)^(?:\S+: (?:line )?\d+: .+: (?:command )?not found|(?:\S*/)?(?:ba)?sh: .+: command not found)$`)
 	goNoTestsRe     = regexp.MustCompile(`(?m)(?:^testing: warning: no tests to run$|\[no tests to run\]$|\[no test files\]$)`)
 	goRanRe         = regexp.MustCompile(`(?m)(?:^ok\s+\S+\s+(?:\(cached\)|[0-9.]+s)(?:\s+coverage: [^\[\n]*)?$|^\s*--- (?:PASS|SKIP|FAIL): )`)
 	goPassRe        = regexp.MustCompile(`(?m)^--- PASS: (\S+)`)

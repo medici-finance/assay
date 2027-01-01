@@ -640,3 +640,24 @@ func TestLinesOfARun(t *testing.T) {
 		}
 	}
 }
+
+// A row's prose may name could-not-check beside a code span. Only its result cell says that
+// the check was not run.
+// regression: #9458
+func TestOnlyTheResultCellSaysCouldNotCheck(t *testing.T) {
+	const prose = "exit 0; with no network `make two` reports could-not-check"
+	const head = "## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `make one` | " + prose + " |\n| 2 | `make two` | " + prose + " |\n\n" +
+		"## Evidence\n| # | Command | Expect | Result | Date | Runner |\n|---|---|---|---|---|---|\n"
+	row := func(id, cmd, result string) string {
+		return "| " + id + " | `" + cmd + "` | " + prose + " | " + result + " | 2030-01-02 | v[bot] @ 0123456 |\n"
+	}
+	for name, c := range map[string]struct{ two, verdict, want string }{
+		"both passed":       {"PASS", "PASS", "01-02 v[bot] pass 1*=pass 2*=pass"},
+		"one could not run": {"could-not-check: `make two` exit 1", "BLOCKED", "01-02 v[bot] held 1*=pass 2*=held"},
+	} {
+		_, events, prob := Facts(Input{ID: "demo/01", Body: head + row("1", "make one", "PASS") + row("2", "make two", c.two) + "\n**VERIFY: " + c.verdict + "**\n"})
+		if got := runs(events); got != c.want || len(prob) != 0 {
+			t.Errorf("%s: %q %q, want %q", name, got, prob, c.want)
+		}
+	}
+}

@@ -1010,6 +1010,45 @@ func TestFilesThatSwitchACheckOff(t *testing.T) {
 	}
 }
 
+func TestOnceIsEnough(t *testing.T) {
+	const own, front = "docs/streams/s/brief-01-x.md", "---\nfiles:\n  - a.go\n  - ours\n  - verify.d\n  - .gitignore\n  - docs\n---\n"
+	for _, c := range []struct {
+		p, text string
+		once    bool
+	}{
+		{"ours/testdata/1", front, true}, {"testdata/1", front, true}, {"b.json", front, true}, {"b, c.json", front, true}, {"testdata/a b (a scripted check)", front, true},
+		{own, front, false}, {"verify.d/x.sh", front, false}, {".gitignore", front, false}, {"b.json", "no list", false},
+		{"verify.d/ (a golden fixture)", front, false}, {".github/testdata/x", front, false},
+	} {
+		one := []string{c.p}
+		hold, scope := CheckPaths(one, own), Undeclared(c.text, one, nil)
+		if hold+scope == "" || OnceIsEnough(c.p, hold, scope) != c.once {
+			t.Errorf("%s: %q %q, once is enough: %v", c.p, hold, scope, !c.once)
+		}
+	}
+	if OnceIsEnough("a", "", "") != true || OnceIsEnough("a", "another word", "") || OnceIsEnough("a", "", "another word") {
+		t.Error("words that nobody here says")
+	}
+}
+
+// Nobody who reads a list of files can take one for two, or for the words around it.
+func TestNames(t *testing.T) {
+	for want, l := range map[string][]string{
+		"a/b-c_d.go, ä":              {"a/b-c_d.go", "ä"},
+		`"p\xff.json", p�.json`:      {"p\xff.json", "p�.json"},
+		`"b, c", "b; the change"`:    {"b, c", "b; the change"},
+		`"a: b", "a (b)", "a b"`:     {"a: b", "a (b)", "a b"},
+		`"a\nb", "a\x1b[1m", "a\\b"`: {"a\nb", "a\x1b[1m", `a\b`},
+		`"a\u202eb", "\""`:           {"a\u202eb", `"`},
+		"1, 2, 3, 4, 5, 2 more":      {"1", "2", "3", "4", "5", "6", "7"},
+		"":                           nil,
+	} {
+		if got := Names(l); got != want {
+			t.Errorf("%q: %s", l, got)
+		}
+	}
+}
+
 func TestPathsThatNeedTheOwner(t *testing.T) {
 	own := "docs/streams/alpha/brief-03-x.md"
 	if got := CheckPaths([]string{own}, own); !strings.Contains(got, "its own brief") {

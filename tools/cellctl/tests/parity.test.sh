@@ -363,6 +363,7 @@ CELL_KIND=scrubbed
 CELL_REPO=$repo
 CELL_REPO_SLUG=example-org/example-repo
 CELL_ROOTS=$roots
+DESK_TOOLS_BIN=$root/deskbin
 $common
 DESKD=0
 EOF

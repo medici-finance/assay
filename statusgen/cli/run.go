@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"maps"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -57,7 +56,7 @@ func run(c *Call) int {
 	var asked want
 	var in admission
 	if c.Check {
-		asked.briefs = append(c.Args, c.Brief)
+		asked.briefs = []string{c.ref()}
 	} else if len(c.Roots) == 1 {
 		var err error
 		if in, err = c.admitted(c.Roots[0], c.ref()); err != nil {
@@ -153,6 +152,9 @@ func run(c *Call) int {
 	} else if c.Order == "" {
 		req.There = gate.DeliveredThere(t, b.ID)
 	}
+	if c.Delivery == "" && req.Delivery != "" {
+		c.choice(b.ID, gate.AllDelivered(t, b.ID), req.Delivery)
+	}
 	c.forewarn(t, b, by, req.Tier, req.Model)
 	if at, err := c.commitAt(t.Root, trunk); err == nil {
 		if c.within(t.Root, req.Commit, at) != nil {
@@ -207,6 +209,25 @@ func run(c *Call) int {
 		c.say("record: %s", paths(files))
 	}
 	return c.verdict(e.Run.Verdict)
+}
+
+// choice says which of several deliveries the run takes for the work, when nobody named one.
+func (c *Call) choice(id fact.ID, all []*tree.Commit, used string) {
+	if len(all) < 2 {
+		return
+	}
+	var list []string
+	for _, d := range all {
+		s := d.Hash
+		if d.PR != 0 {
+			s += fmt.Sprintf(" (#%d)", d.PR)
+		}
+		if d.Hash == used {
+			s += ", which is used"
+		}
+		list = append(list, s)
+	}
+	c.note("%d deliveries of %s have landed: %s; to take another for the work, pass --delivering-commit <commit>", len(all), id, strings.Join(list, "; "))
 }
 
 // answers reads what a model said to the checks of its class, and shows each question that is still open.
@@ -474,27 +495,11 @@ func (c *Call) ref() string {
 	return c.Brief
 }
 
-// runBrief takes an id or the path of the brief's file.
+// runBrief is the brief that the caller names, where all of its checks could be read.
 func (c *Call) runBrief(t *tree.Tree) (*tree.Brief, error) {
-	ref := c.ref()
-	var b *tree.Brief
-	if filepath.Ext(ref) != ".md" {
-		var err error
-		if b, err = c.brief(t, ref); err != nil {
-			return nil, err
-		}
-	} else {
-		if !filepath.IsAbs(ref) {
-			ref = filepath.Join(t.Root, ref)
-		}
-		for _, x := range t.ByID {
-			if filepath.Join(t.Root, x.Path) == ref {
-				b = x
-			}
-		}
-		if b == nil {
-			return nil, fmt.Errorf("%s is not a brief of the board", ref)
-		}
+	b, err := c.brief(t, c.ref())
+	if err != nil {
+		return nil, err
 	}
 	for _, g := range t.Gaps {
 		if g.Blocks && g.Path == b.Path { // a pass of the checks that were read would look like a pass of all

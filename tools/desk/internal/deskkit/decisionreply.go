@@ -112,41 +112,41 @@ func DecisionReplyShape(body, briefFile string) string {
 }
 
 // decisionCommentRe is one HTML comment, closed or running to the end of the body.
-var decisionCommentRe = regexp.MustCompile(`(?s)<!--.*?(?:-->|\z)`)
+var decisionCommentRe = lazyRegexp(`(?s)<!--.*?(?:-->|\z)`)
 
 var (
-	decisionSubjectRe   = regexp.MustCompile(`^Ruling-Subject: ([A-Za-z0-9._:/-]+)@([0-9]+) card=(?:none|sha256:[0-9a-f]{64})$`)
-	decisionBoardLineRe = regexp.MustCompile(`^([A-Za-z0-9._-]+/[A-Za-z0-9._-]+): <option>$`)
-	decisionNotLetterRe = regexp.MustCompile(`[^A-Za-z]+`)
-	decisionInvisibleRe = regexp.MustCompile(`[\p{Cf}\p{M}]`)
-	decisionEntityRe    = regexp.MustCompile(`&#?[A-Za-z0-9]+;`)
-	decisionLetterRe    = regexp.MustCompile(`[\p{L}\p{Nl}\x{24B6}-\x{24E9}\x{1F110}-\x{1F189}]`)
-	decisionTagRe       = regexp.MustCompile(`<[^<>]*>`)
-	decisionLookalikeRe = regexp.MustCompile(`^[^\p{L}\p{N}]*[Rré][Uué][LlIi1é][LlIi1é][Nné][Ggé][^\p{L}\p{N}]*[Ssé][Uué][Bbé][Jjé][Eeé][Ccé][Tté](?:[^\p{L}]|$)`)
-	decisionLinkThenRe  = regexp.MustCompile(`[\])][^\p{L}\p{N}]*[Ssé][Uué][Bbé][Jjé][Eeé][Ccé][Tté][^\p{L}\p{N}]*:`)
-	decisionEmojiNameRe = regexp.MustCompile(`:[a-z0-9_+-]+:`)
-	decisionInlineRe    = regexp.MustCompile(`\]\((?:[^()"]|"[^"]*"|\([^()]*\))*\)|\]\[[^\[\]]*\]|[\[\]!*_~` + "`" + `\\]`)
-	decisionPlainOpenRe = regexp.MustCompile("^```(?:|text|txt|console|sh|bash|shell|go|json|yaml|yml|diff|markdown|md)$")
-	decisionAnyFenceRe  = regexp.MustCompile("```|~~~")
-	decisionInFenceRe   = regexp.MustCompile("<!--|^ {0,3}```")
-	decisionCommentAtRe = regexp.MustCompile(`^ {0,3}<!--`)
-	decisionCommentNoRe = regexp.MustCompile(`^ {0,3}<!---?>`)
-	decisionCommentToRe = regexp.MustCompile(`-->[ \t]*$`)
-	decisionOneLineRe   = regexp.MustCompile(`^[^>]*-->[ \t]*$`)
-	decisionCodeSpanRe  = regexp.MustCompile("`[^`]*`")
-	decisionCodeDoubtRe = regexp.MustCompile("\\\\`|``")
-	decisionFormulaRe   = regexp.MustCompile("\\$\\$|\\$`|`\\$|\\$.*%|%.*\\$")
-	decisionBackslashRe = regexp.MustCompile(`\\[A-Za-z]`)
-	decisionAutolinkRe  = regexp.MustCompile(`<https?://[!-;=?-_a-~]*>`)
-	decisionDefOpenRe   = regexp.MustCompile(`(?m)^[ \t]*(?:(?:>|[-*+]|[0-9]{1,9}[.)])[ \t]*)*\[`)
-	decisionBlankRe     = regexp.MustCompile(`\n[ \t]*\n`)
-	decisionLoneTagRe   = regexp.MustCompile(`^[ \t>*+.)0-9-]*<[^<>]*>[ \t]*$`)
-	decisionBracketedRe = regexp.MustCompile(`</?([A-Za-z][A-Za-z0-9_]*)[ !#-&(-;@-_a-~]*>`)
-	decisionElementRe   = regexp.MustCompile(`(?i)^(?:` + decisionElementNames + `)$`)
-	decisionMarkupRe    = regexp.MustCompile(`<[A-Za-z/!?]`)
-	decisionBriefNumRe  = regexp.MustCompile(`/b-([^/]+)$`)
+	decisionSubjectRe   = lazyRegexp(`^Ruling-Subject: ([A-Za-z0-9._:/-]+)@([0-9]+) card=(?:none|sha256:[0-9a-f]{64})$`)
+	decisionBoardLineRe = lazyRegexp(`^([A-Za-z0-9._-]+/[A-Za-z0-9._-]+): <option>$`)
+	decisionNotLetterRe = lazyRegexp(`[^A-Za-z]+`)
+	decisionInvisibleRe = lazyRegexp(`[\p{Cf}\p{M}]`)
+	decisionEntityRe    = lazyRegexp(`&#?[A-Za-z0-9]+;`)
+	decisionLetterRe    = lazyRegexp(`[\p{L}\p{Nl}\x{24B6}-\x{24E9}\x{1F110}-\x{1F189}]`)
+	decisionTagRe       = lazyRegexp(`<[^<>]*>`)
+	decisionLookalikeRe = lazyRegexp(`^[^\p{L}\p{N}]*[Rré][Uué][LlIi1é][LlIi1é][Nné][Ggé][^\p{L}\p{N}]*[Ssé][Uué][Bbé][Jjé][Eeé][Ccé][Tté](?:[^\p{L}]|$)`)
+	decisionLinkThenRe  = lazyRegexp(`[\])][^\p{L}\p{N}]*[Ssé][Uué][Bbé][Jjé][Eeé][Ccé][Tté][^\p{L}\p{N}]*:`)
+	decisionEmojiNameRe = lazyRegexp(`:[a-z0-9_+-]+:`)
+	decisionInlineRe    = lazyRegexp(`\]\((?:[^()"]|"[^"]*"|\([^()]*\))*\)|\]\[[^\[\]]*\]|[\[\]!*_~` + "`" + `\\]`)
+	decisionPlainOpenRe = lazyRegexp("^```(?:|text|txt|console|sh|bash|shell|go|json|yaml|yml|diff|markdown|md)$")
+	decisionAnyFenceRe  = lazyRegexp("```|~~~")
+	decisionInFenceRe   = lazyRegexp("<!--|^ {0,3}```")
+	decisionCommentAtRe = lazyRegexp(`^ {0,3}<!--`)
+	decisionCommentNoRe = lazyRegexp(`^ {0,3}<!---?>`)
+	decisionCommentToRe = lazyRegexp(`-->[ \t]*$`)
+	decisionOneLineRe   = lazyRegexp(`^[^>]*-->[ \t]*$`)
+	decisionCodeSpanRe  = lazyRegexp("`[^`]*`")
+	decisionCodeDoubtRe = lazyRegexp("\\\\`|``")
+	decisionFormulaRe   = lazyRegexp("\\$\\$|\\$`|`\\$|\\$.*%|%.*\\$")
+	decisionBackslashRe = lazyRegexp(`\\[A-Za-z]`)
+	decisionAutolinkRe  = lazyRegexp(`<https?://[!-;=?-_a-~]*>`)
+	decisionDefOpenRe   = lazyRegexp(`(?m)^[ \t]*(?:(?:>|[-*+]|[0-9]{1,9}[.)])[ \t]*)*\[`)
+	decisionBlankRe     = lazyRegexp(`\n[ \t]*\n`)
+	decisionLoneTagRe   = lazyRegexp(`^[ \t>*+.)0-9-]*<[^<>]*>[ \t]*$`)
+	decisionBracketedRe = lazyRegexp(`</?([A-Za-z][A-Za-z0-9_]*)[ !#-&(-;@-_a-~]*>`)
+	decisionElementRe   = lazyRegexp(`(?i)^(?:` + decisionElementNames + `)$`)
+	decisionMarkupRe    = lazyRegexp(`<[A-Za-z/!?]`)
+	decisionBriefNumRe  = lazyRegexp(`/b-([^/]+)$`)
 	// A heading, or a lettered or numbered line: what a reader could take for an option.
-	decisionOptionishRe = regexp.MustCompile(`(?m)^[ \t]*(?:#{1,6}[ \t]|(?:[-*][ \t]*)?(?:\*\*)?(?:[A-Za-z]|[0-9]+)[.)][ \t])`)
+	decisionOptionishRe = lazyRegexp(`(?m)^[ \t]*(?:#{1,6}[ \t]|(?:[-*][ \t]*)?(?:\*\*)?(?:[A-Za-z]|[0-9]+)[.)][ \t])`)
 )
 
 // decisionVisible is body without its HTML comments; their line breaks stay, so line numbers do.
@@ -414,18 +414,18 @@ func decisionAuthorTextProblem(briefID, title, core string) string {
 var (
 	// decisionMarkup drops the inline Markdown characters that do not show when rendered.
 	decisionMarkup    = strings.NewReplacer("*", "", "_", "", "`", "", "~", "", `\`, "", "[", "", "]", " ")
-	decisionSubjectAt = regexp.MustCompile(regexp.QuoteMeta(workref.RulingSubjectPrefix) + `\s+(\S+)\s+(card=(?:sha256:[0-9a-f]{64}|none))`)
+	decisionSubjectAt = lazyRegexp(regexp.QuoteMeta(workref.RulingSubjectPrefix) + `\s+(\S+)\s+(card=(?:sha256:[0-9a-f]{64}|none))`)
 	// decisionLineStartRe is the prefix opening a line, behind list, heading or quote marks too.
-	decisionLineStartRe = regexp.MustCompile(`(?im)^[^A-Za-z\n]*ruling[^A-Za-z\n]*subject[ ]*:`)
+	decisionLineStartRe = lazyRegexp(`(?im)^[^A-Za-z\n]*ruling[^A-Za-z\n]*subject[ ]*:`)
 	// decisionTagOpenRe is what could open a tag, comment or declaration. A code span or a
 	// backslash does not exempt it: whether either holds is the forge's choice.
-	decisionTagOpenRe   = regexp.MustCompile(`<[A-Za-z/!?]`)
-	decisionFenceLineRe = regexp.MustCompile("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
+	decisionTagOpenRe   = lazyRegexp(`<[A-Za-z/!?]`)
+	decisionFenceLineRe = lazyRegexp("^([ \t>*+\\-0-9.)]*)(`{3,}|~{3,})(.*)$")
 	// decisionPlainFences are the block languages shown as code. Any other is refused: a forge
 	// draws some (mermaid, math, geojson), and which ones is the forge's choice.
-	decisionPlainFences   = regexp.MustCompile(`^(?:text|txt|plain|console|sh|bash|shell|zsh|yaml|yml|json|jsonc|jsonl|toml|ini|go|diff|patch|python|py|js|ts|javascript|typescript|sql|make|dockerfile|hcl|rust|java|html|xml|css|md|markdown|csv|regex)?(?:[ \t]|$)`)
-	decisionMathCommandRe = regexp.MustCompile(`\\[A-Za-z]`)
-	decisionMathSpanRe    = regexp.MustCompile("\\$`+[^`]+`+\\$")
+	decisionPlainFences   = lazyRegexp(`^(?:text|txt|plain|console|sh|bash|shell|zsh|yaml|yml|json|jsonc|jsonl|toml|ini|go|diff|patch|python|py|js|ts|javascript|typescript|sql|make|dockerfile|hcl|rust|java|html|xml|css|md|markdown|csv|regex)?(?:[ \t]|$)`)
+	decisionMathCommandRe = lazyRegexp(`\\[A-Za-z]`)
+	decisionMathSpanRe    = lazyRegexp("\\$`+[^`]+`+\\$")
 	decisionSplitLineRe   = decisionSplitLine()
 )
 
@@ -440,10 +440,10 @@ func decisionHasMath(text string) bool {
 // decisionSplitLine matches the parts of a reply line in order: the prefix, a version and a card
 // value. Markup may stand between their letters, in code or not, and any text between the parts,
 // so mentions of all three in this order count too.
-func decisionSplitLine() *regexp.Regexp {
+func decisionSplitLine() *lazyPattern {
 	const gap = `(?:<.*?>|%[^\n]*\n|\\[A-Za-z]+|[^A-Za-z0-9])*?`
 	spaced := func(s string) string { return strings.Join(strings.Split(s, ""), gap) }
-	return regexp.MustCompile(`(?is)` + spaced("rulingsubject") + `[^A-Za-z0-9].*?@` + gap + `[0-9].*?` +
+	return lazyRegexp(`(?is)` + spaced("rulingsubject") + `[^A-Za-z0-9].*?@` + gap + `[0-9].*?` +
 		spaced("card=") + gap + `(?:` + spaced("none") + `|` + spaced("sha256") + `)`)
 }
 

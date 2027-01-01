@@ -1,0 +1,95 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "derived-board/10",
+  "at": "2026-12-31T06:07:10Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "2a715eee87b0074b5e7c1443d07d2593a25bef29",
+  "basis": "recorded",
+  "run": {
+    "tree": "a0ec41ff856d5e6f4c3ad9b7044a92bae3629758",
+    "checks": [
+      {
+        "id": "4",
+        "hash": "d3eacff093063c57753442a11bdaf360d1d2cb14",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:589aab586200a53944a7e3c87cdc967c05f2e58c2b6fc98f7f128b48cb1e8dfe",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "838993fa9afd272fd81a77ca3498fab0625e9cb8",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dde623122fbad2ee5f6de38ea41d12f6bff6e73b733bbcb59f36a588cbbfaee0",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "fecf12f4ad4af89252e4fc9db827e8e59b93a05e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e7b24cb17e47257e7ed2735d2224ef3ba14ea4d44763c95a7ae659d982cb1a8d",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "0d3fa611bd8885084548f6b682db53ae2c8de2db",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b77bde9c672d1afbe55a604c18b0d92afaa3304111845f01a8b234fc4880e876",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "13",
+        "hash": "fd5daa32ddfa4046c08b96410220fd6b333188a7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc4ee2dfe5e8bee2394daecc406179971439166668b83ddd8105d54386626b34",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "16",
+        "hash": "5bd96e44935e9d6a503306d7748d8e4865efd086",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1c5bd35eaec7da82e479b367b79b896c6468b5f35bdcfbce17521dca665d7f24",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q2",
+        "hash": "3204e9afce6a87256bae618b0b2cecbdde9cc473",
+        "result": "pass",
+        "answer": {
+          "asked": "25739a6e84fa6ded748bf24360db35b56f16fdf7",
+          "path": "statusgen/runner/runner.go",
+          "lines": "688-703",
+          "reason": "Yes, by the second way: could-not-check without a login. Row 9 now declares needs: [forge]. The runner decides this before the row starts: with no login, or one not granted, the row is held, never pass or fail; a granted login is handed over. TestNotGrantedIsNotMissing passes and covers both. An admitted run has no way to grant one, so row 9 still cannot pass there. No run of row 9 with a login is on record since the brief was converted."
+        }
+      },
+      {
+        "id": "F5",
+        "hash": "415fc11e4d134de66c10b9f8d06e431c058ca6fc",
+        "result": "pass",
+        "answer": {
+          "asked": "96158de115e7d395a5c66c061045d94b56d8b66c",
+          "path": "statusgen/cli/parts_test.go",
+          "lines": "118-123",
+          "reason": "Yes. In a copy, with the declaration taken out of case a_part (line 45), the test fails at line 119: wrote alpha/01 To:implemented Witness:#7, and at 122. The case on line 46 plants the same. Code that ignores covers: partial also fails at 119. Code that drops the signed neighbour's stamp fails at 122, the byte-for-byte compare of the table. The restored source passes."
+        }
+      }
+    ],
+    "started": "2026-12-31T06:04:33Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

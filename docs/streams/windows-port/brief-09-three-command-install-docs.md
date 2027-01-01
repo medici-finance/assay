@@ -73,12 +73,22 @@ checks:
       `rc=1` — no match
   - id: "2"
     class: host
-    run: grep -c -e 'deskinstall --harness' -e 'bootstrap-windows.ps1' plugins/assay/skills/install/SKILL.md
+    run: |-
+      f=plugins/assay/skills/install/SKILL.md
+      echo "acquisition $(grep -c 'bootstrap-windows.ps1' "$f")"
+      echo "cursor $(grep -c -e 'deskinstall --harness' "$f")"
+      echo "provisioning $(grep -c 'deskfleet provision' "$f")"
+      echo "lines $(grep -c -e 'deskinstall --harness' -e 'bootstrap-windows.ps1' "$f")"
     expect:
-      - {kind: stdout, op: contains, value: '>= 2'}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '(?m)^acquisition [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^cursor [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^provisioning [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^lines ([2-9]|[1-9][0-9]+)$'}
     text: |-
       The widened scope names all three arms:
       and a manual read confirms the forge-provisioning arm is named too
+    unmatched: [The manual read that the page names the forge provisioning as an arm of its own (reviewer).]
   - id: "3"
     class: host
     tags: [neighbour]
@@ -134,7 +144,7 @@ checks:
     class: host
     run: awk '/^### Manual appendix/,/^## 3a/' docs/adopting-assay.md | grep -cE '^[0-9]+\.'
     expect:
-      - {kind: stdout, op: contains, value: '>= 15'}
+      - {kind: stdout, op: '>=', value: '15'}
     text: |-
       **The manual appendix is complete**, counted inside the appendix only:
       so no step was lost in the collapse (mutation: deleting any one appendix step drops the count to 14)

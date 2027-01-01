@@ -116,8 +116,9 @@ func leavesHidden(line string) bool {
 
 // decisions are what the lines of a comment say to whatever has one of the names. A yes in a comment
 // that holds anything else is unknown: it is neither. So is a chosen option, as no program knows
-// what it means.
-func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hold) (out []decision) {
+// what it means. ids: a no that holds only the id of a commit counts too. On an issue about the brief a
+// person means the brief with it; on a pull request, and from an app, it is about that commit.
+func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hold, ids bool) (out []decision) {
 	plain, late, both := g.alone(c, hs), g.sinceCutover(c), yesAndNo(c.Body, named)
 	for _, line := range unquoted(c.Body) {
 		ds := g.approval(line)
@@ -125,7 +126,7 @@ func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hol
 			out = append(out, decision{verdict: fact.Unknown, subject: name, scope: scopeDesign, option: true})
 			continue
 		} else if words, no := refusal(line, late, late, named); no && (len(ds) == 0 || ds[0].verdict != fact.Pass) {
-			for _, d := range g.noTo(words, named) {
+			for _, d := range g.noTo(words, named, ids) {
 				if d.mixed = both; both {
 					d.verdict = fact.Held
 				}
@@ -222,12 +223,14 @@ var conditions = []string{"if", "unless", "until", "till", "once", "provided", "
 	"as long", "so long", "as soon", "subject to", "in case", "only then", "given that", "for now"}
 
 // noTo reads the words of a no. One that names nothing it could be told by, and no other brief, is
-// about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief.
-func (g *Gate) noTo(words []string, named func(string) bool) (out []decision) {
+// about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief. The
+// id of a commit looks like a digest, and in a line that does not name the brief it counts as one only
+// where ids says so.
+func (g *Gate) noTo(words []string, named func(string) bool, ids bool) (out []decision) {
 	i := slices.IndexFunc(words, named)
 	digests := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return !isDigest(w) })
 	if i < 0 {
-		if len(digests) == 0 || slices.ContainsFunc(words, namesBrief) {
+		if !slices.ContainsFunc(digests, func(w string) bool { return ids || !g.isCommit(w) }) || slices.ContainsFunc(words, namesBrief) {
 			return nil
 		}
 		return []decision{{verdict: fact.Fail}}
@@ -260,6 +263,16 @@ func isDigest(s string) bool {
 	return fact.IsDigest(strings.ToLower(s))
 }
 
+// isCommit: the word is the id of a commit in the history here, or of the head of a pull request, which a
+// squash leaves out of it. One that is neither may be a digest.
+func (g *Gate) isCommit(w string) bool {
+	if g.t.Git != nil && g.t.Git.ByHash[strings.ToLower(w)] != nil {
+		return true
+	}
+	prs, _ := g.t.Forge.ListPRs() // by one that was not read the word stays a digest, and the line a no
+	return slices.ContainsFunc(prs, func(p *tree.PR) bool { return strings.EqualFold(p.HeadSHA, w) })
+}
+
 // covers: the line speaks of this scope. A no that names none speaks of all of them.
 func (d decision) covers(scope string) bool {
 	return d.scope == scope || d.scope == "" && (d.verdict == fact.Fail || d.mixed || scope == scopeDesign || scope == scopeDelivery)
@@ -267,7 +280,7 @@ func (d decision) covers(scope string) bool {
 
 // decides are the decisions of a comment about this brief.
 func (s *subject) decides(c *tree.Comment) []decision {
-	return s.decisions(c, s.answersTo, s.answerable())
+	return s.decisions(c, s.answersTo, s.answerable(), false)
 }
 
 // answersTo reports whether a name written on the forge means this brief: its board id in
@@ -868,35 +881,61 @@ func decidedBy(rec *tree.Record) string {
 // unnamed: a public record may keep the name of its human to itself.
 func unnamed(name string) bool { return strings.HasPrefix(name, "<") }
 
-// edited judges a record that is not as it landed. A ruling was given on what the record said
-// then, so other words under the same link need a new one.
+// edited judges a record that is not as it landed. A ruling was given on what its header said
+// then, so other fields there need a new one, whether the record links it or a brief that cites it.
 func (g *Gate) edited(rec *tree.Record) []Reason {
-	ruling := func(r *tree.Record) ref {
-		link, _ := r.Fields["ruling"].(string)
-		to, _ := parseRef(link)
-		return to
+	links := g.t.Rulings(rec)
+	if len(links) > 0 && g.reworded(rec) {
+		if links = slices.DeleteFunc(links, g.ruledBefore(rec.ID)); len(links) == 0 {
+			return held("design-edited", "human", "the design record "+rec.ID+" says something else than when it was ruled on; comment \"approve "+rec.ID+"\" on it as it stands, and link that")
+		}
 	}
-	if g.t.Base != nil && ruling(rec) != (ref{}) && decidedBy(rec) != "" && slices.ContainsFunc(g.t.Base.Reg.Decisions, func(o tree.Record) bool {
-		return o.ID == rec.ID && decidedBy(&o) != "" && ruling(&o) == ruling(rec) && canon(o.Fields) != canon(rec.Fields)
-	}) {
-		return held("design-edited", "human", "the design record "+rec.ID+" says something else than when it was ruled on; comment \"approve "+rec.ID+"\" on it as it stands, and link that")
-	}
-	return g.decided(rec)
+	return g.decided(rec, links)
 }
 
-// decided: the record's own word proves nothing. The comment it links must be a mapped human's,
-// and name the record or a brief that rests on it.
-func (g *Gate) decided(rec *tree.Record) []Reason {
+// reworded: the record had been decided, and says something else now than where its ruling is.
+func (g *Gate) reworded(rec *tree.Record) bool {
+	if g.recordLanded(rec) || decidedBy(rec) == "" {
+		return false
+	}
+	words := func(r *tree.Record) string {
+		fields := maps.Clone(r.Fields)
+		delete(fields, "ruling")
+		return canon(fields)
+	}
+	return slices.ContainsFunc(g.t.Base.Reg.Decisions, func(o tree.Record) bool {
+		return o.ID == rec.ID && decidedBy(&o) != "" && words(&o) != words(rec)
+	})
+}
+
+// ruledBefore tells of a link whether the record of this id, or any brief, had it at the base.
+func (g *Gate) ruledBefore(id string) func(link string) bool {
+	var old []ref
+	add := func(link string) {
+		if r, ok := parseRef(link); ok {
+			old = append(old, r)
+		}
+	}
+	for _, o := range g.t.Base.Reg.Decisions {
+		if link, _ := o.Fields["ruling"].(string); o.ID == id {
+			add(link)
+		}
+	}
+	for _, b := range g.base.all {
+		add(b.Ruling)
+	}
+	return func(link string) bool {
+		r, ok := parseRef(link)
+		return ok && slices.ContainsFunc(old, func(o ref) bool { return o.comment == r.comment && strings.EqualFold(o.repo, r.repo) })
+	}
+}
+
+// decided: the record's own word proves nothing. One of the comments that these links lead to must be a
+// mapped human's, and name the record or a brief that rests on it.
+func (g *Gate) decided(rec *tree.Record, links []string) []Reason {
 	name := decidedBy(rec)
 	if name == "" {
 		return held("needs-design", "human", "the design record "+rec.ID+" has not been decided by a human")
-	}
-	link, _ := rec.Fields["ruling"].(string)
-	links := []string{link}
-	for _, b := range g.head.all {
-		if link == "" && b.Design == rec.ID && b.Ruling != "" {
-			links = append(links, b.Ruling) // the decision on the brief it was written for
-		}
 	}
 	why := held("needs-design", "human", "neither the design record "+rec.ID+" nor a brief that cites it links a ruling comment; leave decided-by empty until a human has ruled")
 	for _, link := range links {

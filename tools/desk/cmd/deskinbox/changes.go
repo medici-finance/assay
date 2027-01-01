@@ -114,7 +114,8 @@ type changeAction struct {
 	URL       string `json:"url,omitempty"`
 }
 
-var readChangeAction = readInboxAction
+// readChangeAction is nil: an issue is judged by issueReads.action. A test puts its own verdicts here.
+var readChangeAction func(repo string, number int, observers ...deskkit.RequestObserver) (inboxAction, error)
 
 // uncheckedItem names one issue (owner/repo#N) or one whole repository
 // (owner/repo) whose action state this run could not verify, with the owner
@@ -148,9 +149,8 @@ func (s changeSnapshot) held(id string) bool {
 // verified is reported as could-not-check and never suppresses the verified
 // remainder. Only a scope in which no repository could be read is an error.
 func actionableSnapshot(repos []string, observer deskkit.RequestObserver) (changeSnapshot, error) {
-	rows, failures := fetchQueueMatching(repos, func(labels []string) bool {
-		return hasEscalationLabel(labels) || hasVerifyGateLabel(labels)
-	}, observer)
+	matches := func(names []string) bool { return hasEscalationLabel(names) || hasVerifyGateLabel(names) }
+	rows, failures := fetchQueueMatching(repos, append(slices.Clone(labels), deskkit.VerifyGateLabel), matches, observer)
 	if len(failures) > 0 && len(failures) >= len(repos) {
 		f := failures[0]
 		return changeSnapshot{}, deskkit.Unverifiable("incomplete discovery for "+f.Repo, f.Err)
@@ -160,9 +160,24 @@ func actionableSnapshot(repos []string, observer deskkit.RequestObserver) (chang
 		snap.unchecked = append(snap.unchecked, uncheckedItem{ID: f.Repo, Owner: "reader",
 			Act: "Retry the read; listing the open issues failed: " + runeTrunc(cleanText(fmt.Sprint(f.Err)), 200)})
 	}
+	numbers := map[string][]int{}
 	for _, row := range rows {
+		numbers[row.Repo] = append(numbers[row.Repo], row.Number)
+	}
+	reads := readAhead(numbers, observer)
+	all := make([]judged, len(rows))
+	for i, row := range rows {
+		all[i].row = row
+		if readChangeAction != nil {
+			all[i].inboxAction, all[i].err = readChangeAction(row.Repo, row.Number, observer)
+		} else {
+			all[i].inboxAction, all[i].err = reads[row.Repo].action(row.Number)
+		}
+	}
+	confirmHeads(all, reads)
+	for _, j := range all {
+		row, a, err := j.row, j.inboxAction, j.err
 		id := row.Repo + "#" + strconv.Itoa(row.Number)
-		a, err := readChangeAction(row.Repo, row.Number, observer)
 		if err != nil {
 			snap.unchecked = append(snap.unchecked, uncheckedItem{ID: id, Owner: "reader",
 				Act: "Retry the read; the issue observation failed: " + runeTrunc(cleanText(err.Error()), 200)})

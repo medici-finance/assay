@@ -81,6 +81,19 @@ func TestReadOpsBothBackends(t *testing.T) {
 			io.WriteString(w, "diff --git a/a.go b/a.go\n")
 			return
 		}
+		// GitLab raw diff (ChangeDiff).
+		if r.Method == http.MethodGet && strings.HasSuffix(p, "/merge_requests/7/raw_diffs") {
+			_, _ = io.WriteString(w, "diff --git a/a.go b/a.go\nnew file mode 100644\nindex "+strings.Repeat("0", 40)+"..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\n")
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasSuffix(p, "/merge_requests/7") {
+			_, _ = io.WriteString(w, `{"iid":7,"changes_count":"1"}`)
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasSuffix(p, "/merge_requests/7/diffs") {
+			_, _ = io.WriteString(w, `[{"old_path":"a.go","new_path":"a.go","new_file":true,"diff":""}]`)
+			return
+		}
 		// GitLab open-MR list (ListOpenChanges, degraded shape) — the project merge_requests
 		// root, distinct from the GitHub GraphQL path handled above.
 		if r.Method == http.MethodGet && strings.HasSuffix(p, "/merge_requests") {
@@ -338,7 +351,12 @@ func TestReadOpsBothBackends(t *testing.T) {
 					t.Fatalf("github ChangeDiff = %q", d)
 				}
 			},
-			glRun: func() error { _, err := gl.ChangeDiff(repo, 7); return err },
+			glCheck: func(t *testing.T) {
+				d, err := gl.ChangeDiff(repo, 7)
+				if err != nil || !strings.HasPrefix(d, "diff --git") {
+					t.Fatalf("gitlab ChangeDiff = %q, %v", d, err)
+				}
+			},
 		},
 	}
 

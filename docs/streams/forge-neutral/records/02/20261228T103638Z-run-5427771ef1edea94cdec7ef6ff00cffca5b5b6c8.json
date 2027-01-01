@@ -1,0 +1,77 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/02",
+  "at": "2026-12-28T10:36:38Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "2511df2f9a337d4a471be3958de34873140f4403",
+        "result": "unknown",
+        "sandbox": "none",
+        "base": "pass",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      },
+      {
+        "id": "4",
+        "hash": "a4df4945a532d53339e85a6ef09a8d18c830a699",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:de3d5fd74f9399127d7a8fd7824e41eed96c1ccc5c60f32e823a400c797b9b66",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "465857daba0899d870fe4294c335451b87cb168b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:35772d8e9171df64bef5c853c1a459f6434f05f7902ce13e144a9a5c4afcc344",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "7",
+        "hash": "23361beed7d192857134f4f6e508e4e07b5f2d68",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c58cff9c273310b810a53bd2e3dbc3bb1fe14a9e116f72a132cdad9c56d546d1",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "11",
+        "hash": "7437fcdf36688ab0d030fb798e773431426ff28c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:44c335ce3094bb9ea66bb145f355885bbbad3bfbf00b719e3068e016a26bd7a3",
+        "sandbox": "none",
+        "base": "fail"
+      }
+    ],
+    "started": "2026-12-28T10:23:09Z",
+    "verdict": "unknown",
+    "base_commit": "1f52f6a63a4ccc060ee4d2f60f86d2079e016212",
+    "blocker": {
+      "kind": "environment",
+      "ref": "1: timed out"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

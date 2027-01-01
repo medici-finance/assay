@@ -26,7 +26,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -495,7 +494,7 @@ func BriefInputDigest(brief []byte) string {
 // briefInputPathRe is the only path shape a brief: key may name: a stream brief. Any other file
 // keeps its full-content file: hash, so dropping an Evidence-titled section can never hide an
 // edit to a non-brief input.
-var briefInputPathRe = regexp.MustCompile(`^docs/streams/[^/]+/brief-[^/]+\.md$`)
+var briefInputPathRe = lazyRegexp(`^docs/streams/[^/]+/brief-[^/]+\.md$`)
 
 // IsBriefInputPath reports whether rel may be named by a brief: input key.
 func IsBriefInputPath(rel string) bool { return briefInputPathRe.MatchString(rel) }
@@ -817,9 +816,9 @@ type BlockerRef struct {
 func (b BlockerRef) Repo() ForgeRepo { return ForgeRepo{Owner: b.Owner, Name: b.Name} }
 
 var (
-	blockerRefBareRe = regexp.MustCompile(`^#([0-9]+)$`)
-	blockerRefRepoRe = regexp.MustCompile(`^([\w.-]+)/([\w.-]+)#([0-9]+)$`)
-	blockerRefURLRe  = regexp.MustCompile(`^https?://[^/]+/([\w.-]+)/([\w.-]+)/(issues|pull|actions/runs)/([0-9]+)(?:[/?#].*)?$`)
+	blockerRefBareRe = lazyRegexp(`^#([0-9]+)$`)
+	blockerRefRepoRe = lazyRegexp(`^([\w.-]+)/([\w.-]+)#([0-9]+)$`)
+	blockerRefURLRe  = lazyRegexp(`^https?://[^/]+/([\w.-]+)/([\w.-]+)/(issues|pull|actions/runs)/([0-9]+)(?:[/?#].*)?$`)
 )
 
 // ParseBlockerRef parses raw as #<N>, <owner>/<repo>#<N>, or a forge issue/PR/run URL. A bare

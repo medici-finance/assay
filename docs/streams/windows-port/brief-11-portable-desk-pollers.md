@@ -59,50 +59,46 @@ files:
     - docs/streams/windows-port/portability-audit.md
     - changelog/windows-port-11-pollers.md
 checks:
-  - id: "1"
-    class: host
-    run: cd tools/desk && go vet ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/ && go test -count=1 ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/
-    expect:
-      - {kind: exit, op: ==, value: "0"}
   - id: "2"
     class: host
     tags: [dereference]
     run: cd tools/desk && go test -count=1 -run 'TestParityInboundMonitor' -v ./cmd/deskmonitor/ | grep -c -- '--- PASS'
     expect:
-      - {kind: stdout, op: contains, value: '>= 1'}
+      - {kind: stdout, op: '>=', value: '1'}
     text: |-
       **Parity (the oracle)**:
       verb stdout equals script stdout on every recorded fixture (requires bash on the runner; records could-not-check on a bash-less runner with that reason)
   - id: "3"
     class: host
-    run: cd tools/desk && GH_TOKEN=leak go test -count=1 -run 'TestMonitorDropsRoleToken' ./cmd/deskmonitor/
+    run: cd tools/desk && GH_TOKEN=leak go test -count=1 -v -run '^TestMonitorDropsRoleToken$' ./cmd/deskmonitor/
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestMonitorDropsRoleToken \('}
     text: |-
       **Negative (A) — identity**:
       PASS — the forge client the verb builds carries no `leak` credential
   - id: "4"
     class: host
-    run: cd tools/desk && go test -count=1 -run 'TestMonitorRetainsOnFailedRead' ./cmd/deskmonitor/
+    run: cd tools/desk && go test -count=1 -v -run '^TestMonitorRetainsOnFailedRead$' ./cmd/deskmonitor/
     expect:
-      - {kind: stdout, op: contains, value: MONITOR-DEGRADED}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestMonitorRetainsOnFailedRead \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestMonitorRetainsOnFailedRead/404_read \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestMonitorRetainsOnFailedRead/zero_after_nonzero \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestMonitorRetainsOnFailedRead/past_the_ceiling \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestMonitorRetainsOnFailedRead/collapsed_below_the_floor \('}
     text: |-
       **Negative (B) — retention**:
       PASS — a 404/zero/at-limit/collapsed read keeps the baseline and prints `MONITOR-DEGRADED`
   - id: "5"
     class: host
-    run: cd tools/desk && go test -count=1 -run 'TestMonitorBurstCollapse' ./cmd/deskmonitor/
+    run: cd tools/desk && go test -count=1 -v -run '^TestMonitorBurstCollapse$' ./cmd/deskmonitor/
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestMonitorBurstCollapse \('}
     text: |-
       **Negative (C) — burst**:
       PASS
-  - id: "6"
-    class: host
-    tags: [dereference]
-    run: bash plugins/assay/scripts/tick-summary.sh regexp > /tmp/a.txt; desktick regexp > /tmp/b.txt; diff /tmp/a.txt /tmp/b.txt
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: Two empty files are equal too; both programs have to end well and to print a grammar before the two are compared. That is put right in the next pull request.
-    text: |-
-      Tick grammar equality:
-      `rc=0`
   - id: "7"
     class: host
     run: test -n "$(git ls-tree --name-only HEAD tools/desk/cmd/scanloop/)" && { git grep -n '"/bin/bash"' HEAD -- tools/desk/cmd/scanloop/ || [ $? -eq 1 ]; } | wc -l
@@ -111,31 +107,44 @@ checks:
     text: |-
       No hard-coded interpreter:
       output is `0` — no quoted `"/bin/bash"` literal anywhere under `tools/desk/cmd/scanloop/` at HEAD. A reintroduced literal prints its match count and fails the output check; a `git grep` error (any status other than no-match) fails the row's exit status; a missing or renamed `scanloop/` directory fails the `ls-tree` leg rather than passing on an empty search. _Re-written 2026-09-30 per #1699: the former `git grep … | wc -l` exited 1 on the success path, because `git grep` exits 1 when it matches nothing and the witness shell runs with `pipefail`. The row failed exactly when the property held, and its bare `0` Expect was not machine-decidable, so a present literal would have passed on exit status alone._
-  - id: "8"
-    class: host
-    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskmonitor/ ./cmd/desktick/ ./cmd/scanloop/
-    expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: 'Windows build of the three verbs:'
   - id: "9"
     class: host
     tags: [flow]
-    run: cd tools/desk && go test -count=1 -run 'TestScanloopArmsDeskmonitor' ./cmd/scanloop/
+    run: cd tools/desk && go test -count=1 -v -run '^TestScanloopArmsDeskmonitor$' ./cmd/scanloop/
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestScanloopArmsDeskmonitor \('}
+      - {kind: output, op: regex, value: '(?m)^\s*--- PASS: TestScanloopArmsDeskmonitor/through_scanloop_run \('}
     text: |-
       **Flow — scanloop arms the verb**:
       PASS — `execMonitor` argv[0] is `deskmonitor`, and the state dir it passes is read back as arming evidence
   - id: "10"
     class: host
-    run: grep -c -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'harness Monitor' -e 'jq' docs/streams/windows-port/portability-audit.md
+    run: |-
+      f=docs/streams/windows-port/portability-audit.md
+      r() { echo "$1 $(grep -E '^[|].*added by windows-port/11' "$f" | grep -cE "$2")"; }
+      r pr-monitor '^[|] Review-desk PR poller .*pr-monitor\.sh'
+      r tick-summary '^[|] Tick-summary emitter .*tick-summary\.sh'
+      r harness-monitor '^[|] harness Monitor invocation path '
+      r jq '^[|] `jq` prerequisite '
+      echo "lines $(grep -c -e 'pr-monitor.sh' -e 'tick-summary.sh' -e 'harness Monitor' -e 'jq' "$f")"
     expect:
-      - {kind: stdout, op: contains, value: '>= 4'}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '(?m)^pr-monitor [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^tick-summary [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^harness-monitor [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^jq [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^lines ([4-9]|[1-9][0-9]+)$'}
     text: 'Audit rows added:'
   - id: "11"
     class: host
-    run: statusgen --root . --consumers windows-port/11
+    run: statusgen --root . --consumers --brief windows-port/11 --delivery a82bc80947b6aa99c48dafb180a6e0abae11151b
     expect:
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: lines, op: contains, value: 'summary: 4 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing'}
     text: 'Consumers routing corroborated:'
+    unmatched: ['(a) That the three scripts of plugins/assay/scripts (inbound-monitor, pr-monitor, tick-summary) are rightly kept beside the new verbs (reviewer).', '(b) That windows-port/12 changes the pages that name these scripts; it exists, but it does not name this brief (reviewer).', (c) That the release matrix is rightly out of scope (reviewer).]
   - id: "12"
     class: ci
     run: statusgen --root . --lint
@@ -241,3 +250,15 @@ VERIFY: PASS
 Gate: **model**. Reviewer's questions: (1) row 2 — do the fixtures cover the four degraded
 cases of §B, or only the happy poll? (2) did `ParseMonitorOutput` change (it must not)? (3) is
 parity mode the ONLY path that touches bash, and does it LookPath rather than assume?
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The command `desktick` is deleted (#9760), and it is one of the three that this check tests. The check asked that `go vet` finds nothing in `deskmonitor`, `desktick` and `scanloop` and that all their tests pass. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 6:** The command `desktick` is deleted (#9760), and this check builds it. The check asked that `desktick regexp` prints the same tick grammar as `tick-summary.sh regexp`. The run of 30 September 2026 used an earlier form of the check; the verifier noted then that both had printed the same 183 bytes. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+- **Check 8:** The command `desktick` is deleted (#9760), and it is one of the three that this check builds. The check asked that `deskmonitor`, `desktick` and `scanloop` build for Windows. The driver decided on 27 December 2026 that the pass counts as proof of the delivery.
+
+**What still watches the rest.** CI runs `go vet` and all tests of `tools/desk` for every pull request, so also those of `deskmonitor` and `scanloop`. No other check here names `TestParityPRMonitor`, which compares `deskmonitor pr` with its script; it is among the tests that CI runs, and check 9 of desk-tools/08 runs all tests of `tools/desk` as well. The Windows build of `deskmonitor` and `scanloop` is in check 5 of windows-port/00, which builds every command of `tools/desk`, and in each release. `TestRegexpEqualsScript` compares the grammar in Go with the one of the script; it stays in CI and moves with the grammar to the folder `tools/desk/internal/tick`.
+
+**What nothing watches any more** is what the built command `desktick` prints. That goes with the command.

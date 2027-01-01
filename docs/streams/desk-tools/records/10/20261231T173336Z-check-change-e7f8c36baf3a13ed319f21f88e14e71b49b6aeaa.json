@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/10",
+  "at": "2026-12-31T17:33:36.896216Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "9",
+    "old": "3abe129ce8bcae648d22f1f068622abf75b0bf8b",
+    "new": "",
+    "why": "it runs the tests of the command deskclaim, which is deleted (#9765); CI still runs all tests of the two libraries beside it, and its pass counts as proof of the delivery"
+  }
+}

@@ -150,6 +150,10 @@ var noGoUnderHome = map[string]string{
 	// A module that cannot import goquiet. The tool itself switches telemetry off in every home
 	// it makes (quiet, in modules.go), and its tests call the same function for theirs.
 	"statusgen/runner": "every scratch HOME is quieted by the package's own quiet",
+	// Its tests run git and themselves, never go: the "go" in declaredaddback_test.go is a folder
+	// in an expected GOPATH, and the "HOME=" entries there are a value the runner must drop and
+	// the one it must set for a check that runs only `true`.
+	"statusgen": "no test of the package runs go",
 	// A module that cannot import goquiet. The worker itself switches telemetry off in every home
 	// that it makes (emptyDirs, in dirs.go), and a test asks go whether it is off there.
 	"fleet/internal/worker": "every scratch HOME is quieted by the worker itself",
