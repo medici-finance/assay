@@ -1150,8 +1150,8 @@
     {
       "name": "ignore links in a Git directory",
       "file": "internal/cellscratch/uses.go",
-      "old": "case d.Type()&fs.ModeSymlink != 0:\n\t\t\t\tto(filepath.Dir(p), d.Name())\n",
-      "new": "case d.Type()&fs.ModeSymlink != 0:\n"
+      "old": "to(filepath.Dir(p), d.Name()) //",
+      "new": "_ = d //"
     },
     {
       "name": "ignore the links a path passes",
@@ -1168,8 +1168,8 @@
     {
       "name": "read a linked list of lenders from the wrong place",
       "file": "internal/cellscratch/uses.go",
-      "old": "\t\t\t\tout = append(out, pointers(p, false)...)\n\t\t\tcase d.IsDir()",
-      "new": "\t\t\tcase d.IsDir()"
+      "old": "\t\tout = append(out, pointers(at, true)...)\n\tcase !info",
+      "new": "\tcase !info"
     },
     {
       "name": "ignore a path that leads nowhere here",

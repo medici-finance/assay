@@ -96,11 +96,11 @@ var useLayouts = []struct {
 		forge.commit(at, "mine")
 	}, []string{"between", "store"}},
 	{"lender that needs something itself", func(t *testing.T, forge *proofForge, at, d string) {
-		forge.clone(filepath.Join(d, "between"))
-		forge.git("", "clone", "-q", "--shared", filepath.Join(d, "between"), at)
-		forge.commit(at, "mine")
-		forge.git(filepath.Join(d, "between"), "config", "core.worktree", filepath.Join(d, "store"))
-		plantFiles(t, d, "store/one")
+		forge.clone(filepath.Join(d, "store"))
+		forge.git("", "clone", "-q", "--shared", filepath.Join(d, "store"), filepath.Join(d, "between"))
+		forge.clone(at)
+		must(t, os.RemoveAll(filepath.Join(at, ".git/hooks")))
+		must(t, os.Symlink(filepath.Join(d, "between/.git/hooks"), filepath.Join(at, ".git/hooks")))
 	}, []string{"between", "store"}},
 	{"files of the repository elsewhere", func(t *testing.T, forge *proofForge, at, d string) {
 		forge.clone(at)

@@ -297,8 +297,7 @@ func (u *useScan) read(at string) []lead {
 			}
 			switch {
 			case d.Type()&fs.ModeSymlink != 0:
-				to(filepath.Dir(p), d.Name())
-				out = append(out, pointers(p, false)...)
+				to(filepath.Dir(p), d.Name()) // the link itself is read next
 			case d.IsDir() && far && p != at && fanout.MatchString(d.Name()):
 				return fs.SkipDir
 			case d.Type().IsRegular():
