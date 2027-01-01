@@ -57,7 +57,7 @@ func admitHelperMain() (code int, ok bool) {
 // ---- helper role: the claim tool ---------------------------------------------------------------
 
 func helperClaimCfg() deskkit.ClaimConfig {
-	return deskkit.ClaimConfig{ClaimsDir: os.Getenv("ADMIT_STORE"), StaleClaim: claimedClaimTTL}
+	return deskkit.ClaimConfig{ClaimsDir: os.Getenv("ADMIT_STORE"), StaleClaim: deskkit.ClaimedClaimTTL}
 }
 
 func claimHelper(args []string) int {
@@ -264,7 +264,7 @@ func newAdmitFixture(t *testing.T, width int, reserve string) *admitFixture {
 }
 
 func (f *admitFixture) cfg() deskkit.ClaimConfig {
-	return deskkit.ClaimConfig{ClaimsDir: f.store, StaleClaim: claimedClaimTTL}
+	return deskkit.ClaimConfig{ClaimsDir: f.store, StaleClaim: deskkit.ClaimedClaimTTL}
 }
 
 // place records a live claim held by some other worker.
@@ -278,7 +278,7 @@ func (f *admitFixture) place(key string) {
 // age backdates a claim past the claim tool's TTL, as wall time would for a dead holder.
 func (f *admitFixture) age(key string) {
 	f.t.Helper()
-	old := time.Now().Add(-(claimedClaimTTL + 10*time.Minute))
+	old := time.Now().Add(-(deskkit.ClaimedClaimTTL + 10*time.Minute))
 	if err := os.Chtimes(deskkit.ClaimPath(f.cfg(), key), old, old); err != nil {
 		f.t.Fatalf("age %s: %v", key, err)
 	}
@@ -454,8 +454,7 @@ func (f *admitFixture) race(a, b string) (codes [2]int, errs [2]string, contende
 // sidecarObligations re-reads the sidecar from disk — a restarted process's view.
 func sidecarObligations(t *testing.T, root, id string) deskkit.RepairObligation {
 	t.Helper()
-	be := &claimToolAdmissionBackend{o: dispatchOpts{root: root, item: id}, now: time.Now()}
-	all, err := be.reconciledObligations()
+	all, err := deskkit.AdmissionObligations(root)
 	if err != nil {
 		t.Fatalf("reconcile after restart: %v", err)
 	}
@@ -474,7 +473,7 @@ func sidecarObligations(t *testing.T, root, id string) deskkit.RepairObligation 
 // sidecarLines counts the raw lines (the append-only log, not the fold).
 func sidecarLines(t *testing.T, root string) int {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, repairSidecarRel))
+	b, err := os.ReadFile(filepath.Join(root, deskkit.RepairLogRel))
 	if err != nil {
 		t.Fatal(err)
 	}

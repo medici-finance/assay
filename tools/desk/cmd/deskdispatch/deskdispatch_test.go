@@ -444,8 +444,8 @@ func TestHolderIsStalePredicate(t *testing.T) {
 		{"", false},
 	}
 	for _, c := range cases {
-		if got, _, _ := holderIsStale(c.show); got != c.wantStale {
-			t.Errorf("holderIsStale(%q) = %v, want %v", c.show, got, c.wantStale)
+		if got, _, _ := deskkit.HeldClaimStale(c.show); got != c.wantStale {
+			t.Errorf("deskkit.HeldClaimStale(%q) = %v, want %v", c.show, got, c.wantStale)
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 // One closed compiled inventory owns both admission and the operation-shape guard.
 // It is never extended by provider data or runtime configuration.
 var ghPointQueries = [...]string{
+	branchFilesQuery, labelledIssuesQuery,
 	ghOpenChangesQuery, ghListChangesQuery, ghReviewQueueQuery,
 	ghChangeCommentsWalkQuery, ghIssueCommentsQuery,
 	ghListIssuesQuery, ghIssueStateEventsQuery, IssueTrustQuery, PRTrustQuery, IssueEventsQuery,
@@ -34,6 +35,9 @@ func ghPointQuery(query string) string {
 		if query == itemBatchQuery(kind) {
 			return withPoints(query)
 		}
+	}
+	if query == itemBatchQuery(ItemIssueThread) {
+		return withPoints(query)
 	}
 	return query
 }
