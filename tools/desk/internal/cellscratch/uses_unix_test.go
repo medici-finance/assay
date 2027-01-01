@@ -372,8 +372,9 @@ func TestScratchUseStaysInside(t *testing.T) {
 	r := scratchRun(t, s)
 	out := t.TempDir()
 	plantFiles(t, out, "deep/objects/info/alternates", "deep/HEAD", "file")
-	at := filepath.Join(r.Work(), "x")
+	at, store := filepath.Join(r.Work(), "x"), filepath.Join(resolved(r.Work()), "store")
 	plantFiles(t, at, ".git/config", ".git/hooks/a")
+	must(t, os.WriteFile(filepath.Join(out, "file"), []byte(store), 0600))
 	must(t, os.WriteFile(filepath.Join(at, ".git/config"), []byte("[core]\n\tworktree = /\n"), 0600))
 	for name, to := range map[string]string{".git/hooks/b": out, ".git/c": "/", ".git/commondir": filepath.Join(out, "file")} {
 		must(t, os.Symlink(to, filepath.Join(at, name)))
@@ -384,6 +385,9 @@ func TestScratchUseStaysInside(t *testing.T) {
 		if !slices.Contains(leads, lead{path: to}) {
 			t.Errorf("%s not noted in %v", to, leads)
 		}
+	}
+	if slices.ContainsFunc(leads, func(l lead) bool { return l.path == store }) {
+		t.Error("read", out+"/file")
 	}
 	for path := range u.leads {
 		if !inside(resolved(s.Path), path) {
@@ -426,6 +430,29 @@ func TestScratchUseSearches(t *testing.T) {
 	u.cost = 0
 	if again := u.beforeRemoval(mine.Record.ID); again == u || len(again.places) != 1 {
 		t.Fatal("believed an old search")
+	}
+}
+
+// What a lender needs stays too, in whatever order the repositories were found.
+//
+// regression: #5353
+func TestScratchUsedInAnyOrder(t *testing.T) {
+	s := scratchStore(t)
+	r := scratchRun(t, s)
+	at := func(name string) string { return filepath.Join(resolved(r.Work()), name) }
+	plantFiles(t, r.Work(), "a/.git/hooks/x", "b/.git/hooks/x", "c/.git/hooks/x")
+	must(t, os.Symlink(at("b/.git/hooks/x"), at("a/.git/link")))
+	must(t, os.Symlink(at("c/.git/hooks/x"), at("b/.git/link")))
+	work := r.Record.ID + "/work/"
+	for _, order := range [][]string{{"a", "b", "c"}, {"c", "b", "a"}} {
+		u := s.lookForUses()
+		u.places = nil
+		for _, name := range order {
+			u.places = append(u.places, at(name+"/.git"))
+		}
+		if keep := u.used(r.Record.ID, []string{work + "b", work + "c"}); len(keep) != 2 {
+			t.Fatalf("%v: %v", order, keep)
+		}
 	}
 }
 

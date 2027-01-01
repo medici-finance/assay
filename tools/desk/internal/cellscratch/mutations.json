@@ -1247,13 +1247,13 @@
       "name": "let what cannot be read hold up every task",
       "file": "internal/cellscratch/uses.go",
       "old": "return inside(task, place)",
-      "new": "return true"
+      "new": "return inside(task, place) || true"
     },
     {
       "name": "let what cannot be read hold up nothing",
       "file": "internal/cellscratch/uses.go",
       "old": "return inside(task, place)",
-      "new": "return false"
+      "new": "return inside(task, place) && false"
     },
     {
       "name": "leave out what could not be read",
