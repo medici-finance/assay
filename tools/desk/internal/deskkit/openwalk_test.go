@@ -16,10 +16,10 @@ func TestListOpenIssuesFollowsTheCursor(t *testing.T) {
 		asked = append(asked, r.URL.Path+"?"+r.URL.Query().Get("page")+"/"+r.URL.Query().Get("after"))
 		if r.URL.Query().Get("after") == "" {
 			w.Header().Set("Link", `<https://elsewhere.invalid/x?state=open&per_page=100&after=Y3Vyc29yOnYyOg%3D%3D&page=2>; rel="next", <https://elsewhere.invalid/x?after=wrong&page=9>; rel="last"`)
-			fmt.Fprint(w, "["+issueJSON(3)+","+issueJSON(2)+"]")
+			_, _ = fmt.Fprint(w, "["+issueJSON(3)+","+issueJSON(2)+"]")
 			return
 		}
-		fmt.Fprint(w, "["+issueJSON(1)+"]")
+		_, _ = fmt.Fprint(w, "["+issueJSON(1)+"]")
 	}))
 	defer srv.Close()
 	got, err := (&GitHubForge{Token: "stub", BaseURL: srv.URL}).ListOpenIssues(ForgeRepo{Owner: "o", Name: "r"})

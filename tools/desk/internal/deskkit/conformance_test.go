@@ -133,7 +133,7 @@ func platformContract(t *testing.T, backend, name string) {
 					rows = append(rows, map[string]any{"number": n, "title": "example", "user": map[string]any{"id": 1, "login": "example"}})
 				}
 			}
-			json.NewEncoder(w).Encode(rows)
+			_ = json.NewEncoder(w).Encode(rows)
 		}))
 		defer srv.Close()
 		if backend == "github" {
