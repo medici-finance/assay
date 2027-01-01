@@ -211,6 +211,10 @@ socket uses the outbound prose gate, which holds by default. The A2A listener
 delivers to the accepted queue; the drain screens that peer-inbound content
 with its contained routing consultation and quarantines by default.
 
+If the held mailbox cannot store a message that the prose gate holds, the
+sender's receipt says it is neither held nor sent, and the gateway prints the
+same line to standard error. No quarantine issue is filed for it.
+
 `commsloop` is a supervised adapter over the same module's drain service
 (`server.NewDrain`). The drain checks the kill switch before every queue read,
 places a delivered message in its addressee's mailbox (never resurrecting an
