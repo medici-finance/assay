@@ -40,6 +40,7 @@ id: 2cb59a99-aca1-47f2-be84-60be1a432231
 files:
     - statusgen/attribution.go
     - statusgen/attribution_test.go
+    - statusgen/gate/author_test.go
     - statusgen/testdata/attribution/
     - statusgen/brieffile.go
     - statusgen/gitinfo.go
@@ -52,12 +53,11 @@ files:
 checks:
   - id: "1"
     class: host
-    run: cd statusgen && go test . -run TestAttributionIdentityCrossCheck -count=1
+    run: 'cd statusgen && out=$(go test ./gate -run ''^(TestAnAuthorIsNotTheOnlyVerifier|TestAnAuthorsEditIsNoRun)$'' -count=1 -v 2>&1); rc=$?; printf ''%s\n'' "$out"; [ "$rc" -eq 0 ] && echo "tests passed: $(printf ''%s\n'' "$out" | grep -c -e ''^--- PASS: TestAnAuthorIsNotTheOnlyVerifier '' -e ''^--- PASS: TestAnAuthorsEditIsNoRun '')"'
     expect:
-      - {kind: stdout, op: contains, value: ok}
+      - {kind: stdout, op: contains, value: "tests passed: 2"}
       - {kind: exit, op: ==, value: "0"}
-    waits: The new tests don't have every case of the old check yet.
-    text: exit 0; output contains "ok"
+    text: exit 0, and both tests ran and passed. The first refuses a brief that only its author verified. The second shows that an edit of the title or a remark by the author after somebody else's run changes nothing, and that a brief which others verified isn't refused
   - id: "2"
     class: host
     run: 'cd statusgen && go test . -run ''^TestAttributionIdentityCrossCheckMultiIdentity$'' -count=1 -v 2>&1 | grep -c -- ''^--- PASS: TestAttributionIdentityCrossCheckMultiIdentity '' && go test . -run ''^TestAttributionIdentitySingleIdentityInconclusive$'' -count=1 -v 2>&1 | grep -c -- ''^--- PASS: TestAttributionIdentitySingleIdentityInconclusive '''

@@ -1,0 +1,2 @@
+### Fixed
+- Check 1 of brief measured-status/05 tests something again. It named tests that went with the old statusgen, so it ran none and still printed `ok`. It now runs the tests of the rule that a brief isn't verified by its author alone, and fails when one of them is missing. The case that the new tests lacked is there too: an author who corrects the title or adds a remark after somebody else verified the brief doesn't become its verifier.
