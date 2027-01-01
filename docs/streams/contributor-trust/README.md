@@ -92,7 +92,7 @@ precisely the case where prior good behaviour predicts nothing.
 |---|-------|------|--------|--------|----------|----------|
 | 01 | [Contributor provenance probe — mechanical signals about an unknown author, rendered as a neutral card](brief-01-provenance-probe.md) | 0 | M | implemented | — | — |
 | 02 | [Trust tiers + the contributor ledger — one vocabulary for how much automation an external identity gets](brief-02-trust-tiers-and-ledger.md) | 0 | M | implemented | — | — |
-| 03 | [`deskbless` — a structured blessing act with a machine marker, a scope, a reason and an audit row](brief-03-bless-verb-and-audit.md) | 1 | M | todo | — | — |
+| 03 | [`deskbless` — a structured blessing act with a machine marker, a scope, a reason and an audit row](brief-03-bless-verb-and-audit.md) | 1 | L | todo | — | — |
 | 04 | [Review depth by tier — an unknown author's pull request gets a claims-versus-diff fact check and a fail-first reproduction](brief-04-review-depth-by-tier.md) | 1 | M | done | 2026-12-31 assay-verifier-app[bot] @ 60a404efff0d (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | 2026-11-02 assay-reviewer-app[bot] (approved PR #1367 @ 4a4eb5e9edbb51d6a814b92f21f650d256387c0e) |
 | 05 | [Fork-safe continuous-integration posture — audited workflows, tier-keyed approve-and-run, and never-build-unblessed enforced by a check](brief-05-fork-safe-ci-posture.md) | 2 | M | todo | — | — |
 | 06 | [Contributor-facing documents — state the bar honestly, and ask for verification rather than assertion](brief-06-contributor-facing-docs.md) | 0 | S | implemented | — | — |
