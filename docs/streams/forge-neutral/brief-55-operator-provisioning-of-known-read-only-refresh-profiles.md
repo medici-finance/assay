@@ -15,7 +15,7 @@ gate-why: "Review the demonstrated separation between operator profile initializ
 decision-trigger: spec
 issues: []
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-11-04 by statusgen newbrief
 outcome: none
 design: DR-forge-library
@@ -209,10 +209,29 @@ checks:
   - id: "9"
     class: host
     env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
-    run: (cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)
+    run: (cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race -v ./...)
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: on the actual disposable container; all foundation/Store/Gate/provisioning and owned-role cleanup checks pass without skipped integration credit.
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGFoundationMigrations \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGFoundationFixture \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGMirrorConformance \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshGateAbsence \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshGateAtomicCompletion \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshGateProcesses \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvision \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvisionReplay \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvisionSchema \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvisionProcesses \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshRuntimePrivileges \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshRuntimeHeldCompletion \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshRuntimeDataClock \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnedRefreshRoles \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnedRefreshSeed \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestFixtureCleanupDiagnostics \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    text: on the actual disposable container; all foundation/Store/Gate/provisioning and owned-role cleanup checks pass without skipped integration credit. The output names a passed test for each of those parts, and no test is skipped.
+    unmatched:
+      - 'Only through the exit code, not by name: vet, the race detector and the other tests of the module.'
   - id: "10"
     class: host
     tags: [dereference]
