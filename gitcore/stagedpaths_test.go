@@ -275,3 +275,17 @@ index.write()
 		})
 	}
 }
+
+// A path in conflict that the index has once, with what HEAD has, is no more committed than any other.
+func TestStagedPathsConflictWithOneSide(t *testing.T) {
+	f := walkFixture(t)
+	entry := strings.Fields(mustGitOutput(t, f, "ls-files", "-s", "a/b/three"))
+	cmd := exec.Command("git", "update-index", "--index-info")
+	cmd.Dir, cmd.Stdin = f.Dir, strings.NewReader("0 "+strings.Repeat("0", 40)+"\ta/b/three\n"+entry[0]+" "+entry[1]+" 2\ta/b/three\n")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got, err := openRepo(t, f.Dir).StagedPaths(); err != nil || !slices.Equal(got, []string{"a/b/three"}) {
+		t.Fatal(got, err)
+	}
+}
