@@ -36,6 +36,12 @@ func OnPR(repo string, pr int) func(*LedgerLine) bool {
 	return func(l *LedgerLine) bool { return l.HasPR && l.PR == pr && string(l.Repo) == repo }
 }
 
+// OfTool selects the rows one tool's budget and breaker are counted from.
+func OfTool(tool string) func(*LedgerLine) bool {
+	want := CanonicalToolKeyOr(tool)
+	return func(l *LedgerLine) bool { return CanonicalToolKeyOr(string(l.Tool)) == want }
+}
+
 // Before reports that the line is older than t. One whose ts cannot be read is not: whoever reads
 // it has to refuse it or pass over it, as it always did.
 func (l *LedgerLine) Before(t time.Time) bool {

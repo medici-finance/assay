@@ -32,15 +32,14 @@ import (
 // scanBranchPrefix is the head-branch prefix every scan carrier branch is cut under (branchFor).
 const scanBranchPrefix = "chore/intake-scan-"
 
-// listOpenChangesFn reads the scan target's open changes. It is a seam so a test can stand in for
-// the forge; production resolves the forge through the same minted-App-token path the trust gate
-// uses, never an ambient identity.
+// listOpenChangesFn reads open-change metadata without CI rollups, which the intake App
+// lacks permission to read. It uses the same minted App identity as the trust gate.
 var listOpenChangesFn = func(repo string) (*deskkit.OpenChanges, error) {
 	f, fr, err := forgeFor(repo)
 	if err != nil {
 		return nil, err
 	}
-	return f.ListOpenChanges(fr)
+	return deskkit.OpenChangeRows(f, fr)
 }
 
 // discoverOpenScanPR finds the open scan PR by this session's App on the scan target, or nil when

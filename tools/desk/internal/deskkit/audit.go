@@ -453,6 +453,7 @@ func auditUnreadable(err error) error {
 func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc, want func(*LedgerLine) bool) ([]Entry, error) {
 	var entries []Entry
 	var row LedgerLine
+	rows := 0
 	sc := bufio.NewScanner(r)
 	sc.Split(split)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -462,6 +463,7 @@ func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc, want f
 		if len(raw) == 0 {
 			continue
 		}
+		rows++
 		parsed := want != nil && row.parse(raw)
 		if parsed && !want(&row) {
 			continue
@@ -482,6 +484,7 @@ func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc, want f
 		}
 		entries = append(entries, e)
 	}
+	ledgerRowsParsed.Add(int64(rows))
 	if err := sc.Err(); err != nil {
 		return nil, Unverifiable("error scanning audit file", err)
 	}

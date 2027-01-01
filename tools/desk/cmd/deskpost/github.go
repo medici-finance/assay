@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -126,8 +127,8 @@ func installForOwner(owner string) (string, error) {
 // (PKCS1 or PKCS8 RSA), sign a
 // short-lived RS256 App JWT, POST it to the installation access_tokens endpoint, return
 // the installation token. The ONE intentional deviation: the token is
-// returned in memory and NEVER written to a file — deskpost mints fresh per invocation,
-// no caching. The token is never logged, printed, or placed in an audit record.
+// returned in memory and NEVER written to a file — deskpost mints per attempt and shares the
+// token only inside this process (reviewertoken.go). The token is never logged, printed, or placed in an audit record.
 //
 // A missing/unreadable PEM is Unverifiable (exit 6) and names the manual path.
 func mintInstallationToken(owner string) (string, error) {
@@ -243,7 +244,7 @@ func mintInstallationToken(owner string) (string, error) {
 // (See forgeresolve.go's header for the resolver contract this hook plugs into.)
 func init() {
 	deskkit.SetGitHubCustodyMinter(func(_ string, repo deskkit.ForgeRepo) (token, baseURL string, err error) {
-		tok, merr := mintInstallationToken(repo.Owner)
+		tok, merr := reviewerToken(repo.Owner)
 		if merr != nil {
 			return "", "", merr
 		}
@@ -256,9 +257,31 @@ func init() {
 // scoped exemption (a token re-mint re-verifies nothing about the world).
 type ghClient struct {
 	owner, repo string
+	tokenMu     sync.Mutex // the reads run side by side; any of them may renew the token
 	token       string
 	http        *http.Client
 }
+
+func (c *ghClient) bearer() string {
+	c.tokenMu.Lock()
+	defer c.tokenMu.Unlock()
+	return c.token
+}
+
+// renew replaces the token the forge answered 401 to.
+func (c *ghClient) renew(refused string) error {
+	tok, err := reviewerTokenExcept(c.owner, refused)
+	if err != nil {
+		return err
+	}
+	c.tokenMu.Lock()
+	defer c.tokenMu.Unlock()
+	c.token = tok
+	return nil
+}
+
+// fork returns the client itself: it is safe for simultaneous use.
+func (c *ghClient) fork() (postBackend, error) { return c, nil }
 
 func newGHClient(owner, repo string) (*ghClient, error) {
 	// Resolve WHICH forge serves this repo BEFORE minting a GitHub App installation token.
@@ -272,7 +295,7 @@ func newGHClient(owner, repo string) (*ghClient, error) {
 	if err := requireGitHubForge(owner, repo); err != nil {
 		return nil, err
 	}
-	tok, err := mintInstallationToken(owner)
+	tok, err := reviewerToken(owner)
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +439,8 @@ func (c *ghClient) send(method, path string, in, out any, allowRemint bool) (htt
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot build request", err)
 	}
-	req.Header.Set("Authorization", "token "+c.token)
+	token := c.bearer()
+	req.Header.Set("Authorization", "token "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	if in != nil {
@@ -433,11 +457,9 @@ func (c *ghClient) send(method, path string, in, out any, allowRemint bool) (htt
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized && allowRemint {
-		tok, merr := mintInstallationToken(c.owner)
-		if merr != nil {
+		if merr := c.renew(token); merr != nil {
 			return nil, merr
 		}
-		c.token = tok
 		return c.send(method, path, in, out, false)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -845,7 +867,7 @@ func (c *ghClient) listLabels(pr int) ([]string, error) {
 // events would let a truncated timeline make a standing stamp look ABSENT, and absent is the
 // one state that PROCEEDS (on the NOTICE path). With both, an unattributable present stamp
 // is could-not-check instead — the fail-closed direction.
-func (c *ghClient) stampTimeline(pr int) (deskkit.StampTimeline, error) {
+func stampTimeline(c postBackend, pr int) (deskkit.StampTimeline, error) {
 	events, err := c.listLabelEvents(pr)
 	if err != nil {
 		return deskkit.StampTimeline{}, err

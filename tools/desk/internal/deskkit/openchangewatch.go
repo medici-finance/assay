@@ -45,8 +45,8 @@ func CanWatchOpenChanges(f Forge) bool {
 }
 
 // OpenChangeRows reads ListOpenChanges' population without what costs a read per change: number,
-// title, state, draft flag, head, base and author, and on GitHub the update time. Rollup, merge
-// state, body and labels say nothing here. A forge that cannot do that answers ListOpenChanges.
+// title, state, draft flag, head, base, author and timestamps. Rollup, merge state, body and
+// labels say nothing here. A forge that cannot do that answers ListOpenChanges.
 func OpenChangeRows(f Forge, repo ForgeRepo) (*OpenChanges, error) {
 	if CanWatchOpenChanges(f) {
 		return f.(openChangeWatcher).openChangeRows(repo)

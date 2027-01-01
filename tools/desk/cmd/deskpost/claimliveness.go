@@ -48,14 +48,14 @@ func (c *ghClient) claimLiveness(repo string, pr int) deskkit.ClaimLiveness {
 		return deskkit.ClaimLivenessUnknown
 	}
 	fr := deskkit.ForgeRepo{Owner: c.owner, Name: c.repo}
-	fg, ferr := deskkit.ForgeFor(fr, "reviewer")
-	if ferr != nil {
-		// Could not even construct the backend (resolver/custody failure). Could-not-check —
-		// never a release.
-		return deskkit.ClaimLivenessUnknown
-	}
-	return deskkit.ReadReviewClaims(repo, pr, func(prefix string) ([]string, error) {
-		return fg.MatchingRefs(fr, prefix)
+	return deskkit.ReadReviewClaims(repo, pr, func(prefix string) (refs []string, err error) {
+		// A backend that cannot be built (resolver/custody failure) is an error like any other
+		// here: could-not-check, never a release.
+		err = withReviewerForge(fr, func(fg deskkit.Forge) (rerr error) {
+			refs, rerr = fg.MatchingRefs(fr, prefix)
+			return rerr
+		})
+		return refs, err
 	})
 }
 

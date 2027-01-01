@@ -28,6 +28,7 @@ func ResetForgeUse() {
 	perfForgeCalls.Store(0)
 	forgeLeft.Store(0)
 	forgeAlone.Store(0)
+	ResetLabelsAlone()
 }
 
 func noteForgeLimit(h http.Header) {

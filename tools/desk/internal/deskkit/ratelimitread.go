@@ -107,7 +107,7 @@ func readPoints(tool string, now time.Time) ([]auditPoint, string, error) {
 		sortPoints(mine)
 		return mine, LedgerReadBounded, nil
 	}
-	entries, err := SelectEntries(func(l *LedgerLine) bool { return CanonicalToolKeyOr(string(l.Tool)) == want })
+	entries, err := SelectEntries(OfTool(want))
 	if err != nil {
 		return nil, "", err // already an Unverifiable *DeskError
 	}
