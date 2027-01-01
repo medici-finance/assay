@@ -444,7 +444,7 @@ const (
 	floorTestRemoteHTTP = "test -x /usr/local/libexec/git-core/git-remote-http"
 	floorLddGate        = "if ldd /usr/local/bin/git /usr/local/libexec/git-core/git-remote-http | grep 'not found'"
 	floorOwnerGate      = `if find /usr/local -xdev \( ! -user 0 -o ! -group 0 \) -print | grep .`
-	gitCurlHTTPSOnly    = "--proto '=https' --proto-redir '=https'"
+	gitCurlFlags        = "--proto '=https' --proto-redir '=https' " + curlTriesAgain
 )
 
 // floorRunProblem returns why the final stage's floor RUN does not fail the
@@ -550,8 +550,8 @@ func gitbuildStageProblem(ins []dfInstr, gitbuild int) (map[string]string, strin
 			verified = "the gitbuild RUN does not download git-${GIT_VERSION}.tar, then check the sha256, then unpack"
 		case tar != sha+1:
 			verified = "the gitbuild RUN runs `" + in.segs[sha+1] + "` between the sha256 check and the unpack"
-		case !strings.Contains(in.segs[curl], gitCurlHTTPSOnly):
-			verified = "the gitbuild curl does not carry " + gitCurlHTTPSOnly + ", so a redirect could leave https"
+		case !strings.Contains(in.segs[curl], gitCurlFlags):
+			verified = "the gitbuild curl does not carry " + gitCurlFlags + ", so a redirect could leave https, or one cut connection would end the build"
 		case failClosedProblem(in.args) != "":
 			verified = "the gitbuild sha256 RUN " + failClosedProblem(in.args)
 		default:
@@ -655,7 +655,7 @@ func TestBaseImageRunsGitFloor(t *testing.T) {
 	aptAnchor := "        libcurl3-gnutls \\\n"
 	volAnchor := "VOLUME /work\n"
 	testRemote := "    test -x /usr/local/libexec/git-core/git-remote-http; \\\n"
-	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' \\\n"
+	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 \\\n"
 	lddGate := "    if ldd /usr/local/bin/git /usr/local/libexec/git-core/git-remote-http | grep 'not found'; then \\\n" +
 		"        echo \"source-built git is missing a shared library\" >&2; \\\n        exit 1; \\\n    fi; \\\n"
 	ownerGate := "    if find /usr/local -xdev \\( ! -user 0 -o ! -group 0 \\) -print | grep .; then \\\n" +

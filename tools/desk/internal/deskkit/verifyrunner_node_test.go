@@ -37,7 +37,7 @@ const (
 
 // nodeCurlRe is the one download shape allowed: https only, redirects
 // included, one output file, and the pinned release's URL for the platform.
-var nodeCurlRe = regexp.MustCompile(`^curl -fsSL ` + regexp.QuoteMeta(gitCurlHTTPSOnly) +
+var nodeCurlRe = regexp.MustCompile(`^curl -fsSL ` + regexp.QuoteMeta(gitCurlFlags) +
 	` --tlsv1\.2 -o /tmp/node\.txz "https://nodejs\.org/dist/v\$\{NODE_VERSION\}/node-v\$\{NODE_VERSION\}-linux-\$\{node_arch\}\.tar\.xz"$`)
 
 // namesNodeExtra finds a Node tool the image must not carry: corepack, npx,
@@ -277,7 +277,7 @@ func TestVerifyRunnerImageInstallsNode(t *testing.T) {
 	amdLine := "      amd64) node_arch=x64 node_sha=\"${NODE_AMD64_SHA256}\" ;; \\\n"
 	armLine := "      arm64) node_arch=arm64 node_sha=\"${NODE_ARM64_SHA256}\" ;; \\\n"
 	otherLine := "      *) echo \"verify-runner: no pinned node checksum for '${TARGETARCH:-}'\" >&2; exit 1 ;; \\\n"
-	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /tmp/node.txz \\\n"
+	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 --tlsv1.2 -o /tmp/node.txz \\\n"
 	checkLine := "    echo \"${node_sha}  /tmp/node.txz\" | sha256sum -c -; \\\n"
 	mkdirLine := "    mkdir /tmp/node; \\\n"
 	npmLine := "    cp -R /tmp/node/lib/node_modules/npm /out/lib/nodejs/npm; \\\n"

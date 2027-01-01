@@ -319,7 +319,7 @@ func TestVerifyRunnerImageRunsGitFloor(t *testing.T) {
 	verArg := "ARG GIT_VERSION=2.56.1\n"
 	shaLine := `    echo "${GIT_TARBALL_SHA256}  /tmp/git.txz" | sha256sum -c -; \` + "\n"
 	tarLine := "    tar -C /tmp -xJf /tmp/git.txz; \\\n"
-	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' \\\n"
+	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 \\\n"
 	gitbuildFrom := "FROM ${RUNNER_BASE} AS gitbuild\n"
 	finalFrom := "FROM ${RUNNER_BASE}\n"
 	purgeLine := " && apt-get purge -y git git-man \\\n"
