@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/24",
+  "at": "2026-12-31T06:29:01.40993Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "9cb792f259730626643e1b65b522698db490a85f",
+    "new": "7d43d6d4be2a40861fe8509193e7bd9c415d9a6b",
+    "why": "The command outcomes split --check is gone. The check compares each line of the old log with its record file itself: the same name, the same bytes."
+  }
+}

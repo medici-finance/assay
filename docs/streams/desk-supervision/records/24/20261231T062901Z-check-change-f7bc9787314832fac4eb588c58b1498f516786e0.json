@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/24",
+  "at": "2026-12-31T06:29:01.409924Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "c05909388d6ec56cec432713e4f9a2e54874aa74",
+    "new": "aec226e781a3fc60796497f8cb83765b4bb67e77",
+    "why": "Half of it named a test of the old statusgen that is gone. TestSoleReaders took its place and is asked now. That test leaves out the root package, so the command looks there itself."
+  }
+}
