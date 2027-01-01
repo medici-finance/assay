@@ -1071,10 +1071,11 @@ func (u *upgrade) tidy() error {
 	for _, dir := range u.stale {
 		say("Your shell still finds the old programs in %s. This replaces them: sudo ln -sf %s/* %s/", dir, toolsDir, bashQuote(dir))
 	}
-	if p, err := exec.LookPath("cellctl"); err == nil {
-		at := filepath.Dir(realPath(p)) // with the links that were put there
+	path := filepath.SplitList(os.Getenv("PATH"))
+	if i := slices.IndexFunc(path, func(dir string) bool { return exists(filepath.Join(dir, "cellctl")) }); i >= 0 {
+		at := filepath.Dir(realPath(filepath.Join(path[i], "cellctl"))) // with the links that were put there
 		if at != toolsAt() && (inCell(at) && !strings.HasPrefix(at, realPath(u.c.Dir)+"/") || u.belongs(at)) {
-			say("Your shell finds the cellctl in %s first. That folder belongs to another cell, so I left it as it is.", filepath.Dir(p))
+			say("Your shell finds the cellctl in %s first. That folder belongs to another cell, so I left it as it is.", path[i])
 		}
 	}
 	envs, _ := filepath.Glob(filepath.Join(u.c.Root, "*", "cell.env"))
