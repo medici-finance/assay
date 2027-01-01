@@ -97,6 +97,44 @@ func TestReadmeTableFromFiles(t *testing.T) {
 	}
 }
 
+// regression: #10040 — a brief that waits for its environment stood in the table as todo.
+func TestEnvironmentShowsBlocked(t *testing.T) {
+	const page = "docs/streams/demo/brief-01-a.md"
+	for name, c := range map[string]struct {
+		native bool
+		by, to string
+		want   string
+	}{
+		"todo":                   {true, "env", "todo", "blocked"},
+		"in progress":            {true, "env", "in-progress", "blocked"},
+		"delivered":              {true, "env", "implemented", "implemented"},
+		"withdrawn":              {true, "env", "withdrawn", "withdrawn"},
+		"something else":         {true, "other", "todo", "todo"},
+		"no key":                 {true, "", "todo", "todo"},
+		"the table is the board": {false, "env", "todo", "todo"},
+	} {
+		r := demo(t, c.native, row("01", c.to, "—", "—"), row("02", "todo", "—", "—"))
+		if c.by != "" {
+			r.write(page, strings.Replace(r.read(page), "wave: 1\n", "wave: 1\nblocked-by: "+c.by+"\n", 1))
+		}
+		if c.native {
+			log := "docs/streams/demo/records/01/import.jsonl"
+			r.write(log, strings.Replace(r.read(log), `"to":"in-progress"`, `"to":"`+c.to+`"`, 1))
+		}
+		w := r.writer()
+		w.Main = true
+		if _, _, err := w.Readmes(nil); err != nil {
+			t.Fatal(name, err)
+		}
+		if want := "| 01 | [Title \\| 01](brief-01-a.md) | 1 | S | " + c.want + " |"; !strings.Contains(r.read(board1), want) {
+			t.Errorf("%s: no %q in\n%s", name, want, r.read(board1))
+		}
+		if got := load(t, r.dir).ByID["demo/01"].State.Status; string(got) != c.to {
+			t.Errorf("%s: the brief went from %s to %s", name, c.to, got)
+		}
+	}
+}
+
 func TestOtherRegions(t *testing.T) {
 	r := demo(t, false)
 	begin, end := marks("milestones")

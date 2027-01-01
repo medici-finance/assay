@@ -340,7 +340,7 @@ func launch(c *Call, t *tree.Tree) int {
 	for _, id := range ids {
 		status, title := "unknown", "(there is no such brief)"
 		if d := t.ByID[id]; d != nil {
-			status, title = string(d.State.Status), d.Title
+			status, title = string(d.Shown()), d.Title
 		}
 		if status != string(fact.Done) && status != string(fact.Verified) {
 			waits = append(waits, string(id))

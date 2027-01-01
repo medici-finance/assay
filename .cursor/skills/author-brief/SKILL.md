@@ -733,7 +733,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-check-edited`, `gate-change-unproven`, `gate-author-added`, `gate-changed-since` | A check of delivered work changes only with its reason on record and the approval of somebody else, and one that the work added, changed or dropped counts once somebody else has read that. | fatal |
 | `gate-checks-mended` | Checks that nobody could read before a change are shown, so that none of them gets lost. | advisory |
 | `gate-conversion` | The change that converts the board is the owner's alone to merge. | fatal |
-| `gate-delivery-mismatch`, `gate-not-landed`, `gate-delivery-unproven`, `gate-delivery-unknown`, `gate-delivery-unread`, `gate-delivery-undecided`, `gate-delivery-elsewhere`, `gate-delivery-unplaced` | A delivery on record is the merge it names, by the author it names, and that merge names the brief. | fatal |
+| `gate-delivery-mismatch`, `gate-not-landed`, `gate-delivery-unproven`, `gate-delivery-unknown`, `gate-delivery-unread`, `gate-delivery-undecided`, `gate-delivery-elsewhere`, `gate-delivery-unplaced`, `gate-receipt-stale` | A delivery on record is the merge it names, by the author it names, and that merge names the brief. | fatal |
 | `gate-design-text` | A design record says what was decided. | advisory |
 | `gate-files-untouched` | A delivery changes a file that the brief names under `files`, or a person signs the brief off. | fatal |
 | `gate-history-rewritten`, `gate-result-erased`, `gate-basis-not-on-base`, `gate-bad-event`, `gate-future-event`, `gate-event-unlanded`, `gate-unreadable` | Records are only added to, by the tool that writes them. | fatal |

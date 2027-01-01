@@ -65,7 +65,9 @@ func (g *Gate) reconcile(b *tree.Brief, by fact.Actor) (out []fact.Event, skips 
 	}
 	if s.state.Status != fact.Blocked && s.state.Status.Rank() < fact.Implemented.Rank() && g.subject(&now).arrived() {
 		// The delivery is a fact whether or not the brief may advance on it.
-		if v := g.judge(&now, fact.Implemented); v.Result == fact.Pass {
+		if why := g.subject(&now).gone(); why != nil {
+			skips = append(skips, Skip{b.ID, fact.Implemented, verdict(why)})
+		} else if v := g.judge(&now, fact.Implemented); v.Result == fact.Pass {
 			now.Events = append(now.Events, g.moved(b, s.state.Status, fact.Implemented, by, "delivered"))
 		} else {
 			skips = append(skips, Skip{b.ID, fact.Implemented, v})
@@ -76,12 +78,80 @@ func (g *Gate) reconcile(b *tree.Brief, by fact.Actor) (out []fact.Event, skips 
 
 // arrived: something was delivered, and not before the brief was reopened. A state recorded since
 // was given with the delivery in view.
-func (s *subject) arrived() bool {
+func (s *subject) arrived() bool { return len(s.arrivals()) > 0 }
+
+func (s *subject) arrivals() (out []merge) {
 	ms, _ := s.deliveries()
 	e := s.state.Since
-	return slices.ContainsFunc(ms, func(m merge) bool {
-		return s.finishes(m) == fact.Pass && (s.native() || !s.onlyTitled(m)) && (e == nil || e.Basis != fact.Recorded || m.at.After(e.At))
-	})
+	for _, m := range ms {
+		if s.finishes(m) == fact.Pass && (s.native() || !s.onlyTitled(m)) && (e == nil || e.Basis != fact.Recorded || m.at.After(e.At)) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// gone: the delivery that counts was taken back, or nobody can tell. That is the newest one, for Handed
+// too: an older or smaller one that still stands does not speak for it. A merge in another repository
+// counts as standing, because its history is not here.
+func (s *subject) gone() []Reason {
+	m := s.newest(s.arrivals())
+	if m == nil || m.commit == nil {
+		return nil
+	}
+	since, err := s.t.SinceLanding(s.b, m.commit)
+	switch {
+	case err != nil:
+		return unknown("delivery-unknown", "operator", "whether "+s.nameOf(*m)+" still stands is not known: "+err.Error())
+	case since.Undone != "":
+		return fail("receipt-stale", "worker", s.nameOf(*m)+", the newest delivery, was taken back. It counts again when a commit reverts that and puts all of the work back. Or land the work again in a merge with the brief's trailer, which then is the newest delivery")
+	}
+	return nil
+}
+
+// newest is the last of some merges that landed: of two commits the one that has the other in it, and
+// else the later one.
+func (s *subject) newest(ms []merge) (last *merge) {
+	for i := range ms {
+		m := &ms[i]
+		switch {
+		case last == nil:
+		case m.commit != nil && last.commit != nil:
+			if s.contains(m.commit.Hash, last.commit.Hash) != fact.Pass {
+				continue
+			}
+		case !m.at.After(last.at):
+			continue
+		}
+		last = m
+	}
+	return last
+}
+
+// Witness names the delivery that moves a brief to implemented, with what Reconcile found of it.
+func Witness(t *tree.Tree, b *tree.Brief, found []fact.Event) string {
+	now := *b
+	now.Events = slices.Clone(b.Events)
+	for _, e := range found {
+		if e.Brief == b.ID && e.Kind == fact.KDelivery {
+			now.Events = append(now.Events, e)
+		}
+	}
+	s := New(t).subject(&now)
+	m := s.newest(s.arrivals())
+	if m == nil {
+		return ""
+	}
+	at := ""
+	if m.there != nil {
+		at = m.there.Hash
+	} else if m.commit != nil {
+		at = m.commit.Hash
+	}
+	if m.number == 0 {
+		return at + " @ " + at
+	}
+	return "#" + strconv.Itoa(m.number) + " @ " + at
 }
 
 // finishes: the merge holds work, the brief never called it a part, and nobody took the brief out

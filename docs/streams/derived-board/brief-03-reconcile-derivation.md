@@ -31,11 +31,15 @@ consumers:
 version: 7
 id: c4f45c56-1898-4dcc-aaaa-d10ecda4df98
 files:
-    - statusgen/brieffile.go
-    - statusgen/lifecycle.go
-    - statusgen/ghfetch.go
-    - statusgen/main.go
-    - statusgen/lifecycle_test.go
+    - statusgen/tree/brief.go
+    - statusgen/gate/plan.go
+    - statusgen/gate/fold_test.go
+    - statusgen/record/readme.go
+    - statusgen/cli/board.go
+    - statusgen/cli/decide.go
+    - statusgen/cli/fold_test.go
+    - statusgen/testdata/v2-smoke
+    - docs/streams/derived-board/spec.md
 checks:
   - id: "1"
     class: ci
@@ -79,29 +83,78 @@ checks:
     text: 'Exit 0 and named PASS. The forge answers a login with HTTP 401: `statusgen reconcile --apply` reads it through `deskread`, says HTTP 401, ends with could-not-check and writes nothing to the board'
   - id: "4"
     class: host
-    run: 'cd statusgen && go run . reconcile --root . --repo medici-finance/assay --json | python3 -c "import json,sys;d=json.load(sys.stdin);d.get(''lookedAt'') or sys.exit(6);b=[x for x in d[''briefs''] if x[''id''].endswith('':derived-board:02'')][0];assert b[''cell''] in (''implemented'',''verified'',''done'') and b[''witness''].startswith(''PR #80'');print(b[''cell''])"'
+    run: |-
+      unset $(git rev-parse --local-env-vars)
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) && (cd tools/desk && GOWORK=off go build -o "$d/deskread" ./cmd/deskread) || exit 1
+      "$d/statusgen" reconcile --root "$PWD" --repo medici-finance/assay --json > "$d/board" 2> /dev/null
+      "$d/statusgen" brief derived-board/02 --root "$PWD" --json > "$d/brief" 2> /dev/null || exit 1
+      "$d/deskread" change --change medici-finance/assay#80 > "$d/change" 2> /dev/null
+      merge=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["items"][0]["change"]["mergeCommitSha"])' < "$d/change" 2> /dev/null) || exit 6
+      git cat-file -e "$merge^{commit}" 2> /dev/null || exit 6
+      (git clone -q --shared --no-checkout . "$d/copy" && cd "$d/copy" && git checkout -q --detach HEAD &&
+        git rm -rq docs/streams/derived-board/records/02 && git reset -q --soft "$merge" &&
+        git -c commit.gpgsign=false -c user.name=check -c user.email=check@example.com commit -qm "the files of today") > /dev/null 2>&1 || exit 1
+      "$d/statusgen" reconcile --root "$d/copy" --repo medici-finance/assay --json > "$d/again" 2> /dev/null
+      cat > "$d/check.py" <<'PY'
+      import json, sys
+      d = sys.argv[1]
+      def read(name):
+          try:
+              return json.load(open(d + "/" + name))
+          except ValueError:
+              sys.exit(6)
+      board, change, again = read("board"), read("change"), read("again")
+      if not board.get("lookedAt") or not again.get("lookedAt") or change["partial"] or not change["items"]:
+          sys.exit(6)
+      pr = change["items"][0]["change"]
+      assert pr["merged"] and "Brief: derived-board/02" in pr["body"].splitlines(), "the pull request does not deliver the brief"
+      events = [json.loads(l) for l in open("docs/streams/derived-board/records/02/import.jsonl")]
+      at = [(e["delivery"]["repo"], e["delivery"]["pr"], e["delivery"]["merge"]) for e in events if e["kind"] == "delivery"]
+      assert at == [("medici-finance/assay", 80, pr["mergeCommitSha"])], "recorded: %s" % at
+      assert not [h for h in board.get("held", []) if h["id"] == "derived-board/02"], "the board doubts it"
+      found = [(w["from"], w["to"], w["witness"]) for w in again.get("wouldApply", []) if w["id"] == "derived-board/02"]
+      if not found and again.get("reason"):
+          sys.exit(6)
+      assert found == [("todo", "implemented", "#80 @ " + pr["mergeCommitSha"])], "derived: %s" % found
+      status = json.load(open(d + "/brief"))["row"]["status"]
+      assert status in ("implemented", "verified", "done"), status
+      print(status)
+      PY
+      python3 "$d/check.py" "$d"
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: stdout, op: regex, value: '\A(implemented|verified|done)\n?\z'}
       - {kind: exit, op: unknown, value: "6"}
-    text: 'prints the cell — DEREFERENCES the real merged PR #80, whose body carries `Brief: derived-board/02` (the trailer the engine witnesses; needs a read token in env). Re-anchored from the original `desk-containers/02`/`PR #67`, which the engine correctly returns `todo` for: that brief''s deliverable PR lives in another repository and carries no `Brief:` trailer (its board flip went via a separate PR), so this `--repo medici-finance/assay` run has no witness for it. The engine is sound; the old row anchored on a brief whose deliverable it cannot witness from this repo. Re-baselined 2026-09-19 (issue #1305): the `id` field is the hierarchical `assay:assay:derived-board:02` since the derived-board/07 flag-day, so the lookup is now id-shape-tolerant (`endswith('':derived-board:02'')` pins stream/NN, tolerating a cell/repo prefix change) — a flat-literal match broke on this anchor a second time.'
+    waits: "Two things are missing. verifyrun hands a check the login of the forge only in the variables that gh reads, and the deskread that this check builds finds no role there, so it reads nothing and the check can only end with 6. And reconcile reads the 500 merged pull requests that changed last, which pull request 80 leaves sooner or later. Either deskread has to take the login that a check is given, and reconcile has to read a pull request that it is told to, or the check has to hand reconcile an answer that gh read."
+    text: 'Prints the state of derived-board/02. The board was read with the forge, and the one delivery on record for that brief is the merge that the forge gives today for pull request 80 of this repository, whose text carries the line `Brief: derived-board/02`. Then reconcile has to find that by itself: in a copy with the files of today on top of that merge, and nothing on record for the brief, it moves the brief from todo to implemented, with the same pull request and merge as witness. The number and the merge commit are compared as they are, so no other pull request fits. It needs a login that may read; without one it ends with 6, which means could-not-check. It ends with 6 too when reconcile finds nothing and says that it did not read every merged pull request. Any other answer than the one named here fails.'
     unmatched:
       - It asks the live forge and needs a read token; without one it could not check.
-      - 'The witness is matched by prefix, so `PR #80` would also accept `PR #800`.'
   - id: "5"
     class: host
-    run: 'cd statusgen && printf -- ''---\nbrief: x/01\ntitle: t\nwave: 0\ndepends: []\nunblocks: []\neffort: S\ngate: model\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nschema: brief-v2\ngates: [{on: "rec:ingest/06", type: ordering-gate, reason: r}]\n---\n'' > testdata/tmp-v2.md && go run . --lint --root testdata/v2-smoke'
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) && cp -R statusgen/testdata/v2-smoke "$d/example" || exit 1
+      "$d/statusgen" lint --root "$d/example" 2>&1 | grep -E '\[ref-resolves\]$|^LINT: |^PROBLEM'
+      "$d/statusgen" eligibility --root "$d/example" 2> /dev/null || exit 1
+      "$d/statusgen" queue --json --root "$d/example" 2> /dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print("offered:", d["eligible"], len(d["rows"]))'
+      "$d/statusgen" lint --root "$d/example" > /dev/null 2>&1
     expect:
-      - {kind: stdout, op: contains, value: '[eligibility-could-not-check] demo/01: held by rec:ingest/06'}
       - {kind: exit, op: ==, value: "0"}
-    waits: The example folder that the lint reads here went with the old statusgen. The check needs a new one.
-    text: '`rc=0` and output contains `[eligibility-could-not-check] demo/01: held by rec:ingest/06` — fixture dir prepared by the brief. Re-baselined 2026-09-19 (issue #1305): `gates:` became an actively gating eligibility evaluator (#1251), so the `reserved, not gating` wording can no longer appear — in this fixture the `rec:` alias is unpublished from the tree and the evaluator''s honest three-state answer is the could-not-check NOTICE.'
+      - {kind: stdout, op: ==, value: "NOTICE: docs/streams/graph-repos.yaml (rec): could-not-check: 1 reference into rec could not be followed: its name is not published. [ref-resolves]\nLINT: PASS\ndemo/01  could-not-check  held by rec:ingest/06(could-not-check)\noffered: 0 0"}
+    text: 'The example in `statusgen/testdata/v2-smoke` has one brief that waits for `rec:ingest/06`, in a repository whose name is not published. The lint passes and says that it could not follow the reference. The brief may not start: it is held by `rec:ingest/06`, as could-not-check, and the queue does not offer it. All of it runs on a copy, so nothing in the repository changes.'
   - id: "6"
-    class: host
-    run: cd statusgen && go test . -run 'Demotion' -count=1 -v | grep -c PASS
+    class: ci
+    run: (cd statusgen && GOWORK=off go test ./gate -run '^(TestReopenedAfterARevert|TestARedRunPromotesNothing|TestADismissedApprovalEndsIt)$' -count=1 -v)
     expect:
-      - {kind: stdout, op: '>=', value: "3"}
-    waits: No new test has a merged pull request that is taken back and opened again.
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReopenedAfterARevert \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestARedRunPromotesNothing \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestADismissedApprovalEndsIt \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReopenedAfterARevert/before_it_was_recorded \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReopenedAfterARevert/after_it_was_recorded \('}
+    waits: "The tests are there and pass, but they do not show all that section 2 of the spec asks. It says that demotion is automatic. When a merge that is on record is taken back, statusgen leaves the recorded state as it was, and the test opens the work again by hand. That has to be built, or a person has to change the spec."
+    text: 'Exit 0, and each named test passes. A merged pull request is taken back and the work is opened again: the old merge moves the brief no more, whether or not it was on record (where it was, the test first sets the recorded state back by hand, because reconcile does not lower it), the open pull request moves nothing, and the next merge does. A red run promotes nothing, and takes away what a green one before it had shown. A dismissed approval does not make a brief done.'
   - id: "7"
     class: host
     run: |-
@@ -123,12 +176,12 @@ checks:
       code() { find . -name '*.go' ! -name '*_test.go' -exec grep -hE "$@" {} +; }
       echo "GraphQL: $(code -i graphql | wc -l | tr -d ' ')"
       echo "other programs that ask a forge: $(find . -name '*.go' ! -name '*_test.go' ! -path './needs/*' -exec grep -hE '"(gh|glab|curl|wget)"|exec\.Command(Context)?\(.*"ssh"' {} + | wc -l | tr -d ' ')"
-      echo "requests sent: $(find runner -name '*.go' ! -name '*_test.go' -exec grep -hE '\.(Do|Get|Head|Post|PostForm|RoundTrip)\(' {} + | wc -l | tr -d ' ')"
-      code 'http\.(NewRequest|Get|Head|Post|DefaultClient|DefaultTransport)|net\.(Dial|Listen|Resolver|Lookup)|tls\.' | sed 's/^[[:space:]]*/request: /'
+      find runner cli -name '*.go' ! -name '*_test.go' -exec grep -E '\.(Do|Get|Head|Post|PostForm|RoundTrip)\(' /dev/null {} + | grep -vF 'c.Do(os.Args[1:])' | sed -E 's/:[[:space:]]*/: /; s/^/sent: /' | LC_ALL=C sort
+      code 'http\.(NewRequest|Get|Head|Post|DefaultClient|DefaultTransport)|net\.(Dial|Listen|Resolver|Lookup)|tls\.' | sed 's/^[[:space:]]*/request: /' | LC_ALL=C sort
     expect:
       - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: ==, value: "network package used by github.com/medici-finance/assay/statusgen/runner\nGraphQL: 0\nother programs that ask a forge: 0\nrequests sent: 1\nrequest: req, err := http.NewRequestWithContext(ctx, \"GET\", \"https://api.github.com/repos/\"+name, nil)"}
-    text: 'statusgen itself opens no connection to GitHub to read pull requests or issues; it asks the program `deskread`, which may use GraphQL. One request is left, and it isn''t for the board: before the runner fetches Go modules for a check, it asks without a login whether the repository assay is still public'
+      - {kind: stdout, op: ==, value: "network package used by github.com/medici-finance/assay/statusgen/cli\nnetwork package used by github.com/medici-finance/assay/statusgen/runner\nGraphQL: 0\nother programs that ask a forge: 0\nsent: cli/judged.go: answer, err := client.Do(ask)\nsent: runner/modules.go: res, err := client.Do(req)\nrequest: ask, err := http.NewRequestWithContext(ctx, http.MethodGet, at+\"/projects/\"+url.PathEscape(project)+\"/merge_requests/\"+n, nil)\nrequest: req, err := http.NewRequestWithContext(ctx, \"GET\", \"https://api.github.com/repos/\"+name, nil)"}
+    text: 'statusgen itself opens no connection to GitHub to read pull requests or issues; it asks the program `deskread`, which may use GraphQL. Two requests are left, each named here with its file and its address. Before the runner fetches Go modules for a check, it asks without a login whether the repository assay is still public. And in a GitLab job, which is given only the start of a long merge request text, `judged.go` reads the rest of the text of that one merge request with the token of the job. A third request, another address or another package that uses the network fails the check'
   - id: "9"
     class: host
     tags: [flow, risk-bearing]
@@ -136,7 +189,7 @@ checks:
     expect:
       - {kind: lines, op: contains, value: fold-wired}
       - {kind: exit, op: ==, value: "0"}
-    waits: The test that it runs first went with the old statusgen, and no new one covers all these inputs together yet. It has to be written.
+    waits: "The test is there again, in statusgen/cli. But statusgen no longer shows a brief as blocked when the issue that it links to carries `question`, `needs-decision` or `help wanted`, as section 2 of the spec asks; only the labels that name a risk hold it. That has to be built, or a person has to change the spec, and then the command has to read the output as it is now."
     text: 'exit 0, output is `fold-wired` — two halves, both needed. (a) The fixture test `TestFoldWiresAllInputs` drives the PRODUCTION `runReconcile` over a git-backed tree and asserts `done` on both gates (gate:model from the bound reviewer''s App approval at the merged head via `decideModelFlip`; gate:human from an anchored Reviewed-cell `human:` stamp), `blocked` from a linked issue label, and no promotion from a red witness. (b) The live read-only run (needs a read token in env, same lane as rows 3/4) reads every fold input with nothing unread, and at least one brief derives `blocked` from a linked issue''s label — a cell the unwired engine could not reach. The live tree is NOT asserted to derive `done`: the fold takes `verified` only from the flip owner''s rule (`flipLatestPass` — the latest strict bold PASS marker with Date/Runner rows naming the verifier at a sha), and at the 2026-10-09 rework no brief''s recorded Evidence meets it (most predate that format), so the live tree derives zero `verified`/`done`; asserting a live `done` would need the fold to accept weaker Evidence than the flip gate does. Re-authored 2026-10-09 from the earlier live `done` count, which counted witnesses the flip owner refuses; the test log goes to a `mktemp` file, not a fixed temp name (2026-10-10, review S12)'
   - id: "10"
     class: host

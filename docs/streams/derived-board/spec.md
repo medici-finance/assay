@@ -33,6 +33,27 @@ Rules that fall out:
   instrument invariant applied to the board itself.
 - **Demotion is automatic, promotion is witnessed.** A PR re-opened after a revert, a red
   witness, a dismissed approval: the cell falls back to the highest state still witnessed.
+- **A part is not the whole.** A merged PR that says `(partial)` in its title is recorded as a
+  delivery. One that the brief lists under `delivery:` with `covers: partial` is not recorded by
+  `reconcile`. Neither makes the brief `implemented`. Any other merge that carries the trailer does
+  so by itself when it changes a file that could be the work, whatever became of the parts. A merge
+  that changes only pages, for a brief that asks for code, finishes the work only when the parts
+  hold the rest: every part listed has landed before it and still stands. Where that cannot be told,
+  the answer is could-not-check, and the brief stays where it is.
+- **The newest delivery decides.** Where several merges each finish the work, the last one to land is
+  the witness, and `reconcile` and the briefs that build on this one both go by it. While that merge
+  is taken back, `reconcile` moves the brief no further, even if an older one still stands. `flip`
+  does not ask that yet (#10741). A revert that was itself reverted does not count, and neither does
+  one that leaves a file of the work in place; a page is no such file where the work has code. What the
+  message of a commit says decides only where its own changes do not show the opposite: a commit takes
+  a revert back only when it puts back all of the work that the revert took out. Where that cannot be
+  told, the revert counts. A new merge with the brief's trailer always settles it.
+- **The environment is shown, not recorded.** A brief with `blocked-by: env` shows as `blocked`
+  instead of `todo` or `in-progress`: in a README table written from records, in
+  `statusgen brief --json` and in `statusgen launch`. Its record keeps the state it had, so taking the
+  key off is enough to show that state again. The other lists, those in `STATUS.md` and
+  `statusgen decisions` among them, name the recorded state, and the queue holds the brief for its
+  environment. A delivery still moves it to `implemented`.
 - **The trailer is the only PR→brief edge.** No title parsing, no branch-name heuristics.
   A merged PR with no trailer is a lint finding (NOTICE during backfill, PROBLEM after),
   never a guess.

@@ -27,7 +27,11 @@ func marks(name string) (begin, end string) {
 // by brief number, each old row that says something the new row does not.
 func Readme(raw string, s *tree.Stream) (next string, lost map[string]string, err error) {
 	return readme(raw, s, func(b *tree.Brief, _ []string) []string {
-		return []string{string(b.State.Status), pipe(verified(b.State, b.Events)), pipe(reviewed(b.State))}
+		status := b.State.Status
+		if s.Native { // any other table is where the state is kept, so it must not lose it
+			status = b.Shown()
+		}
+		return []string{string(status), pipe(verified(b.State, b.Events)), pipe(reviewed(b.State))}
 	})
 }
 

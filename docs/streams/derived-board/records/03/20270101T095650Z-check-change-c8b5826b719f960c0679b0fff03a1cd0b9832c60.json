@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "derived-board/03",
+  "at": "2027-01-01T09:56:50.110751Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "51125a003a174f35cbab8fa81f203163b49c0ad4",
+    "new": "994f5fd86eab15c7806893722cb1e4cd1da390a4",
+    "why": "It named one request and counted only those of the runner. Since then judged.go reads the rest of a long merge request text in a GitLab job. The check now names both requests with file and address, and still fails on any other."
+  }
+}

@@ -401,6 +401,9 @@ func reconcile(c *Call) int {
 			witness[e.Brief] = fmt.Sprintf("signed off on #%d", a.Issue)
 		} else if s := e.State; s != nil {
 			m := moved{ID: e.Brief, From: s.From, To: s.To, Readme: t.ByID[e.Brief].Stream.Path + "/README.md", Witness: witness[e.Brief]}
+			if s.To == fact.Implemented {
+				m.Witness = cmp.Or(gate.Witness(t, t.ByID[e.Brief], events), m.Witness)
+			}
 			m.Before, m.After = rows(t, e, files)
 			out.Would = append(out.Would, m)
 		}

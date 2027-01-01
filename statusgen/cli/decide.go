@@ -284,7 +284,7 @@ func infoOf(b *tree.Brief) briefInfo {
 	i := briefInfo{string(b.ID), b.Path, schema, b.Title, b.Wave, b.Effort, b.Gate, risk, b.ExecTier, b.ExecTierWhy,
 		append([]string{}, b.Depends...), append([]string{}, b.Unblocks...), append([]string{}, b.Issues...), nil}
 	if b.InTable || b.Stream != nil && b.Stream.Native {
-		r := briefRow{Status: b.State.Status, Wave: b.Wave, Effort: b.Effort}
+		r := briefRow{Status: b.Shown(), Wave: b.Wave, Effort: b.Effort}
 		if b.State.Status.Rank() >= fact.Verified.Rank() {
 			r.Verified = by(record.Proof(b.Events))
 		}

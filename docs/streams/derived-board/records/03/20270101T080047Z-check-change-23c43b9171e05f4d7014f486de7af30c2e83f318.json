@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "derived-board/03",
+  "at": "2027-01-01T08:00:47.374578Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "ebba6a7b0a2b1c0ca5a862e5176000ef09d4830e",
+    "new": "2b330c3bd818cb93f5451aec9f42b86bbb0d4da9",
+    "why": "The command that it ran is gone, and the brief has long been done, so the board alone would prove nothing. Now the delivery on record has to be the merge that the forge gives for pull request 80, and reconcile has to find the same one in a copy where nothing is on record."
+  }
+}

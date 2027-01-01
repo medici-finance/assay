@@ -44,6 +44,7 @@ func newWorld() *world {
 	w.AroundBy(asNow)
 	w.ErasedBy(func(*tree.Brief) ([]tree.Erased, error) { return nil, nil })
 	w.RemadeBy(w.made)
+	w.SinceBy(func(*tree.Brief, *tree.Commit) (tree.Since, error) { return tree.Since{Revision: 1}, nil }) // it still stands
 	w.push(ada)
 	return w
 }
