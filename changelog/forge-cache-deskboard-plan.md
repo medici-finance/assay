@@ -11,12 +11,18 @@
   files in one commit, the pull request is still reviewed again, with a checkout or without.
 - `fanoutloop plan` and `deskboard dispatch` keep the list of a GitHub repository's pull requests on
   this machine and read only what was updated since the last run. The first run on a machine reads
-  the whole list once, which takes longer. The list has the text of every pull request, of private
-  repositories too. Only your own user can read it, and it is deleted once it was not used for 7
-  days, by the next run of any `deskboard` command, or of `fanoutloop plan` when it reads pull
-  requests, whether that run succeeds or not. `fanoutloop plan` still reads
-  the label history of each inbox issue on its own, so where all pull requests are among the last
-  500 its number of requests is about the same as before.
+  the whole list, which takes longer, one request for every 50 pull requests, and so does the
+  first run 12 hours after that. The list has the text of every pull request, of private
+  repositories too. Only your own user can read it. It is kept with the lists of `deskread`, in
+  `kept-lists` of the desk state directory, and by the same rules: for one caller and one
+  repository by its id, looking back 20 minutes for updates that GitHub serves late, never used
+  when the file is damaged, and deleted when GitHub refuses access to the repository or after 7
+  days without use, by the next run of a command that reads a repository or of any `deskboard`
+  command. When the list does not agree with GitHub's counts twice in one run, the command says on
+  stderr that it leaves the list alone for 24 hours, and reads the last 500 pull requests and
+  searches as before. `fanoutloop plan` still reads the label history of each inbox issue on its
+  own, so where all pull requests are among the last 500 its number of requests is about the same
+  as before.
 - `verifyloop plan` reads waiting run records together, and reads source trees without starting a
   Git process for each path.
 
