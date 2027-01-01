@@ -636,6 +636,27 @@ identity* — plan for it before you turn protection on, not after the board sil
 > it is unset: see [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md), section "Trust roster
 > for CI", for what each GitLab job does without it.
 
+> **RECONCILE — how a merge gets on the board.** The workflow that `statusgen init` scaffolds also
+> runs every hour. The `regen` job then first runs `statusgen reconcile --apply --signed`, which
+> records what merged pull requests delivered and which briefs a person signed off, and commits the
+> records together with the tables. It reads pull requests and issues through `deskread`, so
+> `.assay-versions` needs the `desk-tools` line; without it the hourly run fails and says so. When
+> main moves while the job runs, its push is refused and that run is red: nothing is lost, and the
+> next hourly run records it.
+>
+> **A workflow from an earlier `statusgen init` does not do this**, and `init` never changes a file
+> that is there. First raise the `statusgen` and `desk-tools` pins in `.assay-versions` to v1.0.109
+> or later; an older `statusgen` does not know `--signed`. Then take over two things by hand from a
+> workflow that `init` writes in an empty repository: the `schedule` trigger, and the whole `regen`
+> job. Its `if:` is a part of that. With the older one, which names only `push`, the hourly run
+> skips the job, records nothing and is not red.
+> A workflow from a release before v1.0.109 also has to take over the whole `decision-gate` job, in
+> the same pull request that raises the pins: the older job does not install `deskread`, which
+> `statusgen` needs there from v1.0.109 on, so without this the check is red on every pull request.
+>
+> On GitLab the board job records a merge on the push that brings it, without a schedule: see
+> [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md), section 2f-1. It does not record sign-offs.
+
 > **DECISION-GATE HOLD — the PR check, and the admin act that makes it bind
 > ([`lifecycle-v1.md`](../spec/lifecycle-v1.md) §4.5).** A `gate: human` brief may move to
 > `implemented`, `verified` or `done` only once a human has ruled on its decision issue. The hold

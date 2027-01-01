@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "derived-board/04",
+  "at": "2026-12-31T06:15:26.568301Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "9c0bfe6793a29fb819793d0e85f85953af5a5d54",
+    "new": "a1a4243fbf80d33bc00e8cdb3afc9512fbd0a118",
+    "why": "The check looked for the word reconcile anywhere, so a comment was enough. The workflow has a step again that runs the reconcile, so the check now asks for that step, which is more than before, and it no longer waits."
+  }
+}
