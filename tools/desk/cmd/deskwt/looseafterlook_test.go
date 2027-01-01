@@ -78,6 +78,7 @@ func TestLooseFilesAfterALookSayTheSame(t *testing.T) {
 		{"bare repository", bare, "store.git/"},
 		{"more names than git is asked about one by one", put(many...), "many000"},
 		{"names that could be patterns or options", put("*", ":(top)x", "-z", "[a]", "docs/?"), "*"},
+		{"name that could be a pattern for another", put(":(top)x"), ":(top)x"},
 		{"empty directory", func(t *testing.T, rt string) { _ = os.MkdirAll(filepath.Join(rt, "empty", "er"), 0o755) }, ""},
 		{"repository in an empty directory", func(t *testing.T, rt string) {
 			_ = os.MkdirAll(filepath.Join(rt, "empty", "er", ".git"), 0o755)
@@ -108,7 +109,7 @@ func TestLooseFilesAfterALookSayTheSame(t *testing.T) {
 	exact := 0
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if runtime.GOOS == "windows" && strings.Contains(c.name, "patterns") {
+			if runtime.GOOS == "windows" && strings.Contains(c.name, "could be") {
 				t.Skip("no such names")
 			}
 			work := looseRepo(t)
