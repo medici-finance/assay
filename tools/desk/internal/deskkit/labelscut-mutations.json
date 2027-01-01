@@ -1,35 +1,35 @@
 {
-  "test": "go test ./internal/deskkit/ ./cmd/deskread -count=1 -timeout 120s -run '^(TestLabelDoubt|TestLabelsAlone|TestLabelEventsCut|TestVerifierBatchAsksAgainForLabelEventsThatWereCut|TestRecordsHoldNoHistoryThatWasCutShort|TestVerifierBatchStopsAtALimitInOneHalf|TestRecordsSayWhichHistoriesTheyLeaveOut|TestARecordNamesTheKindItDidNotGet)$'",
+  "test": "go test ./internal/deskkit/ ./cmd/deskread -count=1 -timeout 120s -run '^(TestLabelDoubt|TestLabelsAlone|TestEventsCut|TestEveryFieldOfEventsIsWatched|TestVerifierBatchAsksAgainForLabelEventsThatWereCut|TestRecordsHoldNoHistoryThatWasCutShort|TestVerifierBatchStopsAtALimitInOneHalf|TestIssueStatesAreNotCutShort|TestRecordsSayWhichHistoriesTheyLeaveOut|TestARecordNamesTheKindItDidNotGet)$'",
   "control": {
     "name": "CONTROL: no answer is asked for again and no history is doubted",
     "file": "internal/deskkit/labelscut.go",
-    "old": "return n >= labelEventsSafe",
+    "old": "return n >= eventsSafe",
     "new": "return n < 0"
   },
   "mutations": [
     {
       "name": "the cap counts for nothing",
       "file": "internal/deskkit/labelscut.go",
-      "old": "return n >= labelEventsSafe",
+      "old": "return n >= eventsSafe",
       "new": "return false"
     },
     {
       "name": "an answer one below the limit is asked for again",
       "file": "internal/deskkit/labelscut.go",
-      "old": "return n >= labelEventsSafe",
-      "new": "return n >= labelEventsSafe-1"
+      "old": "return n >= eventsSafe",
+      "new": "return n >= eventsSafe-1"
     },
     {
       "name": "an answer at the cap is believed",
       "file": "internal/deskkit/labelscut.go",
-      "old": "const labelEventsSafe = 250",
-      "new": "const labelEventsSafe = 311"
+      "old": "const eventsSafe = 250",
+      "new": "const eventsSafe = 311"
     },
     {
       "name": "a record believes an answer at the cap",
       "file": "internal/deskkit/itembatch.go",
-      "old": "labelEventsCut(wire.Data.Repository, \"marks\") {",
-      "new": "false {"
+      "old": "eventsCut(wire.Data.Repository, eventFields[part])",
+      "new": "false"
     },
     {
       "name": "a cut answer loses the second half",
@@ -96,6 +96,12 @@
       "file": "internal/deskkit/itembatch.go",
       "old": "why := labelsNoIssue",
       "new": "why := \"\""
+    },
+    {
+      "name": "only label events are watched",
+      "file": "internal/deskkit/labelscut.go",
+      "old": ", ItemIssueStates: \"timelineItems\"}",
+      "new": "}"
     }
   ]
 }

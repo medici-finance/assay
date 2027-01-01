@@ -9,37 +9,45 @@ import (
 	"sync"
 )
 
-// labelscut.go: GitHub cuts the label events of a shared answer short and does not say so.
+// labelscut.go: GitHub cuts the events of a shared answer short and does not say so.
 //
-// Observed on 1 January 2027: asked by an app, one GraphQL answer holds at most 310 label events
-// (LabeledEvent and UnlabeledEvent of timelineItems) over all the issues in it, whatever else is asked.
+// Observed on 1 January 2027: asked by an app, one timelineItems field of a GraphQL query gives at most 310
+// label events (LabeledEvent and UnlabeledEvent) over all the issues of the query, whatever else is asked.
 // The others are left out with HTTP 200, without an error and with hasNextPage false: the later issues
 // have none at all, and some earlier ones lack a few. Of 100 issues with 421 events, 49 came back short;
-// of 60 with 288, none. totalCount is cut as well. A user account gets them all, and other lists
-// (comments, reviews, cross-references, current labels, commits) go beyond that number.
+// of 60 with 288, none. totalCount is cut as well. Four apps got the same number, and a user account gets
+// all. Comments, reviews, cross-references, current labels and commits go beyond it.
 //
-// So every shared query for label events obeys labelEventsCut, and asks for each half of its issues again
-// where that says so. The issues of ReadItems must also prove their history: its events, one after the
+// Each field has a cap of its own, and ClosedEvent and ReopenedEvent count in it: one field for those and for
+// label events gave 310 in all, both kinds short, where two fields gave 120 and 240, both whole. So they
+// must stay separate fields in every query. Closes alone could not be tried above 310, and are
+// taken to be cut like the others.
+//
+// So every shared query for such events obeys eventsCut, and asks for each half of its issues again
+// where that says so. The issues of ReadItems must also prove their label history: its events, one after the
 // other, must lead to the labels that the issue has.
 
-// labelEventsSafe is how many label events an answer may not reach: the cap is 310.
-const labelEventsSafe = 250
+// eventsSafe is how many events one field of an answer may not reach: the cap is 310.
+const eventsSafe = 250
 
-// labelEventsCut says whether the label events of these issues, which one answer gave under the name of
-// list, may not be all. One issue alone has one page of them, which is less.
-func labelEventsCut(issues map[string]json.RawMessage, list string) bool {
+// eventFields names the field with the events of each kind that asks for more than the last one.
+var eventFields = map[ItemKind]string{ItemLabelMarks: "marks", ItemIssueStates: "timelineItems"}
+
+// eventsCut says whether the events of these issues, which one answer gave in the field, may not be all.
+// One issue alone has one page of them, which is less.
+func eventsCut(issues map[string]json.RawMessage, field string) bool {
 	n := 0
 	for _, raw := range issues {
 		var is map[string]json.RawMessage
 		var events struct{ Nodes []json.RawMessage }
-		if json.Unmarshal(raw, &is) == nil && json.Unmarshal(is[list], &events) == nil {
+		if json.Unmarshal(raw, &is) == nil && json.Unmarshal(is[field], &events) == nil {
 			n += len(events.Nodes)
 		}
 	}
-	return n >= labelEventsSafe
+	return n >= eventsSafe
 }
 
-// errCut says that an answer may lack label events.
+// errCut says that an answer may lack events.
 type errCut struct{ error }
 
 func (e errCut) Unwrap() error { return e.error }

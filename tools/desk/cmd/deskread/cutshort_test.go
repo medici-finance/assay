@@ -101,3 +101,37 @@ func TestRecordsSayWhichHistoriesTheyLeaveOut(t *testing.T) {
 		t.Errorf("exit %d, no %q in %q", code, want, stderr)
 	}
 }
+
+// The closes and reopens of many issues are cut in the same way. They have a field of their own, so those of
+// a record are not counted with its label events.
+// regression: class label-events-cut-short
+func TestIssueStatesAreNotCutShort(t *testing.T) {
+	h := newFakeHub(t)
+	for n := 1; n <= 100; n++ {
+		events := []any{}
+		for i := range 4 {
+			events = append(events, closing([]string{"ClosedEvent", "ReopenedEvent"}[i%2], who("person", 7), nil))
+		}
+		for _, kind := range []string{"LabeledEvent", "LabeledEvent", "UnlabeledEvent", "LabeledEvent"} {
+			events = append(events, labelled(kind, "bug", "bug", at(2), who("person", 7), nil))
+		}
+		h.issues[n] = hubIssue(n, obj{"timelineItems": events})
+	}
+	ciSetup(t, &recSrv{Server: h.Server})
+	nums := slices.Sorted(maps.Keys(h.issues))
+	for kind, want := range map[string]int{"issue-states": 3, "issue-record": 2} {
+		h.reset()
+		got, partial := readCI(t, kind, "--issue", nums...)
+		rest, graph := h.sent()
+		if len(partial) != 0 || len(got) != 100 || rest != 0 || graph != want {
+			t.Errorf("%s: %d answers, not read: %v; %d and %d requests, want %d", kind, len(got), partial, rest, graph, want)
+		}
+		for n, raw := range got {
+			var is ItemResult
+			_ = json.Unmarshal([]byte(raw), &is)
+			if is.IssueStates == nil || len(is.IssueStates.Events) != 4 || kind == "issue-record" && (is.LabelEvents == nil || len(is.LabelEvents.Events) != 4) {
+				t.Errorf("%s of #%d: %.300s", kind, n, raw)
+			}
+		}
+	}
+}

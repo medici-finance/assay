@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -55,7 +57,7 @@ func TestLabelsAlone(t *testing.T) {
 	}
 }
 
-func TestLabelEventsCut(t *testing.T) {
+func TestEventsCut(t *testing.T) {
 	issue := func(list string, n int) json.RawMessage {
 		raw, _ := json.Marshal(map[string]any{"number": 7, list: map[string]any{"nodes": make([]any, n)}, "comments": map[string]any{"nodes": make([]any, 400)}})
 		return raw
@@ -66,21 +68,40 @@ func TestLabelEventsCut(t *testing.T) {
 		want   bool
 	}{
 		{"far below", map[string]json.RawMessage{"a0": issue("marks", 90), "a1": issue("marks", 90)}, false},
-		{"one below", map[string]json.RawMessage{"a0": issue("marks", 100), "a1": issue("marks", 100), "a2": issue("marks", labelEventsSafe-201)}, false},
-		{"as many as that", map[string]json.RawMessage{"a0": issue("marks", 100), "a1": issue("marks", 100), "a2": issue("marks", labelEventsSafe-200)}, true},
+		{"one below", map[string]json.RawMessage{"a0": issue("marks", 100), "a1": issue("marks", 100), "a2": issue("marks", eventsSafe-201)}, false},
+		{"as many as that", map[string]json.RawMessage{"a0": issue("marks", 100), "a1": issue("marks", 100), "a2": issue("marks", eventsSafe-200)}, true},
 		{"another list", map[string]json.RawMessage{"a0": issue("other", 300)}, false},
 		{"no issue", map[string]json.RawMessage{"a0": json.RawMessage("null"), "nameWithOwner": json.RawMessage(`"example-org/one"`)}, false},
 	} {
-		if got := labelEventsCut(c.issues, "marks"); got != c.want {
+		if got := eventsCut(c.issues, "marks"); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
-	if labelEventsSafe >= 310 {
+	if eventsSafe >= 310 {
 		t.Error("the cap is 310")
 	}
 	for kind, most := range map[ItemKind]int{ItemLabelMarks: 25, ItemIssueRecord: 50} {
 		if n := BatchSize(kind); n > most {
 			t.Errorf("%s: %d issues in one query", kind, n)
+		}
+	}
+}
+
+// Every list of events has a field of its own, whose events count, or asks for the last one alone.
+func TestEveryFieldOfEventsIsWatched(t *testing.T) {
+	for kind, k := range itemBatchKinds {
+		want := 0
+		if eventFields[kind] != "" {
+			want = 1
+		}
+		if got := strings.Count(k.selection, "timelineItems(") - strings.Count(k.selection, "timelineItems(last:1,"); got != want {
+			t.Errorf("%s: %d fields of events, and %d are watched", kind, got, want)
+		}
+		if f := eventFields[kind]; f != "" && !slices.Contains(k.lists, f) {
+			t.Errorf("%s has no list %s", kind, f)
+		}
+		if strings.Contains(k.selection, "CLOSED_EVENT") && strings.Contains(k.selection, "LABELED_EVENT") {
+			t.Errorf("%s: closes and labels would share one cap", kind)
 		}
 	}
 }

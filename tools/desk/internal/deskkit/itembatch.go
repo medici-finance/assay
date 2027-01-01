@@ -536,8 +536,10 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 	}
 
 	home := string(wire.Data.Repository["nameWithOwner"]) // not repo itself: a renamed one says its new name
-	if len(numbers) > 1 && slices.Contains(kind.Parts(), ItemLabelMarks) && labelEventsCut(wire.Data.Repository, "marks") {
-		return nil, errCut{fail("the answer may lack label events", nil)}
+	if len(numbers) > 1 && slices.ContainsFunc(kind.Parts(), func(part ItemKind) bool {
+		return eventFields[part] != "" && eventsCut(wire.Data.Repository, eventFields[part])
+	}) {
+		return nil, errCut{fail("the answer may lack events", nil)}
 	}
 	out := map[int]ItemRead{}
 	for slot, n := range at {

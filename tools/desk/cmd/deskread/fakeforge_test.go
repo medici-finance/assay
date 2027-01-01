@@ -383,19 +383,25 @@ func (h *fakeHub) answer(query string, vars obj) (out obj) {
 	return out
 }
 
-// appEvents is how many label events GitHub puts into one answer to an app.
+// appEvents is how many events GitHub puts into one field of an answer to an app, over all of its issues.
 const appEvents = 310
 
-// cutEvents leaves out the label events that are too many, as GitHub does: without an error, and without
-// a word that a list goes on. The last issues lose all of theirs, and the first ones lose the newest.
+// cutEvents leaves out the events that are too many for their field, as GitHub does: without an error, and
+// without a word that a list goes on. The last issues lose all of theirs, and the first ones lose the newest.
 func cutEvents(answer obj) {
+	for _, field := range []string{"marks", "timelineItems"} {
+		cutField(answer, field)
+	}
+}
+
+func cutField(answer obj, field string) {
 	data, _ := answer["data"].(obj)
 	repo, _ := data["repository"].(obj)
 	var marks []obj
 	over := -appEvents
 	for i := range 100 {
 		if is, _ := repo[fmt.Sprintf("a%d", i)].(obj); is != nil {
-			if m, _ := is["marks"].(obj); m != nil {
+			if m, _ := is[field].(obj); m != nil {
 				marks = append(marks, m)
 				over += len(m["nodes"].([]any))
 			}
