@@ -168,6 +168,9 @@ func (c *Cell) bindSurface(role string) {
 		return
 	}
 	h, err := cellcadence.Holder(dir)
+	if c.Kind == "k8s" {
+		h, err = c.markedHolder(role)
+	}
 	if err != nil || h == nil || h.PID <= 0 || h.Start == "" {
 		_ = removeSurfaceReceipt(dir)
 		fmt.Fprintf(os.Stderr, "NOTICE: %s: no lease holder identity to bind its surface receipt; per-role down will refuse\n", role)
@@ -325,22 +328,11 @@ func (k liveCockpit) Live(rec surfaceReceipt) (liveSurface, error) {
 		}
 		return l, nil
 	case "herdr":
-		out, err := k.exec("herdr", "tab", "list", "--workspace", rec.Workspace)
+		tabs, err := k.herdrTabs(rec.Workspace)
 		if err != nil {
-			return l, fmt.Errorf("herdr tab list: %w", err)
+			return l, err
 		}
-		var d struct {
-			Result struct {
-				Tabs *[]struct {
-					ID    string `json:"tab_id"`
-					Label string `json:"label"`
-				} `json:"tabs"`
-			} `json:"result"`
-		}
-		if json.Unmarshal(out, &d) != nil || d.Result.Tabs == nil {
-			return l, errors.New("herdr tab list: unreadable")
-		}
-		for _, t := range *d.Result.Tabs {
+		for _, t := range tabs {
 			if t.ID != rec.Surface {
 				continue
 			}
@@ -383,6 +375,27 @@ func (k liveCockpit) Live(rec surfaceReceipt) (liveSurface, error) {
 		return liveSurface{Found: true, Runtime: d.Meta.RuntimeID, Name: d.Result.Terminal.Title, Roots: []int{*d.Result.Terminal.PID}}, nil
 	}
 	return l, fmt.Errorf("cockpit %q", rec.Cockpit)
+}
+
+type herdrTab struct {
+	ID    string `json:"tab_id"`
+	Label string `json:"label"`
+}
+
+func (k liveCockpit) herdrTabs(workspace string) ([]herdrTab, error) {
+	out, err := k.exec("herdr", "tab", "list", "--workspace", workspace)
+	if err != nil {
+		return nil, fmt.Errorf("herdr tab list: %w", err)
+	}
+	var d struct {
+		Result struct {
+			Tabs *[]herdrTab `json:"tabs"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(out, &d) != nil || d.Result.Tabs == nil {
+		return nil, errors.New("herdr tab list: unreadable")
+	}
+	return *d.Result.Tabs, nil
 }
 
 // herdrPaneProcs reads `herdr pane process-info --pane <pane>`: the pane's shell pid and its

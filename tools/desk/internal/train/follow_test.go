@@ -123,8 +123,10 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 			switch {
 			case strings.Contains(q, "markPullRequestReadyForReview"):
 				h.pull["draft"], h.pull["mergeable_state"] = false, h.state
+				out = map[string]any{"data": map[string]any{"markPullRequestReadyForReview": map[string]any{}}}
 			case strings.Contains(q, "convertPullRequestToDraft"):
 				h.pull["draft"] = true
+				out = map[string]any{"data": map[string]any{"convertPullRequestToDraft": map[string]any{}}}
 			case strings.Contains(q, "restrictsPushes"):
 				out = map[string]any{"data": map[string]any{}}
 			case strings.Contains(q, "reviewDecision"):

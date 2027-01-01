@@ -474,6 +474,11 @@ func (c *ghClient) send(method, path string, in, out any, allowRemint bool) (htt
 		if err := json.Unmarshal(raw, out); err != nil {
 			return nil, deskkit.Unverifiable(fmt.Sprintf("cannot parse %s %s response", method, path), err)
 		}
+		if path == "/graphql" {
+			if err := deskkit.GraphQLAnswer(raw); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return resp.Header, nil
 }

@@ -1085,7 +1085,7 @@ func TestOwnIdentityResolvesToCellApp(t *testing.T) {
 	})
 }
 
-// regression: #5877, #9157
+// regression: #5877, #9157, #10725
 func TestOwnIdentityRawGitNoOperatorCredential(t *testing.T) {
 	w := newPeerWorld(t)
 	w.complete(t, "p")
@@ -1226,14 +1226,28 @@ func TestOwnIdentityRawGitNoOperatorCredential(t *testing.T) {
 	})
 }
 
+// accountShim answers getpwuid for the running uid, and for no other, with a plain account.
+const accountShim = `#include <pwd.h>
+#include <stddef.h>
+#include <unistd.h>
+struct passwd *getpwuid(uid_t uid) {
+	static struct passwd p = {.pw_name = "fixture", .pw_passwd = "x", .pw_gecos = "", .pw_dir = "/nonexistent", .pw_shell = "/bin/sh"};
+	if (uid != getuid()) return NULL;
+	p.pw_uid = uid;
+	p.pw_gid = getgid();
+	return &p;
+}
+`
+
 // sshAccountPrefix returns the argv prefix under which `ssh -G` can resolve the running uid's
 // account. OpenSSH exits 255 ("No user exists for uid N") before it evaluates any option when
 // getpwuid finds no entry, which is the case in a runner container started with a bare
 // numeric uid (#9157). That says nothing about the config under test, so the uid gets an
-// account instead: a new user namespace mapping it to root, whose entry every image carries.
-// The ssh options, environment and assertions are unchanged; -F /dev/null keeps any per-user
-// file out of the evaluation. Where no namespace can be made either, the subtest is skipped
-// with that reason, never passed.
+// account instead: a new user namespace mapping it to root, whose entry every image carries,
+// or, where a namespace is refused as in the verify container (#10725), a preloaded getpwuid
+// that knows the uid. The ssh options, environment and assertions are unchanged; -F /dev/null
+// keeps any per-user file out of the evaluation. Where neither can be had, the subtest is
+// skipped with that reason, never passed.
 func sshAccountPrefix(t *testing.T) []string {
 	t.Helper()
 	uid := strconv.Itoa(os.Getuid())
@@ -1241,15 +1255,19 @@ func sshAccountPrefix(t *testing.T) []string {
 		return nil
 	}
 	why := "could-not-run: uid " + uid + " has no passwd entry, so ssh -G cannot start (#9157)"
-	unshare, err := exec.LookPath("unshare")
-	if err != nil {
-		t.Skip(why + ", and no unshare to give it one")
+	if runtime.GOOS != "linux" {
+		t.Skip(why + ", and only on Linux can the test give it one")
 	}
-	prefix := []string{unshare, "--user", "--map-root-user"}
-	if out, err := exec.Command(unshare, append(prefix[1:], "true")...).CombinedOutput(); err != nil {
-		t.Skipf("%s, and a user namespace is refused here: %v: %s", why, err, strings.TrimSpace(string(out)))
+	if exec.Command("unshare", "--user", "--map-root-user", "true").Run() == nil {
+		return []string{"unshare", "--user", "--map-root-user"}
 	}
-	return prefix
+	dir := t.TempDir()
+	src, lib := filepath.Join(dir, "account.c"), filepath.Join(dir, "account.so")
+	must(t, os.WriteFile(src, []byte(accountShim), 0o600))
+	if out, err := exec.Command("cc", "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
+		t.Skipf("%s, a user namespace is refused here, and no account shim can be built: %v: %s", why, err, strings.TrimSpace(string(out)))
+	}
+	return []string{"env", "LD_PRELOAD=" + lib}
 }
 
 // regression: #5877

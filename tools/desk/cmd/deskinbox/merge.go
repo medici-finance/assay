@@ -172,8 +172,9 @@ func (m *merger) ask(repo, query string, vars map[string]any, repository any) er
 	}
 	for try := 0; ; try++ {
 		var env struct {
-			Data   struct{ Repository json.RawMessage }
-			Errors []struct{ Message string }
+			Data    struct{ Repository json.RawMessage }
+			Errors  []struct{ Message string }
+			Message string // in place of both, for some refusals
 		}
 		status, err := m.call(http.MethodPost, "/graphql", map[string]any{"query": query, "variables": all}, &env)
 		switch {
@@ -186,6 +187,8 @@ func (m *merger) ask(repo, query string, vars map[string]any, repository any) er
 			return errors.New("GitHub gave no usable answer")
 		case len(env.Errors) > 0:
 			return errors.New(foreign(env.Errors[0].Message, 120))
+		case env.Message != "":
+			return errors.New(foreign(env.Message, 120))
 		case len(env.Data.Repository) == 0 || string(env.Data.Repository) == "null":
 			return errors.New("this login cannot see it")
 		}

@@ -221,3 +221,42 @@ func TestRepinContent_InsertsMissingUmbrella(t *testing.T) {
 		}
 	}
 }
+
+// --install-platform adds the lines that an install on that platform needs, also at the target, and
+// refuses a release that lacks one of them.
+func TestInstallPlatformAddsWhatIsMissing(t *testing.T) {
+	root := writeAdoptFixture(t, stockPins(sumOf('1', "6")))
+	line := "qualgen-linux-amd64"
+	for _, to := range []string{"v1.0.29", "v1.0.30"} {
+		sums := filepath.Join(root, "releases", to+".checksums.txt")
+		raw, err := os.ReadFile(sums)
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"--root", root, "--to", to, "--adopt-umbrella-from-pins", "--install-platform", "linux-amd64"}
+		var without []string
+		for l := range strings.Lines(string(raw)) {
+			if !strings.Contains(l, line) {
+				without = append(without, l)
+			}
+		}
+		before := readPins(t, root)
+		if !strings.Contains(before, line) {
+			if err := os.WriteFile(sums, []byte(strings.Join(without, "")), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if code, out := run2(t, args...); code != exitArtifactsGone || !strings.Contains(out, "cannot be installed on linux-amd64") || readPins(t, root) != before {
+				t.Errorf("without the program: exit %d\n%s", code, out)
+			}
+		}
+		if err := os.WriteFile(sums, []byte(strings.Join(without, "")+sumOf('9', "9")+"  "+line+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if code, out := run2(t, args...); code != exitOK {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		if got := readPins(t, root); strings.Count(got, line+" "+to+" "+sumOf('9', "9")) != 1 {
+			t.Errorf("pins at %s:\n%s", to, got)
+		}
+	}
+}

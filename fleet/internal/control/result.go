@@ -278,14 +278,46 @@ func (c *Controller) publish(ctx context.Context, tx pgx.Tx, job int64, from, he
 // again wants an effect once, and once more if it was dropped; then it goes behind what was wanted before it.
 const again = `ON CONFLICT (key) DO UPDATE SET id=nextval('effects_id_seq'), state='wanted', not_before=now(), done_at=NULL WHERE effects.state='dropped'`
 
-const stillOpen = "\n\nStill open from before:\n"
+// nextFeedback keeps the owner's latest request even if a review fills the limit, a build fails or main moves.
+// Read the request from the history, since a successful build clears the previous feedback.
+func nextFeedback(ctx context.Context, tx pgx.Tx, job int64, why string, failedBuild bool) (string, error) {
+	var previous, request string
+	if err := tx.QueryRow(ctx, `SELECT feedback, coalesce((SELECT substr(detail,strpos(detail,E'\n')+1)
+		FROM events WHERE job_id=$1 AND kind='sent-back' ORDER BY id DESC LIMIT 1),'') FROM jobs WHERE id=$1`,
+		job).Scan(&previous, &request); err != nil {
+		return "", err
+	}
+	if request != "" {
+		request = api.OwnerIntro + request
+		if previous == request {
+			previous = ""
+		}
+		request = api.StillOpen + request
+		previous = strings.TrimSuffix(previous, request)
+	}
+	// A failed build has answered none of the findings. Keep those, but only the latest build failure.
+	if failedBuild {
+		if strings.HasPrefix(previous, "build: ") {
+			_, previous, _ = strings.Cut(previous, api.StillOpen)
+		}
+		if previous != "" {
+			why += api.StillOpen + previous
+		}
+	}
+	limit := 12000 - utf8.RuneCountInString(request)
+	if utf8.RuneCountInString(why) > limit {
+		why = string([]rune(why)[:limit])
+	}
+	return why + request, nil
+}
 
 // sendBack returns a wrong result to the queue with the reason, until the tries are used up.
 func (c *Controller) sendBack(ctx context.Context, tx pgx.Tx, job int64, from string, tries, maxTries int, actor, why string) error {
-	// A build that came to nothing has answered none of what was said about the work before it. Of several such builds only the last is told.
-	if _, err := tx.Exec(ctx, `UPDATE jobs SET tries=tries+1, feedback=left($2::text||CASE WHEN NOT $3 OR feedback='' THEN ''
-		WHEN strpos(feedback,$4)>0 THEN substr(feedback,strpos(feedback,$4)) WHEN starts_with(feedback,'build: ') THEN '' ELSE $4||feedback END,12000) WHERE id=$1`,
-		job, clean(why), from == "building", stillOpen); err != nil {
+	feedback, err := nextFeedback(ctx, tx, job, clean(why), from == "building")
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE jobs SET tries=tries+1, feedback=$2 WHERE id=$1`, job, feedback); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1 AND kind='checkpoint'`, job); err != nil {

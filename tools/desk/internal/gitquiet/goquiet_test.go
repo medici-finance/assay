@@ -143,6 +143,10 @@ func unquietHome(root string) (missing []string, examined int, err error) {
 var noGoUnderHome = map[string]string{
 	// Its one go command gets the home directory of the account, which nobody removes.
 	"deskcore/ownprogram": "go never runs with a scratch HOME",
+	// The help test runs the built binary under a moved HOME with stand-in programs only on PATH.
+	// The one go run under a moved HOME is a suite command's `HOME=$(mktemp -d)`
+	// (TestBuildFollowsLeadingCd), a home that no test removes.
+	"tools/desk/cmd/muhar": "go never runs in a scratch HOME that a test removes",
 	// A module that cannot import goquiet. The tool itself switches telemetry off in every home
 	// it makes (quiet, in modules.go), and its tests call the same function for theirs.
 	"statusgen/runner": "every scratch HOME is quieted by the package's own quiet",
