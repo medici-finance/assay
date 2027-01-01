@@ -495,7 +495,13 @@ jobs:
   # a matrix job waits for EVERY leg to succeed, so `release` and `images` still
   # sit behind the full suite.
   #   statusgen    — statusgen test/vet + the three named gate bars
-  #   desk-tools   — desk-tools test/vet
+  #   desk-tools ×4 — desk-tools test/vet. Its packages are SHARDED across four
+  #                  legs by .github/scripts/go-test-shard.py, as in ci.yml: the
+  #                  script computes the whole split on every leg and refuses one
+  #                  that drops or repeats a package. Until 2027-01-01 one leg
+  #                  tested them all; cmd/cellctl then ran into its 20 minutes
+  #                  twice in a row, with every other package slowed beside it
+  #                  (run 53150895019).
   #   muhar-bodycheck — the bodycheck mutation sweep
   #   muhar-light  — the other five mutation sweeps (desksourceguard,
   #                  loopengine ×2, reviewloop, deskclose)
@@ -520,6 +526,13 @@ jobs:
         include:
           - leg: statusgen
           - leg: desk-tools
+            shard: 1/4
+          - leg: desk-tools
+            shard: 2/4
+          - leg: desk-tools
+            shard: 3/4
+          - leg: desk-tools
+            shard: 4/4
           - leg: drainloop
           - leg: qualgen
           - leg: muhar-light
@@ -589,13 +602,36 @@ jobs:
           cd statusgen && go test -timeout 20m ./... && go vet ./...
 
       # desk-tools is its own Go module at tools/desk/. Same full-suite gate,
-      # from that module root.
+      # from that module root, one shard of its packages on each desk-tools leg.
+      # The shard count and index are checked here against the four legs above.
+      # 30 minutes a package: a machine at half speed has needed 20 for the
+      # slowest one (ci.yml has the same limit).
       - name: Test and vet desk-tools
         if: matrix.leg == 'desk-tools'
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
-          (cd deskcore && GOWORK=off go test -count=1 ./... && go vet ./...)
-          cd tools/desk && go test -timeout 20m ./... && go vet ./...
+          go version
+          case "$SHARD" in
+            1/4|2/4|3/4|4/4) ;;
+            *) echo "::error::the desk-tools legs are the shards 1/4 to 4/4, not '$SHARD'"; exit 1 ;;
+          esac
+          if [ "$SHARD" = 1/4 ]; then
+            (cd deskcore && GOWORK=off go test -count=1 ./... && go vet ./...)
+            (cd tools/desk && go vet ./...)
+          fi
+          python3 -B .github/scripts/go-test-shard.py --self-test
+          list="${RUNNER_TEMP}/desk-packages.txt"
+          mine="${RUNNER_TEMP}/desk-shard.txt"
+          # Offline child tests can compile a package assigned to another shard:
+          # fetch their test-only imports before those children disable downloads.
+          (cd tools/desk && go list -mod=readonly -deps -test ./... >/dev/null)
+          (cd tools/desk && go list ./...) > "$list"
+          python3 -B .github/scripts/go-test-shard.py --shards "${SHARD#*/}" --index "${SHARD%/*}" < "$list" > "$mine"
+          mapfile -t pkgs < "$mine"
+          test "${#pkgs[@]}" -gt 0
+          cd tools/desk && go test -timeout 30m "${pkgs[@]}"
 
       - name: Test and vet drainloop (source component, isolated)
         if: matrix.leg == 'drainloop'

@@ -34,7 +34,7 @@ component list, build/run topology, and open questions.
 | 02 | [runtime credential contract (PEM + model env) + image layer-secret scan](brief-02-secret-injection-contract.md) | 1 | M | implemented | — | — |
 | 03 | [per-desk images (named by desk) + build matrix + publish wiring](brief-03-desk-images-build-matrix.md) | 2 | M | done | 2026-09-16 verify-desk-verifier @ e9fa19d35d06 | 2026-09-17 assay-reviewer-app[bot] (approved PR #1220 @ c391ed99ccedc80dc426893c265dd8100c8f398f) |
 | 04 | [interactive desktop launch script (desk-run.sh)](brief-04-launch-script.md) | 3 | M | done | 2026-12-31 assay-verifier-app[bot] @ 60a404efff0d (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | 2026-11-08 assay-reviewer-app[bot] (approved PR #5152 @ 8b40c4a5d843e533de7a0201504df4d3e1a33835) |
-| 05 | [docker-compose definition for the five desks](brief-05-docker-compose.md) | 3 | S | verified | 2026-11-11 assay-verifier-app[bot] @ cb4946581f6e (claude-opus-5-5) | — |
+| 05 | [docker-compose definition for the five desks](brief-05-docker-compose.md) | 3 | S | verified | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb8dd (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | — |
 | 06 | [Kubernetes manifests for the five desks](brief-06-k8s-manifests.md) | 3 | M | verified | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336a60 (claude-opus-5-5) | — |
 | 07 | [Optional Linux operator terminal layout over the shared desk attach path](brief-07-desk-control-layer.md) | 13 | M | todo | — | — |
 | 08 | [A tick contract: one bounded pass when the harness says `--tick`, so a loop pod can finish](brief-08-tick-contract-for-desk-skills.md) | 3 | M | implemented | — | — |
@@ -52,7 +52,7 @@ component list, build/run topology, and open questions.
 | 20 | [`cellctl status <cell>` as a cell overview — per-role liveness, model, heartbeat, claims, stop state, plus comms, cache, locks and tool version](brief-20-status-overview.md) | 12 | M | todo | — | — |
 | 21 | [`cellctl doctor <cell>` — diagnose every known way a cell gets stuck, name the cause, and offer the fix as one confirmed plan](brief-21-doctor.md) | 14 | M | todo | — | — |
 | 22 | [`cellctl logs <cell> [role] [--lines N]` — read a desk window's recent output from whichever cockpit holds it](brief-22-logs.md) | 12 | S | todo | — | — |
-| 23 | [`cellctl upgrade <cell>` — install the pinned desk-tools release and plugin, verify them, then rolling-restart the cell onto them](brief-23-upgrade.md) | 13 | M | todo | — | — |
+| 23 | [`cellctl upgrade` — one command that takes a cell to the newest release, and one that takes it back](brief-23-upgrade.md) | 13 | M | todo | — | — |
 | 24 | [`cellctl gc <cell>` — one housekeeping verb, plan-first: cache, scratch, worktrees, stale claims, orphaned processes, expired plans](brief-24-gc.md) | 15 | M | todo | — | — |
 | 25 | [`cellctl desk --force` — diagnose a failed desk boot, repair what it can, ask before each destructive step, `-y` answers yes](brief-25-desk-force-repair.md) | 2 | M | todo | — | — |
 | 26 | [Local PostgreSQL in Docker for a multi-cell host — pinned image, one database and restricted role per cell, runtime credentials, backup and restore drill, and the `cell.env` keys a cell reads its DSN from](brief-26-local-docker-postgres.md) | 3 | M | implemented | — | — |
