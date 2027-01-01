@@ -134,7 +134,7 @@ func TestMilestoneEligibility(t *testing.T) {
 	// The accepted capability takes away its own hold. Every other one stays.
 	for code, edits := range map[board.Code][]edit{
 		board.Depends:        {dependsOn},
-		board.Gate:           {{"build/brief-12-gated.md", "depends: []", "depends: []\ngates: [{ref: \"#17\", type: behavioural-gate, reason: a person decides}]"}},
+		board.Gate:           {{"build/brief-12-gated.md", "depends: []", "depends: []\ngates: [{on: \"#17\", type: behavioural-gate, reason: a person decides}]"}},
 		board.StreamInactive: {{"build/README.md", "status: active", "status: parked"}},
 		board.NotOpen:        {{"build/README.md", "| L | todo |", "| L | implemented |"}},
 		board.Environment:    {{"build/brief-12-gated.md", "depends: []", "depends: []\nblocked-by: env"}},
@@ -142,7 +142,7 @@ func TestMilestoneEligibility(t *testing.T) {
 	} {
 		t.Run(string(code), func(t *testing.T) {
 			_, d := eligibility(t, "build/12", accept(capabilityY), append(edits, yDone)...)
-			if d.Eligible() || d.Offered || len(d.Reasons) != 1 || d.Reasons[0].Code != code {
+			if d.Eligible() || d.Offered || len(d.Reasons) != 1 || d.Reasons[0].Code != code || strings.HasPrefix(d.Reasons[0].Detail, "not a reference") {
 				t.Errorf("the hold is gone: %+v", d.Reasons)
 			}
 		})
