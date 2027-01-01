@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-billy/v5/osfs"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
@@ -142,7 +143,7 @@ func openWith(dir string, objects ObjectCache, memo *ConfigMemo) (*Repo, error) 
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
 	}
 	st, alt := storageAt(gitDir, objects)
-	st = memo.over(st, gitDir)
+	st = memo.over(st)
 	r, err := git.Open(st, osfs.New(worktreeDir))
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
@@ -259,8 +260,8 @@ func readGitdirPointer(pointerFile, base string) (string, error) {
 // unfiltered and a genuinely unknown/unsupported one still refuses, as intended.
 type extensionTolerantStorer struct {
 	storage.Storer
-	memo   *ConfigMemo // nil: every read parses the file
-	common string      // the directory the memo reads the config from
+	memo *ConfigMemo      // nil: every read parses the file
+	disk billy.Filesystem // where the memo reads it
 }
 
 func (s extensionTolerantStorer) Config() (*config.Config, error) {

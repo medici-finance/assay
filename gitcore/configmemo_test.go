@@ -1,6 +1,7 @@
 package gitcore
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -143,19 +144,74 @@ func TestConfigMemoHandsOutCopies(t *testing.T) {
 		t.Error("one holder's changes reached another")
 	}
 
-	// A change that is written is what everybody reads from then on.
-	if err := two.repo.Storer.SetConfig(cfg); err != nil {
-		t.Fatal(err)
+	// Writing a copy back would lose what was changed in its raw sections, so it is refused.
+	if err := two.repo.Storer.SetConfig(cfg); err == nil {
+		t.Error("a config was written through a memo")
 	}
-	if got, err := one.UpstreamRef(); err == nil {
-		t.Errorf("the branch whose section was dropped still has upstream %q", got)
+	if again, err := openMemo(t, worktrees[1], nil).repo.Config(); err != nil || !reflect.DeepEqual(again, plain) {
+		t.Errorf("the refused write changed the file (%v)", err)
 	}
-	after, err := two.repo.Config()
+}
+
+// Whatever .git/config is, the memo says what go-git says of it, also after it has read a good one.
+func TestConfigMemoLeavesOddFilesToGoGit(t *testing.T) {
+	f, worktrees := memoFixture(t)
+	path := filepath.Join(f.Dir, ".git", "config")
+	good, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := after.Raw.Section("made").Option("up"); got != "yes" || after.Branches["two"].Merge != "refs/heads/other" {
-		t.Errorf("after the write: made.up %q, branch two merges %q", got, after.Branches["two"].Merge)
+	away := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(away, good, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.Dir, ".git", "beside"), good, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := func(to string) func() error { return func() error { return os.Symlink(to, path) } }
+	for name, c := range map[string]struct {
+		put     func() error
+		refused bool
+	}{
+		"a link out of .git":  {link(away), true},
+		"a relative link out": {link("../../config"), true},
+		"a link that loops":   {link("config"), true},
+		"a link inside .git":  {link("beside"), false},
+		"a folder":            {func() error { return os.Mkdir(path, 0o755) }, true},
+		"nothing":             {func() error { return nil }, false},
+		"an empty file":       {func() error { return os.WriteFile(path, nil, 0o644) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := os.RemoveAll(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, good, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var memo ConfigMemo
+			openMemo(t, worktrees[0], &memo)
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.put(); err != nil {
+				t.Skipf("cannot make it here: %v", err)
+			}
+			said := func(memo *ConfigMemo) string {
+				r, err := OpenWithConfig(worktrees[0], NewObjectCache(), memo)
+				if err != nil {
+					return "refused: " + err.Error()
+				}
+				upstream, err := r.UpstreamRef()
+				return fmt.Sprint(upstream, err)
+			}
+			want := said(nil)
+			if got := said(&memo); got != want {
+				t.Errorf("with a memo: %s\nwithout:     %s", got, want)
+			}
+			if strings.HasPrefix(want, "refused: ") != c.refused {
+				t.Errorf("go-git says %q, refused should be %v", want, c.refused)
+			}
+		})
 	}
 }
 

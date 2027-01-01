@@ -50,10 +50,16 @@
       "new": "\t\tif err != nil {\n\t\t\treturn copyConfig(m.parsed), true\n\t\t}\n\t\tm.text"
     },
     {
-      "name": "a linked worktree reads the config of its own admin directory, which has none",
+      "name": "a config go-git cannot open reads as the last good one",
       "file": "configmemo.go",
-      "old": "tolerant.memo, tolerant.common = m, common",
-      "new": "tolerant.memo, tolerant.common = m, gitDir"
+      "old": "\tf, err := disk.Open(\"config\")\n\tif err != nil {\n\t\treturn nil, false\n\t}\n",
+      "new": "\tf, err := disk.Open(\"config\")\n\tif err != nil && m.parsed != nil {\n\t\treturn copyConfig(m.parsed), true\n\t}\n\tif err != nil {\n\t\treturn nil, false\n\t}\n"
+    },
+    {
+      "name": "a config is written through a memo, without the changes in its raw sections",
+      "file": "configmemo.go",
+      "old": "\tif s.memo != nil {\n\t\treturn errMemoConfigWrite\n\t}\n",
+      "new": ""
     }
   ]
 }

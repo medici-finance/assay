@@ -2,15 +2,17 @@ package gitcore
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-git/v5/config"
 	format "github.com/go-git/go-git/v5/plumbing/format/config"
 	"github.com/go-git/go-git/v5/storage"
+	"github.com/go-git/go-git/v5/storage/filesystem"
 )
 
 // ConfigMemo keeps the last repository config it parsed, so that a pass over many worktrees of
@@ -28,7 +30,8 @@ type ConfigMemo struct {
 	parses int
 }
 
-// OpenWithConfig is OpenWith with every read of the repository's config going through memo.
+// OpenWithConfig is OpenWith with every read of the repository's config going through memo. It is
+// for reading: nothing that writes the config works on the Repo it returns.
 func OpenWithConfig(dir string, objects ObjectCache, memo *ConfigMemo) (*Repo, error) {
 	return openWith(dir, objects, memo)
 }
@@ -40,11 +43,17 @@ func (m *ConfigMemo) Parses() int {
 	return m.parses
 }
 
-// read returns the config of the repository whose common directory is common, or false when the
-// file cannot be read or parsed: the caller then asks go-git, whose answer and error stand.
-func (m *ConfigMemo) read(common string) (*config.Config, bool) {
-	text, err := os.ReadFile(filepath.Join(common, "config"))
+// read returns the config in disk, a repository's admin directory as go-git sees it, or false when
+// it cannot be read or parsed: the caller then asks go-git, whose answer and error stand. It goes
+// through go-git's file system because that refuses what an ordinary read does not, such as a
+// config that is a link out of the .git directory.
+func (m *ConfigMemo) read(disk billy.Filesystem) (*config.Config, bool) {
+	f, err := disk.Open("config")
 	if err != nil {
+		return nil, false
+	}
+	text, err := io.ReadAll(f)
+	if cerr := f.Close(); err != nil || cerr != nil {
 		return nil, false
 	}
 	m.mu.Lock()
@@ -62,7 +71,7 @@ func (m *ConfigMemo) read(common string) (*config.Config, bool) {
 
 // copyConfig copies all that a holder of a config can reach and write to. The link from a remote,
 // branch, submodule or url to its raw section stays with the original: go-git follows it only to
-// write the file (SetConfig), and a memo's storer parses anew after that.
+// write the file, which SetConfig refuses here.
 func copyConfig(c *config.Config) *config.Config {
 	out := *c
 	out.Remotes, out.Branches = copyEach(c.Remotes), copyEach(c.Branches)
@@ -110,44 +119,39 @@ func copyOptions(in format.Options) format.Options {
 	return out
 }
 
-// forget makes the next read parse the file whatever it holds.
-func (m *ConfigMemo) forget() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.text, m.parsed = nil, nil
-}
-
-// over is st with its config read through m, for the repository whose admin directory is gitDir.
-func (m *ConfigMemo) over(st storage.Storer, gitDir string) storage.Storer {
+// over is st with its config read through m.
+func (m *ConfigMemo) over(st storage.Storer) storage.Storer {
 	tolerant, ok := st.(extensionTolerantStorer)
 	if m == nil || !ok {
 		return st
 	}
-	common, err := commonDirOf(gitDir)
-	if err != nil {
-		return st
+	inner := tolerant.Storer
+	if a, ok := inner.(alternateStorer); ok {
+		inner = a.Storer
 	}
-	if common == "" {
-		common = gitDir
+	if files, ok := inner.(*filesystem.Storage); ok {
+		tolerant.memo, tolerant.disk = m, files.Filesystem()
 	}
-	tolerant.memo, tolerant.common = m, common
 	return tolerant
 }
 
 func (s extensionTolerantStorer) readConfig() (*config.Config, error) {
 	if s.memo != nil {
-		if cfg, ok := s.memo.read(s.common); ok {
+		if cfg, ok := s.memo.read(s.disk); ok {
 			return cfg, nil
 		}
 	}
 	return s.Storer.Config()
 }
 
-// SetConfig writes the config as go-git does. cfg may have come from the memo, whose raw sections
-// that write changes.
+// errMemoConfigWrite is why SetConfig refuses. go-git writes a remote, branch, submodule or url
+// from its own link to the raw section, which a copy cannot carry: what the caller changed in
+// cfg.Raw there would be left out without a word.
+var errMemoConfigWrite = errors.New("gitcore: a repository opened with a ConfigMemo does not write its config; open it without one")
+
 func (s extensionTolerantStorer) SetConfig(cfg *config.Config) error {
 	if s.memo != nil {
-		s.memo.forget()
+		return errMemoConfigWrite
 	}
 	return s.Storer.SetConfig(cfg)
 }
