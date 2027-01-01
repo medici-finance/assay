@@ -42,6 +42,7 @@ type field struct {
 	want string            // what a good value looks like
 	sub  []field           // keys of a mapping; any other key is refused
 	from string            // first schema version that gives the key a meaning
+	most int               // letters of a wrong value that the message repeats, 0 for all of it
 }
 
 // checkFields holds one record against its schema.
@@ -80,6 +81,9 @@ func (f field) check(at string, v any, out say) {
 	item := func(it any) {
 		s, ok := text(it)
 		if !ok || f.enum != nil && !in(s, f.enum) || f.is != nil && !f.is(strings.TrimSpace(s)) {
+			if r := []rune(s); f.most > 0 && len(r) > f.most {
+				s = string(r[:f.most]) + "…"
+			}
 			bad(strconv.Quote(s))
 		}
 	}
