@@ -12,6 +12,9 @@ import (
 // Skew is how far apart two honest clocks may be.
 const Skew = 10 * time.Minute
 
+// ParkDays is how many days ahead a finding may be parked at a time, whoever allows it.
+const ParkDays = 90
+
 // tick is the least time between two events of one brief that were recorded one after the other.
 const tick = time.Millisecond
 

@@ -168,7 +168,8 @@ generously:
   a finding that is parked (`parked-by:`), or that is resolved, narrowed or loses its ack
   (`authorized-by:`), a deploy (`authority:`, `rollback-approver:`) and a drive (`declared-by:`). The person
   approves the pull request as it stands, or comments `approve <entry> entry <digest>`; the refusal prints
-  the whole line. The digest is that of the file, so a later change to it needs a new yes. The last word
+  the whole line. Nobody can allow a park that ends more than 90 days from the day of the check.
+  The digest is that of the file, so a later change to it needs a new yes. The last word
   of this person counts: a request for changes ends an earlier yes, and a new yes ends the request. Anybody
   else on the roster stops the entry with a no that names it; their request for changes is about the pull
   request and not about the entry. What is on main already needs nothing. A comment or a review does not

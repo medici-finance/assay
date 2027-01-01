@@ -23,6 +23,7 @@ var Codes = []struct {
 	{"approval-elsewhere approval-refused approval-too-early closed-by-merge close-unexplained", "An approval covers this delivery, comes after it, and was not taken back.", false},
 	{"card-edited card-incomplete card-outdated card-remarked card-unread card-app-unknown", "Closing a sign-off card counts only for what the card showed.", false},
 	{"on-hold hold-dropped holds-unruled sent-back answer-missing answer-edited answer-conditional answer-too-early answer-elsewhere answer-ambiguous", "A hold ends when a person rules on it by name, in an answer that says yes without conditions.", false},
+	{"park-too-long", "A finding is parked for at most 90 days at a time, whoever allows it.", false},
 	{"not-human not-mapped human-unpinned author-unknown not-owner owner-unknown", "Whoever approves is a person whom the roster names with their forge id; a run that lacks its proof only the owner accepts.", false},
 	{"relabel drop flag-lost risk-unanswered risk-label", "The risk of a brief, and with it the need for a person, cannot be edited away.", false},
 	{"check-edited change-unproven author-added changed-since", "A check of delivered work changes only with its reason on record and the approval of somebody else, and one that the work added, changed or dropped counts once somebody else has read that.", false},

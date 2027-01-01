@@ -18,7 +18,8 @@ import (
 type claim struct {
 	rec         *tree.Record
 	field, what string
-	any         bool // a public record may keep the name to itself; then any person answers for it
+	any         bool      // a public record may keep the name to itself; then any person answers for it
+	ends        time.Time // of a park
 }
 
 // Claimed reports whether the change rests on the word of a person in a register, which only the
@@ -83,16 +84,16 @@ func ofFinding(was, now *tree.Record) (out []claim) {
 		does = []string{"changes who authorized it"}
 	}
 	if len(does) > 0 {
-		out = append(out, claim{now, "authorized-by", strings.Join(does, " and "), false})
+		out = append(out, claim{rec: now, field: "authorized-by", what: strings.Join(does, " and ")})
 	}
 	until, before := typed(now, "parked-until"), typed(old, "parked-until")
 	end, bad := time.Parse(time.DateOnly, until)
 	start, worse := time.Parse(time.DateOnly, before)
 	longer := until != before && (bad != nil || worse != nil || end.After(start))
 	if until != "" && (longer || typed(old, "parked-reason") == "" && renamed("parked-reason")) {
-		out = append(out, claim{now, "parked-by", "parks it until " + until, false})
+		out = append(out, claim{rec: now, field: "parked-by", what: "parks it until " + until, ends: end})
 	} else if renamed("parked-by") {
-		out = append(out, claim{now, "parked-by", "changes who parked it", false})
+		out = append(out, claim{rec: now, field: "parked-by", what: "changes who parked it"})
 	}
 	return out
 }
@@ -101,7 +102,7 @@ func ofFinding(was, now *tree.Record) (out []claim) {
 func ofDeploy(was, now *tree.Record) (out []claim) {
 	for _, field := range []string{"authority", "rollback-approver"} {
 		if typed(now, field) != "" && differs(was, now, "kind", "environment", "brief", "rollback", field) {
-			out = append(out, claim{now, field, "records who allowed the deploy", true})
+			out = append(out, claim{rec: now, field: field, what: "records who allowed the deploy", any: true})
 		}
 	}
 	return out
@@ -109,7 +110,7 @@ func ofDeploy(was, now *tree.Record) (out []claim) {
 
 func ofDrive(was, now *tree.Record) []claim {
 	if differs(was, now, "declared-by") || typed(now, "state") == "active" && differs(was, now, "state", "intensity", "starts", "expires", "items") {
-		return []claim{{now, "declared-by", "declares the drive", true}}
+		return []claim{{rec: now, field: "declared-by", what: "declares the drive", any: true}}
 	}
 	return nil
 }
@@ -144,6 +145,9 @@ func (c *change) entries() {
 func (g *Gate) ownWord(x claim) []Reason {
 	id := cmp.Or(x.rec.ID, path.Base(x.rec.Path))
 	says := id + ": this change " + x.what
+	if x.ends.Sub(g.t.Now) > fact.ParkDays*24*time.Hour { // nobody can allow that, so nobody is asked
+		return held("park-too-long", "human", says+", and a finding is parked for at most "+strconv.Itoa(fact.ParkDays)+" days at a time, whoever allows it: give it an earlier end")
+	}
 	name, person := strings.CutPrefix(typed(x.rec, x.field), "human:")
 	if at := strings.IndexAny(name, " ,;"); at >= 0 {
 		name = name[:at]

@@ -69,3 +69,55 @@ func TestAParkGoesOnOnlySoFar(t *testing.T) {
 		}
 	}
 }
+
+// Each act on a finding needs the name in its own field. Who parked it settles nothing, and who may
+// settle it parks nothing.
+// regression: #2013
+func TestEachActHasItsOwnField(t *testing.T) {
+	for name, act := range map[string]struct {
+		do         func(*tree.Tree)
+		field, key string
+	}{
+		"resolved": {settled, "authorized-by", "resolves it"},
+		"emptied":  {finding("affects", []any{}), "authorized-by", "narrows what it affects"},
+		"narrowed": {finding("affects", []any{"alpha/02"}), "authorized-by", "narrows what it affects"},
+		"no ack":   {finding("ack", ""), "authorized-by", "drops its ack"},
+		"parked":   {both(park(-30), finding("parked-by", "")), "parked-by", "parks it"},
+	} {
+		for _, field := range []string{"", "authorized-by", "parked-by"} {
+			tr := clean()
+			tr.Base = clean()
+			finding("affects", []any{"alpha/01", "alpha/02"})(tr.Base)
+			finding("affects", []any{"alpha/01", "alpha/02"})(tr)
+			if act.do(tr); field != "" {
+				finding(field, "human:ann")(tr)
+			}
+			if got, want := says(tr, "register-loosened", act.key), field != act.field; got != want {
+				t.Errorf("%s, ann named in %q: refused %v, want %v", name, field, got, want)
+			}
+		}
+	}
+}
+
+// A park keeps the notice about an open finding quiet until it ends, and then another one comes.
+// regression: #2013
+func TestAnEndedParkIsSaidLouder(t *testing.T) {
+	for name, c := range map[string]struct {
+		do  func(*tree.Tree)
+		key string // "" is silent
+	}{
+		"not parked":     {func(*tree.Tree) {}, "open"},
+		"parked":         {park(-30), ""},
+		"parked by role": {both(park(-30), finding("parked-by", "desk")), "open"},
+		"ended":          {park(1), "parked"},
+	} {
+		tr := clean()
+		tr.Reg.Findings[1].Date = ago(9)
+		c.do(tr)
+		for _, key := range []string{"open", "parked"} {
+			if got := says(tr, "finding-standing", key); got != (key == c.key) {
+				t.Errorf("%s: notice %q %v", name, key, got)
+			}
+		}
+	}
+}

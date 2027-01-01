@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/06",
+  "at": "2027-01-01T04:22:30.430401Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "48b0d3b682d2e538009e3dce693e6bcd21533d85",
+    "new": "46d6219bfb46ea4d929600fd52fa240fec4f0cbb",
+    "why": "It named 24 tests that went with the old statusgen. It now names 13 tests of the packages that took over, which cover each claim of its text, and it asks the same of the workflow, in the lines of today. New: the 90-day limit holds online even where the named person approved. The wait is over."
+  }
+}

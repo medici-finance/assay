@@ -291,11 +291,10 @@ func findingBlocks(taken bool) func(*tree.Tree, emit) {
 }
 
 const (
-	openFor     = 7  // days before an open finding is standing
-	openAtOnce  = 7  // more open findings than this is a flood
-	parkFor     = 90 // days a finding may be parked at a time
-	untriaged   = 3  // days before an untriaged intake entry is debt
-	unscoped    = 7  // days before scoped intake must have its stream
+	openFor     = 7 // days before an open finding is standing
+	openAtOnce  = 7 // more open findings than this is a flood
+	untriaged   = 3 // days before an untriaged intake entry is debt
+	unscoped    = 7 // days before scoped intake must have its stream
 	proofNeeded = "2026-10-08"
 )
 
@@ -383,8 +382,8 @@ func loosened(t *tree.Tree, report emit) {
 		}
 		if until := now.str("parked-until"); until > was.str("parked-until") {
 			ask("parks it", "parked-by")
-			if end, err := time.Parse(time.DateOnly, until); err == nil && end.Sub(t.Now) > parkFor*day {
-				out("parked-until", "it is parked until %s: at most %d days at a time.", until, parkFor)
+			if end, err := time.Parse(time.DateOnly, until); err == nil && end.Sub(t.Now) > fact.ParkDays*day {
+				out("parked-until", "it is parked until %s: at most %d days at a time.", until, fact.ParkDays)
 			}
 		}
 	}
