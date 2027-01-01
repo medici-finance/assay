@@ -66,6 +66,7 @@ func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out := h.answer(in.Query, in.Variables)
+		cutEvents(out)
 		if h.after != nil {
 			h.after(out)
 		}
@@ -382,6 +383,44 @@ func (h *fakeHub) answer(query string, vars obj) (out obj) {
 		out["errors"] = errs
 	}
 	return out
+}
+
+// appEvents is how many events GitHub puts into one field of an answer to an app, over all of its issues.
+const appEvents = 310
+
+// cutEvents leaves out the events that are too many for their field, as GitHub does: without an error, and
+// without a word that a list goes on. The last issues lose all of theirs, and the first ones lose the newest.
+func cutEvents(answer obj) {
+	for _, field := range []string{"marks", "timelineItems"} {
+		cutField(answer, field)
+	}
+}
+
+func cutField(answer obj, field string) {
+	data, _ := answer["data"].(obj)
+	repo, _ := data["repository"].(obj)
+	var marks []obj
+	over := -appEvents
+	for i := range 100 {
+		if is, _ := repo[fmt.Sprintf("a%d", i)].(obj); is != nil {
+			if m, _ := is[field].(obj); m != nil {
+				marks = append(marks, m)
+				over += len(m["nodes"].([]any))
+			}
+		}
+	}
+	lose := func(m obj, n int) {
+		nodes := m["nodes"].([]any)
+		m["nodes"] = nodes[:len(nodes)-n]
+		m["pageInfo"].(obj)["hasNextPage"] = false
+		over -= n
+	}
+	for i := len(marks) - 1; i >= 0 && over > 10; i-- {
+		lose(marks[i], min(over, len(marks[i]["nodes"].([]any))))
+	}
+	for i := 0; i < len(marks) && over > 0; i++ {
+		lose(marks[i], min(1, len(marks[i]["nodes"].([]any))))
+	}
 }
 
 // labels are those that any issue carries, or that an event names.
