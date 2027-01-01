@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable)'",
+  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable|TestScan|TestOrphanMissed)'",
   "control": {
     "name": "CONTROL - nothing is ever proven",
     "file": "internal/cellstop/strays.go",
@@ -184,8 +184,8 @@
     {
       "name": "drop the file while something is left",
       "file": "internal/cellstop/watch.go",
-      "old": "if w.path != \"\" && !rep.Holds() {",
-      "new": "if w.path != \"\" {"
+      "old": "if w.path != \"\" && !rep.Holds() && (",
+      "new": "if w.path != \"\" && ("
     },
     {
       "name": "leave part of a file behind",
@@ -311,7 +311,7 @@
       "name": "not believe what was seen twice",
       "file": "internal/cellstop/marked.go",
       "old": "\t\t\t\tif before[u] {\n",
-      "new": "\t\t\t\tif false {\n"
+      "new": "\t\t\t\tif before[u] && false {\n"
     },
     {
       "name": "give up on a listing with a gap",
