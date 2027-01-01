@@ -274,7 +274,7 @@ Layer 3, the existing `+dirty` witness mark in `treeSHA`, is unchanged. It reads
 6. Correct the named rows to the idiom, keeping each row's subject, assertions and Expect unchanged:
    - measured-status/03 row 5: move the clone to the temp root and replace its trailing rm with the trap.
    - build-less-brittle/08 row 6, build-less-brittle/10 row 7 and build-less-brittle/11 rows 3 and 4: add the trap.
-   - derived-board/09 row 7: put the built binary inside the owned directory and add the trap.
+   - derived-board/09 row 7: nothing to do, the brief is withdrawn.
    - forge-neutral/34 row 16: add the trap for its directory, keeping its existing under-root refusal.
 
    Bump each brief's `version:` by one and add a short note to each changed row citing this brief. Do not touch any Evidence row or lifecycle cell.
