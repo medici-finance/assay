@@ -559,11 +559,14 @@ func chargedNewEntry(e deskkit.Entry) bool {
 // newBudgetConfig (env-fixable, shipped defaults otherwise); the counting fields
 // (session+tool+verb+repo) are unchanged, so the anti-evasion trail is preserved.
 func checkSessionBudget(repo, session string, now time.Time, rate int, window time.Duration) error {
-	entries, err := deskkit.LoadEntries()
+	cutoff := now.Add(-window)
+	entries, err := deskkit.SelectEntries(func(l *deskkit.LedgerLine) bool {
+		return string(l.Tool) == "deskfile" && string(l.Verb) == "new" && string(l.Repo) == repo &&
+			string(l.SessionTag) == session && !l.Before(cutoff)
+	})
 	if err != nil {
 		return err // already an Unverifiable *DeskError (exit 6)
 	}
-	cutoff := now.Add(-window)
 	var charged []time.Time
 	for _, e := range entries {
 		if e.Tool != "deskfile" || e.Verb != "new" {

@@ -199,3 +199,22 @@ superseded clause sets the required exit or an assertion on the output, the chec
 brief stays open with the refusal recorded, until its check is changed with an approval. Nobody edits
 a run or routes around the refusal. A clause the tools do not read is judged by the verifier under
 the rule today.
+
+### Controlled comparisons for preservation and delivery ranges
+
+A failed consumer command on the parent can mean that the delivery was
+unreadable there. The exit code cannot establish a missing route. Keep the
+original result and pins. An empty Go test selection ends with exit 0, so it
+establishes no failure by itself. A check that requires the `--- PASS:` line of
+the named test does fail while that test is missing, and that failure counts
+(rule 27 in [brief rules](brief-rules.md)).
+
+[Option 1b](streams/decisions/DR-fail-first-proof.md) requires a merged,
+independently reviewed fault list, then an unedited human approval for that
+specific check, runner digest, fault and delivery. Two fresh runs must use
+different verifier issues and different models, at least one strong. Both must
+pass on clean input, detect exactly the named fault and pass again after
+restoration. Recheck the review, approvals and runs whenever reading the
+evidence. The current run record does not carry this proof. A pod result, a
+historical failure or a design decision alone cannot supply it. All amendment,
+coordinator and final acceptance requirements remain in force.

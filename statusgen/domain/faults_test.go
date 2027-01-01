@@ -180,6 +180,22 @@ func TestCandidateObjectsOfOneFormat(t *testing.T) {
 	}
 }
 
+// A value of the right length that is no object name is refused in each of the four places.
+// regression: #4776
+func TestEachCandidateObject(t *testing.T) {
+	bad := strings.Repeat("g", 40)
+	for name, edit := range map[string]func(*Candidate){
+		"base commit": func(c *Candidate) { c.BaseCommit = bad },
+		"base tree":   func(c *Candidate) { c.BaseTree = bad },
+		"commit":      func(c *Candidate) { c.Commit = bad },
+		"tree":        func(c *Candidate) { c.Tree = bad },
+	} {
+		c := opCandidate(opProduct)
+		edit(c)
+		t.Run(name, func(t *testing.T) { requireCode(t, c.Validate(), "candidate-object") })
+	}
+}
+
 func TestGenerationNeedsBoth(t *testing.T) {
 	requireCode(t, Generation{Requested: 1}.checkCurrent(), "generation-shape")
 	requireCode(t, Generation{Recorded: 1}.checkCurrent(), "generation-shape")

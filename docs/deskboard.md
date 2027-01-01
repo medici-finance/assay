@@ -201,7 +201,8 @@ provider fallback. See [compatibility and rollback](review-efficiency-compatibil
 `deskboard throughput --deadline 2m` (the default) prints the table after at most that long
 spent reading, and names what was not read: a stage with no depth is `could-not-check`, and a
 partial review depth is a lower bound listing the unread repositories. `--deadline 0` waits
-for every read. Only `throughput` accepts the flag.
+for every read. Only `throughput` accepts the flag. With any deadline, a pull request whose
+blessing could not be read also makes the review depth a lower bound, and is named.
 
 ## Inspect one change during shepherding
 

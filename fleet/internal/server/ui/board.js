@@ -195,7 +195,10 @@ function loginLimit(pool, workers) {
   return n === 0 ? 'No Codex login can be used, so no build or review starts, whatever this number is.'
     : 'With ' + n + ' Codex login' + (n === 1 ? '' : 's') + ', ' + (n === 1 ? 'only one build or review runs' : 'at most ' + n + ' builds and reviews run') + ' at once, whatever this number is. More workers only run checks.';
 }
-if (typeof module !== 'undefined' && module.exports) { module.exports = {inShort, decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP, LOGIN, loginWords, loginLimit, matches, notesOf}; return; }
+// The owner may send back finished work that has not landed. Its words stand in the history behind the commit they are about.
+const canSendBack = j => (j.state === 'ready' || j.state === 'held') && !j.built && !!j.head_sha;
+const sentBack = detail => { const at = detail.indexOf('\n'); return [detail.slice(0, at), detail.slice(at + 1)]; };
+if (typeof module !== 'undefined' && module.exports) { module.exports = {inShort, decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP, LOGIN, loginWords, loginLimit, matches, notesOf, canSendBack, sentBack}; return; }
 
 // ---------- sources ----------
 
@@ -226,7 +229,7 @@ function liveSource(token) {
       if (name === 'stop') return call('POST', '/api/stop', null, a);
       if (name === 'resume') return call('POST', '/api/resume', null, 20000);
       if (name === 'settings') return call('POST', '/api/settings', a, 10000);
-      return call('POST', '/api/jobs/' + a.id + '/' + name, name === 'approve' ? {head: a.head} : null, 10000);
+      return call('POST', '/api/jobs/' + a.id + '/' + name, name === 'approve' ? {head: a.head} : name === 'sendback' ? {head: a.head, text: a.text} : null, 10000);
     },
   };
 }
@@ -506,7 +509,7 @@ function drawPipe(st) {
 const changedHead = new Map(), busy = new Map(), said = new Map();
 async function act(name, a) {
   busy.set(a.id, name); said.delete(a.id); draw();
-  try { await source.act(name, a); } catch (e) { said.set(a.id, 'That did not go through. ' + e.message); if (e.kind === 'token') lostToken(e); }
+  try { await source.act(name, a); } catch (e) { said.set(a.id, 'That did not go through. ' + e.message); a.failed = true; if (e.kind === 'token') lostToken(e); }
   busy.delete(a.id);
   if (source.live) await poll(); else draw();
 }
@@ -544,6 +547,31 @@ function buttons() {
   };
   return e;
 }
+// Keep typing through a refresh, but only send the words with the commit the owner read.
+const drafts = new Map();
+const draftKey = (id, head) => id + ':' + head;
+const words = h('textarea', {id: 'words', rows: 3, maxlength: 1900, oninput: () => { drafts.set(draftKey(again.dataset.id, again.dataset.head), words.value); sendable(); }});
+const again = h('button', {type: 'button', onclick: async () => {
+  const a = {id: +again.dataset.id, head: again.dataset.head, text: words.value.trim()};
+  if (!source.live || !a.text) return;
+  await act('sendback', a);
+  if (!a.failed) {
+    drafts.delete(draftKey(a.id, a.head));
+    if (+again.dataset.id === a.id && again.dataset.head === a.head) { words.value = ''; sendable(); }
+  }
+}});
+const sendBox = h('div', {class: 'send'}, h('label', {for: 'words'}, 'Or say what must be put right. The next build carries on from this commit, and the next review looks whether it is done.'), words, again);
+function sendable() { const id = +again.dataset.id; words.disabled = !source.live || busy.has(id); again.disabled = source.live && (busy.has(id) || again.dataset.fresh === '1' || !words.value.trim()); }
+sendBox.update = j => {
+  show(sendBox, canSendBack(j));
+  if (again.dataset.id !== String(j.id) || again.dataset.head !== j.head_sha) {
+    again.dataset.id = j.id; again.dataset.head = j.head_sha;
+    words.value = drafts.get(draftKey(j.id, j.head_sha)) || '';
+  }
+  again.dataset.fresh = Date.now() - (changedHead.get(j.id) || {at: 0}).at < 2000 ? '1' : '';
+  put(again, busy.get(j.id) === 'sendback' ? 'Sending back…' : 'Send back'); attr(again, 'aria-disabled', source.live ? null : 'true'); attr(again, 'title', source.live ? null : RECORDED_WHY);
+  sendable();
+};
 const tagFor = (j, always) => isReal(j) || !source.live && !always ? '' /* the band at the top says it for all of them */ : j.data_class === 'replay' ? 'Practice: replayed history' : 'Practice: made up';
 
 function drawNeeds(st) {
@@ -734,13 +762,13 @@ function drawDetail() {
   const j = st.jobs.find(x => x.id === openJob) || (d && d.job);
   if (!j) { put($('detail-h'), 'Job ' + openJob); body.replaceChildren(h('p', {class: 'note'}, detailErr || (source.live ? 'Loading…' : 'This job was not in the queue yet at this point in the recording.'))); detailSig = ''; return; }
   const stage = stageOf(j, st.control);
-  if (detailActs && detailActs.isConnected) detailActs.update(j, stage);
+  if (detailActs && detailActs.isConnected) { detailActs.update(j, stage); sendBox.update(j); }
   const sig = JSON.stringify([openJob, j, stage, d, detailErr, st.control.merge_mode, d && d.attempts.some(a => a.live) ? st.now.slice(0, 18) : '']);
   if (sig === detailSig) return;
   detailSig = sig;
   put($('detail-h'), j.title || j.key);
   const wasOpen = new Set([...body.querySelectorAll('details[open]')].map(x => x.dataset.k)), top = body.scrollTop, fold = (k, sum, ...kids) => h('details', {'data-k': k, open: wasOpen.has(k)}, h('summary', {}, sum), ...kids);
-  const focus = body.contains(document.activeElement) ? [...body.querySelectorAll('button,summary,a')].indexOf(document.activeElement) : -1;
+  const focus = body.contains(document.activeElement) ? [...body.querySelectorAll('button,summary,a,textarea')].indexOf(document.activeElement) : -1;
   const repo = d && (d.repo || d.job && d.job.repo), page = st.forge && /^https?:\/\//.test(st.forge.page) ? st.forge.page : 'https://github.com/' + repo + '/pull/', real = isReal(j) && /^[\w.-]+(\/[\w.-]+)+$/.test(repo || '');
   const fact = (k, v, mono) => v ? h('div', {}, h('dt', {}, k), h('dd', {class: mono ? 'mono' : null}, v)) : null;
   const out = [
@@ -750,12 +778,12 @@ function drawDetail() {
   if (why) out.push(h('p', {class: 'why'}, why));
   if (j.reason && (/\n/.test(j.reason.trim()) || j.reason.length > 220)) out.push(fold('why', 'The full text, with commands and output', h('pre', {tabindex: 0}, j.reason.trim())));
   if (notesOf(d)) out.push(h('h3', {}, 'Notes of the review'), h('p', {class: 'note'}, 'The reviewer did not take these as reasons to send the work back.'), h('pre', {tabindex: 0}, notesOf(d)));
-  detailActs = buttons(); detailActs.update(j, stage); out.push(detailActs);
+  detailActs = buttons(); detailActs.update(j, stage); sendBox.update(j); out.push(detailActs, sendBox);
   if (!source.live) out.push(h('p', {class: 'note'}, RECORDED_WHY));
   out.push(h('dl', {class: 'facts'}, fact('Job', j.key), tagFor(j, true) ? fact('Kind', tagFor(j, true)) : null,
     j.pr ? fact(host(st) === 'GitLab' ? 'Merge request' : 'Pull request', real ? h('a', {href: page + j.pr, target: '_blank', rel: 'noopener noreferrer'}, 'Open ' + j.pr + ' on ' + host(st)) : String(j.pr)) : null,
     ...[[j.built ? 'Checked on commit' : 'Commit', j.head_sha], ['Commit you approved', j.approved_sha], ['Merged as commit', j.landed_sha]].map(([k, v]) => fact(k, v && commitLink(v, real && repo), true)),
-    fact('Sent back', j.tries ? j.tries + ' of ' + j.max_tries + ' tries used' : 'Never'), d ? fact('Model spend', money(d.usd) + (source.live ? '' : ' (whole job, made-up prices)')) : null));
+    fact('Sent back', j.tries ? j.tries + ' of ' + j.max_tries + ' tries used' : d && d.events.some(e => e.kind === 'sent-back') ? 'By you' : 'Never'), d ? fact('Model spend', money(d.usd) + (source.live ? '' : ' (whole job, made-up prices)')) : null));
   if (!d) out.push(h('p', {class: 'note'}, detailErr || (source.live ? 'Loading the history…' : 'The recording has no history for this job.')));
   else {
     if (detailErr) out.push(h('p', {class: 'error'}, detailErr + ' This history may be out of date.'));
@@ -767,7 +795,7 @@ function drawDetail() {
   body.replaceChildren(...out.filter(Boolean));
   body.scrollTop = top;
   const now = body.querySelector('.show'); if (now) now.scrollTop = at == null ? now.scrollHeight : at; // follows the end unless the reader went back
-  if (focus >= 0) { const e = [...body.querySelectorAll('button,summary,a')][focus]; if (e) e.focus({preventScroll: true}); }
+  if (focus >= 0) { const e = [...body.querySelectorAll('button,summary,a,textarea')][focus]; if (e) e.focus({preventScroll: true}); }
 }
 // Where a commit can be looked at, null when there is no such page: a made-up job, or a forge without an address.
 const commitPage = (sha, repo) => {
@@ -777,19 +805,20 @@ const commitPage = (sha, repo) => {
 };
 const commitLink = (sha, repo, text) => { const to = commitPage(sha, repo); return to ? h('a', {href: to, target: '_blank', rel: 'noopener noreferrer'}, text || sha) : text || sha; };
 function timeline(events, now, stage) {
-  const ev = events.filter(e => ['state', 'approved', 'released'].includes(e.kind));
+  const ev = events.filter(e => ['state', 'approved', 'released', 'sent-back'].includes(e.kind));
   if (!ev.length) return h('p', {class: 'note'}, 'Nothing yet.');
   const moves = ev.filter(e => e.kind === 'state');
   return h('ol', {class: 'timeline'}, ev.map(e => {
-    let what, stay = '';
+    let what, stay = '', note = e.kind === 'state' && e.detail !== 'stopped' ? e.detail : '';
     if (e.kind === 'approved') what = 'Approved by ' + by(e.actor) + ', commit: ' + short(e.detail);
+    else if (e.kind === 'sent-back') { const [head, text] = sentBack(e.detail); what = 'Sent back by ' + by(e.actor) + ', commit: ' + short(head); note = text; }
     else if (e.kind === 'released') what = 'Let go on by ' + by(e.actor);
     else {
       const back = e.to_state === 'queued' && e.from_state, next = moves[moves.indexOf(e) + 1];
       what = back ? (e.detail === 'stopped' ? 'Stopped, back in the queue' : 'Back in the queue') : e.to_state === 'ready' ? 'Review passed' : STAGE[e.to_state] || e.to_state;
       if (!['done', 'cancelled'].includes(e.to_state)) stay = 'for ' + span(Date.parse(next ? next.at : now) - Date.parse(e.at)) + (next ? '' : ' so far');
     }
-    return h('li', {'data-tone': e.kind === 'state' ? tone(e.to_state) : 'busy'}, h('time', {datetime: e.at}, clock(e.at)), h('div', {}, h('b', {}, what), ' ', stay, e.kind === 'state' && e.detail && e.detail !== 'stopped' ? h('p', {class: 'note'}, e.detail) : null));
+    return h('li', {'data-tone': e.kind === 'state' ? tone(e.to_state) : 'busy'}, h('time', {datetime: e.at}, clock(e.at)), h('div', {}, h('b', {}, what), ' ', stay, note ? h('p', {class: 'note'}, note) : null));
   }));
 }
 function workersUsed(rows, now, built, repo) {

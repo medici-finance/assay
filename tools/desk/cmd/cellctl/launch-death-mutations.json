@@ -88,8 +88,8 @@
     {
       "name": "a clean exit counts as a launch that died",
       "file": "cmd/cellctl/launch_death.go",
-      "old": "ec.code != 0 && ",
-      "new": "(true || ec.code != 0) && "
+      "old": "} else if ec.code == 0 {",
+      "new": "} else if false {"
     },
     {
       "name": "a launch's exit is swallowed",
@@ -106,13 +106,13 @@
     {
       "name": "a launch that dies before it has the lease leaves nothing",
       "file": "cmd/cellctl/desk.go",
-      "old": "\tif c.houseMechanics() && c.Env.Get(\"DRY_RUN\") != \"1\" {\n",
+      "old": "\tif (c.houseMechanics() || c.Kind == \"k8s\") && c.Env.Get(\"DRY_RUN\") != \"1\" {\n",
       "new": "\tif false {\n"
     },
     {
       "name": "a dry run leaves a record",
       "file": "cmd/cellctl/desk.go",
-      "old": "c.houseMechanics() && c.Env.Get(\"DRY_RUN\") != \"1\"",
+      "old": "(c.houseMechanics() || c.Kind == \"k8s\") && c.Env.Get(\"DRY_RUN\") != \"1\"",
       "new": "c.houseMechanics()"
     },
     {
@@ -232,8 +232,8 @@
     {
       "name": "a refusal of the first gate leaves no record",
       "file": "cmd/cellctl/desk.go",
-      "old": "\tif c.houseMechanics() && c.Env.Get(\"DRY_RUN\") != \"1\" {\n\t\tdefer c.noteLaunchDeath(role)\n\t}\n\n\t// Role secrets bind only on",
-      "new": "\tif c.houseMechanics() && c.Env.Get(\"DRY_RUN\") != \"1\" && !c.roleSecretsConfigured() {\n\t\tdefer c.noteLaunchDeath(role)\n\t}\n\n\t// Role secrets bind only on"
+      "old": "\tif (c.houseMechanics() || c.Kind == \"k8s\") && c.Env.Get(\"DRY_RUN\") != \"1\" {\n\t\tdefer c.noteLaunchDeath(role)\n\t}\n\n\t// Role secrets bind only on",
+      "new": "\tif (c.houseMechanics() || c.Kind == \"k8s\") && c.Env.Get(\"DRY_RUN\") != \"1\" && !c.roleSecretsConfigured() {\n\t\tdefer c.noteLaunchDeath(role)\n\t}\n\n\t// Role secrets bind only on"
     }
   ]
 }

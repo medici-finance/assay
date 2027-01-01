@@ -87,6 +87,9 @@ func (c *Call) inJob() bool {
 	return strings.EqualFold(c.env("GITHUB_ACTIONS"), "true") || strings.EqualFold(c.env("GITLAB_CI"), "true")
 }
 
+// unread is the error of a job that could not read the forge.
+type unread struct{ error }
+
 func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files, Boards: c.receipt != nil, Here: c.Command.Here && !c.Workflow && !c.inJob()}
 	if w.docs {
@@ -175,7 +178,10 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	}
 	if (c.Workflow || strings.EqualFold(c.env("GITHUB_ACTIONS"), "true")) && len(t.Forge.Down) > 0 {
 		// Nobody reads the answers of a job one by one: a job that could not read must not end like one that found nothing.
-		return nil, fmt.Errorf("the forge could not be read, so nothing was decided: %s", strings.Join(t.Forge.Down, "; "))
+		if forge.LimitSpent(t.Forge.Down) { // fixed words only: this line is a command to the runner. A job may go on after this call, so it speaks for the call alone.
+			c.warn("::error title=could-not-check, the read limit is used up::statusgen could not read the forge, because the limit for reads is used up. This call of statusgen decided nothing: it found no defect, and that is not a pass. Once the limit has reset, a new call reads again.\n")
+		}
+		return nil, unread{fmt.Errorf("the forge could not be read, so nothing was decided: %s", strings.Join(t.Forge.Down, "; "))}
 	}
 	if t.Base != nil {
 		t.Base.Forge = t.Forge

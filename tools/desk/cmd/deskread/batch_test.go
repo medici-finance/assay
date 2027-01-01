@@ -370,6 +370,10 @@ func TestBatchNamesWhatItDidNotGet(t *testing.T) {
 			refuse(w, http.StatusTooManyRequests, "slow down")
 			return true
 		}, lost: []int{301, 302, 303}, why: "rate limit is used up"},
+		"the second limit, with status 200": {before: func(w http.ResponseWriter, _ string, _ obj) bool {
+			refuse(w, http.StatusOK, "You have exceeded a secondary rate limit.")
+			return true
+		}, lost: []int{301, 302, 303}, why: "rate limit is used up"},
 		"not allowed": {before: func(w http.ResponseWriter, _ string, _ obj) bool {
 			refuse(w, http.StatusForbidden, "Resource not accessible by integration")
 			return true

@@ -14,6 +14,29 @@ import (
 	"github.com/medici-finance/assay/statusgen/needs"
 )
 
+// decideBase never turns a failure to *run* the assertion into proof that
+// the delivery fixed it. A command can conceal an empty test invocation or
+// turn the consumer checker's refusal into exit 1.
+func decideBase(c fact.Check, e evidence, offline bool, gaps []string, brought bool) answer {
+	// The watch can see an empty selection even when the command hid its
+	// output. Keep a successful parent exit in that case: the gate needs
+	// to report "also passes without the work". Only veto a false red. A check
+	// that requires the PASS line of the missing test did assert something.
+	empty := e.hollow
+	e.hollow = nil
+	a := decide(c, e, offline, gaps, brought)
+	if a.result != fact.Fail {
+		return a
+	}
+	if (len(empty) > 0 || RanNoTests(c.Run, e.Outcome)) && !needs.MissedTest(c, empty) {
+		return unknown(BlockDefinition, "a go test found no tests to run without the delivery, and the check does not ask for the PASS line of the test it names, so what failed is not known")
+	}
+	if needs.ConsumerCheck(c.Run) {
+		return unknown(BlockDefinition, "the consumer report may have refused the delivery range; a shell exit does not prove a missing route")
+	}
+	return a
+}
+
 // brought reports that c starts a file which the delivery brought: one of the brief's own files, not
 // there at the parent and a plain file in the delivery. Then "not found" at the parent is the answer
 // that the work was missing. Anywhere else it may as well be the machine that lacks something.

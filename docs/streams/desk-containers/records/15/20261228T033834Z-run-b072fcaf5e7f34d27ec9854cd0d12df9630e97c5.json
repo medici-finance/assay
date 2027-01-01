@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-containers/15",
+  "at": "2026-12-28T03:38:34Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "1ef0b4a8f3bb8980e7ce598c883d3ef91cdd0d0d",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a9b2b813421f9124427a1605e6593bd91104fe3295b1ec27622329368aa4b9f0",
+        "sandbox": "none"
+      },
+      {
+        "id": "11",
+        "hash": "11c85f0d8c41a6086bd0c2cdad8abad713ce4991",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:025dd7ceea333e2110b6d7488a37fc0b6316785ab6d32f49ad8e1f74d658bb6e",
+        "sandbox": "none"
+      },
+      {
+        "id": "F2",
+        "hash": "335874184a8f5a9d1dc161ba5a4bea9b822ba43b",
+        "result": "fail",
+        "answer": {
+          "asked": "ca3f8fca898fe6d49f99dd03e5d872dfae326740",
+          "path": "tools/desk/cmd/cellctl/cellop_consent_tty_test.go",
+          "lines": "175-183",
+          "reason": "Checks 3 and 7 catch their faults (cellop_test.go:334 ran 16 times; :534 ok, want partial). Check 8 does not catch every exempted invocation: with cycle's annotation (cycle.go:987) removed, it and the listed test exit 0, because the walk at 175-183 is built from the annotations; its own exemption arm (:262) reuses traces taken with cycle annotated. Also green: gate letting drain --now, restart --now or resume --foreign through. Other exemptions fail at :70, :75, :113, :220."
+        }
+      }
+    ],
+    "started": "2026-12-28T03:37:19Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

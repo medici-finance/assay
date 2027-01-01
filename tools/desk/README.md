@@ -685,6 +685,13 @@ At runtime the tools read/write, under `~/.config/assay/`:
   order, to the history they saw before rotation existed. That is what distinguishes it
   from a plain file move, which resets the counter and empties the idempotency store.
   Retention is deliberately NOT a policy here: no tool removes a segment.
+  Only those exact names are read: a copy left beside them, such as `audit.jsonl.bak`, is not
+  history, and its rows would count twice.
+- **What a reader decodes.** A question about some of the rows (one change, one tool, the last hour)
+  goes through `deskkit.SelectEntries`. It still looks at every line of every segment, because a
+  malformed line anywhere refuses the whole ledger, but it checks a line in place and decodes only
+  the rows the question selects (`internal/deskkit/auditline.go`). A line that is not written the
+  way the tools write it is handed to `encoding/json`, which decides. No index is kept on disk.
 - `deskaudit tail [N]` prints the newest N entries (default 10) across the segments, as
   the raw lines they are on disk. It reads only, locks nothing, and costs a bounded read
   whatever the ledger's size. An absent ledger says so and exits 0; an unreadable one is
@@ -951,7 +958,9 @@ work queue or steer a desk action.
   login as `github-actions[bot]`), and fail-closed on an unconfigured roster.
 - **Quarantine visibility:** boards (`deskboard prs/actions/queue`, `issueboard`)
   list untrusted items under **EXTERNAL / UNBLESSED** — counted, visible (so Ada
-  sees what awaits blessing), never given an ACTION. All public-origin text in that
+  sees what awaits blessing), never given an ACTION. On `deskboard`, an item whose blessing could
+  not be read is listed there too, marked `COULD-NOT-CHECK` with the reason (`unread` in the
+  JSON); every other row is shown, and the verb exits 6 (could-not-check). All public-origin text in that
   section renders inert-quoted (control chars/ANSI escaped) — titles are data, not
   instructions. `deskpost review|comment|ready` **refuses** (exit 5, audited) on a
   PR failing the gate.
@@ -2261,6 +2270,7 @@ there was no way to say which stage that was — nor any value to move once you 
   order standing orders, stream roots, verify, dispatch, review. A stage not read in time is
   `could-not-check` with no depth. A review sweep cut short reports the count from the
   repositories that finished as a lower bound and names the others, so no widening is advised.
+  The same holds, in a finished sweep too, for a PR whose blessing could not be read.
   A read left behind is not cancelled: its result is dropped, and a `statusgen` already started
   runs to its own end. Throughput does not read default-branch health or policy drift, which it
   never printed.
@@ -6084,6 +6094,13 @@ landing with no pre-commit check that the landed content was clean:
   is a brief already on the branch, its text outside `## Evidence` must equal the branch's copy, or
   the landing is refused before the write. A run admitted on an older version of the brief therefore
   cannot put the old text back; land its rows with `--brief-path` (#9565).
+- **Removed lines.** Without `--brief-path`, a landing on a brief must still hold every non-blank
+  line the branch's copy holds under `## Evidence`, and a landing on a stream `README.md` with no
+  briefs-table markers must still hold every non-blank line of the branch's copy. Lines are compared
+  whole, so an edited line counts as removed, and an equal row count does not satisfy it. On such a
+  README, `--row <first cell>` permits the named row's table line to change, not to disappear.
+  Otherwise the landing is refused before the write. `--allow-shrink` is the explicit way past this
+  refusal; it does not lift the **Stale brief** one (#9677).
 - **statusgen PROBLEM-diff.** Before the write, `deskevidence` runs the pinned
   `statusgen --root <dir> --lint` against the landing worktree (`--root` when given, the
   process cwd otherwise) as it stands, stages the pending write locally, runs `--lint`
@@ -6454,8 +6471,8 @@ occurrence of each marker literal — and each marker must stand alone on its li
 treated as table-less, so a drifted or mangled marker cannot silently disarm the guard.
 `TestRowScopeMarkersMatchStatusgen` pins the literals to `statusgen/tree/brief.go`. A target
 whose remote content carries no marker at all — or a non-README file that merely quotes them —
-is unaffected by any of this: exactly today's whole-file behaviour, brief-path merges and
-`.jsonl` sidecars included.
+is not rebased: brief-path merges and `.jsonl` sidecars behave as before, and a whole-file landing
+is subject to the **Removed lines** refusal above.
 
 The guard is enforced **twice**, the same two-layer shape as the `--append-only` shrink guard
 above: the pre-check builds the rebase against the fetch already in hand, and the write op

@@ -213,6 +213,17 @@ type HotfixOwnerCheck func(path string) error
 // HotfixRootOwned is the real, unseamed owner check: every hotfix file is owned by uid 0.
 func HotfixRootOwned() HotfixOwnerCheck { return HotfixOwnedBy(0) }
 
+// OwnToolsFolder reports whether dir is a real folder that only the owner can change, and so is the
+// installer in it, if there is one. Root installs only into such a folder and keeps no other one.
+func OwnToolsFolder(dir string, owner HotfixOwnerCheck) bool {
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() || owner(dir) != nil {
+		return false
+	}
+	file := filepath.Join(dir, "deskinstall")
+	fi, err := os.Lstat(file)
+	return errors.Is(err, os.ErrNotExist) || err == nil && fi.Mode()&^0o755 == 0 && owner(file) == nil
+}
+
 // HotfixError is a hotfix refusal: Reason is one of the HotfixReason* phrases, Detail the
 // specifics, Code the exit class (1 refused, 6 could-not-check).
 type HotfixError struct {

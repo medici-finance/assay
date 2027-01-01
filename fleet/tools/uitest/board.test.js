@@ -103,6 +103,11 @@ test('work that is on main already is asked about only once its checks passed th
   for (const verdict of [undefined, '', 'fail']) assert.equal(board.stageOf({...j, verdict}, ask), 'ready');
   assert.equal(board.stageOf({...j, verdict: 'pass'}, ask), 'approval');
 });
+test('only finished work that has not landed can be sent back', () => {
+  const j = {state: 'ready', head_sha: 'a', built: false};
+  for (const [want, x] of [[true, {}], [true, {state: 'held'}], [false, {state: 'held', head_sha: ''}], [false, {built: true}], [false, {state: 'landing'}], [false, {state: 'queued'}], [false, {state: 'failed'}]]) assert.equal(board.canSendBack({...j, ...x}), want, JSON.stringify(x));
+  assert.deepEqual(board.sentBack('abc\nThe old test\nfails.'), ['abc', 'The old test\nfails.']);
+});
 test('a job is found by its number', () => {
   const j = {id: 182, key: 's/01', title: 'A title', pr: 9, head_sha: 'abc', reason: ''};
   for (const q of ['182', 'job 182', 's/01', '#9', 'abc']) assert.ok(board.matches(j, q), q);

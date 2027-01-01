@@ -1,6 +1,7 @@
 package gitcore
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -131,5 +132,94 @@ func TestCheckedOutBranchesAllWorktrees(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("CheckedOutBranches(from %s) = %v, %v; want %v", filepath.Base(from), got, err, want)
 		}
+	}
+}
+
+// A fetch from a local origin that borrows its objects must leave a complete branch, also
+// when the client's own tip is a commit the origin only borrows and the history behind that
+// tip is not there to subtract: absent in a shallow client, lost from the borrowed store, or
+// held one borrowed store further down. git itself is the judge of "complete".
+//
+// regression: class borrowed-have-closure
+func TestFetchBorrowedHaves(t *testing.T) {
+	commits := func(t *testing.T, dir string, names ...string) {
+		t.Helper()
+		for _, n := range names {
+			if err := os.WriteFile(filepath.Join(dir, n), []byte(n+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			gitIn(t, dir, "add", n)
+			gitIn(t, dir, "commit", "-q", "-m", n)
+		}
+	}
+	borrow := func(t *testing.T, from string) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "borrower")
+		gitIn(t, "", "clone", "-q", "--shared", from, dir)
+		return dir
+	}
+	source := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		gitIn(t, dir, "init", "-q", "-b", "main")
+		commits(t, dir, "one", "two", "three", "four")
+		return dir
+	}
+	// Each case returns an origin with a branch feat, and a client whose tip is borrowed there.
+	cases := map[string]func(t *testing.T) (origin, client string){
+		"shallow client": func(t *testing.T) (string, string) {
+			origin, client := borrow(t, source(t)), filepath.Join(t.TempDir(), "client")
+			gitIn(t, origin, "checkout", "-q", "-b", "feat", "main~2")
+			commits(t, origin, "feat")
+			gitIn(t, "", "clone", "-q", "--depth", "1", "--single-branch", "-b", "main", "file://"+filepath.ToSlash(origin), client)
+			return origin, client
+		},
+		"lost ancestor": func(t *testing.T) (string, string) {
+			src := source(t)
+			origin, client := borrow(t, src), filepath.Join(t.TempDir(), "client")
+			gitIn(t, "", "clone", "-q", "--no-local", "-b", "main", origin, client)
+			gitIn(t, origin, "checkout", "-q", "--orphan", "feat")
+			commits(t, origin, "feat")
+			lost := strings.TrimSpace(mustGitOut(t, src, "rev-parse", "main~2"))
+			if err := os.Remove(filepath.Join(src, ".git", "objects", lost[:2], lost[2:])); err != nil {
+				t.Fatal(err)
+			}
+			return origin, client
+		},
+		"nested store": func(t *testing.T) (string, string) {
+			middle := borrow(t, source(t))
+			commits(t, middle, "five")
+			origin, client := borrow(t, middle), filepath.Join(t.TempDir(), "client")
+			gitIn(t, "", "clone", "-q", "--no-local", "-b", "main", origin, client)
+			gitIn(t, origin, "checkout", "-q", "--orphan", "feat")
+			gitIn(t, origin, "rm", "-rfq", ".")
+			commits(t, origin, "feat")
+			return origin, client
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			origin, client := setup(t)
+			tip := strings.TrimSpace(mustGitOut(t, client, "rev-parse", "HEAD"))
+			if err := gitErrIn(origin, "cat-file", "-e", tip); err != nil {
+				t.Fatalf("COULD-NOT-CHECK: the origin cannot read the client's tip: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(origin, ".git", "objects", tip[:2], tip[2:])); err == nil {
+				t.Fatal("COULD-NOT-CHECK: the origin stores the client's tip itself")
+			}
+			repo, err := Open(client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.Fetch(FetchOpts{URL: origin, RefSpecs: []string{"+refs/heads/feat:refs/remotes/o/feat"}}); err != nil {
+				t.Fatalf("Fetch: %v", err)
+			}
+			if out, err := gitOut(client, "rev-list", "--objects", "refs/remotes/o/feat"); err != nil {
+				t.Errorf("the fetched branch is incomplete: %v: %s", err, out)
+			}
+			if out, err := gitOut(client, "fsck", "--full"); err != nil {
+				t.Errorf("git fsck after the fetch: %v: %s", err, out)
+			}
+		})
 	}
 }

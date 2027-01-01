@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 const vgBrief = "docs/streams/vg/brief-01-gate.md"
@@ -24,7 +25,7 @@ func realVerdictCheck(t *testing.T) {
 	t.Helper()
 	vgStatusgenOnce.Do(func() {
 		bin := buildStatusgen(t)
-		dir, err := os.MkdirTemp("", "vg-statusgen-")
+		dir, err := testbin.Dir("vg-statusgen-")
 		if err != nil {
 			t.Fatal(err)
 		}

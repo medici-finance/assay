@@ -77,6 +77,12 @@ func app(login string, id int) account { return account{login + "[bot]", id, "Bo
 // forgeFile names that file; a test binary that finds it set is the forge stand-in.
 const forgeFile = "ASSAY_TEST_BOARD_FORGE"
 
+// downNow sets Down for the reads of one step only.
+const downNow = "ASSAY_TEST_BOARD_DOWN"
+
+// limitTitle opens the annotation about a used-up limit.
+const limitTitle = "\n::error title=could-not-check, the read limit is used up::"
+
 func readForge(path string) (f boardForge, err error) {
 	raw, err := os.ReadFile(path)
 	if err == nil {
@@ -117,6 +123,7 @@ func answerAsForge(args []string) int {
 	case os.Getenv("DESKREAD_CI_WORKFLOW_TOKEN") != readTokenSentinel || !slices.Contains(args, "--ci-workflow-token"):
 		return refuse("no token of the job")
 	}
+	f.Down = cmp.Or(os.Getenv(downNow), f.Down)
 	return f.deskread(args[1:], refuse)
 }
 
@@ -751,6 +758,7 @@ func TestOnlyItsOwnDeskread(t *testing.T) {
 	}
 }
 
+// regression: #10690
 func TestBoardJobs(t *testing.T) {
 	tool := buildTool(t)
 	for name, c := range map[string]struct {
@@ -796,10 +804,38 @@ func TestBoardJobs(t *testing.T) {
 					r := newBoardRig(t, tool)
 					if code, log, _ := r.job(wf, name, down, nil); code == 0 || r.landed() != "" || len(r.forge().Cards) > 0 {
 						t.Errorf("exit %d although the forge did not answer; main gained %q\n%s", code, r.landed(), log)
+					} else if name == "model-autoflip" && strings.Contains(log, "could not be read, so nothing was decided") &&
+						(!strings.Contains(log, "no brief was judged") || strings.Contains(log, "runtime panic") || strings.Contains(log, "0 COULD-NOT-CHECK")) {
+						t.Errorf("the job does not say that the forge was not read:\n%s", log)
+					} else if said := strings.Contains(log, limitTitle); said != (down == "cut off") {
+						t.Errorf("the job says that the limit is the reason: %v\n%s", said, log)
 					}
 				})
 			}
 		})
+	}
+}
+
+// TestLimitInOneStep: the digest never fails the reconcile, so a limit that is used up only there leaves
+// an annotation on a run that lands its work. It must speak for that call of statusgen, not for the job.
+// regression: #10690
+func TestLimitInOneStep(t *testing.T) {
+	r := newBoardRig(t, buildTool(t))
+	wf := stagedJobs(t, "assay-statusgen.yml")
+	steps := wf.Jobs["reconcile"].Steps
+	i := slices.IndexFunc(steps, func(s wfStep) bool { return strings.Contains(s.Run, "--signoff-digest") })
+	if i < 0 {
+		t.Fatal("the job has no digest")
+	}
+	steps[i].Env[downNow] = "cut off"
+	code, log, _ := r.job(wf, "reconcile", "", nil)
+	if code != 0 || !strings.Contains(r.landed(), "records/02/") {
+		t.Fatalf("exit %d, main gained %q\n%s", code, r.landed(), log)
+	}
+	_, said, found := strings.Cut(log, limitTitle)
+	said, _, _ = strings.Cut(said, "\n")
+	if !found || strings.Contains(said, "job") || !strings.Contains(said, "This call of statusgen decided nothing") {
+		t.Errorf("found %v, and the annotation speaks for more than its own call: %q", found, said)
 	}
 }
 

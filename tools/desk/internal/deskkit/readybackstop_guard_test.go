@@ -14,6 +14,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -79,6 +80,13 @@ func readyFlipsLacking(root, required string) ([]string, error) {
 	return hits, err
 }
 
+// backstopExempt is every (file, func) that sets a change to ready and does not look afterwards
+// whether the forge lets it merge. An entry that is no longer needed is a failure too.
+var backstopExempt = map[string]string{
+	"cmd/cellctl/upgrade_do.go:openReady": "the request of `cellctl upgrade` has a check that stays red until a person merges it " +
+		"(gate-conversion), so the backstop would make every one a draft again",
+}
+
 // regression: #6242
 func TestReadyFlipBackstopGuard(t *testing.T) {
 	moduleRoot, err := filepath.Abs("../..") // internal/deskkit -> tools/desk
@@ -88,6 +96,16 @@ func TestReadyFlipBackstopGuard(t *testing.T) {
 	hits, err := readyFlipsLacking(moduleRoot, "readyBackstop")
 	if err != nil {
 		t.Fatalf("scan: %v", err)
+	}
+	needed := map[string]bool{}
+	hits = slices.DeleteFunc(hits, func(h string) bool {
+		needed[h] = true
+		return backstopExempt[h] != ""
+	})
+	for h := range backstopExempt {
+		if !needed[h] {
+			t.Errorf("%s is exempt and no longer needs to be; remove the line", h)
+		}
 	}
 	if len(hits) > 0 {
 		t.Fatalf("ready flip with no post-flip backstop (#6242: ready means mergeable per the forge; "+

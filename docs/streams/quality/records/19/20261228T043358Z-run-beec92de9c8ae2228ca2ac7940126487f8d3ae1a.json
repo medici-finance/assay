@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "quality/19",
+  "at": "2026-12-28T04:33:58Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "ffdbcc29f7ee4c5fbd72df9b2e708094f8b11b14",
+        "result": "fail",
+        "answer": {
+          "asked": "12cd46ee9a6fb3cfcffbe23638671aecc6a63f66",
+          "path": "withheld",
+          "lines": "476-495",
+          "reason": "Not repaired. A fix without a closed issue yields no link and no could-not-measure, so the guard at 476 is not met and 487-494 set a measured zero. A probe in a throwaway copy, one traced fix without an issue, gave measured-zero for count, rate and coverage. No test has such a window; the nearest (refix_test.go:276) mixes in a fix with an issue."
+        }
+      }
+    ],
+    "started": "2026-12-28T04:33:58Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

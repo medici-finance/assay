@@ -12,14 +12,13 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/clicontract"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // The CLI contract tests (desktools-v2/23). Help and version are exercised on the BUILT binary
@@ -28,35 +27,10 @@ import (
 // replaced by recorders, and an HTTP transport that fails the test on any request, so nothing
 // here reaches a forge or reads a credential.
 
-var (
-	fleetBinOnce sync.Once
-	fleetBinPath string
-	fleetBinErr  error
-)
-
 // fleetBinary builds this package's binary once per test process.
 func fleetBinary(t *testing.T) string {
 	t.Helper()
-	fleetBinOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "deskfleet-bin-")
-		if err != nil {
-			fleetBinErr = err
-			return
-		}
-		out := filepath.Join(dir, "deskfleet")
-		if runtime.GOOS == "windows" {
-			out += ".exe"
-		}
-		if b, err := goquiet.Cmd(exec.Command("go", "build", "-o", out, ".")).CombinedOutput(); err != nil {
-			fleetBinErr = fmt.Errorf("go build: %v\n%s", err, b)
-			return
-		}
-		fleetBinPath = out
-	})
-	if fleetBinErr != nil {
-		t.Fatalf("building the binary under test: %v", fleetBinErr)
-	}
-	return fleetBinPath
+	return testbin.Build(t, "deskfleet")
 }
 
 // treeSnapshot fingerprints every path under dir: name, mode, size and mtime.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -121,8 +122,12 @@ func collectReviewQueue(feedbackPath string) (*Report, error) {
 		}
 		r := rf.Repository{Provider: string(resolution.Kind), Host: "github.com", Repository: strings.ToLower(repo)}
 		part := partials[i]
+		// Not a degrade site: this verb emits a complete observation or none (docs/deskboard.md).
 		if part.truncated || len(part.external) != 0 {
 			why := " has quarantined PRs"
+			if i := slices.IndexFunc(part.external, func(e externalRow) bool { return e.Unread != "" }); i >= 0 {
+				why = " has a PR whose blessing could not be read: " + part.external[i].Unread
+			}
 			if part.truncated {
 				why = fmt.Sprintf(" has more than %d open PRs (medici-finance/assay#6041)", deskkit.OpenChangesCeiling)
 			}
