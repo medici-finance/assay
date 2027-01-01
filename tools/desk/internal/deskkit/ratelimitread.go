@@ -16,8 +16,10 @@ package deskkit
 // DETERMINED — which is to say, when no entry older than the cursor could change any meter's
 // verdict. Where determinacy cannot be established — a hard cap reached, a malformed line, an
 // unparseable timestamp, an unreadable file — it returns ok=false and `pointsFor` falls back
-// to `LoadEntries()`, which then produces the SAME slice, and the same refusal messages, the
-// whole-file parse always produced. It never narrows a meter.
+// to the whole ledger (`SelectEntries` with this tool's lines), which then produces the SAME slice,
+// and the same refusal messages, the whole-file parse always produced. That is not rare: one recent
+// refusal on a change with no earlier row keeps its breaker walk open to the first line there is.
+// It never narrows a meter.
 //
 // WHY A TIME HORIZON ALONE WOULD HAVE BEEN WRONG, and this is the reason the stop rule is
 // shaped the way it is: `BreakerTrip` consecutive refusals spread over a week, with the newest
@@ -105,7 +107,7 @@ func readPoints(tool string, now time.Time) ([]auditPoint, string, error) {
 		sortPoints(mine)
 		return mine, LedgerReadBounded, nil
 	}
-	entries, err := LoadEntries()
+	entries, err := SelectEntries(func(l *LedgerLine) bool { return CanonicalToolKeyOr(string(l.Tool)) == want })
 	if err != nil {
 		return nil, "", err // already an Unverifiable *DeskError
 	}
@@ -155,6 +157,11 @@ func boundedPointsFor(want string, now time.Time) (mine []auditPoint, ok bool) {
 			if lines > boundedReadMaxLines || read > boundedReadMaxBytes {
 				undetermined = true
 				return false
+			}
+			var l LedgerLine
+			if l.parse(line) && CanonicalToolKeyOr(string(l.Tool)) != want {
+				windowSettled = windowSettled || l.Before(windowCutoff)
+				return !done() // as below, without decoding it
 			}
 			var e Entry
 			if json.Unmarshal(line, &e) != nil {

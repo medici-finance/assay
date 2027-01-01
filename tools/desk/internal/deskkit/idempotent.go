@@ -61,7 +61,7 @@ func AlreadyDoneIn(entries []Entry, repo string, pr int, head, verb string) bool
 // flow calls under the flock BEFORE this check; use AlreadyDoneIn there so that
 // Unverifiable error is not discarded.
 func AlreadyDone(repo string, pr int, head, verb string) bool {
-	entries, err := LoadEntries()
+	entries, err := SelectEntries(OnPR(repo, pr))
 	if err != nil {
 		return false
 	}
