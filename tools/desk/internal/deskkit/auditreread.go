@@ -172,14 +172,22 @@ func readLedgerFile(path string, live, seen bool, prev ledgerFile, want func(*Le
 		return f, nil, prev.rows, nil
 	}
 
+	// A row another process is still appending is waited for, as in LoadEntries, and nothing behind
+	// the size found here is read: it could be the front of the next one.
+	size, err := writtenSize(file)
+	if err != nil {
+		return ledgerFile{}, nil, 0, auditUnreadable(err)
+	}
+	body := io.NewSectionReader(file, 0, size)
+
 	hash := sha256.New()
-	if !seen && prev.whole > 0 && f.info.Size() >= prev.whole {
-		n, cerr := io.CopyN(hash, file, prev.whole)
+	if !seen && prev.whole > 0 && size >= prev.whole {
+		n, cerr := io.CopyN(hash, body, prev.whole)
 		if cerr == nil && n == prev.whole && bytes.Equal(hash.Sum(nil), prev.sum[:]) {
 			f.lines, f.whole, kept = prev.lines, prev.whole, prev.wholeRows
 		} else {
 			hash.Reset()
-			if _, err = file.Seek(0, io.SeekStart); err != nil {
+			if _, err = body.Seek(0, io.SeekStart); err != nil {
 				return ledgerFile{}, nil, 0, auditUnreadable(err)
 			}
 		}
@@ -202,7 +210,7 @@ func readLedgerFile(path string, live, seen bool, prev ledgerFile, want func(*Le
 		}
 	}
 	last := false // whether the last line was selected
-	rows, err = parseEntries(file, path, f.lines, split, func(l *LedgerLine) bool {
+	rows, err = parseEntries(body, path, f.lines, split, func(l *LedgerLine) bool {
 		last = want == nil || want(l)
 		return last
 	})

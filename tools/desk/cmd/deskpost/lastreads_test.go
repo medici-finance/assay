@@ -118,6 +118,12 @@ func TestReadySeesWhatChangesDuringItsReads(t *testing.T) {
 			reviewed("CHANGES_REQUESTED", "## Review\n\nSecurity-Review: fail\n"), deskkit.ExitRefused, "RETRACTED"},
 		{"finding posted during the last read of the change", "/pulls/1", true,
 			reviewed("COMMENTED", undeclaredLine), deskkit.ExitRefused, "undeclared desk decision"},
+		{"change closed during the CI read", "/status", false,
+			func(f *fakeGH) { f.prState = "closed" }, deskkit.ExitRefused, "not open+draft (state=closed, draft=true)"},
+		{"change left draft during the CI read", "/status", false,
+			func(f *fakeGH) { f.prDraft = false }, deskkit.ExitRefused, "not open+draft (state=open, draft=false)"},
+		{"security pass gone during the label read", "/timeline", false,
+			func(f *fakeGH) { f.reviews = f.reviews[1:] }, deskkit.ExitRefused, "no App review at head"},
 	}
 	for _, tc := range cases {
 		for _, queued := range []bool{false, true} {
@@ -128,7 +134,8 @@ func TestReadySeesWhatChangesDuringItsReads(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				f, errBuf := setupFake(t)
 				f.status = greenStatus()
-				f.reviews = []reviewInfo{appReview("APPROVED", testHead, okReviewBody)}
+				f.files = []string{"secrets/prod/token.yaml"} // risk-classed: the flip needs the security pass
+				f.reviews = []reviewInfo{appReview("COMMENTED", testHead, secBody), appReview("APPROVED", testHead, okReviewBody)}
 				s := &slowRead{suffix: tc.slow, change: tc.change}
 				if tc.lastRead {
 					s.n = 2

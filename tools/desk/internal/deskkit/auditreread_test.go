@@ -75,6 +75,8 @@ func sameAsWholeRead(t *testing.T, r *LedgerReader, after string) []Entry {
 // Whatever happens to the ledger between two reads, the second one returns what LoadEntries
 // returns, and it leaves the rows of the first as they were.
 func TestLedgerReaderAlwaysAgreesWithLoadEntries(t *testing.T) {
+	defer func(n int) { halfRowTries = n }(halfRowTries)
+	halfRowTries = 0 // nobody writes here, and some of these ledgers end without a newline
 	settleQuickly(t)
 	for seed := int64(1); seed <= 8; seed++ {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
@@ -240,6 +242,56 @@ func TestLedgerReaderDoesNotTrustAFreshSegment(t *testing.T) {
 	}
 	if got := LedgerRowsParsed() - before; got != 2 {
 		t.Fatalf("%d rows of a segment changed a moment ago were parsed again, want both", got)
+	}
+}
+
+// A read that comes while the last row is half written waits for the rest of it, the first read as
+// well as one that keeps rows from before. The half row is never kept: once it is whole it is there,
+// once, and a half that never gets its end is refused each time.
+func TestLedgerReaderHalfWrittenRow(t *testing.T) {
+	for _, before := range []int{0, 1, 3} { // reads made before the row is begun
+		t.Run(fmt.Sprint(before, " reads before"), func(t *testing.T) {
+			live := filepath.Join(rereadDir(t), "audit.jsonl")
+			writeLedger(t, live, rereadRow(1))
+			var r LedgerReader
+			for range before {
+				sameAsWholeRead(t, &r, "a whole row")
+			}
+			row := rereadRow(2)
+			appendLedger(t, live, row[:40])
+			wrote := make(chan error, 1)
+			go func() {
+				time.Sleep(10 * time.Millisecond)
+				f, err := os.OpenFile(live, os.O_APPEND|os.O_WRONLY, 0o600)
+				if err == nil {
+					_, err = f.WriteString(row[40:])
+					_ = f.Close()
+				}
+				wrote <- err
+			}()
+			rows, err := r.Load()
+			if werr := <-wrote; werr != nil {
+				t.Fatal(werr)
+			}
+			if err != nil || len(rows) != 2 {
+				t.Fatalf("%d rows, want 2: %v", len(rows), err)
+			}
+			parsed := LedgerRowsParsed()
+			if rows, err = r.Load(); err != nil || len(rows) != 2 || LedgerRowsParsed() != parsed {
+				t.Fatalf("the next read: %d rows, %d parsed again, want 2 and none: %v", len(rows), LedgerRowsParsed()-parsed, err)
+			}
+
+			appendLedger(t, live, row[:40])
+			for range 2 {
+				if _, err := r.Load(); ExitCodeOf(err) != ExitUnverifiable {
+					t.Fatalf("a row that never got its end: %v", err)
+				}
+			}
+			appendLedger(t, live, row[40:])
+			if got := sameAsWholeRead(t, &r, "the end of the row"); len(got) != 3 {
+				t.Fatalf("%d rows, want 3", len(got))
+			}
+		})
 	}
 }
 

@@ -32,6 +32,12 @@
       "new": "\t\tif false && partial && last {"
     },
     {
+      "name": "do not wait for the end of a row that is half written (a run beside another writer is refused)",
+      "file": "internal/deskkit/auditreread.go",
+      "old": "\tsize, err := writtenSize(file)\n",
+      "new": "\tsize, err := f.info.Size(), error(nil)\n"
+    },
+    {
       "name": "write the new rows over the ones an earlier read handed out",
       "file": "internal/deskkit/auditreread.go",
       "old": "\t\tif shared && len(next.rows) < len(old.rows) {",
