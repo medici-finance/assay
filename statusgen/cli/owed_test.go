@@ -158,6 +158,7 @@ func TestHeldIsWorkedOutAnew(t *testing.T) {
 	reads := func(held string) int {
 		t.Helper()
 		trace := filepath.Join(t.TempDir(), "trace")
+		t.Setenv("GIT_TRACE", trace) // the tree is read with the environment of the process, the rest with that of the run
 		code, out, errs := r.runIn([]string{"GIT_TRACE=" + trace}, "--next-up")
 		if code != Yes || !strings.Contains(out, `"brief":"rec/04"`) {
 			t.Errorf("rec/04 was never delivered, and is not offered: exit %d\n%s%s", code, out, errs)
