@@ -26,7 +26,7 @@ import (
 //   - `cellop-fixture <cell> [--plan [--json] | --apply <plan-id>]`: bare, it reads; --plan writes
 //     a plan; --apply (annotated) applies one;
 //   - a STAND-IN for each verb of the enumerated state-changing list whose verb brief has not
-//     landed (drain, pause, resume, restart, doctor, gc, upgrade), annotated exactly as the
+//     landed (drain, pause, resume, restart, doctor, gc), annotated exactly as the
 //     contract says. A real verb, once registered, replaces its stand-in, and the flag-walk test
 //     then checks the real verb's annotations instead;
 //
@@ -52,7 +52,6 @@ var cellopStandIns = []cellopStandIn{
 	{verb: "restart", command: true, variants: []string{"now"}},
 	{verb: "doctor"},
 	{verb: "gc", variants: []string{"run"}},
-	{verb: "upgrade"},
 }
 
 func cellopFixtureCommands(root *cobra.Command) {
@@ -116,7 +115,7 @@ func cellopFixtureRun(verb string, variants []string) func(*cobra.Command, []str
 			p := cellopNewPlan(c, verb, cellopFixtureActions(c, verb, chosen))
 			cellopApply(cmd, c, fv, p.ID)
 		default:
-			// Bare doctor, gc, upgrade and cellop-fixture never apply and never write: they say
+			// Bare doctor, gc and cellop-fixture never apply and never write: they say
 			// what they would do.
 			fmt.Printf("%s %s: would %s (state %q); read-only, no plan written\n", verb, c.Name, verb, cellopFixtureState(c))
 		}

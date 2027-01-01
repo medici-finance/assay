@@ -111,6 +111,7 @@ func TestResetSymlinkedTMPDIR(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = os.RemoveAll(base) })
 		if !strings.HasPrefix(base, alias+string(filepath.Separator)) {
 			t.Fatalf("fixture not beneath symlinked TMPDIR %s: %s", alias, base)
 		}

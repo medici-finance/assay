@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -209,5 +210,12 @@ func TestTwoInFront(t *testing.T) {
 		if b, _ := os.ReadFile(first); string(out) != "real\n" || err != nil || string(b) != c.notes {
 			t.Errorf("%q, %v, notes %q", out, err, b)
 		}
+	}
+}
+
+func TestEmptyFilters(t *testing.T) {
+	got := Empty([]byte("none \"C\"\nran \"A\"\nnone \"A\"\nnone \"^B$\"\nnone \"C\"\n"))
+	if !slices.Equal(got, []string{"C", "^B$"}) {
+		t.Errorf("got %q", got)
 	}
 }

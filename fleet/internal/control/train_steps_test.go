@@ -262,16 +262,16 @@ func TestLateAnswersChangeNothing(t *testing.T) {
 	r.expect(t, "the reason", "the forge refused the push: refused by forge: protected", `SELECT reason FROM jobs WHERE key='s/2'`)
 }
 
-// The owner approves only what is ready, may cancel all but a landing, and releases only what is held or failed.
+// The owner approves only what is ready, may cancel all but a landing, releases only what is held or failed, and sends back only what is ready or held.
 func TestWhatTheOwnerMayDoWhen(t *testing.T) {
 	r, c := trainRig(t)
 	ctx := context.Background()
 	r.queue(t, c, "s/0")
-	for state, want := range map[string]string{"queued": "cancel", "building": "cancel", "publishing": "cancel", "reviewing": "cancel", "ready": "approve cancel", "landing": "", "done": "", "cancelled": "", "held": "cancel release", "failed": "cancel release"} {
+	for state, want := range map[string]string{"queued": "cancel", "building": "cancel", "publishing": "cancel", "reviewing": "cancel", "ready": "approve cancel sendback", "landing": "", "done": "", "cancelled": "", "held": "cancel release sendback", "failed": "cancel release"} {
 		var can []string
-		for _, act := range []string{"approve", "cancel", "release"} {
+		for _, act := range []string{"approve", "cancel", "release", "sendback"} {
 			r.sql(t, `UPDATE jobs SET state=$1, head_sha='h', landed_sha='x', approved_sha=''`, state)
-			err := map[string]func() error{"approve": func() error { return c.Approve(ctx, "o", 1, "h") }, "cancel": func() error { return c.Cancel(ctx, "o", 1) }, "release": func() error { return c.Release(ctx, "o", 1) }}[act]()
+			err := map[string]func() error{"approve": func() error { return c.Approve(ctx, "o", 1, "h") }, "cancel": func() error { return c.Cancel(ctx, "o", 1) }, "release": func() error { return c.Release(ctx, "o", 1) }, "sendback": func() error { return c.SendBack(ctx, "o", 1, "h", "no") }}[act]()
 			if err == nil {
 				can = append(can, act)
 			} else if !errors.Is(err, ErrNo) {

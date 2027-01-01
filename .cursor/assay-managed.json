@@ -5,7 +5,7 @@
     ".cursor/references/agent-change-evaluation.md": "817a32a4808268b95ca0d51e47093f769bc629a8eaa1e980d4fca67d48474dfe",
     ".cursor/references/brief-review.md": "097246e35fab826449996a5df19f8c936b6be17c46e02c1b3fe6f75882e3bf2e",
     ".cursor/references/claude-code.md": "2ff07f8e25ac601bd6bc218c9de7431f35adc8adb819d53cce8edfbb82184cb7",
-    ".cursor/references/codex.md": "4b7ec19f85a9fb0f71b94a1471823ab283358292b23ac5707dac1c435927c76a",
+    ".cursor/references/codex.md": "a0dc618ceb8d0278472e0f8bd82bb06c2f5410b4ae4784bd31d2742e23c2ba18",
     ".cursor/references/consumer-handoff.md": "567c8a281560b943c9079f82093092c97e924ea4a8952de0b9eff56cc7bcd78b",
     ".cursor/references/cursor.md": "f419175b2966825faf67236cce74ce316ac6296fc7ae28335d296028e82bae3a",
     ".cursor/references/desk-common.md": "50f20abc4f9744bbb33cf7f7e6aa7a09ae73ef8fb1dd4e1e4b22cd20fd57e662",
@@ -54,7 +54,7 @@
     ".cursor/skills/trace-path-to-live/references/milestone.md": "be698ae66c75b6799fd809928c07c1546de626011cd25163d3c2e9abc3a02921",
     ".cursor/skills/trace-path-to-live/references/progress.md": "bac841b7ecee52e4e1c7cbd018f53988308e201d762f50c3e2f0150799c4fcc7",
     ".cursor/skills/trace-path-to-live/references/report.md": "b7e51ee86f0262f3e16183eabe3eeb8615990a6d960d4d5c7213af075cdcc20d",
-    ".cursor/skills/upgrade-assay/SKILL.md": "ab641df5453d6266744b379a085d13eebf298ec7c517f1c632356d2dbbdfe283",
+    ".cursor/skills/upgrade-assay/SKILL.md": "f519524849e6dfeb8a571e99482a2df15633fd29f049bc50d976d67f024a8594",
     ".cursor/skills/verify-desk/SKILL.md": "5ce12b128c4497bebaa0f61d7bbc211692aa6d3499d25b5511c8db462f03315b",
     ".cursor/skills/worker-desk/SKILL.md": "cae184fdc8807ca5fdce986f7a839171a544d1a46578f7c755b0ffbd0b63b370",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"

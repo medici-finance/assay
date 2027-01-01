@@ -440,11 +440,17 @@ func (f *fakeForge) queueFrom(oc *deskkit.OpenChanges, err error) (*deskkit.Revi
 	return q, nil
 }
 
-func (f *fakeForge) PRTrustEvents(_ deskkit.ForgeRepo, _ int) (*deskkit.TrustPayload, error) {
+func (f *fakeForge) PRTrustEvents(_ deskkit.ForgeRepo, num int) (*deskkit.TrustPayload, error) {
+	if err := forgeHooks.trustErrs[num]; err != nil {
+		return nil, err
+	}
 	return f.trustFromFixture(true)
 }
 
-func (f *fakeForge) IssueTrustEvents(_ deskkit.ForgeRepo, _ int) (*deskkit.TrustPayload, error) {
+func (f *fakeForge) IssueTrustEvents(_ deskkit.ForgeRepo, num int) (*deskkit.TrustPayload, error) {
+	if err := forgeHooks.trustErrs[num]; err != nil {
+		return nil, err
+	}
 	return f.trustFromFixture(false)
 }
 
@@ -494,6 +500,8 @@ type forgeHookSet struct {
 	// deps is the status of each pull a `Hold-until:` line names (#8391): "open", "merged"
 	// or "error". A number not listed falls through to the reader above.
 	deps map[int]string
+	// trustErrs fails the blessing read of the changes and issues it lists.
+	trustErrs map[int]error
 	// changedFiles independently forces ListChangedFiles to fail, distinct from getPR
 	// (GetPullRequest) — fetchChangedFiles calls both, and before this hook existed only
 	// GetPullRequest could be failed programmatically, so no test could isolate a

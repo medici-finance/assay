@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -368,9 +369,11 @@ func eachOwnPrompt(t *testing.T, check func(*testing.T)) {
 // with a failed open of a terminal, and says what git ran without and what works there.
 func TestPinnedFetchNeedsLogin(t *testing.T) { eachOwnPrompt(t, fetchNeedsLogin) }
 
-func fetchNeedsLogin(t *testing.T) {
-	f := newPinnedFixture(t)
+// originNeedsLogin gives the checkout an origin that wants a login which nobody has, and counts who asks.
+func (f *pinnedFixture) originNeedsLogin() *atomic.Int32 {
+	t, asked := f.t, new(atomic.Int32)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
 		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
@@ -381,6 +384,12 @@ func fetchNeedsLogin(t *testing.T) {
 		"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_PARAMETERS": "", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "LC_ALL": "C"} {
 		t.Setenv(k, v)
 	}
+	return asked
+}
+
+func fetchNeedsLogin(t *testing.T) {
+	f := newPinnedFixture(t)
+	f.originNeedsLogin()
 	before := f.installed()
 	err := f.p.run(f.checkout, false)
 	if err == nil || !strings.Contains(f.out.String(), "terminal prompts disabled") {

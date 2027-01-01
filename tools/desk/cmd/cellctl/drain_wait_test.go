@@ -341,3 +341,17 @@ func TestDrainConfirmedNamesSilent(t *testing.T) {
 		}
 	}
 }
+
+// A caller that drains the same roles again and again, because a desk is still at work, says since
+// when; the desk that wrote its record in an earlier one is not waited for again.
+func TestDrainCountsARecordOfAnEarlierDrain(t *testing.T) {
+	w := newLCWorld(t)
+	w.interactiveRole("worker-desk", "tmux")
+	since := w.clock
+	w.deskWrites("worker-desk")
+	w.clock = w.clock.Add(time.Hour)
+	rep, took := w.timedDrain(drainOpts{Roles: []string{"worker-desk"}, Since: since, Timeout: 2 * time.Minute, HandoffWait: time.Minute})
+	if rep.Result.Outcome != cellop.OK || took != 0 || len(rep.Silent) != 0 || !strings.Contains(w.record("worker-desk"), "written by worker-desk") {
+		t.Fatalf("outcome %s after %s, silent %v", rep.Result.Outcome, took, rep.Silent)
+	}
+}

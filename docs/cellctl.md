@@ -1173,13 +1173,15 @@ executable's own path). A tmux window runs in the cell directory, where a relati
 **Down:**
 
 ```bash
-cellctl down <cell> [--keep-deskd] [--cockpit auto|tmux|herdr|orca]
+cellctl down <cell> [--keep-deskd] [--only-desks] [--cockpit auto|tmux|herdr|orca]
 ```
 
 Kills the session and this cell's `deskd` — matched on its own `--config` path, so another cell's
 `deskd` on the same laptop is untouched. `--keep-deskd` leaves it standing. The tmux session is
 torn down whichever cockpit resolves, and what a non-tmux cockpit opened is closed where that
-cockpit offers a verb for it and **named for you to close by hand where it does not**.
+cockpit offers a verb for it and **named for you to close by hand where it does not**. With
+`--only-desks` the other tabs of the cell's Herdr workspace and the other Orca terminals of its checkout
+stay open, and so does the one in which you type it.
 
 `down` then `up` is a round trip: no `up --plan` or `cadence recover` is needed in between. A
 cadence role's supervisor is stopped first, by a stop request the role's next launch clears (a stop
@@ -1247,6 +1249,10 @@ it keeps open, counts as an extra child for the rest of the session. A timed dra
 therefore usually ends at `--timeout` with `partial`/`role-busy`. That is the safe direction: it
 never reads a busy harness as idle. Check the role yourself and finish with `drain <cell> <role>
 --now`.
+
+**A k8s cell** keeps no lease for its desks, so these verbs read which desk runs from the process list, by
+the cell marker each desk carries. The helpers are then the processes that a desk started in its first 30
+seconds; any later one counts as work.
 
 **Every state change needs a terminal** on stdin and stdout. Off a terminal, each of these verbs is
 refused `not-interactive` and changes nothing, and `--plan` prints what would be done. A transition
@@ -2266,7 +2272,7 @@ processes are not configuration.
 | `ASSAY_PERF_PROFILE`, `ASSAY_PERF_SESSION_ID`, `ASSAY_PERF_AGENT_ID`, `ASSAY_PERF_PARENT_AGENT_ID`, `ASSAY_PERF_PARENT_INVOCATION_ID`, `ASSAY_PERF_ROLE`, `ASSAY_PERF_WORK`, `DESK_LOOP` | descriptive context for one invocation, validated from the launching environment; never persistent cell or machine defaults |
 | `ASSAY_CONFIG_HOME`, `XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | locate the operator's own config homes — where the desk tools, the GitHub CLI and the harnesses find their credentials |
 | `DESK_TOOLS_HOTFIX` | locates the hotfix overlay directory for one run of `cellctl hotfix`, shim generation and `deskboot`; the directory must be root-owned wherever it is, so no file names it |
-| `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH`, `SUDO_USER`, `TERM`, `LANG` | the host's own variables, taken from the launching shell (`DESK_TOOLS_BIN` and `CELL_PATH` are the levers for the parts of `PATH` cellctl composes) |
+| `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH`, `SUDO_USER`, `TERM`, `LANG`, `HERDR_TAB_ID`, `ORCA_TERMINAL_HANDLE` | the host's own variables, taken from the launching shell (`DESK_TOOLS_BIN` and `CELL_PATH` are the levers for the parts of `PATH` cellctl composes) |
 | `CELL_KIND_OVERRIDE_INTERNAL`, `ASSAY_SCRATCH_ID`, `ASSAY_SCRATCH_PARENT`, `ASSAY_OUTLIVES_DESK`, `DESK_SESSION`, `CELLCTL_PARITY_MUTATE`, `CELLOP_FIXTURE_TRACE`, `CELLCTL_OPERATOR_CONFIG_HOME` | not configuration: set by cellctl for a process it starts and read back there, or a test hook |
 
 Typical uses of the file are `CELL_GO_CACHE` and its `_BYTES` / `_MIN_FREE` budget,
@@ -2790,6 +2796,118 @@ When a desk ends, cellctl stops the processes it started that are still running,
 the ones it leaves. `CELL_STOP_STRAYS=off` turns this off, and `ASSAY_OUTLIVES_DESK=1` in a
 helper's environment keeps that one helper. See
 [What a desk leaves running](cellctl-cadence.md#what-a-desk-leaves-running).
+
+## `cellctl upgrade` — a cell on the newest release
+
+```
+cellctl upgrade
+```
+
+That is the whole upgrade, on a laptop and in a pod, with GitHub and with GitLab. A cell name is needed
+only where there is more than one cell. On a machine whose Assay is older than this command, paste this
+line once instead; it fetches the release, compares it with the pinned hash and starts the `cellctl` in it:
+
+```
+f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/medici-finance/assay/main/scripts/upgrade.sh && sh "$f"
+```
+
+What you do:
+
+1. Answer one question. Before it, the command has looked at everything and says what will change and which
+   folders it writes into. If something is in the way that only you can mend, it lists all of it at once and
+   changes nothing.
+2. Merge the one request that it opens. No reviewer has seen it, so merge it only if you started the
+   upgrade and the screen shows its number. It waits for the merge and goes on by itself. Until then the
+   old version is whole. A repository that has all of it already gets no request. On GitLab the request also
+   brings the lines in `.gitlab-ci.yml` that Assay wrote up to the new version. Your own lines stay. Where
+   both changed the same line, the file stays as it is, and the last lines on the screen say what to put in.
+   The job for the board now also records what you merge. The look before names the line of the roster that it
+   needs, and the last lines on the screen name the one setting of the project that is left, with its page.
+3. Type your password when `sudo` asks for it: only root may place the tools in `/opt/desk-tools/bin`. The
+   password counts for that step alone.
+   In a container where you are root nothing is asked.
+
+Then the desks run on the new version. Stop it with Ctrl-C or close the window at any point; the same
+command goes on from there. If you close the request instead of merging it, the old desks start again.
+
+A desk that ended by itself is no obstacle: its window was closed, Claude quit in it, the terminal program
+or the pod is gone. The command names it before the question and, after your yes, clears what it left behind,
+as `cellctl up --apply` does, before it closes the others and before it starts them again. Its worktrees and
+branches stay. A program that such a desk left running may be a push or a long test run. The question names
+each one, with its pid and since when it runs, and your yes ends it, with what it starts after that; to let
+it finish, answer no and come back later. One that shows up after your yes is not ended: the command waits for it as for running work, and
+one line names it and the `kill` that ends it sooner. One that something else may use is never ended, and
+found before the question it stops the command there. Where it cannot be told whether a desk still works,
+the command also stops there, with what settles it. All of this holds for `--back` too.
+
+A desk that works is waited for, as long as it takes: one that holds a claim, or in which a program runs. The
+screen names the desk and each program in it, with its pid, since when it runs and the `kill` that ends it,
+because a helper such as a language server may never end by itself. When the forge or the list of the
+programs does not answer for a while, the command says so once and looks again; what it cannot read is no
+sign that a desk is idle. Only where the claims could not be read once since it started, as in a cell that
+lacks the access to them, it closes a desk after two minutes in which no program ran there. While the desks
+start, it names each one that runs and each one that failed. A failed one can be read in its window, and the
+last lines say how to open it.
+
+The desks open where they were: in tmux, Herdr or Orca. In Herdr and Orca only the windows of the desks close
+on the way. Your own tabs and terminals beside them stay, and so does the one in which you type this. The
+session of tmux closes whole, so there the command has to be typed in another window, and says so. An Orca
+that cannot close its terminals from the command line leaves that to you: the command names the desks that
+still run and waits for some minutes.
+
+`cellctl upgrade --back` returns to the version before: tools, plugin, settings, and, through a second
+request, the repository. Of the settings it takes back the lines that the upgrade wrote; one that somebody
+changed since then stays, and it names it. In the same way it takes its own lines out of `.gitlab-ci.yml`:
+your changes there stay, such as the tag of a runner, and where somebody changed the same line it leaves the
+file and says what has to change. Results that the desks recorded after the upgrade have no place in the older form
+of a brief; they stay in the history of the repository.
+
+The way back needs the programs that the upgrade replaced, and root keeps only those that were its own. Where
+others than root can change `/opt/desk-tools` or its `bin`, or one of them is a link, the upgrade renames it to
+`.old` and makes a new one. Its programs don't come back, and the lines before the question say that `--back`
+can't undo this upgrade. The next one can be undone.
+
+Old programs in other folders of your `PATH` become links to the new ones, so that your shell finds these.
+The old ones stay beside them, in `.assay-before`, until `--back` puts them back. The folders of wrappers that
+cells have stay as they are, and so does a folder that another cell names as its own with `DESK_TOOLS_BIN`. One
+that this cell uses too is exchanged; the list before the question has it.
+
+The tools belong to all cells of the machine. While another one runs, the upgrade and the way back stop before
+the question, and again right before the exchange, and give the line that closes it. A cell runs when its session
+of tmux is there, a role of it is held or a desk of it is among the running programs; where that cannot be told,
+it counts as running. The upgrade knows the cells in the cells root, in the usual one, in the folder you are
+in, and in folders called `cells` in your home, one or two folders deeper too, and those that a running desk
+names, wherever they are. It asks only cells of yours or root's: of a cell whose folder or `cell.env` belongs to
+another user it opens nothing. A scrubbed cell's own tmux is asked only where nobody but you can change the
+folders that lead to it. Otherwise the line says what settles it. So it cannot see the desks of another user, or
+desks that none of these signs leads to, such as those of a cell in any other folder when their programs don't
+say which cell they belong to. Close such a cell yourself before you answer.
+
+As long as nothing is merged and no tool is exchanged, `--back` only closes the request and lets the desks
+take new work again. It waits for no desk and closes none, with one exception: where the upgrade had closed
+desks already, it closes what was opened since then and starts the desks again, because a desk that was
+opened during the pause was refused and does nothing. A request that was open already when the upgrade came to
+it, such as one of another cell of the project, stays open, and the command names it.
+
+On a k8s cell that is back on v1.0.112 or older, don't type `cellctl up` while its desks run: these versions
+open them a second time. The last line of `--back` says where the desks are.
+
+While an upgrade is unfinished, `cellctl up` ends with a line that names both commands. A desk that the upgrade
+paused gives the same line as its reason when it stops.
+
+Root starts the `deskinstall` that is installed already. Where there is none yet that can do this, it starts
+the one of the release that `main` pins, out of a copy that only root can change. Root's step fetches
+nothing from your origin, so it needs no login there: the command has fetched `main` as you, shows the commit,
+and root reads the pins at exactly that one, out of your checkout and as you.
+
+What it never does: merge, change or copy a role's token, give an account more rights, close a desk that is at work, exchange the tools
+while another cell of the machine that it can see uses them, or install a program whose hash or signature it has not
+checked. It runs only for a person at a terminal. `cellctl upgrade --plan [--json]` tells a program or an
+agent what would be done and does nothing.
+
+Where the upgrade stands, and the lines that it changed in the settings, is in the cell's `upgrade` folder.
+
+A cell whose desks run in containers has nothing to install on the host: start it from the newer image.
 
 ## Host desk cadence
 

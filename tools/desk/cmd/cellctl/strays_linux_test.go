@@ -582,7 +582,7 @@ func (f *strayFixture) endOthers(c *Cell, pids map[string]int, clearRecord bool)
 	}
 	c.keptTold = nil // that was this test's look, not a launch's
 	if clearRecord {
-		must(f.t, c.clearCadence("worker-desk", true))
+		must(f.t, c.clearCadence("worker-desk", true, true))
 	}
 }
 
@@ -913,7 +913,7 @@ env -i N=host D="$D" PATH="$PATH" setsid bash -c 'echo $$ > "$D/$N.tmp"; mv "$D/
 			t.Fatalf("the launch was refused: %v\n%s", err, out.String())
 		}
 	})
-	if !strings.Contains(said, "[reconcile] worker-desk: left running: \"bash\" (pid "+strconv.Itoa(pids["host"])+")") {
+	if !strings.Contains(said+out.String(), "[reconcile] worker-desk: left running: \"bash\" (pid "+strconv.Itoa(pids["host"])+")") {
 		t.Errorf("not named:\n%s", said)
 	}
 	for n, pid := range pids {
@@ -926,7 +926,7 @@ env -i N=host D="$D" PATH="$PATH" setsid bash -c 'echo $$ > "$D/$N.tmp"; mv "$D/
 	_ = syscall.Kill(pids["host"], syscall.SIGKILL)
 	f = newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")
 	c, pids = f.killedDesk()
-	must(t, c.clearCadence("worker-desk", true))
+	must(t, c.clearCadence("worker-desk", true, true))
 	for _, n := range []string{"loop", "pane"} {
 		_ = syscall.Kill(pids[n], syscall.SIGKILL) // those two carry the marker, and are asked about
 	}

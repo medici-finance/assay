@@ -222,14 +222,18 @@ func (k keptReport) lines() []string {
 
 // stopKept stops what killed supervisors left. What it cannot stop, or cannot prove any more, never
 // stands in a launch's way; say names what of it still runs by then and the plan has not named,
-// with what only the last look at the records found, when there was one.
-func (c *Cell) stopKept(plan *reconcilePlan) (say func(last *reconcilePlan)) {
+// with what only the last look at the records found, when there was one. Nothing is stopped but what
+// plan lists and does not spare, with what that starts meanwhile: the yes was for those.
+func (c *Cell) stopKept(plan *reconcilePlan, out io.Writer) (say func(last *reconcilePlan)) {
 	var reports []keptReport
-	done, named := map[string]bool{}, map[cellstop.ID]bool{}
+	done, named, agreed := map[string]bool{}, map[cellstop.ID]bool{}, map[cellstop.ID]bool{}
 	for _, k := range plan.Kept {
 		for _, id := range k.report.Names() {
-			named[id] = true
+			named[id], agreed[id] = true, false // the person was told that it stays
 		}
+	}
+	for _, o := range plan.stoppable() {
+		agreed[cellstop.ID{PID: o.PID, Start: o.Start}] = plan.spare == nil || !plan.spare(o)
 	}
 	for _, w := range plan.Watched {
 		if done[w.Role] {
@@ -242,7 +246,7 @@ func (c *Cell) stopKept(plan *reconcilePlan) (say func(last *reconcilePlan)) {
 			continue
 		}
 		for _, path := range c.keptFiles(w.Role) {
-			rep := cellstop.StopKept(path, c.ranAs(w.Role), c.liveLeaseHolders)
+			rep := cellstop.StopKept(path, c.ranAs(w.Role), agreed, c.liveLeaseHolders)
 			if rep.Err != nil && saidAll(rep.Err) {
 				continue // the plan has said so
 			}
@@ -256,14 +260,14 @@ func (c *Cell) stopKept(plan *reconcilePlan) (say func(last *reconcilePlan)) {
 		for _, k := range reports {
 			k.report = k.report.Only(func(l cellstop.Left) bool { return !named[cellstop.ID{PID: l.PID, Start: l.Start}] })
 			for _, line := range k.lines() {
-				fmt.Println(line)
+				_, _ = fmt.Fprintln(out, line)
 			}
 			for _, id := range k.report.Names() {
 				named[id] = true
 			}
 		}
 		if last != nil {
-			last.printWatched(os.Stdout, named)
+			last.printWatched(out, named)
 		}
 	}
 }

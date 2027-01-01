@@ -111,6 +111,9 @@ type drainOpts struct {
 	Timeout time.Duration
 	// HandoffWait is how long an idle desk has to write its own handoff record, inside Timeout.
 	HandoffWait time.Duration
+	// Since, when set, is when an earlier drain of the same roles began. A handoff record written
+	// since then counts, so no desk is asked twice.
+	Since time.Time
 	// Owner, when set, stamps the drain's own pause flags with that invocation id and leaves
 	// lifting them to the caller, which lifts only its own (a cycle). Empty: drain lifts the stops
 	// of the roles it stopped itself, as `cellctl drain` does.
@@ -147,9 +150,13 @@ func silentNote(silent []string) string {
 // the operator's confirm, whose typing no bound here covers. Work still in flight at the timeout
 // is listed and its role stays up and paused: nothing in flight is cancelled.
 func (l lifecycleVerbs) drain(o drainOpts) drainReport {
-	since := l.now()
+	now := l.now()
+	since := now
+	if !o.Since.IsZero() {
+		since = o.Since
+	}
 	cell := l.cell
-	r := cellop.NewResult("drain", cell, since)
+	r := cellop.NewResult("drain", cell, now)
 	rep := drainReport{Since: since}
 	targets := lifecycleTargets(o.Roles)
 	state := map[string]lifeState{}
@@ -164,7 +171,7 @@ func (l lifecycleVerbs) drain(o drainOpts) drainReport {
 	r.Actions = append(r.Actions, actionResult(cell, "pause", cellop.ActionOK, "no new work from the next iteration boundary"))
 	pending := append([]string(nil), targets...)
 	last := map[string]idleReading{}
-	deadline := since.Add(o.Timeout)
+	deadline := now.Add(o.Timeout)
 	// asked is, per role that measured idle and has no record yet, when its desk's wait ends.
 	asked := map[string]time.Time{}
 	for {

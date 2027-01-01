@@ -209,12 +209,11 @@ func TestRemoveOwnLockedUntrackedRefused(t *testing.T) {
 	assertDeregistered(t, work, home)
 }
 
-// The gate reads what the recipe's own command reads: a file git ignores through
-// core.excludesFile or the common info/exclude is not "untracked" to git, so `git status
-// --porcelain` is empty and remove must succeed (it used to refuse, and its refusal pointed at
-// the empty command). The ignored file is deleted with the tree, as the recipe says.
+// A file git ignores through core.excludesFile or the common info/exclude is not "untracked" to
+// git, so `git status --porcelain` is empty. It still exists nowhere else, so remove refuses,
+// names the file itself (the status command would show nothing) and keeps the lock.
 // regression: F-locked-remove
-func TestRemoveOwnLockedIgnoredViaExcludesNotRefused(t *testing.T) {
+func TestRemoveOwnLockedIgnoredViaExcludesRefused(t *testing.T) {
 	for _, route := range []string{"info-exclude", "excludesfile"} {
 		t.Run(route, func(t *testing.T) {
 			work := newRepo(t)
@@ -239,10 +238,11 @@ func TestRemoveOwnLockedIgnoredViaExcludesNotRefused(t *testing.T) {
 			}
 
 			rc, stderr := runCapErr(t, []string{"remove", home})
-			if rc != deskkit.ExitOK {
-				t.Fatalf("remove of an own locked home whose only extra file is git-ignored (%s) rc=%d, want 0:\n%s", route, rc, stderr)
+			if rc != deskkit.ExitRefused || !strings.Contains(stderr, "scratch.log") {
+				t.Fatalf("remove of an own locked home holding an ignored file (%s) rc=%d, want %d with it named:\n%s", route, rc, deskkit.ExitRefused, stderr)
 			}
-			assertDeregistered(t, work, home)
+			assertExists(t, filepath.Join(home, "scratch.log"))
+			assertLocked(t, work, home, true)
 		})
 	}
 }
@@ -352,17 +352,18 @@ func TestRemoveOwnLockedSubmoduleEditRefused(t *testing.T) {
 	if rc != deskkit.ExitRefused {
 		t.Fatalf("remove of an own locked home with an edited submodule rc=%d, want %d:\n%s", rc, deskkit.ExitRefused, stderr)
 	}
-	if !strings.Contains(stderr, "first:\n M vendor") {
-		t.Fatalf("the refusal does not list the submodule row with its status column:\n%s", stderr)
+	// Git is not let into the submodule to look (its own configuration would apply), so the
+	// refusal names the submodule as one in use.
+	if !strings.Contains(stderr, "submodule directories in use: vendor") {
+		t.Fatalf("the refusal does not name the submodule:\n%s", stderr)
 	}
 	assertExists(t, filepath.Join(home, "vendor", "lib.go"))
 	assertLocked(t, work, home, true)
 }
 
-// A worktree nested under an IGNORED path of the target is not listed by the target's status, so
-// it is deleted with the tree. Its registration is pruned when it is unlocked and stays (locked,
-// branch held) when it carries a lock; the help and the codex.md recipe say exactly that, and the
-// stranded case is tracked on #5074. This pins the documented behaviour; it is not an endorsement.
+// A worktree nested under an IGNORED path of the target is not listed by the target's status, and
+// used to be deleted with the tree, whatever its own lock said (#5074). It is a loose file now: the
+// removal is refused and both trees stay.
 func TestRemoveOwnLockedNestedWorktreeUnderIgnoredPath(t *testing.T) {
 	for _, nestedLocked := range []bool{false, true} {
 		name := map[bool]string{false: "unlocked", true: "locked"}[nestedLocked]
@@ -383,12 +384,12 @@ func TestRemoveOwnLockedNestedWorktreeUnderIgnoredPath(t *testing.T) {
 			}
 
 			rc, stderr := runCapErr(t, []string{"remove", home})
-			if rc != deskkit.ExitOK {
-				t.Fatalf("remove rc=%d, want 0:\n%s", rc, stderr)
+			if rc != deskkit.ExitRefused || !strings.Contains(stderr, ".nested/") {
+				t.Fatalf("remove rc=%d, want %d with .nested/ named:\n%s", rc, deskkit.ExitRefused, stderr)
 			}
-			listed := strings.Contains(mustGit(t, work, "worktree", "list", "--porcelain"), "agent-1")
-			if listed != nestedLocked {
-				t.Fatalf("nested worktree (locked=%v) still registered=%v, want %v", nestedLocked, listed, nestedLocked)
+			assertExists(t, filepath.Join(nested, "README.md"))
+			if !strings.Contains(mustGit(t, work, "worktree", "list", "--porcelain"), "agent-1") {
+				t.Fatal("the nested worktree lost its registration")
 			}
 		})
 	}

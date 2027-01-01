@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,6 +74,7 @@ type Watch struct {
 	asking                        chan struct{} // closed once adopter is known, or known not to be
 
 	ended  map[ID]bool // signalled by this stop
+	agreed map[ID]bool // when set, all this stop may signal; what they start is added, unless it is there as false
 	guests map[ID]bool // found in a stranger's live program by this stop
 	bound  time.Duration
 
@@ -261,6 +263,21 @@ func (w *Watch) decide(b *batch, protect []int) (stop []row, left []Left, err er
 	if !ok {
 		return nil, nil, errors.New("the process list was incomplete")
 	}
+	if w.agreed != nil {
+		for _, r := range stop { // hosts come before what they host
+			if _, told := w.agreed[r.id()]; told {
+				continue
+			}
+			yes, no := false, false
+			for _, above := range append([]ID{table[r.parent].id()}, w.trace.seen[r.pid].Via...) {
+				ok, told := w.agreed[above]
+				yes, no = yes || ok, no || told && !ok
+			}
+			if yes && !no {
+				w.agreed[r.id()] = true
+			}
+		}
+	}
 	for _, l := range left {
 		if l.guest {
 			w.guests[ID{l.PID, l.Start}] = true
@@ -376,6 +393,15 @@ func (w *Watch) StopStrays(protect func() []int, slow func()) (rep Report) {
 			slow = nil
 		}
 		if err == nil {
+			if w.agreed != nil {
+				stop = slices.DeleteFunc(stop, func(r row) bool {
+					if w.agreed[r.id()] {
+						return false
+					}
+					left = append(left, Left{PID: r.pid, Start: r.start, Name: r.name, Why: "the question did not name it"})
+					return true
+				})
+			}
 			rep.Left = left
 			waiting := slices.ContainsFunc(left, func(l Left) bool { return l.transient })
 			if waiting && hosted.IsZero() {
@@ -667,14 +693,17 @@ func (w *Watch) unchecked(err error) Report {
 }
 
 // StopKept stops what KeptStrays lists, as a living supervisor would: one watch follows it from
-// beginning to end, so the command of a loop that has just been stopped is still known. The file
-// goes when nothing is left.
-func StopKept(path string, ours func(id string) error, protect func() []int) Report {
+// beginning to end, so the command of a loop that has just been stopped is still known. It signals only
+// the agreed ones and what they start meanwhile. One that is there as false is left with what it
+// starts, and so is any that agreed does not know. The file goes when nothing is left.
+func StopKept(path string, ours func(id string) error, agreed map[ID]bool, protect func() []int) Report {
 	w, err := openKept(path, ours)
 	if w == nil || err != nil {
 		return Report{Err: err}
 	}
-	w.path = path
+	if w.path, w.agreed = path, maps.Clone(agreed); w.agreed == nil {
+		w.agreed = map[ID]bool{}
+	}
 	return w.StopStrays(protect, nil)
 }
 

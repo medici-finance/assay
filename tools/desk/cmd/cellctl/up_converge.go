@@ -348,8 +348,8 @@ func (c *Cell) convergeRoles(probes []upProbe, reconciled map[string]bool, gate 
 				rows = append(rows, upRow{Role: p.Role, State: upStateFailed, Detail: firstOutLine(err.Error())})
 				continue
 			}
-			if sched == "" && c.houseMechanics() {
-				// The lease holder now running in the window completes the role's surface receipt.
+			if sched == "" && (c.houseMechanics() || c.Kind == "k8s") {
+				// The lease holder, or the desk process, running in the window completes the role's surface receipt.
 				c.bindSurface(p.Role)
 			}
 			if sched == "" {
@@ -540,7 +540,7 @@ func upVerb(comms *deskCommsConfig, dry bool) cellopVerb {
 			if why := plan.blocked(); why != "" {
 				return "", errors.New(why)
 			}
-			if err := c.reconcileApply(plan, roles, cfg); err != nil {
+			if err := c.reconcileApply(plan, roles, cfg, os.Stdout); err != nil {
 				return "", err
 			}
 			return "stale state cleared", nil
