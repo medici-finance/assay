@@ -2823,10 +2823,19 @@ others than root can change `/opt/desk-tools` or its `bin`, or one of them is a 
 `.old` and makes a new one. Its programs don't come back, and the lines before the question say that `--back`
 can't undo this upgrade. The next one can be undone.
 
-Old programs in other folders of your `PATH` become links to the new ones. The old ones stay beside them, in
-`.assay-before`, until `--back` puts them back. The folders of wrappers that cells have stay as they are, and so does a
-folder that another cell of the same cells root names as its own with `DESK_TOOLS_BIN`. One that this cell
-uses too, or that only a cell of another cells root names, is exchanged; the list before the question has it.
+Old programs in other folders of your `PATH` become links to the new ones, so that your shell finds these.
+The old ones stay beside them, in `.assay-before`, until `--back` puts them back. The folders of wrappers that
+cells have stay as they are, and so does a folder that another cell names as its own with `DESK_TOOLS_BIN`. One
+that this cell uses too is exchanged; the list before the question has it.
+
+The tools belong to all cells of the machine. While another one runs, the upgrade and the way back stop before
+the question, and again right before the exchange, and give the line that closes it. A cell runs when its session
+of tmux is there, a role of it is held or a desk of it is among the running programs; where that cannot be told,
+it counts as running. The upgrade knows the cells in the cells root, in the usual one, in the folder you are
+in, and in folders called `cells` in your home, one or two folders deeper too, and those that a running desk
+names, wherever they are. It cannot see the desks of another user, or desks that none of these signs leads to, such as
+those of a cell in any other folder when their programs don't say which cell they belong to. Close such a cell
+yourself before you answer.
 
 As long as nothing is merged and no tool is exchanged, `--back` only closes the request and lets the desks
 take new work again. It waits for no desk and closes none, with one exception: where the upgrade had closed
@@ -2846,12 +2855,11 @@ nothing from your origin, so it needs no login there: the command has fetched `m
 and root reads the pins at exactly that one, out of your checkout and as you.
 
 What it never does: merge, change or copy a role's token, give an account more rights, close a desk that is at work, exchange the tools
-while another cell of the machine uses them, or install a program whose hash or signature it has not
+while another cell of the machine that it can see uses them, or install a program whose hash or signature it has not
 checked. It runs only for a person at a terminal. `cellctl upgrade --plan [--json]` tells a program or an
 agent what would be done and does nothing.
 
-Old programs in a folder of your `PATH` become links to the new ones, so that your shell finds these. Where
-the upgrade stands, and the lines that it changed in the settings, is in the cell's `upgrade` folder.
+Where the upgrade stands, and the lines that it changed in the settings, is in the cell's `upgrade` folder.
 
 A cell whose desks run in containers has nothing to install on the host: start it from the newer image.
 

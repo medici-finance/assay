@@ -12,6 +12,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
+	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 	"github.com/medici-finance/assay/tools/desk/internal/gitmaintenance"
@@ -138,7 +140,7 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 	w.write("bin/git", "#!/bin/sh\ncase \"$*\" in *\"remote get-url origin\") echo https://"+host+"/acme/app.git ;; *) exec "+realGit+" \"$@\" ;; esac\n")
 	w.write("bin/claude", "#!/bin/sh\ncase \"$*\" in *list*) cat "+w.dir+"/plugin ;; *add*) echo \"claude $*\" >> "+w.dir+"/log; echo \"\\\"id\\\": \\\"assay@assay\\\" \\\"${4##*@v}\\\"\" > "+w.dir+"/plugin ;; esac\n")
 	w.write("plugin", `"id": "assay@assay" "1.0.0"`)
-	w.write("bin/tmux", "#!/bin/sh\ncase \"$1 $3\" in \"has-session =acme-cell:\") test -f "+w.dir+"/running ;; \"has-session =other-cell:\") test -f "+w.dir+"/other ;; *) exit 1 ;; esac\n")
+	w.write("bin/tmux", "#!/bin/sh\ncase \"$1 $3\" in \"has-session =acme-cell:\") test -f "+w.dir+"/running ;; \"has-session =other-cell:\") test -f "+w.dir+"/other ;; \"-S has-session\") test \"$(cat \"$2\")\" = \"$5\" ;; \"has-session \"*) test -f \""+w.dir+"/session$3\" ;; *) exit 1 ;; esac\n")
 	w.write("bin/sudo", "#!/bin/sh\necho sudo $1 $2 >> "+w.dir+"/log\nshift; [ $# = 0 ] || exec \"$@\"\n")
 	w.write("bin/df", "#!/bin/sh\nprintf 'a b c d e f g\\n/dev/x 1 1 9000000 1%% /\\n'\n")
 	w.write(".claude/settings.json", "{}")
@@ -165,10 +167,17 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"GITLAB_API_BASE="+w.gl.API()+"\n")
 	}
 	t.Cleanup(func() { named = "" })
-	a, b, c, d, e, f, g, h, i, j, k, l, m := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf
+	a, b, c, d, e, f, g, h, i, j, k, l, m, n := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf, markedCells
 	t.Cleanup(func() {
-		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf = a, b, c, d, e, f, g, h, i, j, k, l, m
+		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf, markedCells = a, b, c, d, e, f, g, h, i, j, k, l, m, n
 	})
+	markedCells = func() (map[cellstop.Marker][]cellstop.Marked, error) { // the desks of this machine are none of the world's
+		all, err := cellstop.AllMarked()
+		maps.DeleteFunc(all, func(m cellstop.Marker, _ []cellstop.Marked) bool {
+			return !strings.HasPrefix(realPath(m.Dir), realPath(w.dir)+"/")
+		})
+		return all, err
+	}
 	reaches = func() bool { return true }
 	euid = func() int { return 0 }
 	signed = func(bundle []byte, sum, tag string) error {
@@ -625,8 +634,6 @@ func TestUpgradePluginPinnedOrRefused(t *testing.T) {
 	}
 }
 
-// startedOld: the old desks run, and know where their tools are, also when only the shell of the
-// person said it.
 // An upgrade in a test never comes to the programs of who runs it.
 func TestUpgradeWorldIsItsOwn(t *testing.T) {
 	theirs := t.TempDir()
@@ -711,6 +718,8 @@ func TestUpgradeWorldIsItsOwn(t *testing.T) {
 	}
 }
 
+// startedOld: the old desks run, and know where their tools are, also when only the shell of the
+// person said it.
 func (w *upgradeWorld) startedOld() {
 	w.t.Helper()
 	if got := releaseOf(filepath.Join(w.dir, "cells/acme/shim/deskboot")); !exists(filepath.Join(w.dir, "running")) || got != "v1.0.0" {
@@ -723,27 +732,6 @@ func (w *upgradeWorld) other() {
 	w.args = []string{"acme"}
 }
 
-// The tools belong to all cells of the machine. While another one runs, or it cannot be told, they stay.
-func TestUpgradeRefusesLiveSharedCells(t *testing.T) {
-	for name, plant := range map[string]func(w *upgradeWorld){
-		"in tmux": func(w *upgradeWorld) { w.write("other", "") },
-		"a desk without a window": func(w *upgradeWorld) {
-			lease, err := cellcadence.Acquire(filepath.Join(w.dir, "cells/other/run/cadence/worker-desk"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = lease.Close() })
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newUpgradeWorld(t, "gitlab")
-			w.other()
-			plant(w)
-			w.unchanged("y\n", "The cell other runs with the same tools", "cellctl down other")
-		})
-	}
-}
-
 func TestUpgradeUnknownLivenessRefuses(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
 	w.other()
@@ -751,6 +739,116 @@ func TestUpgradeUnknownLivenessRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.unchanged("y\n", "The cell other runs with the same tools")
+}
+
+// The tools are the machine's, so every cell counts that can be known: those of all the folders where cells
+// are looked for, and those of which a desk runs. It holds before the question and right before the exchange,
+// forward and back, and the line in the refusal names the cell so that it can be stopped.
+func TestUpgradeRefusesLiveSharedCells(t *testing.T) {
+	type cell struct {
+		at, env string
+		start   func(w *upgradeWorld, c *Cell) (stop func())
+		refusal string // WORLD is the folder of the world, PID the desk
+	}
+	desk := func(cockpit string) func(w *upgradeWorld, c *Cell) func() {
+		return func(w *upgradeWorld, c *Cell) func() {
+			pid := startDesk(w.t, c, "worker-desk")
+			w.write("pid", strconv.Itoa(pid))
+			if cockpit != "" {
+				if err := writeSurfaceReceipt(c.cadenceDir("worker-desk"), surfaceReceipt{Cockpit: cockpit}); err != nil {
+					w.fatal(err)
+				}
+			}
+			return func() {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+				_ = os.RemoveAll(surfaceReceiptPath(c.cadenceDir("worker-desk")))
+			}
+		}
+	}
+	file := func(name string) func(w *upgradeWorld, c *Cell) func() {
+		return func(w *upgradeWorld, _ *Cell) func() {
+			w.write(name, "")
+			return func() { _ = os.Remove(filepath.Join(w.dir, name)) }
+		}
+	}
+	for name, c := range map[string]cell{
+		"in tmux": {"cells/other", "CELL_KIND=house\n", file("other"), "The cell other runs with the same tools. When its work is done, stop it with: CELLS_ROOT=WORLD/cells cellctl down other"},
+		"a desk without a window": {"cells/other", "CELL_KIND=house\n", func(w *upgradeWorld, c *Cell) func() {
+			lease, err := cellcadence.Acquire(c.cadenceDir("worker-desk"))
+			if err != nil {
+				w.fatal(err)
+			}
+			return func() { _ = lease.Close() }
+		}, "stop it with: CELLS_ROOT=WORLD/cells cellctl down other"},
+		"scrubbed": {"cells/other", "CELL_KIND=scrubbed\nTMUX_SESSION=unused\n", func(w *upgradeWorld, _ *Cell) func() {
+			w.write("cells/other/run/tmux.sock", "=other-cell:")
+			return func() { w.write("cells/other/run/tmux.sock", "") }
+		}, "stop it with: CELLS_ROOT=WORLD/cells cellctl down other"},
+		"under another root":    {"far/cells/twin", "CELL_KIND=house\n", file("session=twin-cell:"), "The cell twin runs with the same tools. When its work is done, stop it with: CELLS_ROOT=WORLD/far/cells cellctl down twin"},
+		"of the same name":      {"far/off/cells/acme", "CELL_KIND=house\n", desk(""), "stop it with: CELLS_ROOT=WORLD/far/off/cells cellctl down acme"},
+		"k8s in Herdr":          {"cells/pod", "CELL_KIND=k8s\n", desk("herdr"), "stop it with: CELLS_ROOT=WORLD/cells cellctl down pod --cockpit herdr"},
+		"k8s in Orca elsewhere": {"far/cells/pod", "CELL_KIND=k8s\n", desk("orca"), "stop it with: CELLS_ROOT=WORLD/far/cells cellctl down pod --cockpit orca"},
+		"with its own session":  {"cells/one", "CELL_KIND=house\nTMUX_SESSION=work\n", file("session=work:"), "stop it with: CELLS_ROOT=WORLD/cells cellctl down one"},
+		"in an unknown root":    {"un known/deep/er/still/one", "CELL_KIND=house\n", desk(""), "stop it with: CELLS_ROOT=WORLD/un\\ known/deep/er/still cellctl down one"},
+		"with torn settings": {"cells/torn", "", func(w *upgradeWorld, c *Cell) func() {
+			env := filepath.Join(c.Dir, "cell.env")
+			if err := errors.Join(os.Remove(env), os.Mkdir(env, 0o755)); err != nil {
+				w.fatal(err)
+			}
+			return func() { _ = os.Remove(env); w.write("cells/torn/cell.env", "") }
+		}, "Whether the cell torn runs cannot be told, because its settings cannot be read: "},
+		"without settings": {"un known/deep/er/still/one", "CELL_KIND=house\n", func(w *upgradeWorld, c *Cell) func() {
+			_ = os.Remove(filepath.Join(c.Dir, "cell.env"))
+			return desk("")(w, c)
+		}, "When its work is done, end it with: kill PID"},
+		"no list of programs": {"cells/one", "CELL_KIND=house\n", func(w *upgradeWorld, _ *Cell) func() {
+			seen := markedCells
+			markedCells = func() (map[cellstop.Marker][]cellstop.Marked, error) { return nil, errors.New("no ps") }
+			return func() { markedCells = seen }
+		}, "Whether another cell runs cannot be told, because the programs of this machine cannot be listed: no ps. This has to work: ps -A"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.write(c.at+"/cell.env", c.env)
+			w.args = []string{"acme"}
+			w.installed("v1.0.0")
+			other := &Cell{Dir: filepath.Join(w.dir, c.at), Ref: filepath.Base(c.at), Name: filepath.Base(c.at)}
+			for _, back := range []bool{false, true} {
+				for _, late := range []bool{false, true} { // it comes up after the yes
+					var stop func()
+					start := func() { stop = c.start(w, other) }
+					w.write("pid", "")
+					w.write("log", "")
+					if late {
+						w.onRequest = start
+					} else {
+						start()
+					}
+					want := func() string { return strings.NewReplacer("WORLD", w.dir, "PID", w.read("pid")).Replace(c.refusal) }
+					if !back && !late {
+						w.unchanged("y\n", want())
+					}
+					err := w.types("y\n", back)
+					if err == nil || !strings.Contains(err.Error(), want()) {
+						t.Errorf("back=%t late=%t: got %v\nand not %s", back, late, err, want())
+					}
+					if did := w.steps(); !late && did != "" || strings.Contains(did, "root") {
+						t.Errorf("back=%t late=%t: it did\n%s", back, late, did)
+					}
+					if stop == nil {
+						t.Fatal("it never came up\n", w.said)
+					}
+					stop()
+				}
+				if err := w.types("y\n", back); err != nil {
+					t.Fatal(err, "\n", w.said)
+				}
+				if said := " CELLS_ROOT=" + bashQuote(filepath.Dir(other.Dir)) + " cellctl up " + other.Ref + "\n"; strings.Contains(w.said, said) == strings.HasPrefix(c.at, "un known") { // nothing tells of that one any more
+					t.Errorf("back=%t: said\n%s", back, w.said)
+				}
+			}
+		})
+	}
 }
 
 // It is looked at again right before the tools are exchanged; when the other cell is down, it goes on.
@@ -766,7 +864,7 @@ func TestUpgradeSharedCellCameUpAfterPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.upgraded()
-	if !strings.Contains(w.said, "wants its own upgrade now: cellctl upgrade other") {
+	if !strings.Contains(w.said, "wants its own upgrade now: CELLS_ROOT="+w.dir+"/cells cellctl upgrade other") {
 		t.Errorf("said:\n%s", w.said)
 	}
 }
@@ -1428,11 +1526,33 @@ func TestUpgradeBack(t *testing.T) {
 	t.Run("another cell was closed for it", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
 		w.other()
-		const closed = "The cell other is still closed: cellctl up other"
+		closed := "The cell other is still closed: CELLS_ROOT=" + w.dir + "/cells cellctl up other"
 		for _, back := range []bool{false, true} {
 			if err := w.types("y\n", back); err != nil || strings.Count(w.said, closed) != 1 {
 				t.Errorf("%v\n%s", err, w.said)
 			}
+		}
+	})
+	t.Run("another cell came up again", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.write("cells/other/cell.env", "CELL_KIND=k8s\n")
+		w.args = []string{"acme"}
+		other := &Cell{Name: "other", Dir: filepath.Join(w.dir, "cells/other")}
+		w.write("cells/other/run/cadence/.DS_Store", "") // neither this nor what an ended desk left behind holds it up
+		startOrphan(t, other, "review-desk")
+		seen, up := markedCells, false
+		markedCells = func() (map[cellstop.Marker][]cellstop.Marked, error) {
+			if !up && strings.Contains(w.steps(), "cellctl-v2.0.0 up") { // the tools are exchanged
+				up = true
+				startDesk(t, other, "worker-desk")
+			}
+			return seen()
+		}
+		if err := w.types("y\n", false); err != nil || !up {
+			t.Fatal(err, "\n", w.said)
+		}
+		if strings.Contains(w.said, "still closed") || !strings.Contains(w.said, "wants its own upgrade") {
+			t.Errorf("said:\n%s", w.said)
 		}
 	})
 	t.Run("settings that somebody changed since stay", func(t *testing.T) {

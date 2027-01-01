@@ -139,6 +139,30 @@ func MarkedProcesses(m Marker, protect []int) ([]Marked, error) {
 	return withKernelStart(listed)
 }
 
+// AllMarked is MarkedProcesses, protecting none, for every cell that a live process of the invoking user
+// names in its marker.
+func AllMarked() (map[Marker][]Marked, error) {
+	all, err := inventoryAll()
+	if err != nil {
+		return nil, err
+	}
+	out := map[Marker][]Marked{}
+	for _, p := range all {
+		m := Marker{Cell: p.env[EnvCell], Dir: p.env[EnvCellDir]}
+		if _, done := out[m]; done || p.foreign || !m.carries(p) || !filepath.IsAbs(m.Dir) {
+			continue
+		}
+		listed, err := markedIn(all, m, ancestors(all), nil)
+		if err != nil {
+			return nil, err
+		}
+		if out[m], err = withKernelStart(listed); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // withKernelStart records each listed process's kernel start time, dropping any that exited.
 // An unreadable start time is could-not-check for the whole listing: nothing is signalled on
 // an identity that could not be measured.

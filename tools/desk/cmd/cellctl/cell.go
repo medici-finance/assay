@@ -490,6 +490,11 @@ func cellsRoot(e *Env) string {
 	if v := e.Get("CELLS_ROOT"); v != "" {
 		return v
 	}
+	return usualCellsRoot(e)
+}
+
+// usualCellsRoot is where the cells are when nothing names a root.
+func usualCellsRoot(e *Env) string {
 	xdg := e.Get("XDG_DATA_HOME")
 	if xdg == "" {
 		xdg = filepath.Join(hostHome(e), ".local", "share")

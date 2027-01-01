@@ -284,16 +284,24 @@ func configOf(c *Cell) string {
 	return realConfigHome(c.Env)
 }
 
+// cellRoots are the folders in which the cells of this machine are looked for. The first is the one that
+// is set, or else the usual one.
+func cellRoots(e *Env) []string {
+	roots := []string{cellsRoot(e), usualCellsRoot(e)}
+	here, _ := os.Getwd()
+	for _, p := range []string{here, filepath.Join(hostHome(e), "cells"), filepath.Join(hostHome(e), "*/cells"), filepath.Join(hostHome(e), "*/*/cells")} {
+		more, _ := filepath.Glob(p)
+		roots = append(roots, more...)
+	}
+	return roots
+}
+
 // theCell is the one cell of this machine, or the named one. The folder of the cells is looked up
 // where a person usually has it, so that nobody has to type CELLS_ROOT.
 func theCell(e *Env, args []string, back bool) (string, error) {
-	roots := []string{cellsRoot(e)}
-	if e.Get("CELLS_ROOT") == "" {
-		here, _ := os.Getwd()
-		for _, p := range []string{here, filepath.Join(hostHome(e), "cells"), filepath.Join(hostHome(e), "*/cells"), filepath.Join(hostHome(e), "*/*/cells")} {
-			more, _ := filepath.Glob(p)
-			roots = append(roots, more...)
-		}
+	roots := cellRoots(e)
+	if e.Get("CELLS_ROOT") != "" {
+		roots = roots[:1]
 	}
 	var found [][2]string
 	for _, root := range roots {

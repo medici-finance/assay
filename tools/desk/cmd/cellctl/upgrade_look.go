@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"iter"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
+	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -296,7 +296,6 @@ func (u *upgrade) noWay() string {
 	return fmt.Sprintf("This machine does not reach github.com, where the releases are. Let it through to github.com and release-assets.githubusercontent.com, or bring the files by hand: docs/adopting-assay-gitlab.md, \"Without a way to github.com\", names them; they go into %s", releaseCache())
 }
 
-// releaseCache is where the first-time line puts the release too.
 // gitLocks are the files of a git folder that git replaces through a lock beside them, and that a fetch,
 // a push, a commit or a worktree needs. Every branch has such a lock too. Those that hold up only git's
 // housekeeping (gc.pid, objects/*) are left out. Other programs have lock files of their own in the same
@@ -338,6 +337,7 @@ func (u *upgrade) locks(repo string) []string {
 	return out
 }
 
+// releaseCache is where the first-time line puts the release too.
 func releaseCache() string {
 	return filepath.Join(hostHome(newEnvFromProcess()), ".cache", "assay")
 }
@@ -563,37 +563,117 @@ func (u *upgrade) others() error {
 // lookCells: programs that are exchanged under a running desk make it fail in the middle of its work.
 // A cell of which it cannot be told counts as running.
 func (u *upgrade) lookCells() {
-	for name, runs := range u.otherCells() {
-		if runs {
-			u.need("The cell %s runs with the same tools. When its work is done, stop it with: CELLS_ROOT=%s cellctl down %s", name, bashQuote(u.c.Root), name)
+	others, err := u.otherCells()
+	if err != nil {
+		u.need("Whether another cell runs cannot be told, because the programs of this machine cannot be listed: %v. This has to work: ps -A", err)
+	}
+	for _, o := range others {
+		switch {
+		case o.unread != nil && len(o.desks) > 0:
+			u.need("The cell %s runs with the same tools, and no command can stop it, because its settings cannot be read: %v\nWhen its work is done, end it with: kill %s", o.Ref, o.unread, pids(o.desks))
+		case o.unread != nil:
+			u.need("Whether the cell %s runs cannot be told, because its settings cannot be read: %v", o.Ref, o.unread)
+		case o.runs:
+			u.need("The cell %s runs with the same tools. When its work is done, stop it with: %s", o.Ref, o.command("down"))
 		}
 	}
 }
 
 // tellClosed names the cells that may have been stopped for this.
 func (u *upgrade) tellClosed() {
-	for name, runs := range u.otherCells() {
-		if !runs {
-			say("The cell %[1]s is still closed: cellctl up %[1]s", name)
+	others, err := u.otherCells()
+	for _, o := range others {
+		if err == nil && o.unread == nil && !o.runs {
+			say("The cell %s is still closed: %s", o.Ref, o.command("up"))
 		}
 	}
 }
 
-// otherCells are those of this machine, in the order of their names, and whether each one runs.
-func (u *upgrade) otherCells() iter.Seq2[string, bool] {
-	return func(yield func(string, bool) bool) {
-		envs, _ := filepath.Glob(filepath.Join(u.c.Root, "*", "cell.env"))
+// otherCell is a cell of this machine beside the one that is upgraded.
+type otherCell struct {
+	Cell              // what its settings say
+	unread error      // they cannot be read
+	desks  []leftover // the programs of its desks, without what these started
+	runs   bool
+}
+
+// command is a line that works for this cell, whatever root it is in and wherever its desks are.
+func (o *otherCell) command(verb string) string {
+	line := "CELLS_ROOT=" + bashQuote(o.Root) + " cellctl " + verb + " " + bashQuote(o.Ref)
+	if at := o.deskCockpit(); verb == "down" && (at == "herdr" || at == "orca") && o.Kind != "container" && o.Kind != "scrubbed" {
+		line += " --cockpit " + at
+	}
+	return line
+}
+
+// markedCells is what the running programs say of the cells they belong to.
+var markedCells = cellstop.AllMarked
+
+// otherCells are those in all the folders where cells are looked for, and those that a running desk
+// names as its own, wherever they are. Two roots may hold the same name, so a cell is known by its folder.
+// The error says that the running programs cannot be listed; then the cells are those of the folders.
+func (u *upgrade) otherCells() ([]otherCell, error) {
+	desks := map[string][]leftover{}
+	marked, err := markedCells()
+	var dirs []string
+	for _, root := range append([]string{u.c.Root}, cellRoots(newEnvFromProcess())...) {
+		envs, _ := filepath.Glob(filepath.Join(root, "*", "cell.env"))
 		for _, p := range envs {
-			dir := filepath.Dir(p)
-			roles, _ := filepath.Glob(filepath.Join(dir, "run", "cadence", "*"))
-			if name := filepath.Base(dir); name != u.c.Ref && !yield(name, exec.Command("tmux", "has-session", "-t", tmuxTarget(name+"-cell")).Run() == nil || slices.ContainsFunc(roles, func(role string) bool {
-				busy, err := cellcadence.Probe(role)
-				return busy || err != nil
-			})) {
-				return
+			dirs = append(dirs, filepath.Dir(p))
+		}
+	}
+	var named []string
+	for m, procs := range marked {
+		for _, p := range procs {
+			if dir := realPath(m.Dir); !p.Orphan && !slices.ContainsFunc(procs, func(o cellstop.Marked) bool { return o.PID == p.Parent }) {
+				desks[dir] = append(desks[dir], leftover{Marked: p})
+				named = append(named, m.Dir)
 			}
 		}
 	}
+	slices.Sort(named)
+	seen := map[string]bool{realPath(u.c.Dir): true}
+	var out []otherCell
+	for _, dir := range append(dirs, named...) {
+		if at := realPath(dir); !seen[at] {
+			seen[at] = true
+			out = append(out, readOther(dir, desks[at], u.c.Session))
+		}
+	}
+	return out, err
+}
+
+// readOther reads the cell in dir, whose desks run these programs, and whether it runs: its session of tmux
+// is there and is not ours, or the one on a socket of its own that a scrubbed cell has, a role of it is held,
+// or a desk of it is among the programs. What cannot be told counts as running.
+func readOther(dir string, desks []leftover, ours string) otherCell {
+	o := otherCell{Cell: Cell{Dir: dir}, desks: desks}
+	o.Root, o.Ref = cellAddress(filepath.Dir(dir), filepath.Base(dir))
+	env, err := readCellEnv(filepath.Join(dir, "cell.env"))
+	if err != nil {
+		o.Env, o.unread, o.runs = &Env{}, err, true
+		return o
+	}
+	o.Env = fileLayers(env)
+	o.Kind, o.Name = o.Env.Get("CELL_KIND"), o.Env.GetOr("CELL", o.Ref)
+	o.Session = o.Env.GetOr("TMUX_SESSION", o.Name+"-cell")
+	private := filepath.Join(dir, "run", "tmux.sock")
+	held := func() bool {
+		roles, err := os.ReadDir(filepath.Join(dir, "run", "cadence"))
+		return err != nil && !errors.Is(err, os.ErrNotExist) || slices.ContainsFunc(roles, func(role os.DirEntry) bool {
+			if role.Type().IsRegular() { // what a file manager leaves is no role
+				return false
+			}
+			busy, err := cellcadence.Probe(o.cadenceDir(role.Name()))
+			return busy || err != nil
+		})
+	}
+	o.runs = len(desks) > 0 || o.Session != ours && sessionRuns(o.Session) || exists(private) && sessionRuns(o.Name+"-cell", "-S", private) || held()
+	return o
+}
+
+func sessionRuns(name string, server ...string) bool {
+	return exec.Command("tmux", append(server, "has-session", "-t", tmuxTarget(name))...).Run() == nil
 }
 
 func (u *upgrade) rosterPath() string {

@@ -255,7 +255,7 @@ facts:
 - **A desk that ended by itself** leaves a record that says it works. The upgrade finds these with the inventory of `up --plan`, and clears them with the code of `up --apply` after the one yes. A program that such a desk left running is named before the question, with its pid and since when it runs, and the yes ends it. One that shows up after the yes is waited for like running work, with one line that names it and the `kill` that ends it sooner. One that something else may use is never ended. The same holds for `--back`.
 - **A desk at work** is waited for, however long. A look that cannot be read changes nothing about what the last one said. Only where the claims could never be read since the run began, a desk is closed after two minutes in which no program ran in it. The screen names the programs that keep a desk at work, with the `kill` that ends them: a helper may never end by itself.
 - **Windows**: `down --only-desks` closes what `up` opened in Herdr or Orca, one by one, and leaves the person's own tabs and the one in which the command runs.
-- **Other cells** share the tools. While one of them runs, or it cannot be told, the tools are not exchanged; the person stops it himself.
+- **Other cells** share the tools. While one of them runs, or it cannot be told, the tools are not exchanged; the person stops it himself. They are those of all folders where the command looks for cells, and those that a running desk names as its own. The desks of another user, or those that neither a session, a held role nor such a name leads to, cannot be seen; the guide says so.
 - Off a terminal, and for an agent, there is only `--plan`.
 
 ## Ground rules
@@ -280,4 +280,4 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
      (command, exit code, output line(s) or hash, date, runner). -->
 
 ## Review
-Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under. The reviewer checks rows 2, 3, 3a, 3c, U5, U7, U9, U10, U11 and U12.
+Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under, as far as the machine shows them. The reviewer checks rows 2, 3, 3a, 3c, U5, U7, U9, U10, U11 and U12.

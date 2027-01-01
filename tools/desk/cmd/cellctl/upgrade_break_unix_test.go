@@ -428,11 +428,11 @@ func TestUpgradeNamesTheFolderOfTheSync(t *testing.T) {
 // What another cell calls its own stays, and the project's plugin sync is told of this cell alone where it
 // would write into another one's checkouts. All that is written to is on the screen before the question.
 func TestUpgradeLeavesOtherCells(t *testing.T) {
-	for _, harness := range []string{"claude", "codex"} {
-		t.Run(harness, func(t *testing.T) {
+	for at, harness := range map[string]string{"cells/other": "claude", "cells/more": "codex", "far/cells/other": "claude", "far/cells/more": "codex"} {
+		t.Run(at, func(t *testing.T) {
 			w := manyTools(t)
-			w.other()
-			w.write("cells/other/cell.env", "CELL_KIND=house\nCELL_HARNESS="+harness+"\nDESK_TOOLS_BIN="+w.dir+"/old\n")
+			w.args = []string{"acme"}
+			w.write(at+"/cell.env", "CELL_KIND=house\nCELL_HARNESS="+harness+"\nDESK_TOOLS_BIN="+w.dir+"/old\n")
 			w.write("app/tools/plugin-sync.sh", "exit 0\n")
 			w.commit("The sync")
 			theirs := w.of(filepath.Join(w.dir, "old/cellctl"))
@@ -456,7 +456,7 @@ func TestUpgradeLeavesOtherCells(t *testing.T) {
 					t.Errorf("%s is not in the list:\n%s", dir, list)
 				}
 			}
-			if strings.Contains(list, w.dir+"/old") || strings.Contains(list, w.dir+"/cells/other") {
+			if strings.Contains(list, w.dir+"/old") || strings.Contains(list, w.dir+"/"+at) {
 				t.Errorf("a folder of the other cell is in the list:\n%s", list)
 			}
 			if err := w.types("", false); err != nil {

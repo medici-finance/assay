@@ -73,7 +73,7 @@ func (u *upgrade) apart(cmd *exec.Cmd) (string, error) {
 }
 
 func (u *upgrade) running() bool {
-	return exec.Command("tmux", "has-session", "-t", tmuxTarget(u.c.Session)).Run() == nil || len(u.working()) > 0
+	return sessionRuns(u.c.Session) || len(u.working()) > 0
 }
 
 // inCockpit makes `cellctl up` and `down` use the cockpit in which the desks are, whatever else is
@@ -632,8 +632,9 @@ func (u *upgrade) syncs() bool {
 // checkouts of codex and cursor cells. Where another cell is such a one, it is a folder with this cell alone.
 func (u *upgrade) syncRoot() (string, error) {
 	alone := true
-	for name := range u.otherCells() {
-		alone = alone && envWithFileForCursor(filepath.Join(u.c.Root, name, "cell.env"), nil).GetOr("CELL_HARNESS", "claude") == "claude"
+	others, _ := u.otherCells() // what runs does not matter here
+	for _, o := range others {
+		alone = alone && o.unread == nil && o.Env.GetOr("CELL_HARNESS", "claude") == "claude"
 	}
 	if alone {
 		return u.c.Root, nil
@@ -755,10 +756,10 @@ func (u *upgrade) oldFolders() []string {
 	own, _ := filepath.EvalSymlinks(u.st.Old)
 	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), u.st.Old) {
 		dir, err := filepath.EvalSymlinks(dir)
-		if err != nil || inCell(dir) || dir != own && u.belongs(dir) || !filepath.IsAbs(dir) || dir == toolsAt() || strings.HasPrefix(dir, realPath(releaseCache())) || slices.Contains(out, dir) {
+		if err != nil || inCell(dir) || !filepath.IsAbs(dir) || dir == toolsAt() || strings.HasPrefix(dir, realPath(releaseCache())) || slices.Contains(out, dir) {
 			continue
 		}
-		if exists(filepath.Join(dir, "deskboot")) || exists(filepath.Join(dir, "statusgen")) || exists(filepath.Join(dir, "cellctl")) {
+		if (exists(filepath.Join(dir, "deskboot")) || exists(filepath.Join(dir, "statusgen")) || exists(filepath.Join(dir, "cellctl"))) && (dir == own || !u.belongs(dir)) {
 			out = append(out, dir)
 		}
 	}
@@ -767,9 +768,9 @@ func (u *upgrade) oldFolders() []string {
 
 // belongs: another cell's settings name dir as the folder of its tools.
 func (u *upgrade) belongs(dir string) bool {
-	for name := range u.otherCells() {
-		tools := envWithFileForCursor(filepath.Join(u.c.Root, name, "cell.env"), nil).Get("DESK_TOOLS_BIN")
-		if at, err := filepath.EvalSymlinks(tools); err == nil && at == dir {
+	others, _ := u.otherCells() // what runs does not matter here
+	for _, o := range others {
+		if at, err := filepath.EvalSymlinks(o.Env.Get("DESK_TOOLS_BIN")); err == nil && at == dir {
 			return true
 		}
 	}
@@ -1078,13 +1079,13 @@ func (u *upgrade) tidy() error {
 			say("Your shell finds the cellctl in %s first. That folder belongs to another cell, so I left it as it is.", path[i])
 		}
 	}
-	envs, _ := filepath.Glob(filepath.Join(u.c.Root, "*", "cell.env"))
-	for _, p := range envs {
+	others, _ := u.otherCells() // what runs does not matter here
+	for _, o := range others {
 		var had upgradeState
-		raw, _ := os.ReadFile(filepath.Join(filepath.Dir(p), "upgrade", "last.json"))
+		raw, _ := os.ReadFile(filepath.Join(o.Dir, "upgrade", "last.json"))
 		_ = json.Unmarshal(raw, &had)
-		if name := filepath.Base(filepath.Dir(p)); had.To != u.st.To && name != u.c.Ref {
-			say("The cell %[1]s has the new tools too, and wants its own upgrade now: cellctl upgrade %[1]s", name)
+		if had.To != u.st.To && o.unread == nil {
+			say("The cell %s has the new tools too, and wants its own upgrade now: %s", o.Ref, o.command("upgrade"))
 		}
 	}
 	u.tellClosed()
