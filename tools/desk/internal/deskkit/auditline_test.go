@@ -396,7 +396,7 @@ func TestLedgerRowHalfWritten(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer f.Close()
+			defer func() { _ = f.Close() }()
 			wrote := make(chan error, 1)
 			go func() {
 				time.Sleep(10 * time.Millisecond)
