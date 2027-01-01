@@ -60,7 +60,6 @@ checks:
     run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneReportReaders$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneReportReaders '' "$milestone_verify_out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
     text: and named PASS; production reader fixture supplies consistent identity/graph/history facts for the report; dropping a prerequisite or source-coverage field fails.
   - id: "2"
     class: ci
