@@ -96,10 +96,9 @@ checks:
   - id: "6"
     class: ci
     tags: [flow]
-    run: 'cd statusgen && go test . -run ''^TestVerifyOutcomes_AdditiveKeys$'' -v > "${TMPDIR:-/tmp}/b27-sg.out" 2>&1 && grep -F -e ''--- PASS: TestVerifyOutcomes_AdditiveKeys'' "${TMPDIR:-/tmp}/b27-sg.out"'
+    run: 'cd statusgen && go test ./evaluation/outcomerecord -run ''^TestVerifyOutcomes_AdditiveKeys$'' -v > "${TMPDIR:-/tmp}/b27-sg.out" 2>&1 && grep -F -e ''--- PASS: TestVerifyOutcomes_AdditiveKeys'' "${TMPDIR:-/tmp}/b27-sg.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: No test compares an old run record with and without its added fields.
     text: the test reads a record carrying every new key and derives the same latest outcome as without them
   - id: "7"
     class: ci

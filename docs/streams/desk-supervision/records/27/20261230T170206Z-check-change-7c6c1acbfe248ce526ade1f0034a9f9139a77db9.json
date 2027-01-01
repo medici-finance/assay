@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/27",
+  "at": "2026-12-30T17:02:06.547073Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "89e4aba8abbf8dad05055d7ff3d1177c4f33b078",
+    "new": "cee74f46a890537044964c9c7facbc9c64179497",
+    "why": "The reader of outcome records is now in statusgen/evaluation/outcomerecord, and the test that the check names did not exist. It is written there, so the command names that package and the check no longer waits."
+  }
+}

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/deskcore/hiderefs"
+	"github.com/medici-finance/assay/deskcore/trust"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
@@ -131,6 +132,11 @@ func Readable(t *tree.Tree, events []fact.Event) ([]fact.Event, error) {
 	for slug, v := range t.Config.Repos {
 		stated[strings.ToLower(slug)] = v
 	}
+	repos := slices.Collect(maps.Keys(t.Config.Repos))
+	for _, key := range []string{"ASSAY_HOME_REPO", "ASSAY_RELEASE_REPO", "ASSAY_SCAN_REPOS", "ASSAY_REPO_FORGES"} {
+		repos = append(repos, trust.SplitList(t.Config.Opts[key])...) // deskkit's hideRoster reads the same
+	}
+	roster := hiderefs.NewRoster(repos, os.Getenv("GITLAB_API_BASE"))
 	see := func(slug string) (string, error) { return stated[strings.ToLower(slug)], nil }
 	out := slices.Clone(events)
 	for i, e := range out {
@@ -141,7 +147,7 @@ func Readable(t *tree.Tree, events []fact.Event) ([]fact.Event, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", e.Brief, err)
 		}
-		kept, err := hiderefs.Hide(raw, t.Repo, see)
+		kept, err := hiderefs.Hide(raw, t.Repo, roster, see)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", e.Brief, err)
 		}

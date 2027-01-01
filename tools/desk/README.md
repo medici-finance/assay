@@ -6247,11 +6247,14 @@ claiming `verify-wake-v1` also carries the run's join keys. Details are in the s
   unreadable visibility is exit 6. The register's visibility is read at write time only, so a
   private register made public later still carries its earlier records in git history.
 - **References in any record.** Every other value that refers to a repository (`owner/repo#N`,
-  `owner/repo@commit`, a forge page, or `owner/repo` alone; at any depth, under any key) stays in
+  `owner/repo@commit`, a forge page, `owner/repo` alone, or `owner/repo` inside a text when the
+  roster names the owner; at any depth, under any key) stays in
   clear only when that repository is the register or exactly public. Private, internal, unknown
   and unreadable ones become `withheld`. A private register keeps them all. The same check
   (`deskkit.HideReferences`) covers run, state and delivery records of converted streams; a
-  rewritten record gets the file name of its new bytes. Keys are not rewritten.
+  rewritten record gets the file name of its new bytes. A forge page is one on a host with `github`
+  or `gitlab` in its name, or on the host of `GITLAB_API_BASE`. Keys are not rewritten, except
+  `repo-source:<repo>` in the inputs of an outcome record; the outbound scan covers them.
 
 **Class guard.** `deskevidence` refuses (exit 5) ANY write to a file matching
 `docs/streams/*.jsonl` — not just `verify-outcomes.jsonl` — naming #882: a shared appended log is
