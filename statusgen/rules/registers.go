@@ -47,6 +47,10 @@ func noWayBack(m meta) bool { return isDeploy(m) && with(m, "rollback", "none-ac
 
 func ackShape(s string) bool { return leadsWithDate(s) && strings.TrimSpace(s[10:]) != "" }
 
+// stampMost is as long as the longest role: a long text that was pasted into a stamp by mistake is
+// not repeated in full in a log that anybody may read.
+const stampMost = len("pr-review-desk")
+
 // registers is one row per register: where its entries are, what they carry, how they begin.
 var registers = []struct {
 	name    string
@@ -68,9 +72,9 @@ var registers = []struct {
 	), true},
 	{"intake", func(r *tree.Registers) []tree.Record { return r.Intake }, append(dated("I"),
 		field{key: "disposition", must: true},
-		field{key: "triaged", is: dateOrTime, want: "YYYY-MM-DD or an RFC 3339 time"},
-		field{key: "triaged-by", enum: tree.Triagers(), want: "a role, not a person: one of " + quoteList(tree.Triagers())},
-		field{key: "triager-tier", enum: tree.Tiers()},
+		field{key: "triaged", is: dateOrTime, want: "YYYY-MM-DD or an RFC 3339 time", most: stampMost},
+		field{key: "triaged-by", enum: tree.Triagers(), want: "a role, not a person: one of " + quoteList(tree.Triagers()), most: stampMost},
+		field{key: "triager-tier", enum: tree.Tiers(), most: stampMost},
 	), true},
 	{"requirements", func(r *tree.Registers) []tree.Record { return r.Requirements }, append(dated("REQ"),
 		field{key: "asked-by", must: true},
