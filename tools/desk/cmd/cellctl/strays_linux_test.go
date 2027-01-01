@@ -553,7 +553,14 @@ time.sleep(300)' </dev/null >/dev/null 2>&1 &
 	if said := launch("a damaged file"); !strings.Contains(said, "[reconcile] worker-desk: could not check what an earlier desk left running: ") {
 		t.Errorf("with a damaged file:\n%s", said)
 	}
-	must(t, os.WriteFile(kept, []byte(strings.Replace(string(good), `"nonce":"`, `"nonce":"x`, 1)), 0o600))
+	other := f.records()[0]
+	id := other.ID
+	other.ID, other.Task = "task-of-another-role", "review-desk"
+	record, err := json.Marshal(other)
+	must(t, err)
+	must(t, os.Mkdir(filepath.Join(f.cellDir, "run", "scratch", other.ID), 0o700))
+	must(t, os.WriteFile(filepath.Join(f.cellDir, "run", "scratch", other.ID, "record.json"), record, 0o600))
+	must(t, os.WriteFile(kept, []byte(strings.Replace(string(good), id, other.ID, 1)), 0o600))
 	if said := launch("another run's file"); !strings.Contains(said, "not about a run of this role") {
 		t.Errorf("with another run's file:\n%s", said)
 	}

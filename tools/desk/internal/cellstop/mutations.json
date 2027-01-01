@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable)' && go test ./cmd/cellctl -count=1 -timeout 240s -run '^TestKeptStrays(FoundAfter|OfReclaimed)'",
+  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable)'",
   "control": {
     "name": "CONTROL - nothing is ever proven",
     "file": "internal/cellstop/strays.go",
@@ -268,8 +268,8 @@
     {
       "name": "use the file of another run",
       "file": "internal/cellstop/watch.go",
-      "old": "if !errors.Is(checked, ErrRunGone) {",
-      "new": "if false {"
+      "old": "\tchecked := ours(k.Nonce)\n",
+      "new": "\tchecked := ours(k.Nonce)\n\tchecked = nil\n"
     },
     {
       "name": "write a socket's name as it is",
@@ -300,18 +300,6 @@
       "file": "internal/cellstop/watch.go",
       "old": "\t\t\tw.guests[ID{l.PID, l.Start}] = true\n",
       "new": "\t\t\t_ = l\n"
-    },
-    {
-      "name": "not name what a reclaimed run left",
-      "file": "internal/cellstop/watch.go",
-      "old": "\t\treturn nil, w.unchecked(err)\n",
-      "new": "\t\treturn nil, Report{Err: err}\n"
-    },
-    {
-      "name": "say what the last look found only after something was watched",
-      "file": "cmd/cellctl/reconcile.go",
-      "old": "\tdefer func() { say(last) }()\n",
-      "new": "\tif len(plan.Watched) > 0 {\n\t\tdefer func() { say(last) }()\n\t}\n"
     }
   ]
 }

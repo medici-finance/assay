@@ -1,0 +1,23 @@
+{
+  "test": "go test ./cmd/cellctl -count=1 -timeout 240s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed)$'",
+  "control": {
+    "name": "CONTROL - nothing kept is ever read",
+    "file": "cmd/cellctl/strays.go",
+    "old": "\t\tfor _, path := range c.keptFiles(role) {\n\t\t\tstrays, rep",
+    "new": "\t\tfor _, path := range c.keptFiles(role)[:0] {\n\t\t\tstrays, rep"
+  },
+  "mutations": [
+    {
+      "name": "not name what a reclaimed run left",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\treturn nil, w.unchecked(err)\n",
+      "new": "\t\treturn nil, Report{Err: err}\n"
+    },
+    {
+      "name": "say what the last look found only after something was watched",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\tdefer func() { say(last) }()\n",
+      "new": "\tif len(plan.Watched) > 0 {\n\t\tdefer func() { say(last) }()\n\t}\n"
+    }
+  ]
+}
