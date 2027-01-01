@@ -66,11 +66,23 @@ checks:
     text: every pre-existing CLI test plus `TestCLIIssueLoopRoundtrip`, `TestCLIRoleMismatchExit1`, `TestCLISignUnknownKeyExit5`, `TestCLIVerifyUnknownKeyExit6`, `TestCLIIssueLoopEnvVarBase64`, `TestCLIIssueLoopNoPubkeyConfiguredExit6`, `TestCLISignIssueLoopPEMFromEnv`
   - id: "4"
     class: host
-    run: cd statusgen && go test -run TranscribeScan . && go test -run Verdict . && go test -run PubkeyVar .
+    run: cd statusgen && go test ./intake -run '^(TestLane|TestLaneSignOffIsItsOwn|TestLaneAuthors|TestLaneWritesAsAttended|TestTrust|TestUnreadIsNotTrusted|TestVerdict|TestVerdictRoleAndKey|TestRecordedOrRefused)$' -count=1 -timeout 10m -v && go test ./cli -run '^(TestASignedVerdictVerifies|TestTheVerdictLaneOnlyRecords|TestTheLanesReadWithTheTokenOfTheirJob)$' -count=1 -timeout 10m -v && go test github.com/medici-finance/assay/deskcore/verdict -run '^(TestCanonicalBytesAndRoles)$' -count=1 -timeout 10m -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The new tests don't have all the cases of the old ones yet.
-    text: the pre-existing same-repo R-7 lane and R-6 verdict-lane suites are unaffected by the shared-decoder generalisation (`verdictDecodePubkeyVar`'s new `varName` parameter)
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLane \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLaneSignOffIsItsOwn \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLaneAuthors \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLaneWritesAsAttended \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTrust \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestUnreadIsNotTrusted \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestVerdict \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestVerdictRoleAndKey \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRecordedOrRefused \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestASignedVerdictVerifies \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTheVerdictLaneOnlyRecords \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTheLanesReadWithTheTokenOfTheirJob \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCanonicalBytesAndRoles \('}
+    text: 'the same-repo R-7 lane (an unattended scan) and the R-6 verdict lane keep their behaviour where they live now, `statusgen/intake`, `statusgen/cli` and `deskcore/verdict`: what arms each lane, who may file, the limits, the dry run, the signature, its role and key, and the confirmation after the write. Each named test must have run and passed, so a test that is gone fails the check. The cases of signed scan-delta lists went with check 3'
   - id: "5"
     class: host
     run: test ! -e .github/verify && test -z "$(git ls-files "*.pem" "*.key" "*issue-loop-pubkey*")"
