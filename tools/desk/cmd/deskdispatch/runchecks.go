@@ -11,7 +11,7 @@ import (
 )
 
 // checkRun is what a verifier may choose about the run of a brief's checks.
-type checkRun struct{ rows, sandbox, image, answers string }
+type checkRun struct{ rows, sandbox, image, answers, delivery, inputRoot, timeout string }
 
 var checkVerifierFn = deskkit.CheckVerifierAttestation
 
@@ -53,17 +53,20 @@ func executeRunChecks(o dispatchOpts) error {
 	if o.dryRun {
 		more = append(more, "--dry-run")
 	}
-	for flag, v := range map[string]string{"--rows": o.checks.rows, "--sandbox": o.checks.sandbox, "--image": o.checks.image} {
+	for flag, v := range map[string]string{"--rows": o.checks.rows, "--sandbox": o.checks.sandbox, "--image": o.checks.image, "--delivering-commit": o.checks.delivery, "--timeout": o.checks.timeout} {
 		if v != "" {
 			more = append(more, flag, v)
 		}
 	}
-	if o.checks.answers != "" {
-		file, err := filepath.Abs(o.checks.answers) // statusgen starts elsewhere
-		if err != nil {
-			return deskkit.Unverifiable("--answers", err)
+	for flag, v := range map[string]string{"--answers": o.checks.answers, "--input-root": o.checks.inputRoot} {
+		if v == "" {
+			continue
 		}
-		more = append(more, "--answers", file)
+		at, err := filepath.Abs(v) // statusgen starts elsewhere
+		if err != nil {
+			return deskkit.Unverifiable(flag, err)
+		}
+		more = append(more, flag, at)
 	}
 	bin, err := lookPath(statusgenBinary)
 	if err != nil {

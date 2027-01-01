@@ -483,6 +483,11 @@ var UnresolvedArgv = []Allowance{
 			"judges text before it is made public; never a forge CLI. Every other launch there is a literal.",
 	},
 	{
+		Key: "cmd/fanoutloop/admissionpreview.go::liveOccupancy::<unresolved>",
+		Reason: "starts `deskclaim-ref list` from this tool's own install folder (OwnProgram with that one name) " +
+			"to count live dispatch claims; never a forge CLI.",
+	},
+	{
 		Key: "cmd/deskrebaseline/native.go::recordCheckChange::<unresolved>",
 		Reason: "runs `statusgen check-change` at the path of the installed statusgen (InstalledTool with that " +
 			"one name); not a forge CLI.",

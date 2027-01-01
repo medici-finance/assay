@@ -28,11 +28,15 @@ package gitcore
 // that is NOT safe.
 
 import (
+	"errors"
 	"fmt"
+	"path/filepath"
 
+	"github.com/go-git/go-billy/v5/osfs"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage"
 )
 
 // CommitOpts configures an in-process Commit. Parents is EXPLICIT — the written
@@ -58,11 +62,12 @@ type CommitOpts struct {
 // `git commit --no-verify -m <msg>` immediately followed by `rev-parse HEAD`: no hooks
 // ever run (go-git spawns none, so --no-verify's effect is inherent) and the new
 // commit's hash is returned directly, with no separate read-back required.
+//
+// The branch HEAD names (or a detached HEAD) moves to the new commit under git's own locks, and
+// only from the first parent, or with no Parents from the value it had when the call began. When
+// another process holds a lock on it or has moved it, Commit fails, the branch stays where it is
+// and no hash is returned; the commit object is left unreferenced.
 func (r *Repo) Commit(opts CommitOpts) (string, error) {
-	wt, err := r.repo.Worktree()
-	if err != nil {
-		return "", fmt.Errorf("gitcore: commit: %w", err)
-	}
 	parents := make([]plumbing.Hash, 0, len(opts.Parents))
 	for _, p := range opts.Parents {
 		h, err := r.Resolve(p)
@@ -70,6 +75,23 @@ func (r *Repo) Commit(opts CommitOpts) (string, error) {
 			return "", fmt.Errorf("gitcore: commit: parent %q: %w", p, err)
 		}
 		parents = append(parents, h)
+	}
+	move, err := r.headMove()
+	if err != nil {
+		return "", fmt.Errorf("gitcore: commit: %w", err)
+	}
+	if len(parents) > 0 {
+		move.old = parents[0]
+	}
+	// go-git's Commit ends with an unlocked write of the branch: hand it a storer that moves the
+	// branch with writeRef instead.
+	repo, err := git.Open(lockedMove{r.repo.Storer, move}, osfs.New(r.dir))
+	if err != nil {
+		return "", fmt.Errorf("gitcore: commit: %w", err)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		return "", fmt.Errorf("gitcore: commit: %w", err)
 	}
 	h, err := wt.Commit(opts.Message, &git.CommitOptions{
 		Author:  opts.Author,
@@ -79,6 +101,74 @@ func (r *Repo) Commit(opts CommitOpts) (string, error) {
 		return "", fmt.Errorf("gitcore: commit: %w", err)
 	}
 	return h.String(), nil
+}
+
+// headMove is the move of what HEAD names, from the value old.
+type headMove struct {
+	r    *Repo
+	name plumbing.ReferenceName // the branch, or HEAD itself when it is detached
+	old  plumbing.Hash          // zero for a branch that does not exist yet
+}
+
+func (r *Repo) headMove() (headMove, error) {
+	head, err := r.repo.Storer.Reference(plumbing.HEAD)
+	if err != nil {
+		return headMove{}, err
+	}
+	if head.Type() == plumbing.HashReference {
+		return headMove{r, plumbing.HEAD, head.Hash()}, nil
+	}
+	branch, err := r.repo.Storer.Reference(head.Target())
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return headMove{r: r, name: head.Target()}, nil
+	}
+	if err != nil {
+		return headMove{}, err
+	}
+	if branch.Type() != plumbing.HashReference {
+		return headMove{}, fmt.Errorf("%s is a symbolic ref; not written through", head.Target())
+	}
+	return headMove{r, head.Target(), branch.Hash()}, nil
+}
+
+// to moves the ref. As git does, it holds HEAD.lock too, so that HEAD still names the branch.
+func (m headMove) to(value plumbing.Hash) error {
+	gitDir, _, err := resolveGitDir(m.r.dir)
+	if err != nil {
+		return err
+	}
+	head := filepath.Join(gitDir, plumbing.HEAD.String())
+	left := lockWait(refLockWait)
+	if m.name == plumbing.HEAD {
+		return writeRefFile(gitDir, head, m.name.String(), value, &m.old, &left)
+	}
+	lock, err := acquireLock(head, &left)
+	if err != nil {
+		return err
+	}
+	defer lock.release()
+	if now, err := m.r.repo.Storer.Reference(plumbing.HEAD); err != nil {
+		return err
+	} else if now.Target() != m.name {
+		return errors.New("HEAD names another branch than when the commit began")
+	}
+	return m.r.writeRef(m.name, value, &m.old, &left)
+}
+
+// lockedMove is a storer whose one ref write is the given move.
+type lockedMove struct {
+	storage.Storer
+	move headMove
+}
+
+func (s lockedMove) SetReference(ref *plumbing.Reference) error {
+	if ref.Name() != s.move.name || ref.Type() != plumbing.HashReference {
+		return errors.New("HEAD names another branch than when the commit began")
+	}
+	if err := s.move.to(ref.Hash()); err != nil {
+		return fmt.Errorf("%s was not moved: %w", ref.Name(), err)
+	}
+	return nil
 }
 
 // CommitParents returns the parent hashes of the commit rev resolves to, in order,
@@ -128,7 +218,8 @@ func (r *Repo) UpdateRemoteTracking(remote, remoteRef, hash string) (string, err
 			continue
 		}
 		dst := rs.Dst(src)
-		if serr := r.repo.Storer.SetReference(plumbing.NewHashReference(dst, h)); serr != nil {
+		left := lockWait(refLockWait)
+		if serr := r.writeRef(dst, h, nil, &left); serr != nil {
 			return "", fmt.Errorf("gitcore: update-remote-tracking %s: %w", dst, serr)
 		}
 		return string(dst), nil
@@ -138,9 +229,13 @@ func (r *Repo) UpdateRemoteTracking(remote, remoteRef, hash string) (string, err
 
 // DeleteLocalRef removes a local reference, matching `git update-ref -d <name>`: the ref, its
 // reflog, and the directories that leaves empty. Deleting an already-absent reference is a
-// no-op success, matching real git's own `update-ref -d` on a ref that does not exist.
+// no-op success, matching real git's own `update-ref -d` on a ref that does not exist. It takes
+// no old value, so it removes the ref whatever it holds by then; a symbolic ref goes itself, not
+// its target. On a file system that ignores case, a name that only opens the file of a ref spelled
+// differently is an error, and that ref stays. While another process holds the ref's lock or
+// packed-refs.lock it waits for a limited time, and then returns an error with the ref still there.
 func (r *Repo) DeleteLocalRef(name string) error {
-	if _, err := r.removeRef(plumbing.ReferenceName(name)); err != nil {
+	if err := r.removeRefs([]refRemoval{{name: plumbing.ReferenceName(name)}}, "")[0].err; err != nil {
 		return fmt.Errorf("gitcore: delete-ref %s: %w", name, err)
 	}
 	return nil

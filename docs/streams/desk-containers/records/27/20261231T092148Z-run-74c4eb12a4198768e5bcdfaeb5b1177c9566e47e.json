@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-containers/27",
+  "at": "2026-12-31T09:21:48Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "ddbcde58f5100e90e120d3fb302bf0ab59d49ba6",
+  "basis": "recorded",
+  "run": {
+    "tree": "3c7793bbea9269a0d0b058c9057dc30dd3a03997",
+    "checks": [
+      {
+        "id": "3",
+        "hash": "6984d5df8d7fd582289342c5dd4305510e80f898",
+        "result": "unknown",
+        "exit": 127,
+        "output": "sha256:1f75167df2d21691766c4d35a888e05588b1c82745e6f48d0e3f7c1a2eade7e2",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "blocker": {
+          "kind": "environment",
+          "ref": "the shell could not run the command (exit 127): /bin/bash: line 1: kubectl: command not found"
+        }
+      },
+      {
+        "id": "6",
+        "hash": "ed0c485ad94e017d8c8c0f55e03c37be80f2c1a9",
+        "result": "unknown",
+        "exit": 127,
+        "output": "sha256:1f75167df2d21691766c4d35a888e05588b1c82745e6f48d0e3f7c1a2eade7e2",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "blocker": {
+          "kind": "environment",
+          "ref": "the shell could not run the command (exit 127): /bin/bash: line 1: kubectl: command not found"
+        }
+      },
+      {
+        "id": "10a",
+        "hash": "39d48a8de93f2906cabf1edecffe8a67db9a4a52",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:23c32d845df5e9a309b3a07789d979db8ba68152badfc78ee3d87e177a024447",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      }
+    ],
+    "started": "2026-12-31T09:20:38Z",
+    "verdict": "unknown",
+    "base_commit": "34785624361f9adda6fd6f29eeaac17a52e2a514",
+    "blocker": {
+      "kind": "environment",
+      "ref": "3: the shell could not run the command (exit 127): /bin/bash: line 1: kubectl: command not found"
+    },
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
