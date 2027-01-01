@@ -304,14 +304,26 @@
     {
       "name": "judge a group by a process that is just starting or ending",
       "file": "internal/cellstop/marked.go",
-      "old": "len(unattributed) == 0 || n == scanLooks {",
-      "new": "true {"
+      "old": "(err != nil || len(unattributed) == 0) {",
+      "new": "(err != nil || true) {"
     },
     {
       "name": "not believe what was seen twice",
       "file": "internal/cellstop/marked.go",
       "old": "\t\t\t\tif before[u] {\n",
       "new": "\t\t\t\tif false {\n"
+    },
+    {
+      "name": "give up on a listing with a gap",
+      "file": "internal/cellstop/marked.go",
+      "old": "n == scanLooks || !errors.Is(err, errGap) && (err",
+      "new": "n == scanLooks || err != nil || (err"
+    },
+    {
+      "name": "give up on an orphan that one look missed",
+      "file": "internal/cellstop/marked.go",
+      "old": "\tif errors.Is(err, errNotOrphan) {",
+      "new": "\tif false {"
     }
   ]
 }

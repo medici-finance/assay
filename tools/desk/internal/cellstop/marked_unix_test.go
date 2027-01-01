@@ -141,3 +141,29 @@ func TestStopMarkedReprovesShield(t *testing.T) {
 		t.Fatal("target signalled")
 	}
 }
+
+// One look that misses a target is no proof that it is shielded; the second one settles it.
+func TestOrphanMissedOnceIsLookedAtAgain(t *testing.T) {
+	all, err := inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := all[os.Getpid()]
+	p.start = "1"
+	looks := 0
+	found := func(at int) func() ([]Marked, error) {
+		looks = 0
+		return func() ([]Marked, error) {
+			if looks++; looks < at {
+				return nil, nil
+			}
+			return []Marked{{PID: p.pid, Identity: p.identity, Start: p.start, Orphan: true}}, nil
+		}
+	}
+	if err := stillOrphan(p, found(2)); err != nil || looks != 2 {
+		t.Errorf("found at the second look: %v after %d", err, looks)
+	}
+	if err := stillOrphan(p, found(3)); err == nil || looks != 2 {
+		t.Errorf("missed twice: %v after %d", err, looks)
+	}
+}

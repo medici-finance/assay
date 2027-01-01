@@ -1,6 +1,10 @@
 package cellstop
 
-import "testing"
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
 
 // regression: #2880
 func TestMarkedOrphanOwnership(t *testing.T) {
@@ -232,6 +236,27 @@ func TestScanLooksAgain(t *testing.T) {
 		})
 		if err != nil || took != tc.took || len(got[9]) != tc.found {
 			t.Errorf("%s: %d looks found %v, %v", name, took, got, err)
+		}
+	}
+}
+
+// A listing in which a parent is missing is taken again, for as long as the looks last. Any other
+// error is final.
+func TestScanTakesAListingWithAGapAgain(t *testing.T) {
+	gap, other := fmt.Errorf("pid 7: %w", errGap), errors.New("no ps")
+	for name, tc := range map[string]struct {
+		errs []error
+		took int
+		want error
+	}{
+		"once":   {[]error{gap, nil}, 2, nil},
+		"always": {[]error{gap, gap, gap, gap, gap, gap, nil}, scanLooks, errGap},
+		"other":  {[]error{other, nil}, 1, other},
+	} {
+		took := 0
+		_, _, err := settled(func() ([]Marked, map[int][]Unattributed, error) { took++; return nil, nil, tc.errs[took-1] })
+		if took != tc.took || !errors.Is(err, tc.want) {
+			t.Errorf("%s: %d looks, %v", name, took, err)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package cellstop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -89,20 +90,25 @@ type Unattributed struct {
 // role children: each was its own group leader), the live members that are not listed as
 // marked. One inventory serves both.
 //
-// A process that has just started, or has just ended, can be listed without its environment. A
-// member that seems to carry no marker is therefore looked at again.
+// A process that has just started, or has just ended, can be listed without its environment or
+// without its parent. A member that seems to carry no marker, and a listing with such a gap, are
+// therefore looked at again.
 func Scan(m Marker, protect []int, groups []int) ([]Marked, map[int][]Unattributed, error) {
 	return settled(func() ([]Marked, map[int][]Unattributed, error) { return scanOnce(m, protect, groups) })
 }
 
 const scanLooks = 6
 
-// settled looks until no member is unattributed or one was so twice running, and gives the last look.
+// errGap: the parent of a listed process is not listed.
+var errGap = errors.New("so what it hosts cannot be shielded")
+
+// settled looks until the listing has no gap, and no member is unattributed or one was so twice
+// running. It gives the last look.
 func settled(look func() ([]Marked, map[int][]Unattributed, error)) (marked []Marked, unattributed map[int][]Unattributed, err error) {
 	before := map[Unattributed]bool{}
 	for n := 1; ; n++ {
 		marked, unattributed, err = look()
-		if err != nil || len(unattributed) == 0 || n == scanLooks {
+		if n == scanLooks || !errors.Is(err, errGap) && (err != nil || len(unattributed) == 0) {
 			return marked, unattributed, err
 		}
 		now := map[Unattributed]bool{}
@@ -167,18 +173,8 @@ func scanOnce(m Marker, protect []int, groups []int) ([]Marked, map[int][]Unattr
 // else hosted by what is above them. An error is
 // could-not-check, never an empty cell.
 func MarkedProcesses(m Marker, protect []int) ([]Marked, error) {
-	if m.Cell == "" || !filepath.IsAbs(m.Dir) {
-		return nil, fmt.Errorf("invalid cell marker")
-	}
-	all, err := inventoryAll()
-	if err != nil {
-		return nil, err
-	}
-	listed, err := markedIn(all, m, ancestors(all), protect)
-	if err != nil {
-		return nil, err
-	}
-	return withKernelStart(listed)
+	marked, _, err := Scan(m, protect, nil)
+	return marked, err
 }
 
 // withKernelStart records each listed process's kernel start time, dropping any that exited.
@@ -234,7 +230,7 @@ func markedIn(all map[int]process, m Marker, excluded map[int]bool, protect []in
 			shielded[pid] = true
 			p, ok := all[pid]
 			if !ok {
-				return nil, fmt.Errorf("could-not-check: pid %d is not in the process listing, so what it hosts cannot be shielded", pid)
+				return nil, fmt.Errorf("could-not-check: pid %d is not in the process listing, %w", pid, errGap)
 			}
 			pid = p.parent
 		}
@@ -360,7 +356,20 @@ func waitGone(ctx context.Context, procs []process, bound time.Duration) ([]int,
 // stillOrphan re-proves, from a fresh listing, that p is still the same unshielded orphan. A
 // target that has exited (or whose pid now names another process) is not an error: signalMarked
 // will not signal it. A target still running but no longer listed as that orphan is.
+//
+// One look can miss it while something beside it starts or ends, so that is settled by a second one.
 func stillOrphan(p process, reprove func() ([]Marked, error)) error {
+	err := provenOrphan(p, reprove)
+	if errors.Is(err, errNotOrphan) {
+		time.Sleep(30 * time.Millisecond)
+		err = provenOrphan(p, reprove)
+	}
+	return err
+}
+
+var errNotOrphan = errors.New("is no longer a provable orphan (it is now shielded by a live window or holder); nothing further was signalled")
+
+func provenOrphan(p process, reprove func() ([]Marked, error)) error {
 	listed, err := reprove()
 	if err != nil {
 		return fmt.Errorf("re-proving the shield before signalling pid %d: %w", p.pid, err)
@@ -375,7 +384,7 @@ func stillOrphan(p process, reprove func() ([]Marked, error)) error {
 		return err
 	}
 	if cur, ok := all[p.pid]; ok && cur.identity == p.identity {
-		return fmt.Errorf("pid %d is no longer a provable orphan (it is now shielded by a live window or holder); nothing further was signalled", p.pid)
+		return fmt.Errorf("pid %d %w", p.pid, errNotOrphan)
 	}
 	return nil
 }

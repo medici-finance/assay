@@ -3,6 +3,7 @@
 package cellstop
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -30,7 +32,16 @@ func inventory() (map[int]process, error) {
 
 // AllMarked is MarkedProcesses, protecting none, for every cell that a live process of the invoking user
 // names in its marker.
-func AllMarked() (map[Marker][]Marked, error) {
+func AllMarked() (out map[Marker][]Marked, err error) {
+	for n := 1; ; n++ {
+		if out, err = allMarkedOnce(); n == scanLooks || !errors.Is(err, errGap) {
+			return out, err
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+}
+
+func allMarkedOnce() (map[Marker][]Marked, error) {
 	all, err := inventoryAll()
 	if err != nil {
 		return nil, err
