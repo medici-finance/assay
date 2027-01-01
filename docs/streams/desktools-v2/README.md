@@ -147,6 +147,7 @@ is the one contract; /15–/17 own its foundation, rollout and completion.
 | 85 | [Migrate assay-workflow to Cobra and Viper](brief-85-migrate-assay-workflow-to-cobra-and-viper.md) | 3 | S | todo | — | — |
 | 86 | [Migrate the fleet command to Cobra and Viper](brief-86-migrate-the-fleet-command-to-cobra-and-viper.md) | 3 | M | todo | — | — |
 | 87 | [Port the fleet build, install and uninstall scripts](brief-87-port-the-fleet-build-install-and-uninstall-scripts.md) | 4 | M | todo | — | — |
+| 88 | [Judge a machine path by what it resolves to](./brief-88-judge-a-machine-path-by-what-it-resolves-to.md) | 1 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
