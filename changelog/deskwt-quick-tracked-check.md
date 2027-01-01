@@ -1,11 +1,24 @@
 ### Changed
 - `deskwt prune` checks a worktree for changed tracked files much faster, which was most of the
-  time of a sweep over hundreds of worktrees. It compares only the folders in which something may
-  be staged, lists each folder with a tracked file once, and reads a file only when its size and
-  times do not settle whether it changed. The check for files that are kept nowhere else no longer
-  goes through the same files again: it asks git only about what stands beside the tracked ones,
-  and not at all where there is nothing. The last check before a worktree is deleted still takes
-  everything anew. Which worktrees are kept, and why, is unchanged. The checks that ask about
-  tracked files only in `cellctl`, `deskpr` and `deskevidence` get the same answers the same way.
+  time of a sweep over hundreds of worktrees. It compares only the folders in which something is
+  staged, looks at each tracked file once, lists each folder with a tracked file once, and reads a
+  file only when its size and times do not settle whether it changed. The check for files that are
+  kept nowhere else no longer goes through the same files again: it asks git only about what stands
+  beside the tracked ones. Before a worktree is deleted everything is checked anew, and a third
+  time after a `before_remove` hook. A dry run and a live run hold the same worktrees for the same
+  reasons. One reason can differ from before: a worktree that has both a changed file and a folder
+  that cannot be listed is now held as changed, not as one that could not be checked. The checks
+  that ask about tracked files only in `cellctl`, `deskpr` and `deskevidence` get the same answers
+  the same way.
 - `deskwt prune` opens each pack file of the repository once per sweep and keeps one copy of its
   index in memory, not one for each worktree.
+- `gitcore.Repo.StagedPaths()` lists what is staged by comparing the entries of the index with
+  HEAD. git status can miss it, as the next entry says.
+
+### Fixed
+- A file that another program staged can no longer be deleted unseen. GitPython stages a file and
+  leaves git's notes in the index, by which git tells whether anything is staged, as they were. So
+  `git status` calls the worktree clean. The removal of a finished review checkout rested on
+  git's word alone, and so did the last check before each delete in `deskwt prune`, `remove` and
+  `role-clean` and the removal of a scan worktree in `scanloop`. They now also compare the entries
+  themselves, and keep such a worktree.
