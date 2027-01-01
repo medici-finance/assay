@@ -89,7 +89,11 @@ The two brief Verify entrypoints exercise the public owner, actual scanner, full
 intake/work-ready/inbox readers, worker inbox ordering, existing trust/history
 holds, strict version/source/freshness assessment, real consumer builds and an
 external consumer without a relative replacement. The module's existing
-architecture checks cover the new pure package. The committed mutation manifest
-plants addressed selection bypasses, wrong source/freshness/completeness behavior,
-and an effectful second caller; these must fail their actual checks. No production
-endpoint, live consumer installation or acceptance is certified by fixtures.
+architecture checks cover the new pure package. No production endpoint, live
+consumer installation or acceptance is certified by fixtures.
+
+No committed file plants faults against these tests now. The mutation manifests
+that did (`statusgen/testdata/verification-handoff/`: addressed selection
+bypasses, wrong source/freshness/completeness behavior, an effectful second
+caller) were removed when statusgen was rebuilt, and nothing has replaced them.
+To see a test catch such a fault, plant it by hand in a throwaway copy.

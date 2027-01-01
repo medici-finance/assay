@@ -496,6 +496,9 @@ func setupFake(t *testing.T) (*fakeForge, *bytes.Buffer) {
 		return nil, nil
 	}
 	t.Cleanup(func() { decisionGateDiffFn = oldDecisionGate })
+	oldSame := decisionGateSameFn
+	decisionGateSameFn = func(string, string, []byte, bool, []byte, []boardEdit, childOptions) error { return nil }
+	t.Cleanup(func() { decisionGateSameFn = oldSame })
 	oldBranchBoard := decisionGateBranchBoardFn
 	decisionGateBranchBoardFn = func(deskkit.Forge, deskkit.ForgeRepo, string, string, string) ([]boardEdit, error) { return nil, nil }
 	t.Cleanup(func() { decisionGateBranchBoardFn = oldBranchBoard })

@@ -27,7 +27,7 @@ func TestReviewScopeFirstPassInventory(t *testing.T) {
 	// occurrences of the same proposition and one incidental substring match the reviewer read
 	// and excluded.
 	inv := deskkit.FirstPassInventory{
-		Search:     "grep -rn 'settles in one block' docs/ src/",
+		Search:     "git grep -n 'settles in one block' # at the repository root: all tracked files",
 		Scope:      "changed surface (src/pay.go), the item's required deliverables, and references to the settlement claim across the repository",
 		Exclusions: "vendored third-party trees (read, not this item's deliverable)",
 		Revision:   "synthetic@feedface",

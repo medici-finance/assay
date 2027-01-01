@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/16",
+  "at": "2026-12-31T14:26:51Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "60a404efff0d818071c1ad3980ba40c7656f70ba",
+  "basis": "recorded",
+  "run": {
+    "tree": "13f266fa7f633fd530bc9e41b59b6516e3ca13d9",
+    "checks": [
+      {
+        "id": "5",
+        "hash": "0ec5936de89a314e7a7b0675ce62088e8851b3f9",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f579b9566065d136c9dcfbd460789b4c1e3bbecd0c58ecba67340b7926bd8bd6",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      }
+    ],
+    "started": "2026-12-31T14:11:36Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

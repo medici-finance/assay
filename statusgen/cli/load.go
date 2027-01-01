@@ -88,7 +88,7 @@ func (c *Call) inJob() bool {
 }
 
 func (c *Call) tree(root string, w want) (*tree.Tree, error) {
-	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files, Here: c.Command.Here && !c.Workflow && !c.inJob()}
+	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files, Boards: c.receipt != nil, Here: c.Command.Here && !c.Workflow && !c.inJob()}
 	if w.docs {
 		for _, one := range strings.Split(strings.Join(c.Budget, ","), ",") {
 			file, _, _ := strings.Cut(strings.TrimSpace(one), ":")
@@ -139,10 +139,13 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 		about = gate.New(&on).Hinges
 	}
 	var only []*tree.Brief
+	var unknown []error
 	for _, ref := range w.briefs {
-		if b, err := c.brief(t, ref); err == nil { // the command says what is wrong with it
-			only = append(only, b)
-		}
+		b, err := c.brief(t, ref)
+		only, unknown = append(only, b), append(unknown, err)
+	}
+	if err := errors.Join(unknown...); err != nil { // read for others, the forge would be asked too little about this one
+		return nil, err
 	}
 	if len(only) > 0 {
 		about = func(b *tree.Brief) bool { return slices.Contains(only, b) }
@@ -164,6 +167,7 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	slices.Sort(need.Issues)
 	slices.Sort(need.PRs)
 	need.Issues, need.PRs = slices.Compact(need.Issues), slices.Compact(need.PRs)
+	need.Receipt = c.receipt
 	t.Forge = forge.Load(c.Ctx, need)
 	c.nameless(t)
 	if c.Workflow {
@@ -384,9 +388,25 @@ func (c *Call) base(root string) string {
 	return trunk
 }
 
-// brief finds the brief a caller names. An unknown one is an error, not a no.
+// brief finds the brief a caller names, by its id or by the path of its file. An unknown one is an error,
+// not a no. The forge read and the command both ask here, so that they mean the same brief.
 func (c *Call) brief(t *tree.Tree, ref string) (*tree.Brief, error) {
 	ref = strings.TrimSpace(ref)
+	if filepath.Ext(ref) != ".md" {
+		return c.byID(t, ref)
+	}
+	if !filepath.IsAbs(ref) {
+		ref = filepath.Join(t.Root, ref)
+	}
+	for _, b := range t.ByID {
+		if filepath.Join(t.Root, b.Path) == ref {
+			return b, nil
+		}
+	}
+	return nil, fmt.Errorf("%s is not a brief of the board", ref)
+}
+
+func (c *Call) byID(t *tree.Tree, ref string) (*tree.Brief, error) {
 	if ref == "" {
 		return nil, errors.New("name a brief as <stream>/<NN>")
 	}

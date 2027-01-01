@@ -19,7 +19,7 @@ func unprovenGate(t *testing.T) (realGate, *fakeForge) {
 	t.Helper()
 	g := realGateFixture(t, false)
 	f, _ := setupFake(t)
-	decisionGateDiffFn = decisionGateDiffAt
+	decisionGateDiffFn, decisionGateSameFn = decisionGateDiffAt, decisionGateSame
 	decisionGateBranchBoardFn = decisionGateBranchBoard
 	lintDiffFn = lintDiffAt
 	return g, f
