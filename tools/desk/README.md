@@ -3671,7 +3671,12 @@ and deletes in one step.
   submodule, whose own configuration could name a program too, nor through a `.git` file or an
   admin directory that leads to another repository: those links must name this repository's own
   registry entry and common directory, by file identity, and git is then given the directories
-  that were checked instead of following the links itself. Programs from the shared repository, user and system
+  that were checked instead of following the links itself. This repository means the one the
+  command was started in. Started inside the worktree it is to delete, `remove` and `role-clean`
+  know the repository only from that worktree's own links, and a redirected worktree is then an
+  ordinary one of the repository it names. They refuse if that repository's configuration names a
+  filter, which git would run, and say to start from the main checkout; the other checks are made
+  against that repository. Programs from the shared repository, user and system
   configuration are the desk's own and are not covered.
 
 The reason names up to five paths of each kind and a count, never content, and is the same in a

@@ -484,7 +484,9 @@ untracked file, or a git-ignored file that is not on the closed list of rebuilda
 (node_modules/ and the other entries "deskwt prune --help" lists). A worktree nested under an
 ignored path and an edit hidden with skip-worktree count too. An inventory that cannot be read
 in full is exit 6. Commit or copy out what should be kept, delete the named paths, and run
-remove again; there is no flag that skips the check.
+remove again; there is no flag that skips the check. Started inside the tree it is to delete,
+remove also refuses when the repository's own configuration names a filter program: start it
+from the main checkout then.
 
 remove releases a LOCKED worktree only when the lock is the caller's own session's
 ($DESK_SESSION, then $CLAUDE_SESSION_ID) and the tree holds no untracked or uncommitted

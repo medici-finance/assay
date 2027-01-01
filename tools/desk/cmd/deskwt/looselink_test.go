@@ -338,3 +338,95 @@ func TestLinkedAdminDirAgreesWithGit(t *testing.T) {
 		t.Fatalf("%d accepted and %d refused do not exercise both answers", accepted, refused)
 	}
 }
+
+// The gates before the loose-file check read the worktree in this process, by rules that are
+// not git's. Where the two readings of a link differ, the commits would be judged in one
+// repository and the files in another, so the tree is kept.
+// regression: F-loose-files-redirect
+func TestRemoveRefusesALinkReadTwoWays(t *testing.T) {
+	for _, form := range []string{"white space", "link and back"} {
+		t.Run(form, func(t *testing.T) {
+			work := looseRepo(t)
+			rt := resolvePath(addWorktree(t, "loose"))
+			common := resolvePath(filepath.Join(work, ".git"))
+			admin := filepath.Join(common, "worktrees", filepath.Base(rt))
+			mustGit(t, rt, "checkout", "-q", "--detach")
+			put("only-here.txt")(t, rt)
+			mustGit(t, rt, "add", "only-here.txt")
+			mustGit(t, rt, "-c", "user.name=T", "-c", "user.email=t@e.st", "commit", "-q", "-m", "pushed nowhere")
+			head := mustGit(t, rt, "rev-parse", "HEAD")
+			// The reading that is not git's finds a repository where the commit is on a remote.
+			other := filepath.Join(t.TempDir(), "other")
+			mustGit(t, "", "clone", "-q", "--no-checkout", work, other)
+			mustGit(t, other, "fetch", "-q", work, head)
+			mustGit(t, other, "update-ref", "refs/remotes/origin/elsewhere", head)
+			if form == "white space" {
+				symlink(t, common, filepath.Join(admin, " x"))
+				symlink(t, resolvePath(filepath.Join(other, ".git")), filepath.Join(admin, "x"))
+				writeFile(t, filepath.Join(admin, "commondir"), " x\n")
+			} else {
+				// Cleaned on paper, "side/.." is the admin directory itself.
+				symlink(t, filepath.Join(common, "objects"), filepath.Join(admin, "side"))
+				for _, name := range []string{"refs", "objects"} {
+					if err := os.CopyFS(filepath.Join(admin, name), os.DirFS(filepath.Join(other, ".git", name))); err != nil {
+						t.Fatal(err)
+					}
+				}
+				writeFile(t, filepath.Join(admin, "config"), "[core]\n\trepositoryformatversion = 0\n")
+				writeFile(t, filepath.Join(admin, "commondir"), "side/..\n")
+			}
+			rc, stderr := runCapErr(t, []string{"remove", rt})
+			if _, err := os.Stat(rt); err != nil || rc == 0 {
+				t.Fatalf("rc=%d, tree error %v: a commit on no remote was deleted:\n%s", rc, err, stderr)
+			}
+			if _, err := linkedAdminDir(common, rt); err == nil {
+				t.Error("the link is read two ways and was accepted")
+			}
+		})
+	}
+}
+
+// From inside a worktree the repository is known only through that worktree's own links, so a
+// redirected tree is then an ordinary worktree of the repository it names. Its configuration is
+// not the desk's own until the command is started somewhere else.
+// regression: F-loose-files-redirect
+func TestStartedInsideRunsNoRepositoryFilter(t *testing.T) {
+	for _, arm := range configArms() {
+		if strings.HasPrefix(arm.name, "prune") || strings.HasPrefix(arm.name, "reap") {
+			continue // the sweep holds the tree it is started in before it asks anything
+		}
+		t.Run(arm.name, func(t *testing.T) {
+			work := looseRepo(t)
+			rt := resolvePath(arm.make(t, work))
+			script, neverRan := probeProgram(t)
+			armFilter(t, work, script)
+			staleStat(t, filepath.Join(rt, "README.md"))
+			_ = os.Remove(filepath.Join(filepath.Dir(script), "ran"))
+			start := rt // role-clean works from the top of a tree only
+			if arm.name != "role-clean" {
+				start = filepath.Join(rt, "docs")
+				if err := os.MkdirAll(start, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			base := getwd
+			getwd = func() (string, error) { return start, nil }
+			_, stderr := runCapErr(t, arm.args(rt))
+			getwd = base
+			neverRan(arm.name)
+			if _, err := os.Stat(rt); err != nil {
+				t.Fatalf("the tree was deleted:\n%s", stderr)
+			}
+			if !strings.Contains(stderr, "filter.probe.clean") {
+				t.Fatalf("the refusal does not name the setting:\n%s", stderr)
+			}
+			// From the repository itself the same tree goes: its filters are the desk's own.
+			if rc, stderr := runCapErr(t, arm.args(rt)); rc != 0 {
+				t.Fatalf("from the repository rc=%d:\n%s", rc, stderr)
+			}
+			if _, err := os.Stat(rt); !os.IsNotExist(err) {
+				t.Fatal("from the repository the tree was kept")
+			}
+		})
+	}
+}

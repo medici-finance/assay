@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/reviewhome"
 )
@@ -145,6 +146,19 @@ func linkedAdminDir(common, rt string) (string, error) {
 	if !samePlace(admin, back, dotGit) {
 		return "", errors.New("the registry entry its .git file names belongs to another path")
 	}
+	// The gates before the file check read the tree through gitcore, which cleans a path and
+	// trims white space first. A link it reads otherwise would have the commits judged in one
+	// repository and the files in another.
+	for _, reading := range []struct {
+		resolve func(string) (string, error)
+		want    string
+	}{{gitcore.GitDir, admin}, {gitcore.CommonDir, common}} {
+		if got, err := reading.resolve(rt); err != nil {
+			return "", err
+		} else if !samePlace(rt, got, reading.want) {
+			return "", errors.New("its links can be read as naming another repository")
+		}
+	}
 	return admin, nil
 }
 
@@ -182,4 +196,37 @@ func samePlace(dir, written, want string) bool {
 	}
 	b, err := os.Lstat(want)
 	return err == nil && os.SameFile(a, b)
+}
+
+// startedInsideHold is the one more question asked when a command is started inside the tree
+// it is to delete. The repository is then known only through that tree's own links, so a tree
+// redirected into another repository is an ordinary worktree of it, and that repository's
+// configuration is no longer certain to be the desk's own. A filter is the one program its
+// configuration can name that targetGit does not turn off, so a repository that names one
+// holds, and the command has to be started somewhere else. nil means go on.
+func startedInsideHold(guard *pathGuard, dir, rt string) error {
+	start := resolvePath(dir)
+	if start != rt && !strings.HasPrefix(start, rt+string(filepath.Separator)) {
+		return nil
+	}
+	admin, err := linkedAdminDir(guard.commonDir, rt)
+	if err != nil {
+		return deskkit.Unverifiable("cannot confirm the links of "+rt, err)
+	}
+	// Includes are followed, as git follows them when it looks for the filter.
+	out, _, err := targetGit(guard.commonDir, admin, rt, "config", "--local", "--includes", "--null", "--name-only", "--list")
+	if hold := (configHoldError{}); errors.As(err, &hold) {
+		return deskkit.Refused("refused: " + rt + " was not removed: " + hold.why)
+	}
+	if err != nil {
+		return deskkit.Unverifiable("cannot read the configuration of the repository "+guard.commonDir, err)
+	}
+	for name := range strings.SplitSeq(out, "\x00") {
+		if strings.HasPrefix(strings.ToLower(name), "filter.") {
+			return deskkit.Refused("refused: this was started inside " + rt + ", and the configuration of its repository (" +
+				guard.commonDir + ") sets " + strconv.Quote(name) + ", which git would run. " +
+				"From inside, only the tree's own links say which repository that is. Start it from the main checkout instead")
+		}
+	}
+	return nil
 }

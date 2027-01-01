@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose|TestInertConfigKeys|TestRedirected|TestLinkedAdminDir|TestTargetGit|TestHolderReportForeignGitFile|TestCaseAlias'",
+  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose|TestInertConfigKeys|TestRedirected|TestStartedInside|TestLinkedAdminDir|TestTargetGit|TestHolderReportForeignGitFile|TestCaseAlias'",
   "control": {
     "name": "CONTROL — invert the ancestor-set membership test (an unmerged worktree reads as merged and is deleted)",
     "file": "cmd/deskwt/prune.go",
@@ -540,6 +540,18 @@
       "file": "cmd/deskwt/deadsession.go",
       "old": "if hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tv.loose = what + hold",
       "new": "if hold := looseHold(sc.commonDir, rt); true {\n\t\t\tv.loose = what + hold"
+    },
+    {
+      "name": "a link this process reads otherwise than git is accepted (commits judged in one repository, files in another: an unpushed commit is deleted)",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\t\t} else if !samePlace(rt, got, reading.want) {",
+      "new": "\t\t} else if false && !samePlace(rt, got, reading.want) {"
+    },
+    {
+      "name": "a command started inside the tree it deletes runs the filter of the repository the tree names",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\t\tif strings.HasPrefix(strings.ToLower(name), \"filter.\") {",
+      "new": "\t\tif false {"
     }
   ],
   "select": {

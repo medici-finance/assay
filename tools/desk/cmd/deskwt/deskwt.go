@@ -917,6 +917,10 @@ func runRemove(o removeOpts) (err error) {
 		}
 	}
 
+	if err := startedInsideHold(guard, dir, rt); err != nil {
+		return err
+	}
+
 	// Local-only verb: NO AllowWrite and NO --force anywhere. git's own `worktree remove` is
 	// not the gate: it deletes ignored files without a word. The tool's OWN guards are: the
 	// path is proven to be a sanctioned, registered worktree that is tracked-clean and fully

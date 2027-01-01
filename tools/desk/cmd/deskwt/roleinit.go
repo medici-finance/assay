@@ -666,6 +666,9 @@ func runRoleClean(f roleFlags) (err error) {
 		return deskkit.Refused(fmt.Sprintf("refused: branch %s has %d unpushed commit(s) ahead of its upstream — refusing to remove", branch, ahead))
 	}
 
+	if err := startedInsideHold(guard, dir, rt); err != nil {
+		return err
+	}
 	// Untracked files, and ignored files nothing rebuilds, exist only here (loosefiles.go).
 	if err := refuseLooseFiles(guard.commonDir, rt); err != nil {
 		return err
