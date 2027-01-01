@@ -142,19 +142,41 @@ func (r *Repo) verifiedTree(id string) (map[string]verifiedEntry, error) {
 	return entries, nil
 }
 
-// changedPaths adds every path that differs between two trees. There is no rename detection: a
-// moved file is its old path and its new one.
-func (r *Repo) changedPaths(prefix, from, to string, paths map[string]bool) error {
+// Bounds of one comparison of trees beside its limit of paths. A few stored trees can name any
+// number of paths, or none at any depth, so the work has limits of its own. Past one of them there
+// is no answer.
+const (
+	treeWalkDepth   = 512       // folders in one another
+	treeWalkEntries = 4_000_000 // entries looked at in one interval, a tree counted each time
+)
+
+// treeWalk collects the paths that differ between trees, and stops as soon as a limit is passed.
+type treeWalk struct {
+	repo    *Repo
+	paths   map[string]bool
+	limit   int // of paths
+	entries int // that may still be looked at
+}
+
+// changed adds every path that differs between two trees. There is no rename detection: a moved
+// file is its old path and its new one.
+func (w *treeWalk) changed(prefix string, depth int, from, to string) error {
 	if from == to {
 		return nil
 	}
-	before, err := r.verifiedTree(from)
+	if depth > treeWalkDepth {
+		return fmt.Errorf("gitcore: tree %s is more than %d folders deep", to, treeWalkDepth)
+	}
+	before, err := w.repo.verifiedTree(from)
 	if err != nil {
 		return err
 	}
-	after, err := r.verifiedTree(to)
+	after, err := w.repo.verifiedTree(to)
 	if err != nil {
 		return err
+	}
+	if w.entries -= 1 + len(before) + len(after); w.entries < 0 {
+		return fmt.Errorf("gitcore: the trees to compare have more than %d entries", treeWalkEntries)
 	}
 	compare := func(name string, a, b verifiedEntry) error {
 		if a == b {
@@ -167,9 +189,11 @@ func (r *Repo) changedPaths(prefix, from, to string, paths map[string]bool) erro
 			return ""
 		}
 		if a.id != "" && a.mode != modeTree || b.id != "" && b.mode != modeTree {
-			paths[prefix+name] = true
+			if w.paths[prefix+name] = true; len(w.paths) > w.limit {
+				return fmt.Errorf("gitcore: more than %d paths changed", w.limit)
+			}
 		}
-		return r.changedPaths(prefix+name+"/", sub(a), sub(b), paths)
+		return w.changed(prefix+name+"/", depth+1, sub(a), sub(b))
 	}
 	for name, a := range before {
 		if err := compare(name, a, after[name]); err != nil {
@@ -234,15 +258,13 @@ func (r *Repo) FirstParentPaths(base, tip string, limit IntervalLimits) (map[str
 		return nil, err
 	}
 	trees = append(trees, last.tree)
+	w := treeWalk{repo: r, limit: limit.Paths, entries: treeWalkEntries}
 	for i, tree := range trees[:len(trees)-1] {
-		own := map[string]bool{}
-		if err := r.changedPaths("", trees[i+1], tree, own); err != nil {
-			return nil, err
+		w.paths = map[string]bool{}
+		if err := w.changed("", 1, trees[i+1], tree); err != nil {
+			return nil, fmt.Errorf("gitcore: a commit between %s and %s: %w", base, tip, err)
 		}
-		if len(own) > limit.Paths {
-			return nil, fmt.Errorf("gitcore: one commit between %s and %s changes more than %d paths", base, tip, limit.Paths)
-		}
-		maps.Copy(paths, own)
+		maps.Copy(paths, w.paths)
 	}
 	return paths, nil
 }
@@ -361,9 +383,12 @@ func (r *Repo) VerifiedKind(commit, path string) (string, error) {
 	return "blob", nil
 }
 
+// verifiedFilesMax is how many paths VerifiedFiles lists.
+const verifiedFilesMax = 100_000
+
 // VerifiedFiles returns every path below a folder of a commit, in Git's order: files, symlinks and
 // submodules. A folder that is not there has none; a submodule at dir itself is the one path, as
-// Git lists it.
+// Git lists it. More than verifiedFilesMax are an error.
 func (r *Repo) VerifiedFiles(commit, dir string) ([]string, error) {
 	e, ok, err := r.verifiedEntryAt(commit, dir)
 	if err == nil && ok && e.mode == modeCommit {
@@ -372,11 +397,11 @@ func (r *Repo) VerifiedFiles(commit, dir string) ([]string, error) {
 	if err != nil || !ok || e.mode != modeTree {
 		return nil, err
 	}
-	paths := map[string]bool{}
-	if err := r.changedPaths(dir+"/", "", e.id, paths); err != nil {
+	w := treeWalk{repo: r, paths: map[string]bool{}, limit: verifiedFilesMax, entries: treeWalkEntries}
+	if err := w.changed(dir+"/", 1, "", e.id); err != nil {
 		return nil, err
 	}
-	return slices.Sorted(maps.Keys(paths)), nil
+	return slices.Sorted(maps.Keys(w.paths)), nil
 }
 
 // VerifiedMessage returns a commit's message as it is stored. One that says it is not UTF-8 is an

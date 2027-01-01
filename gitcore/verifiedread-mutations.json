@@ -1,10 +1,10 @@
 {
-  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=120s -run '^(TestFirstParentPaths|TestAtMostAhead|TestVerified)' .",
+  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=120s -run '^(TestFirstParentPaths|TestAtMostAhead|TestVerified|TestTreeWalk)' .",
   "control": {
     "name": "CONTROL: an interval has no paths",
     "file": "verifiedread.go",
-    "old": "\t\tmaps.Copy(paths, own)",
-    "new": "\t\tmaps.Copy(own, paths)"
+    "old": "\t\tmaps.Copy(paths, w.paths)",
+    "new": "\t\tmaps.Copy(w.paths, paths)"
   },
   "mutations": [
     {
@@ -40,8 +40,8 @@
     {
       "name": "one commit's paths have no limit",
       "file": "verifiedread.go",
-      "old": "if len(own) > limit.Paths {",
-      "new": "if len(own) > limit.Paths && base == tip {"
+      "old": "len(w.paths) > w.limit {",
+      "new": "len(w.paths) > w.limit && w.limit < 0 {"
     },
     {
       "name": "an object is not checked against its id",
@@ -59,7 +59,25 @@
       "name": "trees are compared before the interval is known to be an answer",
       "file": "verifiedread.go",
       "old": "\t\ttrees = append(trees, cur.tree)\n",
-      "new": "\t\ttrees = append(trees, cur.tree)\n\t\t_ = r.changedPaths(\"\", cur.tree, trees[len(trees)-2], map[string]bool{})\n"
+      "new": "\t\ttrees = append(trees, cur.tree)\n\t\t_ = (&treeWalk{repo: r, paths: map[string]bool{}, limit: 9, entries: 9}).changed(\"\", 1, cur.tree, trees[len(trees)-2])\n"
+    },
+    {
+      "name": "the walk goes on past the limit of paths",
+      "file": "verifiedread.go",
+      "old": "len(w.paths) > w.limit {",
+      "new": "len(w.paths) > w.limit && depth < 2 {"
+    },
+    {
+      "name": "trees without a path cost nothing",
+      "file": "verifiedread.go",
+      "old": "w.entries < 0 {",
+      "new": "w.entries < 0 && len(w.paths) > 0 {"
+    },
+    {
+      "name": "folders may be nested to any depth",
+      "file": "verifiedread.go",
+      "old": "if depth > treeWalkDepth {",
+      "new": "if depth > 2*treeWalkDepth {"
     }
   ]
 }

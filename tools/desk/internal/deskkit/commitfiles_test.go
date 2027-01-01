@@ -247,3 +247,49 @@ func TestLocalIntervalKeepsTheForgesBounds(t *testing.T) {
 		}
 	}
 }
+
+// The forge's answers do not spell every name as Git stores it. An interval with such a name is no
+// answer here: looked for among the forge's names, a changed file would seem unchanged.
+func TestLocalIntervalLeavesOddNamesToTheForge(t *testing.T) {
+	root := t.TempDir()
+	repo := ForgeRepo{Owner: "example-org", Name: "tracker"}
+	git := func(in string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		cmd.Stdin = strings.NewReader(in)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("", "init", "-q")
+	git("commit refs/heads/base\ncommitter t <t@example.com> 1700000000 +0000\ndata 1\nx\n\n", "fast-import", "--quiet")
+	t.Setenv(RootsEnv, repo.Slug()+"="+root)
+	base := git("", "rev-parse", "base")
+	for i, tc := range []struct {
+		path string
+		ok   bool
+	}{
+		{"src/plain.go", true},
+		{"src/a b \u00e9 \u65e5.go", true},
+		{"src/caret^[.go", true},
+		{"src/esc\x1b.go", false},
+		{"src/tab\t.go", false},
+		{"src/c1\u009b.go", false},
+		{"od\x7fd/plain.go", false},
+		{"src/latin\xe9.go", false},
+		{`src/\u001b.go`, false},
+	} {
+		var quoted strings.Builder
+		for _, c := range []byte(tc.path) {
+			fmt.Fprintf(&quoted, "\\%03o", c)
+		}
+		ref := fmt.Sprintf("t%d", i)
+		git(fmt.Sprintf("commit refs/heads/%s\ncommitter t <t@example.com> 1700000001 +0000\ndata 1\nx\nfrom %s\nM 100644 inline \"%s\"\ndata 1\nx\n\n", ref, base, quoted.String()), "fast-import", "--quiet")
+		got, ok := LocalIntervalPaths(&GitHubForge{}, repo, base, git("", "rev-parse", ref))
+		if ok != tc.ok || ok && !got[tc.path] {
+			t.Errorf("%q: %v, %v; want an answer: %v", tc.path, got, ok, tc.ok)
+		}
+	}
+}

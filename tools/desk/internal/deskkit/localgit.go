@@ -1,10 +1,14 @@
 package deskkit
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/medici-finance/assay/gitcore"
 )
@@ -80,8 +84,25 @@ func LocalIntervalPaths(f Forge, repo ForgeRepo, base, head string) (map[string]
 		return nil, false
 	}
 	return fromLocalCheckout(repo, func(r *gitcore.Repo) (map[string]bool, error) {
-		return r.FirstParentPaths(base, head, localInterval)
+		paths, err := r.FirstParentPaths(base, head, localInterval)
+		if err != nil {
+			return nil, err
+		}
+		for path := range paths {
+			if !spelledAsForge(path) {
+				return nil, fmt.Errorf("the forge may spell %q in another way", path)
+			}
+		}
+		return paths, nil
 	})
+}
+
+// spelledAsForge reports whether a path from Git objects is sure to be the very string that the
+// forge's answers have for it. Callers look for these paths among the forge's, and one spelled in
+// two ways is then missed. JSON cannot carry a name that is not UTF-8, and go-gh rewrites control
+// characters in an answer, and what looks like one escaped: a backslash in the name can.
+func spelledAsForge(path string) bool {
+	return utf8.ValidString(path) && !strings.ContainsFunc(path, func(r rune) bool { return r == '\\' || unicode.IsControl(r) })
 }
 
 // localHead is the commit that dir's checkout has at HEAD now, as `git rev-parse --verify

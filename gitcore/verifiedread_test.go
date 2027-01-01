@@ -377,3 +377,47 @@ func TestVerifiedTreeReadsMatchGit(t *testing.T) {
 		t.Errorf("a message in another encoding was read: %q", got)
 	}
 }
+
+// A few stored trees can name any number of paths, or nest any number of folders without one. The
+// comparison stops when it passes a limit: it does not count first and refuse then.
+func TestTreeWalkStopsAtItsLimits(t *testing.T) {
+	g := newGitDir(t)
+	blob := strings.Repeat("1", len(plumbing.ZeroHash)*2)
+	nest := func(tree string, levels, wide int) string {
+		for range levels {
+			var entries [][3]string
+			for i := range wide {
+				entries = append(entries, [3]string{modeTree, fmt.Sprint(i), tree})
+			}
+			tree = g.rawTree(entries...)
+		}
+		return tree
+	}
+	r, err := Open(g.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := g.rawTree([3]string{modeRegular, "f", blob})
+	for _, tc := range []struct {
+		name    string
+		tree    string
+		limit   int // of paths
+		entries int // that may be looked at
+		looked  int // at most
+		ok      bool
+	}{
+		{"at the limit of paths", nest(file, 2, 10), 100, 1000, 1000, true},
+		{"past the limit of paths", nest(file, 5, 10), 100, 1_000_000, 1000, false},
+		{"no path at all", nest(g.rawTree(), 5, 10), 100, 1000, 1020, false},
+		{"as deep as allowed", nest(file, treeWalkDepth-1, 1), 1, 10_000, 10_000, true},
+		{"too deep", nest(file, treeWalkDepth, 1), 1, 10_000, 10_000, false},
+	} {
+		w := treeWalk{repo: r, paths: map[string]bool{}, limit: tc.limit, entries: tc.entries}
+		if err := w.changed("", 1, "", tc.tree); (err == nil) != tc.ok {
+			t.Errorf("%s: %d paths, error %v", tc.name, len(w.paths), err)
+		}
+		if looked := tc.entries - w.entries; looked > tc.looked || len(w.paths) > tc.limit+1 {
+			t.Errorf("%s: looked at %d entries for %d paths, want at most %d", tc.name, looked, len(w.paths), tc.looked)
+		}
+	}
+}
