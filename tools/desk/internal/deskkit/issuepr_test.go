@@ -149,9 +149,14 @@ func TestDispatchIssueAfterIntake(t *testing.T) {
 		err   error
 		held  bool
 	}{
-		"intake, merged":           {"MERGED", intake, nil, false},
-		"with a second issue":      {"MERGED", with(cfAdded(at + "app-issue-2.md")), nil, false},
-		"intake, still open":       {"OPEN", intake, nil, true},
+		"intake, merged":      {"MERGED", intake, nil, false},
+		"with a second issue": {"MERGED", with(cfAdded(at + "app-issue-2.md")), nil, false},
+		"intake, still open":  {"OPEN", intake, nil, true},
+		"with a release note": {"MERGED", with(cfAdded("changelog/feat-app--issue-1.md")), nil, false},
+		// A delivery that changes only briefs, as the note named for the issue shows (#8615, #8837).
+		"a note named for it":      {"MERGED", []ChangedFile{cfAdded("changelog/feat-app--issue-1.md"), cfModified("docs/streams/statusgen/brief-29-run-checks.md")}, nil, true},
+		"only a note named for it": {"MERGED", []ChangedFile{cfAdded("changelog/app-issue-1.md")}, nil, true},
+		"outside the streams":      {"MERGED", with(cfAdded("docs/app-issue-1.md")), nil, true},
 		"with code":                {"MERGED", with(cfAdded("app.py")), nil, true},
 		"with a document":          {"MERGED", with(cfAdded(at + "audit.md")), nil, true},
 		"with a script in records": {"MERGED", with(cfAdded(at + "records/run.sh")), nil, true},
@@ -190,11 +195,12 @@ func TestDispatchIssueAfterIntakePastTheWindow(t *testing.T) {
 		"delivery not readable": {[]PRRef{{5, "MERGED", "Issue: #1"}, first}, nil, errors.New("forge down"), 0},
 		"search failed":         {nil, errors.New("forge down"), nil, 0},
 	} {
-		searches := 0
+		searches, reads := 0, map[int]int{}
 		idx := IssuePRIndex{
 			List:   func(string) ([]PRRef, bool, error) { return []PRRef{first}, true, nil },
 			Lookup: func(string, string) ([]PRRef, error) { searches++; return tt.found, tt.err },
 			Files: func(_ string, n int) ([]ChangedFile, error) {
+				reads[n]++
 				if n == 7 {
 					return intake, nil
 				}
@@ -209,6 +215,9 @@ func TestDispatchIssueAfterIntakePastTheWindow(t *testing.T) {
 		}
 		if tt.err == nil && searches != 1 {
 			t.Errorf("%s: %d searches", name, searches)
+		}
+		if reads[7] > 1 {
+			t.Errorf("%s: the files of one change were read %d times", name, reads[7])
 		}
 	}
 }

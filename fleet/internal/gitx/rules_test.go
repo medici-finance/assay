@@ -54,6 +54,23 @@ func (r Repo) tree(t *testing.T, parents []string, files ...string) string {
 	return sha
 }
 
+// A name may begin or end with a space, also the first and the last of a list.
+func TestNamesWithSpacesAtTheirEnds(t *testing.T) {
+	r, ctx := newRepo(t), t.Context()
+	base := r.tree(t, nil, "100644 a")
+	head := r.tree(t, []string{base}, "120000  first", "100644 a", "120000 last ")
+	got, err := r.Changed(ctx, base, head)
+	if want := []string{" first", "last "}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("changed: %q %v", got, err)
+	}
+	if l, err := r.Existing(ctx, head, got); err != nil || !slices.Equal(l, got) {
+		t.Errorf("there: %q %v", l, err)
+	}
+	if at, err := r.Entries(ctx, head, got); err != nil || len(at) != 2 || !strings.HasPrefix(at[" first"], "120000 blob ") || !strings.HasPrefix(at["last "], "120000 blob ") {
+		t.Errorf("entries: %q %v", at, err)
+	}
+}
+
 // A job brings its own change to main and nothing else: not what was taken off main after the job began. The commit has the same id
 // each time, so a landing that was cut off can be told from another one.
 func TestMergeBringsOnlyTheChange(t *testing.T) {
@@ -113,18 +130,16 @@ func TestQuestionsAboutCommits(t *testing.T) {
 	if got, err := r.Changed(ctx, one, one); got != nil || err != nil {
 		t.Errorf("%q %v", got, err)
 	}
-	if got, err := r.Links(ctx, one, []string{"a", "link", "module", "none"}); !slices.Equal(got, []string{"link", "module"}) || err != nil {
-		t.Errorf("links: %q %v", got, err)
-	}
-	if got, err := r.Links(ctx, one, []string{"a"}); len(got) != 0 || err != nil {
-		t.Errorf("a link that nobody asked for: %q %v", got, err)
+	at, err := r.Entries(ctx, one, []string{"a", "link", "module", "none"})
+	if err != nil || len(at) != 3 || !strings.HasPrefix(at["a"], "100644 blob ") || !strings.HasPrefix(at["link"], "120000 blob ") || !strings.HasPrefix(at["module"], "160000 commit ") {
+		t.Errorf("entries: %q %v", at, err)
 	}
 	for name, ask := range map[string]func() error{
 		"Contains": func() error { _, err := r.Contains(ctx, one, absent); return err },
 		"Parents":  func() error { _, err := r.Parents(ctx, absent); return err },
 		"Changed":  func() error { _, err := r.Changed(ctx, one, absent); return err },
 		"Existing": func() error { _, err := r.Existing(ctx, absent, nil); return err },
-		"Links":    func() error { _, err := r.Links(ctx, absent, nil); return err },
+		"Entries":  func() error { _, err := r.Entries(ctx, absent, nil); return err },
 		"Trailers": func() error { _, err := r.Trailers(ctx, "", absent, "Brief"); return err },
 		"Both":     func() error { _, err := r.Both(ctx, absent, "Brief", "Fleet-Job"); return err },
 		"Tag":      func() error { _, _, err := r.Tag(ctx, one); return err },

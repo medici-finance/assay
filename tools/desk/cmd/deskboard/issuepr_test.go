@@ -37,3 +37,44 @@ func TestBoardIssuePRAdmission(t *testing.T) {
 		t.Fatalf("%+v", report)
 	}
 }
+
+type intakeForge struct {
+	deskkit.Forge
+	files []deskkit.ChangedFile
+}
+
+func (f intakeForge) ListChanges(deskkit.ForgeRepo, deskkit.ChangeStates) (*deskkit.ChangeList, error) {
+	return &deskkit.ChangeList{Changes: []deskkit.ChangeRef{{Number: 19, State: "MERGED", Body: "Issue: #7"}}}, nil
+}
+
+func (f intakeForge) ListChangedFiles(deskkit.ForgeRepo, int) ([]deskkit.ChangedFile, error) {
+	return f.files, nil
+}
+
+func (f intakeForge) GetPullRequest(deskkit.ForgeRepo, int) (*deskkit.PullRequest, error) {
+	return &deskkit.PullRequest{ChangedFiles: len(f.files)}, nil
+}
+
+// The change that put an issue on the board carries its link too, and is no delivery.
+func TestBoardOffersAnIssueAfterItsIntake(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "docs", "streams", "issue-loop")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "issue-7.md"), []byte("---\nschema: placeholder-v1\nbrief: issue-loop/issue-7\nrepo: example-org/example\nissue: 7\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	intake := deskkit.ChangedFile{Filename: "docs/streams/issue-loop/issue-7.md", Status: "added"}
+	prev := forgeFor
+	t.Cleanup(func() { forgeFor = prev })
+	for rows, files := range map[int][]deskkit.ChangedFile{1: {intake}, 0: {intake, {Filename: "app.py", Status: "added"}}} {
+		forgeFor = func(string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+			return intakeForge{files: files}, deskkit.ForgeRepo{Owner: "example-org", Name: "example"}, nil
+		}
+		report := dispatchReport{Rows: []dispatchRow{{Repo: "example-org/example", Root: root, Brief: "issue-loop/issue-7"}}}
+		if applyDispatchIssueAdmission(&report); len(report.Rows) != rows {
+			t.Errorf("with %d files: %+v", len(files), report)
+		}
+	}
+}

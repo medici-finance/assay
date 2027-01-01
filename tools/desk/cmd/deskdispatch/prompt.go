@@ -191,6 +191,7 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 	}
 	b.WriteString("Check `git rev-parse --show-toplevel` before your first write and ABORT if it resolves " +
 		"anywhere but your home worktree.\n\n")
+	writeScratchFolder(&b, plan.scratchPath)
 	// The assignment's action half is the ONE thing that differs by class: an implementer
 	// OPENS a PR and stops at `implemented`; a reviewer opens nothing, produces a VERDICT,
 	// and reviews the PR's head; a verifier opens nothing either, and produces a VERDICT
@@ -236,6 +237,21 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 	b.WriteString("\n")
 	writeDispatchRules(&b, plan.rules)
 	return b.String(), nil
+}
+
+// writeScratchFolder names the run's own scratch folder (#9799), for every kit and both
+// kinds of worker run. The kit text is fixed at build time, so the path can only be said here.
+// It is spelled out rather than exported: a variable set in one shell call may not reach the
+// next.
+func writeScratchFolder(b *strings.Builder, dir string) {
+	if dir == "" {
+		return
+	}
+	fmt.Fprintf(b, "## Your scratch folder\n\nThis run's own scratch folder is `%s`. Write every body, decision "+
+		"and workpad file there and pass it by its full path:\n\n```\nBODY=$(mktemp %s)\n```\n\n"+
+		"Other workers of this session share the rest of `TMPDIR`. Never choose a file by how recent it is: use "+
+		"the path your own command printed. A variable you set may not reach your next shell call, so write "+
+		"paths out.\n\n", dir, deskkit.ShellQuote(filepath.Join(dir, "pr-body.XXXXXX")))
 }
 
 // reviewKit reports whether this dispatch is a REVIEW dispatch. A reviewer's assignment is

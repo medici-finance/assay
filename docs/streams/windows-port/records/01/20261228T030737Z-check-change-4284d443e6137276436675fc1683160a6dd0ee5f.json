@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/01",
+  "at": "2026-12-28T03:07:37.269163Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "cbb26f9d7acf6b418a12aa6b30aed786fb49c7a8",
+    "new": "b96d582d43c251a7c2ceba84984c4051830d1101",
+    "why": "The number to reach was read as words, so the check could never pass. The count alone would not do either: four lines of the step build for Windows, and only two of them build statusgen. Now both are asked for by the file they write. The text says which delivery a new run has to name, so that the check is seen to fail without the work."
+  }
+}

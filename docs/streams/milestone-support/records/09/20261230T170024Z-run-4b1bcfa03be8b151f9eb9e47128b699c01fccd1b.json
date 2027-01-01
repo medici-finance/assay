@@ -1,0 +1,44 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "milestone-support/09",
+  "at": "2026-12-30T17:00:24Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "01836458b992aeeac1f8677c29851477a79c26a2",
+  "basis": "recorded",
+  "run": {
+    "tree": "e3fa4caae67baa41b7a4906b74da2e4186bf2452",
+    "checks": [
+      {
+        "id": "2",
+        "hash": "d46eb6f1d98ab7baf481fbe25cd001f82409560a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "acd5ae51ad54885dcbdb5f58cc7f8f844b4fe25c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b3114b4b074e04bd72c1a2fb3236c626452741c945024da064d70de7070fcc6b",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      }
+    ],
+    "started": "2026-12-30T16:48:45Z",
+    "verdict": "pass",
+    "base_commit": "034614a8c462b094fa7ec9396c4d70f6e6595a80",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

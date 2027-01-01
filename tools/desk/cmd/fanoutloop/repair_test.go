@@ -39,7 +39,7 @@ func writeObligationLog(t *testing.T, root string, obs ...deskkit.RepairObligati
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	writeFile(t, root, "docs/streams/"+repairSidecarName, b.String())
+	writeFile(t, root, deskkit.RepairLogRel, b.String())
 }
 
 // emptyBoard wires a FanoutLoop whose Next-up / rework / orphan sources are all empty, so a
@@ -232,7 +232,7 @@ func TestRepairObligationCrossRepoFollowUp(t *testing.T) {
 
 	// Read ACROSS the configured roots — the cross-root collector folds the duplicate to one.
 	roots := []deskkit.RootConfig{{Repo: trackingRepo, Path: trackingRoot}}
-	obligs, err := collectRepairObligations(roots)
+	obligs, err := deskkit.CollectRepairObligations(roots)
 	if err != nil {
 		t.Fatalf("collectRepairObligations: %v", err)
 	}

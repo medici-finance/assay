@@ -308,6 +308,9 @@ die(){ echo "cellctl: $*" >&2; exit 3; }
 usage(){ awk 'NR>1 && /^set -euo/ {exit} NR>1 {print}' "$SELF"; exit "${1:-0}"; }
 
 cell_dir(){ local c="$1" d="$CELLS_ROOT/$1"; [[ -f "$d/cell.env" ]] || die "no cell '$c' under $CELLS_ROOT (cell.env missing)"; echo "$d"; }
+# cell_env_sets <KEY>: cell.env assigns KEY itself, so its value is not one the launching shell
+# exported.
+cell_env_sets(){ grep -Eq "^[[:blank:]]*(export[[:blank:]]+)?$1=" "$CELL_DIR/cell.env"; }
 load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
   CELL_DIR="$(cell_dir "$1")"; CELL_DIR="$(cd "$CELL_DIR" && pwd)"
   set -a
@@ -355,6 +358,12 @@ load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
       # same refusal shape container uses; CELL_REPO must be a real checkout (the worktree
       # machinery below needs one to fetch/merge against); CELL_REPO_SLUG scopes the cell to
       # exactly one repo (roster.env's ASSAY_ALLOWED_REPOS is checked against it — check_scrubbed).
+      # These values reach the composed environment (PATH, DESK_ROOTS), so they come from the cell
+      # and never from the launching shell. Only the Go program reads defaults.env and the
+      # CELL_DB_ pair; its list is scrubbedOwnKeys.
+      cell_env_sets CELL_PATH || unset CELL_PATH
+      cell_env_sets CELL_ROOTS || unset CELL_ROOTS
+      cell_env_sets DESK_TOOLS_BIN || DESK_TOOLS_BIN=/opt/desk-tools/bin
       [[ "${DESKD:-0}" == "0" ]] || die "scrubbed cells do not run host deskd"
       DESKD=0
       [[ -n "${CELL_REPO:-}" ]] || die "cell.env: CELL_REPO (the checkout the harness runs against) is not set"

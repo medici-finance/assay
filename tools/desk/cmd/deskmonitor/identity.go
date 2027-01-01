@@ -106,6 +106,8 @@ func readTokenFiles(files map[string]string) (map[string]string, error) {
 			return nil, precondition("--token-file %s is empty", path)
 		}
 		tokens[owner] = tok
+		// A file of the role-credential cache says what the token was granted; any other says nothing.
+		deskkit.NoteGitHubTokenFile(tok, target)
 	}
 	return tokens, nil
 }

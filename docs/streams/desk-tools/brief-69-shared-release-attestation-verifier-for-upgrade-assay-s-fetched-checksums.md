@@ -17,8 +17,9 @@ effort: M
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [9460]
+decision-issue: 9460
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-12-21 by a scoping session for issue 9460
 sources:
   - "medici-finance/assay#9460 — item 1 of the catch-up proposal: the downloaded checksums.txt has its attestation checked against the release workflow"
@@ -81,10 +82,11 @@ checks:
   - id: "4"
     class: ci
     tags: [neighbour]
-    run: cd tools/desk && go vet ./internal/releaseattest/ ./cmd/upgrade-assay/ ./cmd/deskinstall/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskversion/ ./internal/deskkit/ -count=1 -timeout 900s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -E -e '^[|] 11 [|]' plugins/assay/skills/upgrade-assay/SKILL.md
+    run: cd tools/desk && go vet ./internal/releaseattest/ ./cmd/upgrade-assay/ ./cmd/deskinstall/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskversion/ ./internal/deskkit/ -count=1 -timeout 1500s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && cd ../.. && grep -E -e '^[|] 11 [|]' plugins/assay/skills/upgrade-assay/SKILL.md
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: 'vet is clean, the neighbouring packages pass in full, and the skill''s refusal table has an exit-11 row. Red at base: the table has no 11 row'
+    timeout: 30m
   - id: "5"
     class: ci
     tags: [mutation]

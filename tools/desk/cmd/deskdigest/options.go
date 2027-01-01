@@ -39,8 +39,12 @@ func parseOpts(args []string, stderr io.Writer) (*opts, error) {
 	rulings := fs.String("rulings", defaultRulingsPath, "path to the rulings register")
 	nowStr := fs.String("now", "", "freeze the clock (RFC3339)")
 	week := fs.String("week", "", "override the ISO week id, e.g. 2026-W33")
+	applyOverride, _ := deskkit.RegisterOutboundOverride(fs, toolName, "post")
 	if err := fs.Parse(args); err != nil {
 		return nil, deskkit.Refused("refused: " + err.Error())
+	}
+	if err := applyOverride(); err != nil {
+		return nil, err
 	}
 	if fs.NArg() > 0 {
 		return nil, deskkit.Refused("refused: unexpected argument " +

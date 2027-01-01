@@ -130,16 +130,12 @@ func TestBoardChangedRefuses(t *testing.T) {
 	wantRefusedNoWrite(t, code, puts, errBuf, "the board")
 }
 
-// Invariant 4: the decision-gate verdict (who wrote the ruling) is re-judged in the window.
+// Invariant 4: what the decision-gate verdict rests on (who wrote the ruling) is compared in the window.
 func TestDecisionVerdictChangedRefuses(t *testing.T) {
 	f, errBuf := setupFake(t)
 	root := pwRoot(t, f)
-	later := afterFirst()
-	decisionGateDiffFn = func(string, string, []byte, bool, []byte, []boardEdit, childOptions) ([]string, error) {
-		if later() {
-			return []string{"x/01 ruling comment no longer by a human"}, nil
-		}
-		return nil, nil
+	decisionGateSameFn = func(string, string, []byte, bool, []byte, []boardEdit, childOptions) error {
+		return deskkit.Refused("CHANGED — what the forge answers to comments")
 	}
 	code, puts := pwLanding(t, f, "--root", root)
 	wantRefusedNoWrite(t, code, puts, errBuf, "the decision-gate verdict")

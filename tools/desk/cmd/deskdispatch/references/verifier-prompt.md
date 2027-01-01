@@ -140,6 +140,18 @@ refuses.
   with the reason. It is never silently skipped and never assumed to pass.
   Add `could-not-run` accounting for that row. Include every required row in the totals and
   record its own result; excluded or unrun rows are not passed rows.
+- **The witness grade binds; prose never regrades it.** A witness fail stays fail, with the
+  suspected cause as context. A suspected bad check definition is reported as a Verify-row
+  amendment request to the driver. The witness is what `statusgen verifyrun` recorded for the
+  check, in a run record or in a table row. Report that result as recorded: never write a
+  recorded fail as could-not-run, never relabel a recorded pass, and never word a note or a
+  report so that a check reads other than its record. To make the request, file an issue (or
+  add to the one already open) that names the brief, the check, the recorded result and the
+  change you propose. The request changes no result: an amended check counts only once it is
+  approved and run again. A clause here that says could-not-run covers only a check with no
+  recorded pass or fail. The verdict can still be stricter than the grades: a
+  non-discriminating risk-bearing row, or a row that breaks a decision-register rule in
+  force, makes it `**VERIFY: FAIL**`, with the reason beside the unchanged grade.
 - The verifier is NOT the item's implementer. A fresh agent, always.
 - Report back the Evidence rows plus one clear line, BOLD exactly as shown:
   `**VERIFY: PASS**`, `**VERIFY: FAIL**` or `**VERIFY: BLOCKED**`. Any qualifier — a row count, the failure

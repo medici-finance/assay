@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-go-git/02",
+  "at": "2026-12-28T03:06:55.162994Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "555cd64d2a1568c7d8e8d7515aaba75c3611648c",
+    "new": "b9afc4bfa394866bf067988d0793a500b178328e",
+    "why": "The package has moved from tools/desk/internal/gitcore to gitcore, a module of its own. The command still builds all desk programs and then checks the package in its new place. It first looks whether the package is there, so that without the work it fails at once and not only after the modules of the old commit were fetched."
+  }
+}

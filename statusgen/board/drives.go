@@ -279,6 +279,7 @@ func driveStatus(b *Board) []DriveStatus {
 				}
 			}
 		}
+		slices.SortStableFunc(st.Acts, func(x, y DriveItem) int { return strings.Compare(x.Since, y.Since) }) // oldest first
 		st.Progress[0] = len(st.Briefs[stDone])
 		switch {
 		case gap || len(st.Briefs[stReady])+len(st.Briefs[stInFlight]) > 0:

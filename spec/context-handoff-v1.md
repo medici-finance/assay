@@ -3,14 +3,21 @@
 **Retired.** No tool in this repository reads or writes this format any more. The text stays so that a
 record somebody kept can still be read; the code and fixtures it names are gone.
 
-Status: v1, implemented as a pure, tested library in `statusgen/contexthandoff/`. No command,
-lint check or skill reads or writes these records yet: the `statusgen context` resolver that
-produces and rechecks them is statusgen/20, and the authoring skills that emit and consume them
-are statusgen/21. Descriptive schemas:
+Status: v1, retired. Nothing implements this contract now. Three things were removed when statusgen
+was rebuilt: the library that decoded and checked these records (`statusgen/contexthandoff/`), its
+fixtures (`statusgen/testdata/contexthandoff/`), and the `statusgen context` command that wrote and
+rechecked the records. [docs/context-handoff.md](../docs/context-handoff.md) says how work is picked
+up without them.
+
+What is left is this text and two descriptive schemas, which no tool applies:
 [`schemas/context-handoff-v1.json`](../schemas/context-handoff-v1.json) and
-[`schemas/amendment-manifest-v1.json`](../schemas/amendment-manifest-v1.json). Synthetic
-fixtures: `statusgen/testdata/contexthandoff/`. Contract row: `S-context-handoff` in
-[`docs/contracts.md`](../docs/contracts.md).
+[`schemas/amendment-manifest-v1.json`](../schemas/amendment-manifest-v1.json). The
+`S-context-handoff` row in [`docs/contracts.md`](../docs/contracts.md) keeps its name, but now covers
+`statusgen/readercaps` and `statusgen/workref`, not these records.
+
+The sections below state the format as it was designed. Where they speak of the decoder, the
+package, the resolver, statusgen/20 or statusgen/21, they describe the removed code or the plan for
+it, not something that you can run.
 
 ## 1. What this establishes, and what it does not
 
@@ -55,12 +62,16 @@ the `qualified-id` rule: an issue reference (`#N`, `<name>#N`), a path or file n
 bare stream or number, more than four segments, and any whitespace.
 
 A typed or revisioned reference (`b-NN`, `<ref>@N`) is not a qualified ID and stays refused here.
-A host that meets one resolves it at its own edge with `ResolveWorkSubject`: the reference
-resolves through `statusgen/workref`, its compatibility `fullId` passes to this unchanged grammar,
-and the `workref.Subject` (logical key and requested revision) is returned beside it. The revision
-is never written into a record; persisting it would be a new schema version. Any later workflow
-owner that binds work, evidence or rulings must carry and compare that `Subject` with
-`workref.SameSubject` and must not add its own alias reduction.
+A host that met one resolved it at its own edge with `ResolveWorkSubject`, which was removed with the
+library. It resolved the reference through `statusgen/workref`, passed the compatibility `fullId` to
+this unchanged grammar, and returned the `workref.Subject` (logical key and requested revision)
+beside it. The revision was never written into a record; persisting it would have been a new schema
+version. The check that these records also find a brief whose name has a prefix was withdrawn on
+26 December 2026.
+
+`statusgen/workref` is still there and still resolves typed and revisioned references. Any workflow
+owner that binds work, evidence or rulings must carry the `Subject` and compare it with
+`workref.SameSubject`, and must not add its own alias reduction.
 
 ## 3. The handoff record (context-handoff-v1)
 
@@ -254,17 +265,20 @@ an input-size/depth limit at the file adapter remain statusgen/20 responsibiliti
 
 ## 7. Layering
 
-`statusgen/contexthandoff` is pure: it decodes, validates and canonicalizes bytes it is given, and
-reads no file, repository, forge, environment or clock. Enumerating sources, reading claims and
-checking that a bound patch applies to its base belong to the resolver's adapters (statusgen/20).
-The import boundary is checked: the package imports no filesystem, process or network package.
+The decoder in the removed library was pure: it decoded, validated and canonicalized the bytes it was
+given, and read no file, repository, forge, environment or clock. The same package later held the
+resolver (statusgen/20), which enumerated sources, read claims and checked that a bound patch applied
+to its base. It read them only from a snapshot that its caller opened and handed to it.
 
 ## 8. Conformance
 
-`statusgen/testdata/contexthandoff/{handoff,manifest}/` holds synthetic fixtures under three
-labels: `valid/` (both the schema and the decoder accept), `invalid/` (both refuse) and
-`package-only/` (the schema accepts, the decoder refuses). A negative fixture is named
-`<rule>--<description>.json`, and the decoder must refuse it with that rule. Manifest fixtures are
-bound to the `approved-amend-and-split` handoff fixture. The fixture test also deletes every key
-and nulls every value of every valid fixture and requires the two layers to agree, except for the
-package-only rules of §5, so a required field dropped from a schema alone fails the test.
+Nothing checks conformance now: the fixtures and their test were removed with the library, so a
+field dropped from a schema fails no test.
+
+`statusgen/testdata/contexthandoff/{handoff,manifest}/` held synthetic fixtures under three
+labels: `valid/` (both the schema and the decoder accepted), `invalid/` (both refused) and
+`package-only/` (the schema accepted, the decoder refused). A negative fixture was named
+`<rule>--<description>.json`, and the decoder had to refuse it with that rule. Manifest fixtures were
+bound to the `approved-amend-and-split` handoff fixture. The fixture test also deleted every key
+and nulled every value of every valid fixture and required the two layers to agree, except for the
+package-only rules of §5.

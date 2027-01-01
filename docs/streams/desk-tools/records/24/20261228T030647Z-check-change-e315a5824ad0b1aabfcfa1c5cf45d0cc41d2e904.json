@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/24",
+  "at": "2026-12-28T03:06:47.997299Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "10",
+    "old": "6169eef02e2d8c2145b2671745086f84313a0bf4",
+    "new": "d7ecc3fc5e7ba31c8f02555e8ab87865aebe8ade",
+    "why": "The program also ends with 0 when a planted fault survived or was never planted. The number of faults is now read from the list, and the line with the totals has to name exactly that many as caught, none as missed and none as not planted; the line about the positive control is asked as well. Each of the six faults that the check names has to be on the list and caught. The sixth, the one in `desktoken`, was never put on the list, not at the delivery either, so the command adds it."
+  }
+}
