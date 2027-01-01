@@ -568,7 +568,7 @@ while [[ "$idx" -lt "$proc_n" ]]; do
       # A refused request reads as an empty list, or as one that stops after a full
       # page: confirm those with the count. A list at the --limit is could-not-check
       # already, and any other list is GitHub's own answer.
-      rows=$(printf '%s' "${hits:-[]}" | jq 'length' 2>/dev/null)
+      rows=$(printf '%s' "${hits:-[]}" | jq 'if type == "array" then length else error("not a list") end' 2>/dev/null)
       [[ "$rows" =~ ^[0-9]+$ ]] || rows=0
       if [[ "$((rows % 100))" -eq 0 && ( "$rows" -eq 0 || "$rows" -lt "$LIMIT" ) ]]; then
         count_confirms "$repo" "$rows" || read_ok=0

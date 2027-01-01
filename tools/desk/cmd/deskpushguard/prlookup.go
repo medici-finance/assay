@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -42,6 +43,19 @@ func prQueryArgs(repo, branch string) ([]string, error) {
 	}
 	return append(args, "-f", "owner="+parts[0], "-f", "repo="+parts[1], "-f", "branch="+branch,
 		"-f", "query="+prQuery), nil
+}
+
+// handCheck is the command that the LOOKUP-FAILED notice names. It is a REST read, which GitHub
+// refuses with an error status, so that an empty list from it means that there is none.
+func handCheck(repo, branch string) string {
+	parts := strings.Split(repo, "/")
+	host := ""
+	if len(parts) == 3 {
+		host = " --hostname " + parts[0]
+		parts = parts[1:]
+	}
+	return fmt.Sprintf("gh api%s 'repos/%s/pulls?state=all&head=%s' --jq '.[] | [.number, .state, .merged_at]'",
+		host, strings.Join(parts, "/"), url.QueryEscape(parts[0]+":"+branch))
 }
 
 type prNode struct {

@@ -344,9 +344,22 @@ func TestLookupErrorIsLoudNotPass(t *testing.T) {
 	if rc != deskkit.ExitOK {
 		t.Fatalf("lookup-failed rc = %d, want %d (allowed for now). stderr: %s", rc, deskkit.ExitOK, out)
 	}
-	for _, want := range []string{"LOOKUP-FAILED for test-branch", "did NOT run", "NOT a pass", "Could not resolve"} {
+	for _, want := range []string{"LOOKUP-FAILED for test-branch", "did NOT run", "NOT a pass", "Could not resolve",
+		"gh api 'repos/example-org/tracker/pulls?state=all&head=example-org%3Atest-branch'", "`gh pr list` proves nothing"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lookup-failed stderr lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// The command in the notice names the branch whatever is in its name, and the host when there is one.
+func TestHandCheckNamesTheBranch(t *testing.T) {
+	for _, tc := range [][3]string{
+		{"o/r", "fix/a'b&c#1", "gh api 'repos/o/r/pulls?state=all&head=o%3Afix%2Fa%27b%26c%231' "},
+		{"ghe.example.com/o/r", "x", "gh api --hostname ghe.example.com 'repos/o/r/pulls?state=all&head=o%3Ax' "},
+	} {
+		if got := handCheck(tc[0], tc[1]); !strings.HasPrefix(got, tc[2]) {
+			t.Errorf("%s %s: %s\nwant it to start with %s", tc[0], tc[1], got, tc[2])
 		}
 	}
 }

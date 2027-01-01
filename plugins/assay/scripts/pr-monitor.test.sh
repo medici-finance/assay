@@ -278,6 +278,13 @@ if want truncation; then
   check "$([[ "$(grep -c . "$st/o__r.state")" == "3" ]] && echo 0 || echo 1)" \
     "the real 3-line baseline is retained, not overwritten by the slice" \
     "lines: $(grep -c . "$st/o__r.state" 2>/dev/null)"
+  # A list at the --limit is could-not-check already: also when it ends on a full page, no count.
+  w="$TMPROOT/trp"; st="$TMPROOT/trp-st"; make_gh "$w"
+  rows=(); for n in $(seq 1 100); do rows+=("$(pr "$n" "s$n" false OPEN CLEAN)"); done
+  resp "$w" o/r "$(arr "${rows[@]}")"
+  run "$w" "$st" PR_MONITOR_LIMIT=100 -- o/r
+  check "$([[ "$RC" -eq 2 && "$(ncalls "$w" o/r)" == 1 && "$(ncalls "$w" o/r count)" == 0 ]] && echo 0 || echo 1)" \
+    "a full page at the --limit is not counted" "rc=$RC calls: $(tr '\n' ';' < "$w/calls.log")"
 fi
 
 # =================================================== rate-limit-stops-cycle ==

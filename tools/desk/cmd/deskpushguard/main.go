@@ -217,7 +217,8 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 				// non-pass and audited as could-not-check — never the silence of "no PR".
 				_, _ = fmt.Fprintf(stderr, "deskpushguard: LOOKUP-FAILED for %s: the merged/closed PR-state check did NOT run (%v). "+
 					"This is NOT a pass. Allowing the push for now (fail-open); check by hand with "+
-					"`gh pr list --repo %s --head %s --state all`.\n", ref.branch, err, repo, ref.branch)
+					"`%s`. An empty list from `gh pr list` proves nothing here: it prints one when GitHub refuses the request, too.\n",
+					ref.branch, err, handCheck(repo, ref.branch))
 				lookupFailed = append(lookupFailed, uncheckedRef{branch: ref.branch, reason: err.Error()})
 				continue
 			}
