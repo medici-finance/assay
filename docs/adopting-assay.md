@@ -650,6 +650,9 @@ identity* — plan for it before you turn protection on, not after the board sil
 > workflow that `init` writes in an empty repository: the `schedule` trigger, and the whole `regen`
 > job. Its `if:` is a part of that. With the older one, which names only `push`, the hourly run
 > skips the job, records nothing and is not red.
+> A workflow from a release before v1.0.109 also has to take over the whole `decision-gate` job, in
+> the same pull request that raises the pins: the older job does not install `deskread`, which
+> `statusgen` needs there from v1.0.109 on, so without this the check is red on every pull request.
 >
 > On GitLab the board job records a merge on the push that brings it, without a schedule: see
 > [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md), section 2f-1. It does not record sign-offs.
