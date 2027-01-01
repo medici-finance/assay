@@ -37,12 +37,12 @@ exec-tier: strong
 exec-tier-why: "Cross-component class refactoring and negative controls; one local happy-path test cannot prove that every production caller migrated."
 domain: complicated
 consumers:
-  - "statusgen/briefdoc/verification.go: follow-up tool-refactoring/03 (this brief; source implementation is still owed)"
-  - "statusgen/briefdoc/verification_test.go: follow-up tool-refactoring/03 (this brief; source implementation is still owed)"
-  - "statusgen/verifyrun.go: follow-up tool-refactoring/03 (this brief; source implementation is still owed)"
-  - "statusgen/evaluation/declared_api.go: follow-up tool-refactoring/03 (this brief; source implementation is still owed)"
-  - "tools/desk/internal/deskkit/declaredscope.go: follow-up tool-refactoring/03 (this brief; source implementation is still owed)"
-  - "tools/desk/internal/deskkit/verificationdefinition_test.go: follow-up tool-refactoring/03 (this brief; source implementation is still owed)"
+  - "statusgen/briefdoc/verification.go: fixed-here (the one reading of Verify rows)"
+  - "statusgen/briefdoc/verification_test.go: fixed-here (the matrix and the class guard)"
+  - "statusgen/verifyrun.go: fixed-here (reads its rows through that owner)"
+  - "statusgen/evaluation/declared_api.go: out-of-scope (the delivery left it alone, as the design record says; the rebuild of statusgen removed it with its only caller, and statusgen/gate/files.go now compares the files a brief declares with the files a delivery changed)"
+  - "tools/desk/internal/deskkit/declaredscope.go: fixed-here (projects the declared files from that owner)"
+  - "tools/desk/internal/deskkit/verificationdefinition_test.go: fixed-here (the flow from the runner to the landing scope)"
 files:
     - statusgen/briefdoc/verification.go
     - statusgen/briefdoc/verification_test.go
@@ -82,12 +82,31 @@ checks:
   - id: "4"
     class: ci
     tags: [flow]
-    run: D=128fd2eafec64a4a4ddefbbae8b073c73817fae2 && B=995d1308d7f778d2f71221ced851a6c2c4c6158f && statusgen --root . --consumers --brief tool-refactoring/03 --delivery "$D" --base "$B"
+    run: |-
+      D=128fd2eafec64a4a4ddefbbae8b073c73817fae2
+      B=995d1308d7f778d2f71221ced851a6c2c4c6158f
+      P=docs/streams/tool-refactoring/brief-03-compile-verify-rows-and-declared-inputs-through-the-existing-document-owner.md
+      git cat-file -e "$D^{commit}" || exit 3
+      git grep -nE 'DeclaredEntr(ies|yMatches|ySupported)|IsVerifyWrittenPath' -- '*.go'
+      case $? in
+        0) echo 'the old declaration API is back, so its entry is wrong'; exit 1 ;;
+        1) echo 'the old declaration API has no code left' ;;
+        *) exit 3 ;;
+      esac
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git clone -q --shared --no-checkout . "$T/r" && git -C "$T/r" checkout -q --detach "$D" && cp "$P" "$T/r/$P" || exit 3
+      git -C "$T/r" -c user.name=check -c user.email=check@example.invalid -c commit.gpgsign=false commit -q --amend --no-edit "$P" || exit 3
+      statusgen --root "$T/r" --consumers --brief tool-refactoring/03 --delivery "$(git -C "$T/r" rev-parse HEAD)" --base "$B"
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: exit, op: unknown, value: "2"}
-      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing$'}
-    text: zero disproved and zero unchecked consumer routes for the delivered brief
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: stdout, op: regex, value: '(?m)^  UNCHECKED     statusgen/evaluation/declared_api\.go: out-of-scope '}
+      - {kind: stdout, op: contains, value: the old declaration API has no code left}
+    text: the delivery bears out five consumer routes and disproves none; the sixth is the removed declaration API, out of scope, and no code of it is left
+    unmatched: ['That `statusgen/evaluation/declared_api.go` is rightly out of scope (reviewer).']
 ---
 
 # Brief 03 — Compile Verify rows and declared inputs through the existing document owner
@@ -161,6 +180,8 @@ Statusgen/briefdoc owns document syntax. Statusgen/evaluation owns normalized ev
 ## Verify
 
 Row 4 runs only in a clean isolated checkout of the independently resolved implementation delivery D, with its protected delivery binding checked by the existing owner. There HEAD is D and HEAD^ is its first parent. Do not select current integration HEAD as a convenient substitute. If D or its binding cannot be established, record could-not-check. Other rows keep their admitted source and recorded witness identity.
+
+Row 4 makes that checkout itself: a clone at D whose commit is amended with the consumer list as this file states it now, so its first parent stays the same. The list in D called every site still owed and could not be corrected there. The one entry left unchecked is `statusgen/evaluation/declared_api.go`, and the row also shows that no Go code uses the names of that API any more.
 
 The named tests below are implementation deliverables, not tests claimed to exist today. Each row requires the named `--- PASS:` line as well as exit 0, so a vacuous selector cannot pass. Class controls plant a second defect site outside the reported instance and prove the guard catches it; retain that positive control. Record the pre-fix red and post-fix green.
 
