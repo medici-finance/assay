@@ -782,6 +782,12 @@
       "new": "_ = p.asUser(\"root\", deskkit.ShellQuote(filepath.Join(p.bin, \"deskboot\"))"
     },
     {
+      "name": "asks it where the person is root",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\tif p.user == \"root\" {\n\t\treturn nil",
+      "new": "\tif false {\n\t\treturn nil"
+    },
+    {
       "name": "asks it when the folder is aside already",
       "file": "cmd/deskinstall/stage.go",
       "old": "\t\t\tif err := may(); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n",

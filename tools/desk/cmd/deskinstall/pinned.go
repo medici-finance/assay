@@ -252,8 +252,12 @@ func (p *pinnedInstall) pins(checkout, git string) (string, []pin, error) {
 }
 
 // notBefore refuses tag when it is older than what the programs in the install directory say they are.
-// The user's own account asks them, never root, and their answer only ever refuses.
+// The user's own account asks them, never root, and their answer only ever refuses. Where that account
+// is root, nobody asks and their release counts as unknown.
 func (p *pinnedInstall) notBefore(tag string) error {
+	if p.user == "root" {
+		return nil
+	}
 	var said answer
 	_ = p.asUser(p.user, deskkit.ShellQuote(filepath.Join(p.bin, "deskboot"))+" --version", &said, io.Discard)
 	for _, w := range strings.Fields(string(said)) {

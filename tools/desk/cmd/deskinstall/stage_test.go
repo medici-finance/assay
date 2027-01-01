@@ -562,6 +562,26 @@ func TestPinnedSetsAsideWhatOthersCanChange(t *testing.T) {
 	}
 }
 
+// Where the person is root, as in a container, that account doesn't ask the programs of others either.
+func TestPinnedStartsNothingOfOthersWhereThePersonIsRoot(t *testing.T) {
+	f := newPinnedFixture(t)
+	f.machine()
+	started := filepath.Join(plainDir(t), "started")
+	for _, name := range []string{"deskboot", "deskinstall"} {
+		must(t, os.WriteFile(filepath.Join(f.p.bin, name), []byte("#!/bin/sh\ntouch "+started+"\necho releaseTag=v1.9.0\n"), 0o755))
+	}
+	must(t, os.Chmod(f.p.bin, 0o775))
+	f.p.user = ""
+	must(t, f.upgrade(f.staged()))
+	if f.p.user != "root" {
+		t.Errorf("it ran for %q", f.p.user)
+	}
+	f.has("v1.0.2")
+	if _, err := os.Lstat(started); err == nil {
+		t.Error("a program out of that folder was started")
+	}
+}
+
 // Only what root alone can change is put in place.
 func TestPinnedBackRefusesWhatOthersCanChange(t *testing.T) {
 	f := newPinnedFixture(t)
