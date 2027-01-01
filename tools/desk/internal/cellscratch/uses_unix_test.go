@@ -4,12 +4,14 @@ package cellscratch
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 )
@@ -42,6 +44,16 @@ var useLayouts = []struct {
 		lend(t, filepath.Join(at, ".git/objects"), filepath.Join(d, "between"))
 		lend(t, filepath.Join(d, "between"), "../store")
 	}, []string{"between", "store"}},
+	{"relative alternates below a linked info", func(t *testing.T, forge *proofForge, at, d string) {
+		moveObjects(t, forge, at, d)
+		must(t, os.MkdirAll(filepath.Join(at, ".git/objects"), 0700))
+		must(t, os.MkdirAll(filepath.Join(d, "lists/deep/er"), 0700))
+		must(t, os.Symlink(filepath.Join(d, "lists/deep/er"), filepath.Join(at, ".git/objects/info")))
+		rel, err := filepath.Rel(filepath.Join(at, ".git/objects"), filepath.Join(d, "store"))
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(d, "lists/deep/er/alternates"), []byte(rel+"\n"), 0600))
+		forge.git(at, "cat-file", "-e", "HEAD") // control: so Git reads it
+	}, []string{"store", "lists"}},
 	{"alternates file that is a link", func(t *testing.T, forge *proofForge, at, d string) {
 		moveObjects(t, forge, at, d)
 		plantFiles(t, d, "lists/one")
@@ -119,18 +131,12 @@ var useLayouts = []struct {
 	}, []string{"store"}},
 	{"a path of another system", func(t *testing.T, forge *proofForge, at, d string) {
 		moveObjects(t, forge, at, d)
-		lend(t, filepath.Join(at, ".git/objects"), "/container/scratch/store")
+		lend(t, filepath.Join(at, ".git/objects"), "/container/scratch/x/work/store")
 	}, []string{"store"}},
 	{"pointer that cannot be read", func(t *testing.T, forge *proofForge, at, d string) {
 		forge.clone(filepath.Join(d, "store"))
-		must(t, os.MkdirAll(filepath.Join(at, ".git/objects/info/alternates"), 0700))
-		must(t, os.Remove(filepath.Join(at, ".git/objects/info/alternates")))
-		lend(t, filepath.Join(at, ".git/objects"), "\"unfinished")
-	}, []string{"store"}},
-	{"link without an end", func(t *testing.T, forge *proofForge, at, d string) {
-		forge.clone(filepath.Join(d, "store"))
-		must(t, os.MkdirAll(filepath.Join(at, ".git"), 0700))
-		must(t, os.Symlink("objects", filepath.Join(at, ".git/objects")))
+		must(t, os.MkdirAll(filepath.Join(at, ".git/objects/info"), 0700))
+		must(t, syscall.Mkfifo(filepath.Join(at, ".git/objects/info/alternates"), 0600))
 	}, []string{"store"}},
 }
 
@@ -171,7 +177,8 @@ func TestScratchUsedEntries(t *testing.T) {
 					t.Fatalf("%s: there=%v, kept %q", name, exists(t, filepath.Join(r.Work(), name)), row.Kept)
 				}
 			}
-			if exists(t, filepath.Join(r.Work(), "build")) || slices.Contains(row.Removes, "store") || row.LooseFiles != 1 {
+			unreadable := strings.Contains(c.name, "cannot be read")
+			if exists(t, filepath.Join(r.Work(), "build")) != unreadable || slices.Contains(row.Removes, "store") {
 				t.Fatalf("row: %+v", row)
 			}
 		})
@@ -251,22 +258,207 @@ func TestScratchUsedLate(t *testing.T) {
 	}
 }
 
-// A place that cannot be read may hold a repository. It keeps what could hold Git data, names
-// itself, and keeps nothing else.
+// What cannot be read in one task, a closed folder or a pointer, is named in the report
+// and holds up no other task.
 //
 // regression: #5353
 func TestScratchUseUnread(t *testing.T) {
 	forge := newProofForge(t)
+	for _, what := range []string{"closed folder", "pipe for a list"} {
+		t.Run(what, func(t *testing.T) {
+			s := scratchStore(t)
+			quietSystem(s)
+			live := scratchRun(t, s)
+			at := filepath.Join(live.Work(), "x")
+			named := "x"
+			switch what {
+			case "closed folder":
+				modesBind(t)
+				must(t, os.Mkdir(at, 0))
+				t.Cleanup(func() { _ = os.Chmod(at, 0700) })
+			default:
+				must(t, os.MkdirAll(filepath.Join(at, ".git/objects/info"), 0700))
+				must(t, syscall.Mkfifo(filepath.Join(at, ".git/objects/info/alternates"), 0600))
+				named = "x/.git"
+			}
+			dead, failed := expiredDesk(t, s), finishedOld(t, s, 1)
+			for _, r := range []*Run{dead, failed} {
+				forge.clone(filepath.Join(r.Work(), "clone"))
+			}
+			rep, _ := s.Sweep(DefaultPolicy(), true) // a closed folder makes it partial
+			for _, r := range []*Run{dead, failed} {
+				if exists(t, filepath.Join(r.Work(), "clone")) {
+					t.Fatalf("held up by another task: %+v", rowsByID(rep)[r.Record.ID])
+				}
+			}
+			if want := live.Record.ID + "/work/" + named; !slices.ContainsFunc(rep.Unread, func(p string) bool { return strings.HasPrefix(p, want) }) {
+				t.Fatalf("unread %q, want %s", rep.Unread, want)
+			}
+		})
+	}
+}
+
+// A worktree hidden in another task's closed folder has its commits in its repository. That one
+// stays with a dead desk, whose every commit must be on a server. A finished task's repository
+// goes, as it always did (documented).
+//
+// regression: #5353
+func TestScratchHiddenWorktree(t *testing.T) {
+	modesBind(t)
+	forge := newProofForge(t)
+	for kind, stays := range map[string]bool{"dead desk": true, "finished task": false, "acknowledged task": false} {
+		t.Run(kind, func(t *testing.T) {
+			s := scratchStore(t)
+			quietSystem(s)
+			live := scratchRun(t, s)
+			r := mountKinds[kind](t, s)
+			lender, closed := filepath.Join(r.Work(), "clone"), filepath.Join(live.Work(), "closed")
+			forge.clone(lender)
+			must(t, os.Mkdir(closed, 0700))
+			forge.git(lender, "worktree", "add", "-q", "--detach", filepath.Join(closed, "wt"))
+			forge.commit(filepath.Join(closed, "wt"), "mine")
+			must(t, os.Chmod(closed, 0))
+			t.Cleanup(func() { _ = os.Chmod(closed, 0700) })
+			rep, _ := s.Sweep(DefaultPolicy(), true)
+			if exists(t, lender) != stays || len(rep.Unread) != 1 {
+				t.Fatalf("there=%v, unread %q: %+v", exists(t, lender), rep.Unread, rowsByID(rep)[r.Record.ID])
+			}
+		})
+	}
+}
+
+// A path that leads nowhere keeps an entry only when it names that entry: by its task, or as
+// work/<name>. Under a scratch root of this machine it names something that has gone.
+//
+// regression: #5353
+func TestScratchDanglingPath(t *testing.T) {
+	for target, kept := range map[string]bool{
+		"ROOT/task-0000000000000000/work/clone/.git/worktrees/a": false,
+		"ROOT/ID/work/gone/.git":                                 false,
+		"/workspace/bld/.git/worktrees/a":                        false,
+		"/elsewhere/work/other":                                  false,
+		"/elsewhere/work/bld/.git":                               true,
+		"/elsewhere/ID/anything":                                 true,
+	} {
+		for kind, start := range mountKinds {
+			if kind == "build output" {
+				continue // takes none of these names
+			}
+			t.Run(kind+" "+strings.ReplaceAll(target, "/", "|"), func(t *testing.T) {
+				s := scratchStore(t)
+				quietSystem(s)
+				r := start(t, s)
+				plantFiles(t, r.Work(), "bld/big", "clone/f")
+				at := strings.NewReplacer("ROOT", s.Path, "ID", r.Record.ID).Replace(target)
+				live := scratchRun(t, s)
+				plantFiles(t, live.Work(), "wt/one")
+				must(t, os.WriteFile(filepath.Join(live.Work(), "wt/.git"), []byte("gitdir: "+at+"\n"), 0600))
+				row := rowOf(t, s, r, true)
+				// A handed-off task is one removal, which a name of one entry does not mean.
+				want := kept && (kind != "acknowledged task" || strings.Contains(target, "ID"))
+				if exists(t, filepath.Join(r.Work(), "bld")) != want {
+					t.Fatalf("kept=%v, want %v: %+v", !want, want, row)
+				}
+			})
+		}
+	}
+}
+
+// Nothing outside the scratch roots is read, whatever a link or setting there leads to.
+//
+// regression: #5353
+func TestScratchUseStaysInside(t *testing.T) {
+	s := scratchStore(t)
+	r := scratchRun(t, s)
+	out := t.TempDir()
+	plantFiles(t, out, "deep/objects/info/alternates", "deep/HEAD", "file")
+	at := filepath.Join(r.Work(), "x")
+	plantFiles(t, at, ".git/config", ".git/hooks/a")
+	must(t, os.WriteFile(filepath.Join(at, ".git/config"), []byte("[core]\n\tworktree = /\n"), 0600))
+	for name, to := range map[string]string{".git/hooks/b": out, ".git/c": "/", ".git/commondir": filepath.Join(out, "file")} {
+		must(t, os.Symlink(to, filepath.Join(at, name)))
+	}
+	u := s.lookForUses()
+	leads := u.follow(filepath.Join(at, ".git"))
+	for _, to := range []string{resolved(out), "/"} {
+		if !slices.Contains(leads, lead{path: to}) {
+			t.Errorf("%s not noted in %v", to, leads)
+		}
+	}
+	for path := range u.leads {
+		if !inside(resolved(s.Path), path) {
+			t.Error("read", path)
+		}
+	}
+	if len(u.unread) != 0 {
+		t.Error(u.unread)
+	}
+}
+
+// Before each removal the task itself is searched again, and everything only when the last
+// search is old for what it cost. No directory is too long for it.
+//
+// regression: #5353
+func TestScratchUseSearches(t *testing.T) {
+	s := scratchStore(t)
+	mine, other := scratchRun(t, s), scratchRun(t, s)
+	for i := range 2500 {
+		must(t, os.WriteFile(filepath.Join(other.Work(), fmt.Sprint("n", i)), nil, 0600))
+	}
+	for i := range 20 {
+		lend(t, filepath.Join(other.Work(), fmt.Sprint("r", i), ".git/objects"), filepath.Join(mine.Work(), "store"))
+	}
+	plantFiles(t, mine.Work(), "store/pack/x")
+	unit := []string{mine.Record.ID + "/work/store"}
+	u := s.lookForUses()
+	if len(u.places) != 20 || len(u.used(mine.Record.ID, unit)) != 1 {
+		t.Fatal(len(u.places), "repositories found, want 20")
+	}
+	must(t, os.RemoveAll(other.Work()))
+	u.cost = time.Hour // so it is young
+	if again := u.beforeRemoval(mine.Record.ID); again != u || len(again.places) != 20 {
+		t.Fatal("searched every task again")
+	}
+	lend(t, filepath.Join(mine.Work(), "late/.git/objects"), "../../../store")
+	if u.beforeRemoval(mine.Record.ID); len(u.places) != 21 {
+		t.Fatal("missed a new repository in the task itself")
+	}
+	u.cost = 0
+	if again := u.beforeRemoval(mine.Record.ID); again == u || len(again.places) != 1 {
+		t.Fatal("believed an old search")
+	}
+}
+
+// Two dead tasks whose repositories use each other both stay (documented).
+//
+// regression: #5353
+func TestScratchUsedMutually(t *testing.T) {
+	forge := newProofForge(t)
 	s := scratchStore(t)
 	quietSystem(s)
-	r := expiredDesk(t, s)
-	forge.clone(filepath.Join(r.Work(), "copy"))
-	scan := s.lookForUses()
-	scan.places = append(scan.places, usePlace{filepath.Join(resolved(s.Path), "task-x/work/closed"), errors.New("no")})
-	keep := scan.used([]string{r.Record.ID + "/work/copy", r.Record.ID + "/work/build"})
-	if len(keep) != 1 || !strings.Contains(keep[r.Record.ID+"/work/copy"], "task-x/work/closed") {
-		t.Fatal(keep)
+	a := deadDesk(t, s)
+	b := expiredDeskBeside(t, s, a)
+	x, y := filepath.Join(a.Work(), "x"), filepath.Join(b.Work(), "y")
+	forge.clone(x)
+	forge.clone(y)
+	lend(t, filepath.Join(x, ".git/objects"), filepath.Join(y, ".git/objects"))
+	lend(t, filepath.Join(y, ".git/objects"), filepath.Join(x, ".git/objects"))
+	rows := rowsByID(sweep(t, s, DefaultPolicy(), true))
+	if !exists(t, x) || !exists(t, y) || len(rows[a.Record.ID].Kept) != 1 || len(rows[b.Record.ID].Kept) != 1 {
+		t.Fatalf("rows: %+v", rows)
 	}
+}
+
+// expiredDeskBeside recognises another dead desk together with a, and ends both graces.
+func expiredDeskBeside(t *testing.T, s *Store, a *Run) *Run {
+	t.Helper()
+	b := deadDesk(t, s)
+	if ids, err := s.RecogniseEnded(); err != nil || len(ids) != 2 {
+		t.Fatal(ids, err)
+	}
+	passGrace(t, s, a, HandoffGrace+time.Hour)
+	passGrace(t, s, b, HandoffGrace+time.Hour)
+	return b
 }
 
 // A work dir that is itself a repository goes or stays as one.

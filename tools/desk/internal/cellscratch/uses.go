@@ -2,7 +2,7 @@ package cellscratch
 
 import (
 	"errors"
-	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // This file keeps what a repository that stays needs from elsewhere in the scratch. A
@@ -19,33 +20,28 @@ import (
 // be what it needs.
 //
 // It reads names, links and pointer files only, and starts no Git: a repository can be too
-// broken for Git and still lose its objects.
+// broken for Git and still lose its objects. It lists and reads nothing outside the known
+// scratch roots; a path that leads there is resolved by its names and noted.
 
-const (
-	usesEntries = 1 << 20 // names read below one place before it counts as unread
-	usesLinks   = 255     // links followed for one path
-)
+// usesLinks bounds the links followed for one path.
+const usesLinks = 255
 
 // useScan is one look at every repository around this scratch root.
 type useScan struct {
 	s      *Store
-	places []usePlace
+	roots  []string          // the scratch roots searched, this store's first, links resolved
+	places []string          // repositories: a Git directory, a .git file, or another system's
+	unread map[string]bool   // places that could not be read, which may hide a repository
 	leads  map[string][]lead // by file or directory of Git data: where it leads
-	git    map[string]bool   // by entry: gitData
+	ended  time.Time
+	cost   time.Duration
 }
 
-// usePlace is a repository, or a directory that could not be read and may hold one.
-type usePlace struct {
-	path   string
-	unread error
-}
-
-// lead is one place something in a Git directory names. An open one could not be followed:
-// its path is as far as it got, and words says what it named. Blind stands for "anywhere".
+// lead is one place something in a Git directory names. An open one ends where nothing is;
+// without a path it could not be read at all.
 type lead struct {
-	path  string
-	open  bool
-	blind bool
+	path string
+	open bool
 }
 
 // NeighbourRoots names the scratch roots of other cells on this machine. Their repositories may
@@ -53,52 +49,83 @@ type lead struct {
 func (s *Store) NeighbourRoots(paths ...string) { s.neighbours = paths }
 
 func (s *Store) lookForUses() *useScan {
-	u := &useScan{s: s, leads: map[string][]lead{}, git: map[string]bool{}}
-	looked := map[string]bool{}
+	began := time.Now()
+	u := &useScan{s: s, unread: map[string]bool{}, leads: map[string][]lead{}}
 	for _, root := range slices.Concat([]string{s.Path}, s.neighbours) {
-		if at := resolved(root); !looked[at] {
-			looked[at] = true
+		if at := resolved(root); !slices.Contains(u.roots, at) {
+			u.roots = append(u.roots, at)
 			u.find(at)
 		}
 	}
+	u.ended, u.cost = time.Now(), time.Since(began)
 	return u
 }
 
-// find lists the repositories below root. It follows no link and does not enter what it
-// found, except to look for more beside a bare repository's own files.
+// beforeRemoval is the look right before task id loses something. That task is searched
+// again. The rest is only when the last search is ten times as old as it took, so all
+// searches together cost a sweep little more than one, however many tasks it clears.
+func (u *useScan) beforeRemoval(id string) *useScan {
+	if time.Since(u.ended) > 10*u.cost {
+		return u.s.lookForUses()
+	}
+	task := filepath.Join(u.roots[0], id)
+	u.places = slices.DeleteFunc(u.places, func(p string) bool { return inside(task, p) })
+	for at := range u.leads {
+		if inside(task, at) {
+			delete(u.leads, at)
+		}
+	}
+	u.find(task)
+	return u
+}
+
+func (u *useScan) known(path string) bool {
+	return slices.ContainsFunc(u.roots, func(root string) bool { return inside(root, path) })
+}
+
+// find lists the repositories below root. It does not enter what it found, except to look
+// for more beside a bare repository's own files.
 func (u *useScan) find(root string) {
-	names := 0
 	bare := ""
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if stop := u.s.stopped(); stop != nil {
-			return stop
-		}
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // a live desk removes things
-		}
-		if err != nil {
-			u.places = append(u.places, usePlace{p, err})
-			return fs.SkipDir
-		}
-		if names++; names > usesEntries {
-			return fmt.Errorf("more than %d names", usesEntries)
-		}
+	u.walk(root, func(p string, d fs.DirEntry) bool {
 		switch {
 		case metadataPath(d.Name()), foreignRepo(d.Name()):
-			u.places = append(u.places, usePlace{path: p})
-			if d.IsDir() {
-				return fs.SkipDir
-			}
+			u.places = append(u.places, p)
+			return false
 		case strings.EqualFold(d.Name(), "HEAD") || d.Name() == "objects":
 			if dir := filepath.Dir(p); dir != bare && bareLooking(dir) {
 				bare = dir
-				u.places = append(u.places, usePlace{path: dir})
+				u.places = append(u.places, dir)
 			}
 		}
-		return nil
-	})
+		return true
+	}, func(p string) { u.unread[p] = true })
+}
+
+// walk visits everything below dir, a page of names at a time, and enters a directory when
+// visit says so. It follows no link. What a live desk removes meanwhile is passed over.
+func (u *useScan) walk(dir string, visit func(p string, d fs.DirEntry) bool, unread func(p string)) {
+	f, err := os.Open(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
 	if err != nil {
-		u.places = append(u.places, usePlace{root, err})
+		unread(dir)
+		return
+	}
+	for {
+		page, err := f.ReadDir(1024)
+		for _, d := range page {
+			if p := filepath.Join(dir, d.Name()); visit(p, d) && d.IsDir() {
+				u.walk(p, visit, unread)
+			}
+		}
+		if err != nil || u.s.stopped() != nil {
+			if err = errors.Join(err, f.Close()); !errors.Is(err, io.EOF) && !errors.Is(err, fs.ErrNotExist) {
+				unread(dir)
+			}
+			return
+		}
 	}
 }
 
@@ -134,69 +161,57 @@ func storeName(e fs.DirEntry) bool {
 	return e.IsDir() && (e.Name() == "pack" || e.Name() == "info" || fanout.MatchString(e.Name()))
 }
 
-// used answers which of units, slash paths from the scratch root that one removal would
-// take together, something outside them needs, and why. Whatever is needed stays, and then
-// needs things itself.
-func (u *useScan) used(units []string) map[string]string {
+// used answers which of units, slash paths from the scratch root that one removal would take
+// together from task id, something outside them needs, and why. Whatever is needed stays, and
+// then needs things itself. What cannot be read holds up its own task only.
+func (u *useScan) used(id string, units []string) map[string]string {
+	began := time.Now()
+	defer func() { u.cost += time.Since(began) }()
 	keep := map[string]string{}
-	base := resolved(u.s.Path)
-	type unit struct {
-		name, path string
-		info       os.FileInfo
-	}
-	var going []unit
+	task := filepath.Join(u.roots[0], id)
+	going := map[string]string{} // by path: the unit
+	infos := map[string]os.FileInfo{}
 	for _, name := range units {
-		p := filepath.Join(base, filepath.FromSlash(name))
-		info, err := os.Lstat(p)
-		if err != nil {
-			continue // gone, or the removal says why
+		p := filepath.Join(u.roots[0], filepath.FromSlash(name))
+		if info, err := os.Lstat(p); err == nil { // else gone, or the removal says why
+			going[p], infos[p] = name, info
 		}
-		going = append(going, unit{name, p, info})
 	}
-	holds := func(v unit, p string) bool {
-		if inside(v.path, p) {
-			return true
+	// needs reports that l leads into the unit at path, by name or under another name for the
+	// same directory: a mount, or other letter case.
+	needs := func(l lead, path, place string) bool {
+		if l.path == "" {
+			return inside(task, place)
 		}
-		// The same directory under another name: a mount, or other letter case.
-		for at := p; ; at = filepath.Dir(at) {
-			if info, err := os.Stat(at); err == nil && os.SameFile(info, v.info) {
+		if l.open {
+			return !u.known(l.path) && couldMean(l.path, going[path])
+		}
+		for at := l.path; !inside(path, l.path); at = filepath.Dir(at) {
+			if info, err := os.Stat(at); err == nil && os.SameFile(info, infos[path]) {
 				return true
 			}
 			if filepath.Dir(at) == at {
 				return false
 			}
 		}
+		return true
 	}
 	done := map[string]bool{}
 	for again := true; again; {
 		again = false
 		for _, place := range u.places {
-			if done[place.path] || slices.ContainsFunc(going, func(v unit) bool { return inside(v.path, place.path) }) {
+			if done[place] || slices.ContainsFunc(sortedNames(going), func(path string) bool { return inside(path, place) }) {
 				continue
 			}
-			done[place.path] = true
-			shown := u.shown(place.path)
-			leads := []lead{{blind: true}}
-			if place.unread == nil {
-				leads = u.follow(place.path)
-			}
-			going = slices.DeleteFunc(going, func(v unit) bool {
-				for _, l := range leads {
-					switch {
-					case l.blind && u.gitData(v.path):
-						keep[v.name] = "could-not-check whether a repository at " + shown + " uses its Git data"
-					case l.blind:
-						continue
-					case l.open && couldMean(l.path, v.name), holds(v, l.path):
-						keep[v.name] = "a repository that stays uses its Git data: " + shown
-					default:
-						continue
-					}
+			done[place] = true
+			leads := u.follow(place)
+			for path, name := range going {
+				if slices.ContainsFunc(leads, func(l lead) bool { return needs(l, path, place) }) {
+					keep[name] = "a repository that stays uses it, or may: " + u.shown(place)
+					delete(going, path)
 					again = true
-					return true
 				}
-				return false
-			})
+			}
 		}
 	}
 	return keep
@@ -204,38 +219,30 @@ func (u *useScan) used(units []string) map[string]string {
 
 // shown is path for a report: from the scratch root, or whole when it lies elsewhere.
 func (u *useScan) shown(path string) string {
-	if rel, err := filepath.Rel(resolved(u.s.Path), path); err == nil && filepath.IsLocal(rel) {
+	if rel, err := filepath.Rel(u.roots[0], path); err == nil && filepath.IsLocal(rel) {
 		return filepath.ToSlash(rel)
 	}
 	return path
 }
 
-// couldMean reports that a path which leads nowhere here may be another name for unit, as
-// one written in a container is: it names the unit's task, or an entry called the same.
-func couldMean(path, unit string) bool {
-	id, _, _ := strings.Cut(unit, "/")
-	last := unit[strings.LastIndexByte(unit, '/')+1:]
-	for _, part := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' }) {
-		if strings.EqualFold(part, id) || strings.EqualFold(part, last) {
-			return true
+// notRead lists, for the report, what may hide a repository.
+func (u *useScan) notRead() []string {
+	var out []string
+	for path := range u.unread {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) { // else it went with its task
+			out = append(out, u.shown(path))
 		}
 	}
-	return false
+	slices.Sort(out)
+	return out[:min(len(out), removesShown)]
 }
 
-// gitData reports that something below path can hold what a repository needs.
-func (u *useScan) gitData(path string) bool {
-	if yes, known := u.git[path]; known {
-		return yes
-	}
-	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || metadataPath(d.Name()) || foreignRepo(d.Name()) || d.IsDir() && (bareLooking(p) || objectStore(p)) {
-			return errors.New("yes") // also when it cannot be read
-		}
-		return nil
-	})
-	u.git[path] = err != nil
-	return err != nil
+// couldMean reports that a path which leads nowhere here may be another name for unit, as
+// one written in a container is: it names the unit's task, or has work/<entry> in it.
+func couldMean(path, unit string) bool {
+	id, rest, _ := strings.Cut(unit, "/")
+	path = filepath.ToSlash(path) + "/"
+	return strings.Contains(path, "/"+id+"/") || rest != "work" && strings.Contains(path, "/"+rest+"/")
 }
 
 // follow returns everything the repository at place leads to, through any number of steps.
@@ -246,13 +253,14 @@ func (u *useScan) follow(place string) []lead {
 	for len(queue) > 0 {
 		at := queue[0]
 		queue = queue[1:]
-		if seen[at] {
+		if seen[at] || !u.known(at) {
 			continue
 		}
 		seen[at] = true
 		for _, l := range u.read(at) {
-			out = append(out, l)
-			if !l.open && !l.blind {
+			if out = append(out, l); l.path == "" {
+				u.unread[at] = true
+			} else if !l.open {
 				queue = append(queue, l.path)
 			}
 		}
@@ -266,130 +274,110 @@ func (u *useScan) read(at string) []lead {
 		return known
 	}
 	var out []lead
-	to := func(from, target string) { out = append(out, trail(from, target)...) }
-	blind := func() { out = append(out, lead{blind: true}) }
 	info, err := os.Lstat(at)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
-		blind()
+		out = []lead{{}}
 	case info.Mode()&fs.ModeSymlink != 0:
-		to(filepath.Dir(at), filepath.Base(at))
-		out = append(out, pointers(at, true)...)
+		out = append(trail(filepath.Dir(at), filepath.Base(at)), u.pointers(at, true)...)
 	case !info.IsDir():
-		out = pointers(at, true)
+		out = u.pointers(at, true)
 	default:
-		// A store far outside can be large, and the names of its objects lead nowhere.
-		far := !inside(resolved(u.s.Path), at)
-		names := 0
-		err := filepath.WalkDir(at, func(p string, d fs.DirEntry, err error) error {
-			if stop := u.s.stopped(); stop != nil {
-				return stop
-			}
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if names++; names > usesEntries {
-				return errors.New("too many names")
-			}
-			switch {
-			case d.Type()&fs.ModeSymlink != 0:
-				to(filepath.Dir(p), d.Name()) // the link itself is read next
-			case d.IsDir() && far && p != at && fanout.MatchString(d.Name()):
-				return fs.SkipDir
-			case d.Type().IsRegular():
-				out = append(out, pointers(p, false)...)
-			}
-			return nil
-		})
-		if err != nil {
-			blind()
+		// Git resolves the lenders of an object store from the store's real place, however it
+		// reached the list. at may be a Git directory or a store.
+		for _, store := range []string{at, filepath.Join(at, "objects")} {
+			out = append(out, u.lenders(resolved(store), filepath.Join(store, "info", "alternates"))...)
 		}
+		u.walk(at, func(p string, d fs.DirEntry) bool {
+			if d.Type()&fs.ModeSymlink != 0 {
+				out = append(out, trail(filepath.Dir(p), d.Name())...) // the link itself is read next
+			} else if d.Type().IsRegular() {
+				out = append(out, u.pointers(p, false)...)
+			}
+			return true
+		}, func(string) { out = append(out, lead{}) })
 	}
 	u.leads[at] = out
 	return out
 }
 
-// configPath finds the settings that name a place the repository cannot do without.
-var configPath = regexp.MustCompile(`(?im)^\s*(?:\[[^\]\n]*\]\s*)?(?:worktree|path)\s*=\s*(.*?)\s*$`)
+// small reads a pointer file, through links within the scratch roots only. ok is false when
+// it should have been read and was not.
+func (u *useScan) small(at string) (b []byte, ok bool) {
+	to := resolved(at)
+	info, err := os.Stat(to)
+	if !u.known(to) || err != nil && !errors.Is(err, fs.ErrPermission) || err == nil && info.IsDir() {
+		return nil, true // nothing to read here; where it leads is noted apart
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > gitMetaLimit {
+		return nil, false
+	}
+	b, err = os.ReadFile(to)
+	return b, err == nil
+}
 
-// pointers reads the file at, when it is one that names another place. It may be a link: what
-// it says is meant from where the link stands. gitFile says that it stands where a Git
-// directory is looked for, whatever it is called.
-func pointers(at string, gitFile bool) []lead {
-	dir, kind := filepath.Dir(at), filepath.Base(at)
-	switch kind {
-	case "commondir", "config", "config.worktree": // Git
-	case "git_target", "repo", "repository", "sharedpath", "location": // Jujutsu, Got, Mercurial and Sapling, Bazaar
-	case "alternates":
-		if filepath.Base(dir) != "info" {
-			return nil
-		}
-		dir = filepath.Dir(dir)
-	default:
-		if !gitFile {
-			return nil
-		}
-		kind = ".git"
-	}
-	info, err := os.Stat(at)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir() {
-		return nil // where it leads is noted already
-	}
-	if err == nil && kind == ".git" && info.Size() > 1<<16 {
-		return nil // an object or an index, and no pointer
-	}
-	if err == nil && (!info.Mode().IsRegular() || info.Size() > gitMetaLimit) {
-		err = errors.New("no pointer file")
-	}
-	var b []byte
-	if err == nil {
-		b, err = os.ReadFile(at)
-	}
-	if err != nil {
-		return []lead{{blind: true}}
+// lenders reads the list of object stores that the one at store borrows from.
+func (u *useScan) lenders(store, list string) []lead {
+	b, ok := u.small(list)
+	if !ok {
+		return []lead{{}}
 	}
 	var out []lead
-	to := func(target string) {
+	for line := range strings.Lines(string(b)) {
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if line[0] == '"' {
+			if quoted, err := strconv.Unquote(line); err == nil {
+				line = quoted // else Git takes it as it is
+			}
+		}
+		out = append(out, trail(store, line)...)
+	}
+	return out
+}
+
+// configPath finds the settings that name a place the repository cannot do without.
+var configPath = regexp.MustCompile(`(?im)^\s*(?:\[[^\]\n]*\]\s*)?(?:worktree|path)\s*=\s*"?(.*?)"?\s*$`)
+
+// pointers reads the file at, when it is one that names another place. gitFile says that it
+// stands where a Git directory is looked for, whatever it is called.
+func (u *useScan) pointers(at string, gitFile bool) []lead {
+	dir, name := filepath.Dir(at), filepath.Base(at)
+	switch name {
+	case "commondir", "config", "config.worktree": // Git
+	case "git_target", "repo", "repository", "sharedpath", "location": // Jujutsu, Got, Mercurial and Sapling, Bazaar
+	default:
+		if info, err := os.Stat(at); !gitFile || err == nil && info.Mode().IsRegular() && info.Size() > 1<<16 {
+			return nil // an object or an index is no pointer
+		}
+		b, ok := u.small(at)
+		if !ok {
+			return []lead{{}}
+		}
+		if target, is := strings.CutPrefix(string(b), "gitdir:"); is {
+			return trail(dir, strings.TrimSpace(target))
+		}
+		return nil
+	}
+	b, ok := u.small(at)
+	if !ok {
+		return []lead{{}}
+	}
+	targets := []string{strings.TrimSpace(string(b))}
+	if strings.HasPrefix(name, "config") {
+		targets = nil
+		for _, m := range configPath.FindAllStringSubmatch(string(b), -1) {
+			targets = append(targets, m[1])
+		}
+	}
+	var out []lead
+	for _, target := range targets {
 		if target = strings.TrimPrefix(target, "file://"); target != "" {
 			out = append(out, trail(dir, target)...)
 		}
-	}
-	switch kind {
-	case ".git":
-		if target, ok := strings.CutPrefix(string(b), "gitdir:"); ok {
-			to(strings.TrimSpace(target))
-		} else if metadataPath(filepath.Base(at)) {
-			return []lead{{blind: true}}
-		}
-	case "config", "config.worktree":
-		for _, m := range configPath.FindAllStringSubmatch(string(b), -1) {
-			value := m[1]
-			if quoted, err := strconv.Unquote(value); err == nil {
-				value = quoted
-			}
-			to(value)
-		}
-	case "alternates":
-		for line := range strings.Lines(string(b)) {
-			line = strings.TrimRight(line, "\r\n")
-			if line == "" || line[0] == '#' {
-				continue
-			}
-			if line[0] == '"' {
-				quoted, err := strconv.Unquote(line)
-				if err != nil {
-					return append(out, lead{blind: true})
-				}
-				line = quoted
-			}
-			to(line)
-		}
-	default:
-		to(strings.TrimSpace(string(b)))
 	}
 	return out
 }
@@ -419,24 +407,22 @@ func trail(dir, target string) []lead {
 		next := filepath.Join(at, name)
 		info, err := os.Lstat(next)
 		if err != nil {
-			// What it got to may still be the place, and the rest may name it otherwise.
-			whole := filepath.Join(append([]string{next}, rest...)...)
-			if !errors.Is(err, fs.ErrNotExist) {
-				out = append(out, lead{blind: true})
+			if errors.Is(err, fs.ErrPermission) {
+				out = append(out, lead{})
 			}
-			return append(out, lead{path: whole, open: true}, lead{path: target, open: true})
+			return append(out, lead{path: filepath.Join(append([]string{next}, rest...)...), open: true})
 		}
 		if info.Mode()&fs.ModeSymlink == 0 {
 			at = next
 			continue
 		}
-		out = append(out, lead{path: next, open: false})
+		out = append(out, lead{path: next})
 		if links++; links > usesLinks {
-			return append(out, lead{blind: true})
+			return out // it ends nowhere, for Git too
 		}
 		to, err := os.Readlink(next)
 		if err != nil {
-			return append(out, lead{blind: true})
+			return append(out, lead{})
 		}
 		if filepath.IsAbs(to) {
 			volume = filepath.VolumeName(to)

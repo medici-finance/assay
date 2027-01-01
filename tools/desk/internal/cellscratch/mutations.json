@@ -598,8 +598,8 @@
     {
       "name": "take a repository from under its user",
       "file": "internal/cellscratch/store.go",
-      "old": "if keep := s.lookForUses().used(removalUnits(c.r.ID, c.build, c.git)); len(keep) > 0 {",
-      "new": "if false {\n\t\t\tkeep := map[string]string{}"
+      "old": "if keep := scan.used(c.r.ID, removalUnits(c.r.ID, c.build, c.git)); len(keep) > 0 {",
+      "new": "if keep := map[string]string{}; len(keep) > 0 {"
     },
     {
       "name": "take a repository an outside worktree uses",
@@ -1150,44 +1150,26 @@
     {
       "name": "ignore links in a Git directory",
       "file": "internal/cellscratch/uses.go",
-      "old": "to(filepath.Dir(p), d.Name()) //",
+      "old": "out = append(out, trail(filepath.Dir(p), d.Name())...) //",
       "new": "_ = d //"
     },
     {
       "name": "ignore the links a path passes",
       "file": "internal/cellscratch/uses.go",
-      "old": "\t\tout = append(out, lead{path: next, open: false})\n",
+      "old": "\t\tout = append(out, lead{path: next})\n",
       "new": ""
     },
     {
       "name": "ignore borrowed objects",
       "file": "internal/cellscratch/uses.go",
-      "old": "case \"alternates\":\n\t\tif filepath",
-      "new": "case \"never\":\n\t\tif filepath"
-    },
-    {
-      "name": "read a linked list of lenders from the wrong place",
-      "file": "internal/cellscratch/uses.go",
-      "old": "\t\tout = append(out, pointers(at, true)...)\n\tcase !info",
-      "new": "\tcase !info"
+      "old": "out = append(out, u.lenders(resolved(store),",
+      "new": "_ = append(out, u.lenders(resolved(store),"
     },
     {
       "name": "ignore a path that leads nowhere here",
       "file": "internal/cellscratch/uses.go",
-      "old": "l.open && couldMean(l.path, v.name), holds",
-      "new": "holds"
-    },
-    {
-      "name": "ignore a place that could not be read",
-      "file": "internal/cellscratch/uses.go",
-      "old": "case l.blind && u.gitData(v.path):",
-      "new": "case false:"
-    },
-    {
-      "name": "keep ordinary files for a place that could not be read",
-      "file": "internal/cellscratch/uses.go",
-      "old": "case l.blind && u.gitData(v.path):",
-      "new": "case l.blind:"
+      "old": "return !u.known(l.path) && couldMean(l.path, going[path])",
+      "new": "return false"
     },
     {
       "name": "ignore the path of the working files",
@@ -1204,8 +1186,8 @@
     {
       "name": "compare names only",
       "file": "internal/cellscratch/uses.go",
-      "old": "os.SameFile(info, v.info)",
-      "new": "false && os.SameFile(info, v.info)"
+      "old": "os.SameFile(info, infos[path])",
+      "new": "false && os.SameFile(info, infos[path])"
     },
     {
       "name": "split the work dir that is a repository",
@@ -1236,6 +1218,78 @@
       "file": "cmd/cellctl/scratch.go",
       "old": "\ts.NeighbourRoots(c.scratchNeighbours()...)\n",
       "new": ""
+    },
+    {
+      "name": "resolve lenders from where the list lies",
+      "file": "internal/cellscratch/uses.go",
+      "old": "u.lenders(resolved(store),",
+      "new": "u.lenders(filepath.Dir(filepath.Dir(resolved(filepath.Join(store, \"info\", \"alternates\")))),"
+    },
+    {
+      "name": "stop after one page of names",
+      "file": "internal/cellscratch/uses.go",
+      "old": "if err != nil || u.s.stopped() != nil {",
+      "new": "if true {"
+    },
+    {
+      "name": "let any part of a path name an entry",
+      "file": "internal/cellscratch/uses.go",
+      "old": "rest != \"work\" && strings.Contains(path, \"/\"+rest+\"/\")",
+      "new": "strings.Contains(path, \"/\"+rest[strings.LastIndex(rest, \"/\")+1:]+\"/\")"
+    },
+    {
+      "name": "let a task that has gone keep others",
+      "file": "internal/cellscratch/uses.go",
+      "old": "return !u.known(l.path) && couldMean",
+      "new": "return couldMean"
+    },
+    {
+      "name": "let what cannot be read hold up every task",
+      "file": "internal/cellscratch/uses.go",
+      "old": "return inside(task, place)",
+      "new": "return true"
+    },
+    {
+      "name": "let what cannot be read hold up nothing",
+      "file": "internal/cellscratch/uses.go",
+      "old": "return inside(task, place)",
+      "new": "return false"
+    },
+    {
+      "name": "leave out what could not be read",
+      "file": "internal/cellscratch/uses.go",
+      "old": "\tslices.Sort(out)\n\treturn out[",
+      "new": "\treturn nil\n\tslices.Sort(out)\n\treturn out["
+    },
+    {
+      "name": "read outside the scratch roots",
+      "file": "internal/cellscratch/uses.go",
+      "old": "if seen[at] || !u.known(at) {",
+      "new": "if seen[at] {"
+    },
+    {
+      "name": "read a pointer outside the scratch roots",
+      "file": "internal/cellscratch/uses.go",
+      "old": "if !u.known(to) || err",
+      "new": "if err"
+    },
+    {
+      "name": "never search everything again",
+      "file": "internal/cellscratch/uses.go",
+      "old": "if time.Since(u.ended) > 10*u.cost {",
+      "new": "if false {"
+    },
+    {
+      "name": "search everything before each removal",
+      "file": "internal/cellscratch/uses.go",
+      "old": "if time.Since(u.ended) > 10*u.cost {",
+      "new": "if true {"
+    },
+    {
+      "name": "do not search the task itself again",
+      "file": "internal/cellscratch/uses.go",
+      "old": "\tu.find(task)\n\treturn u",
+      "new": "\treturn u"
     }
   ]
 }

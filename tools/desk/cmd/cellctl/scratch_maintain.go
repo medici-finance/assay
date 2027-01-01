@@ -211,8 +211,9 @@ func (c *Cell) logScratchMaintenance(role string, rep cellscratch.Report, ran bo
 		OverBudget bool           `json:"over_budget"`
 		Actions    map[string]int `json:"actions"`
 		Kept       []string       `json:"kept_git,omitempty"`
+		Unread     []string       `json:"unread,omitempty"`
 		Error      string         `json:"error,omitempty"`
-	}{time.Now().UTC().Format(time.RFC3339), role, ran, rep.Bytes, rep.Reclaimed, rep.Partial, rep.OverBudget, actions, kept, ""}
+	}{time.Now().UTC().Format(time.RFC3339), role, ran, rep.Bytes, rep.Reclaimed, rep.Partial, rep.OverBudget, actions, kept, rep.Unread, ""}
 	if err != nil {
 		line.Error = err.Error()
 	}

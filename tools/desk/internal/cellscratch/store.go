@@ -495,6 +495,9 @@ type Report struct {
 	Reclaimed  int64   `json:"reclaimed"`
 	Partial    bool    `json:"partial"`
 	OverBudget bool    `json:"over_budget"`
+	// Unread names what could not be read and may hide a repository that uses another task's
+	// entries. It holds up its own task only.
+	Unread []string `json:"unread,omitempty"`
 	// Asked lists the servers a person's command asked about kept repositories.
 	Asked []AskedServer `json:"asked,omitempty"`
 }
@@ -854,12 +857,14 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 	}
 	// What a repository that stays needs stays with it. A task in the same plan counts as
 	// staying: whether it goes is known only once it has gone.
+	var scan *useScan
 	if len(candidates) > 0 {
-		scan := s.lookForUses()
+		scan = s.lookForUses()
+		defer func() { rep.Unread = scan.notRead() }()
 		for i := range candidates {
 			c := &candidates[i]
 			row := &rep.Entries[c.entry]
-			keep := scan.used(removalUnits(c.r.ID, c.build, c.git))
+			keep := scan.used(c.r.ID, removalUnits(c.r.ID, c.build, c.git))
 			if len(keep) == 0 {
 				continue
 			}
@@ -1004,8 +1009,8 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 				continue
 			}
 		}
-		// Last, because it looks at every other task too, live ones among them.
-		if keep := s.lookForUses().used(removalUnits(c.r.ID, c.build, c.git)); len(keep) > 0 {
+		scan = scan.beforeRemoval(c.r.ID)
+		if keep := scan.used(c.r.ID, removalUnits(c.r.ID, c.build, c.git)); len(keep) > 0 {
 			row.Action, row.Reason = "keep", "a repository that stays came to use it since the sweep planned it"
 			for _, name := range sortedNames(keep) {
 				row.Kept = append(row.Kept, keptRow(c.r.ID, name, keep[name]))
