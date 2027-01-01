@@ -45,6 +45,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/transport/file"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/go-git/go-git/v5/plumbing/transport/server"
+	"github.com/go-git/go-git/v5/storage"
 )
 
 func init() {
@@ -69,16 +70,20 @@ func (localTransport) NewUploadPackSession(ep *transport.Endpoint, auth transpor
 	if err != nil {
 		return nil, err
 	}
-	return knownHavesSession{UploadPackSession: s, objects: st}, nil
+	return knownHavesSession{UploadPackSession: s, objects: ownObjects(st)}, nil
 }
 
 // knownHavesSession drops, before the embedded server sees them, the client's "have" lines
-// naming an object the served repository does not hold. The client offers every local tip —
-// an unpushed commit included, the ordinary state of a working checkout — and go-git's
+// naming an object the served repository does not itself store. The client offers every local
+// tip — an unpushed commit included, the ordinary state of a working checkout — and go-git's
 // embedded server walks the haves and fails the whole fetch ("object not found") on the first
-// one it lacks, where git's upload-pack ignores a have it cannot resolve. Dropping an unknown
-// have only means the pack may carry objects the client already holds; it never omits one the
-// client needs, because the server still subtracts only what it can prove the client has.
+// one it cannot read, where git's upload-pack ignores a have it cannot resolve.
+//
+// A dropped have only means the pack may carry objects the client already holds. A KEPT have
+// is the risk: the server leaves out everything reachable from it, and a shallow client does
+// not hold all of that, nor does this transport learn that the client is shallow. So a have
+// the served repository only borrows is dropped too. One it stores itself is kept, and there
+// a shallow client can still be sent too little.
 type knownHavesSession struct {
 	transport.UploadPackSession
 	objects storer.EncodedObjectStorer
@@ -97,6 +102,18 @@ func (s knownHavesSession) UploadPack(ctx context.Context, req *packp.UploadPack
 		req = &filtered
 	}
 	return s.UploadPackSession.UploadPack(ctx, req)
+}
+
+// ownObjects is the go-git store under a storageAt store. Its existence read answers only for
+// objects the repository itself holds, never for one it borrows.
+func ownObjects(st storage.Storer) storer.EncodedObjectStorer {
+	if tolerant, ok := st.(extensionTolerantStorer); ok {
+		st = tolerant.Storer
+	}
+	if borrowing, ok := st.(alternateStorer); ok {
+		return borrowing.Storer
+	}
+	return st
 }
 
 // NewReceivePackSession is go-git's stock file client, unchanged (see the file header).
