@@ -15,7 +15,10 @@ risk: {regulatory: no, customer: no, irreversible: yes, sensitive-data: yes}
 gate-why: >-
   The change makes a check that guards public writes refuse less. What is once published cannot be
   taken back, and what the check protects is a person's login name or a private host name. The person
-  confirms the three shapes that will pass, and the one real spelling that will then slip through.
+  confirms the three shapes that will pass, and the four kinds of real name that will then slip
+  through: a login of one letter, a login in some home folders that are sorted by first letter, a
+  server path that is escaped by half and has only names in n, r or t, and a server name inside a
+  search pattern of one exact form.
 decision-trigger: "creation"
 issues: [8423, 2413, 2090, 6196, 6556, 7838]
 regression-of: "a26940df53, d4da590e60 (assay#7849, the escape shape of assay#7838 only)"
@@ -27,9 +30,9 @@ authored: "2026-12-31 by intake-desk, from the error-class issue assay#8423"
 sources:
   - "https://github.com/medici-finance/assay/issues/8423"
   - "https://github.com/medici-finance/assay/issues/8417 (one more instance; its own question about helper scripts is not part of this brief)"
-  - "https://github.com/medici-finance/assay/pull/10397 (open: reads what each commit of a public push adds, in the same file as step 4)"
+  - "https://github.com/medici-finance/assay/pull/10397 (merged 2026-12-31: reads what each commit of a public push adds, in the same file as step 4)"
   - "tools/desk/internal/deskkit/selfcontain.go, outbound.go and outboundpush.go, read at authoring; the shapes below were run through the matcher of that commit"
-  - "freshness-checked 2026-12-31 @ 60a404efff (origin/main)"
+  - "freshness-checked 2027-01-01 @ 9369cc8533 (origin/main)"
 exec-tier: "strong"
 exec-tier-why: >-
   (c) guard code, where a wrong exemption passes a happy-path test; (d) a design brief raised by an
@@ -104,22 +107,23 @@ checks:
   - id: "8"
     class: ci
     tags: [mutation]
-    run: '(cd tools/desk && s=internal/deskkit/machinepath-mutations.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -ge 7 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    run: '(cd tools/desk && s=internal/deskkit/machinepath-mutations.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -ge 12 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'muhar catches every plant: any name counts as a placeholder; an escape run is skipped when only its host looks like an escape; unequal separator runs count as an escape run; the scan resumes after the whole skipped span; a pattern segment is skipped on its letter alone, without the quantifier; the grid ignores an unknown arm; a failed refresh of the base empties the range'
+    text: 'muhar catches every plant: any name counts as a placeholder; a home name is cut at a space; the folders behind a one-letter home are not read; an escape run is skipped when only its host looks like an escape; unequal separator runs count as an escape run; the escape rule stops at the end of the match; a pattern is skipped whatever its lead is; a pattern is skipped on its class letter alone, without the quantifier; the scan resumes after the whole skipped span; the letter-or-digit rule applies inside a skipped span; the grid ignores an unknown arm; a failed refresh of the base empties the range'
 ---
 
 # Brief 88 — Judge a machine path by what it resolves to
 
 This brief describes shapes in words and never spells them: the check that it changes also reads this
-file. Below, a *lead* is the run of separators in front of a host name, a *home root* is the folder
-that holds the home folders on macOS, Linux or Windows, and a *segment* is what stands between two
-separators.
+file. Below, a *home root* is the folder that holds the home folders on macOS, Linux or Windows, and a
+*segment* is what stands between two separators. The *lead* of a candidate is what stands in front of
+its first name: for a server path the run of separators in front of the host, for a home path the home
+root with its last separator and, on Windows, the drive letter.
 
 ## Context
 
-facts (all read or run on 60a404efff, 2026-12-31):
+facts (all read or run on 9369cc8533, 2027-01-01):
 
 - **The class.** The matcher decides on how text looks, not on whether it names a machine. Every
   instance has the same result: a refusal on text that holds no login name and no host name.
@@ -135,24 +139,39 @@ facts (all read or run on 60a404efff, 2026-12-31):
 | 2413 | newline escapes, doubled for a quoted string, between lines of a diff in a test fixture; only when the character in front is not a letter or digit |
 | 2090 | a home root, with or without a drive letter in front, then a one-letter placeholder user |
 | 6196 | a home root under a variable, then a one-letter placeholder |
-| 8417 | a pattern literal in JavaScript: escaped slashes, a word, then a character class with a quantifier; two lines of one real script |
+| 8417 | a pattern literal in JavaScript: an escaped forward slash as the lead, a word, then a character class with a quantifier; two lines of one real script, and on one of them more pattern text follows |
 | 6556 | not a shape: commits of main, merged into the branch, are read as the branch's own |
 
 - **6556 is a stale ref.** `pushRangeHashes` leaves out what the local tracking ref of main already
   holds. A checkout that fetched main by URL has the commits and an old tracking ref, so the merged
   commits count as new. An old base only makes the check read too much, never too little.
-- **Must stay refused:** a real login name under any home root, also behind a variable; a real host
-  and share, plain or doubled for a quoted string, with forward or mixed separators; a host whose
-  name looks like an escape (`x86`, `x64`, `u0041`); a real path later in a span whose start was
-  skipped. `selfcontain_regexescape_test.go` holds part of this list.
-- **A trial** with the rules of steps 2 and 3 passed the four shapes of the
-  table (6556 is not a shape) and kept every must-refuse row except the half-escaped spelling that the
-  decision section names. The existing self-containment tests stayed green.
+- **Must stay refused:** everything below is refused today.
+  - A real login name under any home root, also behind a variable. This includes a login of an initial,
+    a space (plain or escaped) and a surname, and a home folder that is sorted by first letter when a
+    folder behind the letter begins with that letter.
+  - A real host and share, plain or doubled for a quoted string, with forward or mixed separators, and
+    a host whose name looks like an escape (`x86`, `x64`, `u0041`).
+  - A real host whose share is a class letter with a star or a question mark, plain or doubled, with or
+    without more folders behind it, and a full host name behind a lead of forward slashes only.
+  - A half-escaped server path in which any name up to the closing quote or the end of the line,
+    also behind a space, begins with another letter than n, r or t.
+  - A real path later in a span whose start was skipped, also when the last character in front of its
+    lead is a letter or a digit.
+
+  The exceptions are the four losses that the decision section names.
+  `selfcontain_regexescape_test.go` holds part of this list.
+- **A trial** with the rules of steps 1 to 3 passed the four shapes of the table (6556 is not a shape),
+  both lines of 8417 included, and kept every kind of text in the list above refused. The existing
+  self-containment tests stayed green. Over the 2,173,445 lines of the tree, 375 are refused today and
+  39 of them then pass: 29 hold escaped line breaks, 10 hold a one-letter home folder, and none holds a
+  real name. In 1,500,000 random texts that were built from separators, roots, hosts and logins, nothing
+  was newly refused, and every text that then passed is one of the three shapes. The trial also showed
+  why step 1 speaks of the letter-or-digit rule: `notUNCLead` drops a candidate whose lead stands
+  behind a letter or a digit, so a real host glued to the end of a skipped pattern was lost.
 - **Out of scope:** a home root inside the path of a web address, which has no report; the size of
   the exemption list; who may override a refusal.
-- **Pull request 10397** (approved, open) makes a public push read what each commit adds, in
-  `outboundpush.go`. Start from a main that holds it, or merge it in when it lands; step 4 changes
-  which commits are in the range, not what is read in each.
+- **Pull request 10397** has merged, so main holds it: a public push reads what each commit adds, in
+  `outboundpush.go`. Step 4 changes which commits are in the range, not what is read in each.
 
 layering: flat tool, no new package. One pure function decides whether a candidate names a machine;
 the regular expressions only find candidates. The refresh of the base is an effect and stays in
@@ -160,12 +179,13 @@ the regular expressions only find candidates. The refresh of the base is an effe
 
 single-point-of-failure: this check is the one automatic control in front of a public write by a desk
 tool. Two things keep it honest and fail for different reasons: the must-refuse corpus (a wrong rule)
-and the grid with its plant (a shape that nobody thought of). After publication the separate leak
-sweep of the repository reads the page again; this brief does not change it.
+and the grid with its plant (a shape that nobody thought of). There is no second layer for this class.
+The leak sweep of the repository reads the page after publication, but it finds only names that
+somebody listed and text that looks like a secret, not an unlisted login or host name.
 
 design-fit:
   owner: tools/desk/internal/deskkit (selfcontain.go)
-  contract: none — the outbound check has no row in the semantic-owner index
+  contract: S-publication-scan
   retires: [uncIsEscapeRun as a special case beside the matcher; its rule becomes one row of the resolver]
   weight: {verbs: 0, flags: 0, refusals: 0, rule-text lines: 0}
   why-add: n/a
@@ -177,22 +197,37 @@ machine: a login name in a home folder, or the name of a file server. That check
 that names no machine, and each time a person has to override it or the work stops. Six such reports
 are open.
 
-The proposal lets three kinds of text pass. First, a home folder whose user is one single letter, as
-in examples. Second, text that is made of line-break and tab escapes from beginning to end. Third,
-the part of a search pattern that looks like a server name but is followed by a pattern sign such as
-a star.
+The proposal lets three kinds of text pass:
 
-This has a price. A real server path that was escaped by only half, and in which the server name and
-every folder begin with the letter n, r or t, looks exactly like the second kind. It would then be
-published. The same path in its normal spelling, or escaped in full, is still refused. A real user
-whose login name is one letter would also pass.
+- **One-letter user.** A home folder whose user is one single letter, as in examples.
+- **Line-break escapes.** Text that is made of line-break and tab escapes up to the closing quote or the
+  end of the line.
+- **Search pattern.** A search pattern that looks like a server name but has one exact form: an escaped
+  forward slash in front of the name, and behind it the sign for a kind of character with a repeat
+  sign, such as a star.
+
+This has a price. Four kinds of real name are refused today and would then be published:
+
+- **From the first: a user whose login is one letter.**
+- **From the first: some sorted home folders.** Some shared servers put home folders into a folder for
+  each letter. The full login behind the letter would pass when no folder there begins with that letter,
+  for example when the folders are sorted by surname and the login begins with the first name.
+- **From the second: a server path that was escaped by only half**, when every name in it, up to the
+  closing quote or the end of the line, begins with the letter n, r or t.
+- **From the third: a real server name inside a search pattern of that exact form**, for example in a
+  script that looks for links to that server.
+
+All other spellings that we tried stay refused. That includes a login with a space in it, a server path
+in its normal spelling or escaped in full, and a server path with a star in it.
 
 Options:
-1. **Accept all three** — the known wrong refusals end. The two rare cases above can slip through.
-2. **Accept the first and the third, not the second** — nothing about server names is given up for
-   escapes. Tests that hold escaped line breaks keep needing an override by a person.
-3. **Accept none** — the check stays as strict as it is. Only the reading of commits that came in
-   from main is repaired. Every other wrong refusal still needs a person.
+1. **Accept all three** — the known wrong refusals end. All four kinds above can slip through.
+2. **Accept the first and the third, not the second** — the half-escaped server path stays refused. The
+   other three kinds can slip through. Tests that hold escaped line breaks keep needing an override by a
+   person.
+3. **Accept none** — the check stays as strict as it is and no real name slips through that is refused
+   today. Only the reading of commits that came in from main is repaired. Every other wrong refusal
+   still needs a person.
 
 Recommended: option 1.
 
@@ -202,31 +237,55 @@ Default if no answer: none — blocks until answered
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
 - Stop at implemented: whoever builds a brief never verifies it.
 - If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
-- Build only what the recorded decision allows. With option 2 or 3, move the shapes that stay refused
-  from the negative to the positive corpus and say so in the pull request.
+- Build only what the recorded decision allows. With option 2 or 3, this brief is changed first, in a
+  reviewed pull request of its own: the shapes that stay refused move from the negative to the positive
+  corpus. Check 1 then asks for no negative row for 2413 (option 2), or for none of the five issues
+  (option 3), and check 2 asks for those rows instead. Check 8 loses the plants of the rules that are
+  not built: with option 2 those on unequal runs and on the end of the match, which leaves ten; with
+  option 3 also those on the home name, the folders behind it and the pattern, which leaves five.
 - Write no refused shape into a source file, a commit message or the pull request. The corpus uses
   stand-in characters, as `selfcontain_regexescape_test.go` does.
 
 ## Task
 
-1. Put one function behind all three arms that gets a candidate and says whether it names a machine.
-   The arms find candidates and nothing else. After a candidate is turned down, go on right behind
-   its lead, not behind its end, so that a real path later in the same span is found.
-2. Home roots: turn a candidate down when the name behind the root is a single letter. A variable in
-   front of the root is no reason to turn it down, because the name behind it can be real.
-3. Host and share: turn a candidate down only
-   - when every segment is a hexadecimal or Unicode escape body, as today; or
-   - when the lead and every separator are backslash runs of the same even length and every segment
-     begins with n, r or t; or
-   - when the separator is a backslash run and the share is a character-class letter followed by a
-     quantifier.
-4. Refresh the tracking ref of the default branch in `deskpr create` and `deskpr update`, over the
-   session's own credential, before the range is judged. The pre-push hook then reads the same ref.
-   `create --check` stays offline. When the refresh fails or was not tried, judge the range as today
-   and let a refusal say that the base was not refreshed. Never leave a commit out for any reason
-   other than that the refreshed base holds it.
+1. Put one function behind all three arms that gets a candidate, with the text behind it, and says
+   whether it names a machine. The arms find candidates and nothing else. After a candidate is turned
+   down, go on right behind its lead, not behind its end, so that a real path later in the same span is
+   found. Inside a span that was turned down, the letter-or-digit rule (`notUNCLead`) does not apply.
+   Everywhere else it stays as it is.
+2. Home roots: turn a candidate down only when both hold:
+   - The whole name behind the root is one ASCII letter. The character behind it is the end of the
+     text, a line break, a quote, a closing bracket, a comma, a semicolon, or a separator of that kind
+     of path. A space, a backslash behind a POSIX name, and every other character keep the refusal.
+   - No later folder of the same path begins with the same letter, in either case, or with two dots.
+
+   A variable in front of the root is no reason to turn it down, because the name behind it can be real.
+3. Host and share: turn a candidate down only when one of these holds:
+   - Every segment is a hexadecimal or Unicode escape body, as today.
+   - The text from the lead to the closing quote or the end of the line, not only to the end of the
+     match, holds no forward slash, and every backslash run in it has the same even length and stands
+     in front of n, r or t. Only a last run right in front of the closing quote may differ.
+   - The candidate begins with a pattern of one form. The lead is one backslash and one forward slash,
+     with at most one more forward slash in front. Then come one name, one backslash, a class letter
+     (d, w, s or b, small or capital) and a quantifier (star, plus, question mark or opening brace).
+     What follows the quantifier does not count here; step 1 judges it. A lead of backslashes only or
+     of forward slashes only stays refused.
+4. Refresh the tracking ref of the default branch in `deskpr create` and `deskpr update` before the
+   range is judged.
+   - Read the default branch from the push destination, over the session's own credential, and only
+     after `pushDestinationGate` and `pushTransportGate` have passed. The refreshed ref decides which
+     commits are left out, so it must come from the place that the push goes to.
+   - Today both verbs run `scanWrite` before they get that credential. Move the credential and the
+     refresh in front of the range scan; all gates that stand in front of them now stay there.
+   - `--check` of both verbs stays offline and does not refresh.
+   - The pre-push hook then reads the same ref.
+   - When the refresh fails or was not tried, judge the range as today and let a refusal say that the
+     base was not refreshed. Never leave a commit out for any reason other than that the refreshed base
+     holds it.
 5. Put the instances and the must-refuse rows into one corpus file with a source for each row, and
-   run both halves over every surface. A later instance is then one row.
+   run both halves over every surface. Every kind of text in the must-refuse list above gets at least
+   one row, and each of the four losses gets a row that is marked as accepted by the decision. A later
+   instance is then one row.
 6. Write the class guard: a grid of all roots and arms, leads, separators and names with the expected
    answer, which fails when the matcher has an arm that the grid does not know. Keep the plant of
    check 4 in the tree. Before the fix, run checks 1, 3 and 6 and show them red, and name the shape
@@ -239,10 +298,12 @@ Default if no answer: none — blocks until answered
 | What went wrong | Caught by |
 |---|---|
 | A real login or host name passes because a new exemption is too wide | checks 2 and 8 |
-| A real path behind a skipped candidate is missed | checks 2 and 8 |
+| A real path behind a skipped candidate is missed, also right behind a letter | checks 2 and 8 |
+| The rule reads only the match, and the real name stands behind its end | checks 2 and 8 |
 | The next shape is refused again, or a new arm comes without tests | checks 3 and 4 |
 | The half of the class that came first breaks again | check 5 |
 | The branch's own commit is taken for one of main | check 6 |
 | The refresh fails and the range silently becomes empty | checks 7 and 8 |
 | The corpus holds rows that no surface reads | checks 1 and 2 run each row on each surface |
-| The half-escaped server path is published | not caught: the price that the person accepts or refuses above |
+| The base is refreshed from another place than the push goes to | step 4 puts it behind both push gates; check 6 |
+| One of the four kinds of real name in the decision section is published | not caught: the price that the person accepts or refuses above |
