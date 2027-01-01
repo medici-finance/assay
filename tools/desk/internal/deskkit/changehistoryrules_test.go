@@ -297,3 +297,31 @@ func TestChangeHistoryGoesWithTheAccess(t *testing.T) {
 		}
 	}
 }
+
+// A list that does not add up twice rests for a day, and the run that decides so says it, once.
+func TestChangeHistoryRestIsSaid(t *testing.T) {
+	var said bytes.Buffer
+	old := changeHistoryNotices
+	changeHistoryNotices = &said
+	t.Cleanup(func() { changeHistoryNotices = old })
+	h := newHistoryForge(t, 700)
+	h.now = time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	h.check("first read")
+	h.changes = h.changes[:699]
+	if h.check("once"); said.Len() != 0 {
+		t.Errorf("a list that one more read put right: %q", said.String())
+	}
+	h.hidden = 1
+	h.bounded("twice")
+	text := said.String()
+	if strings.Count(text, "\n") != 1 || !strings.Contains(text, pagedRepo.Slug()) || !strings.Contains(text, "2026-02-02T00:00:00Z") {
+		t.Errorf("said %q", text)
+	}
+	h.now = h.now.Add(changeHistoryRest - time.Second)
+	if h.bounded("resting"); h.history != 0 || said.String() != text {
+		t.Errorf("%d requests, and said %q", h.history, said.String())
+	}
+	h.hidden = 0
+	h.now = h.now.Add(time.Second)
+	h.check("after the rest")
+}

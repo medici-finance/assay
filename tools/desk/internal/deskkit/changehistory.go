@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -54,6 +56,9 @@ const (
 	ghChangeHistoryQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$by:IssueOrder!){repository(owner:$owner,name:$name){id pullRequests(first:$first,after:$after,orderBy:$by){pageInfo{hasNextPage endCursor} nodes{number state body updatedAt}} open:pullRequests(states:OPEN){totalCount} merged:pullRequests(states:MERGED){totalCount} closed:pullRequests(states:CLOSED){totalCount}}}`
 )
 
+// changeHistoryNotices is where a run says that it leaves a list to rest.
+var changeHistoryNotices io.Writer = os.Stderr
+
 type keptChange struct {
 	Number    int       `json:"number"`
 	State     string    `json:"state"`
@@ -101,6 +106,8 @@ func RepresentedPRHistory(f Forge, repo ForgeRepo) (refs []PRRef, incomplete boo
 		if err = g.readChangeHistory(repo, h); errors.Is(err, errKeptMoved) {
 			h.reset(now)
 			h.Rest = now.Add(changeHistoryRest)
+			_, _ = fmt.Fprintf(changeHistoryNotices, "desk-tools: WARNING: the kept list of %s's pull requests did not agree with GitHub twice, so it is not used until %s; until then only the last %d are read, and older ones are searched for one by one\n",
+				repo.Slug(), h.Rest.UTC().Format(time.RFC3339), forgeListChangesWindow)
 		}
 	}
 	if keptRefusal(err) {
