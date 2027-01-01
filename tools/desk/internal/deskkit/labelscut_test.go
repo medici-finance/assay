@@ -36,18 +36,21 @@ func TestLabelsAlone(t *testing.T) {
 	ResetForgeUse()
 	defer ResetForgeUse()
 	NoteLabelsAlone(labelsNothing, 0)
-	if got := LabelsAlone(); got != "" {
+	if n, got := LabelsAlone(); n != 0 {
 		t.Errorf("nothing was counted, but it says %q", got)
 	}
 	NoteLabelsAlone(labelsOther, 1)
+	if n, got := LabelsAlone(); n != 1 || got != "1 label history was not taken from a shared answer: 1: "+labelsOther {
+		t.Errorf("%d, %q", n, got)
+	}
 	NoteLabelsAlone(labelsNothing, 2)
 	NoteLabelsAlone(labelsOther, 2)
 	want := "5 label histories were not taken from a shared answer: 2: " + labelsNothing + "; 3: " + labelsOther
-	if got := LabelsAlone(); got != want {
-		t.Errorf("%q, want %q", got, want)
+	if n, got := LabelsAlone(); n != 5 || got != want {
+		t.Errorf("%d, %q, want %q", n, got, want)
 	}
 	ResetForgeUse()
-	if got := LabelsAlone(); got != "" {
+	if n, got := LabelsAlone(); n != 0 {
 		t.Errorf("a new run says %q", got)
 	}
 }
@@ -137,6 +140,56 @@ func TestVerifierBatchAsksAgainForLabelEventsThatWereCut(t *testing.T) {
 			}
 			if calls != c.calls {
 				t.Errorf("%d requests, want %d; the fullest answer had %d events", calls, c.calls, widest)
+			}
+		})
+	}
+}
+
+// A used-up limit in one half of a cut answer stops the batch: no target is admitted or found without a
+// stamp on half an answer, and nothing more is asked.
+func TestVerifierBatchStopsAtALimitInOneHalf(t *testing.T) {
+	root, base := verifierFixture(t, "gpt-6.1-sol")
+	if _, err := IssueVerifierAttestation(root, base); err != nil {
+		t.Fatal(err)
+	}
+	for _, refused := range []int{5, 6} { // the first half, and the second
+		t.Run(fmt.Sprint(refused), func(t *testing.T) {
+			calls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var in struct{ Variables map[string]any }
+				_ = json.NewDecoder(r.Body).Decode(&in)
+				if calls++; calls == refused {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte(`{"message":"API rate limit exceeded for installation"}`))
+					return
+				}
+				data := map[string]any{}
+				for i := range verifierAttestationBatchCap {
+					if in.Variables[fmt.Sprintf("use%d", i)] != true {
+						continue
+					}
+					v := verifierBatchNode(base, int(in.Variables[fmt.Sprintf("n%d", i)].(float64)), min(calls-1, 3))
+					if calls == 4 { // full, so each half is asked for
+						v["timelineItems"].(map[string]any)["nodes"] = make([]any, 9)
+					}
+					data[fmt.Sprintf("a%d", i)] = v
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": data}})
+			}))
+			t.Cleanup(srv.Close)
+			var ns []int
+			for n := 1; n <= 2*verifierAttestationBatchCap; n++ {
+				ns = append(ns, n)
+			}
+			got := VerifierAttestationBatchReader(&GitHubForge{Token: "fixture", BaseURL: srv.URL})(ForgeRepo{"example-org", "one"}, ns)
+			for _, n := range ns {
+				if !ForgeLimitSpent(got[n].Err) {
+					t.Errorf("#%d: %v", n, got[n].Err)
+				}
+			}
+			if calls != refused {
+				t.Errorf("%d requests, want %d", calls, refused)
 			}
 		})
 	}

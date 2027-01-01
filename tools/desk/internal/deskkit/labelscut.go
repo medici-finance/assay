@@ -49,6 +49,7 @@ func (e errCut) Unwrap() error { return e.error }
 const (
 	LabelsNotAnswered = "no shared answer held the issue"
 	labelsLong        = "the timeline is long, or its length is not certain"
+	labelsNoIssue     = "the labels of the issue were not read"
 	labelsUntold      = "the page could not tell (an edited label, an unknown account, or more than one page)"
 	labelsOther       = "the events do not lead to the labels that the issue has"
 	labelsNothing     = "no events and no labels, which proves nothing"
@@ -114,8 +115,8 @@ func ResetLabelsAlone() {
 	labelsAlone.by = nil
 }
 
-// LabelsAlone is that count in words, or "" for none.
-func LabelsAlone() string {
+// LabelsAlone is that count, and what to say of it.
+func LabelsAlone() (int, string) {
 	labelsAlone.Lock()
 	defer labelsAlone.Unlock()
 	total, why := 0, []string{}
@@ -123,8 +124,9 @@ func LabelsAlone() string {
 		total += labelsAlone.by[reason]
 		why = append(why, fmt.Sprintf("%d: %s", labelsAlone.by[reason], reason))
 	}
-	if total == 0 {
-		return ""
+	what := "label histories were"
+	if total == 1 {
+		what = "label history was"
 	}
-	return fmt.Sprintf("%d label histories were not taken from a shared answer: %s", total, strings.Join(why, "; "))
+	return total, fmt.Sprintf("%d %s not taken from a shared answer: %s", total, what, strings.Join(why, "; "))
 }

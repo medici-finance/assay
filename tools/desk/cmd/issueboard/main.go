@@ -302,8 +302,8 @@ func runLane(sub string, set *cli.Set, stdout, stderr io.Writer, pre func(io.Wri
 	}
 
 	rep.render(stdout)
-	if alone := deskkit.LabelsAlone(); alone != "" {
-		_, _ = fmt.Fprintln(stderr, "issueboard: "+alone+". Each was read by itself.")
+	if n, alone := deskkit.LabelsAlone(); n > 0 {
+		_, _ = fmt.Fprintln(stderr, "issueboard: "+alone+" (each was read by itself)")
 	}
 	logRun(sub, deskkit.ResultOK, rep.detail)
 	return deskkit.ExitOK

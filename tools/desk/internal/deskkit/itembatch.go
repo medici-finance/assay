@@ -133,6 +133,9 @@ func ReadItem(f Forge, repo ForgeRepo, kind ItemKind, number int) (r ItemRead) {
 			}
 			r.take(part, ReadItem(f, repo, part, number))
 		}
+		if slices.Contains(kind.Parts(), ItemLabelMarks) && len(r.Failed) < len(kind.Parts())-1 { // some other part was read
+			NoteLabelsAlone(LabelsNotAnswered, 1)
+		}
 		return r
 	}
 	switch kind {
@@ -517,7 +520,6 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, li
 			Message string `json:"message"`
 			Path    []any  `json:"path"`
 		} `json:"errors"`
-		Message string `json:"message"` // in place of all of the above, for some refusals
 	}
 	if err := g.doJSON(http.MethodPost, "/graphql", map[string]any{"query": itemBatchQuery(kind), "variables": vars}, &wire); err != nil {
 		switch {
@@ -531,9 +533,6 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, li
 		return nil, errAlone{fail("the read failed", err)}
 	}
 	broken := map[int]map[string]string{} // of an item, the field that an error is about: "" for all
-	if e := (answerError{text: wire.Message}); e.limit() {
-		return nil, fail(spent, e)
-	}
 	for _, e := range wire.Errors {
 		if e := (answerError{e.Type, e.Message}); e.limit() {
 			return nil, fail(spent, e)
@@ -601,9 +600,12 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, li
 		}
 		if kind.record() {
 			g.proveText(repo, n, raw, &read)
-			if read.Issue != nil && slices.Contains(kind.Parts(), ItemLabelMarks) {
-				var why string
-				if read.Labels, why = read.proved(read.Issue.Labels); why != "" {
+			if slices.Contains(kind.Parts(), ItemLabelMarks) {
+				why := labelsNoIssue
+				if read.Issue != nil {
+					read.Labels, why = read.proved(read.Issue.Labels)
+				}
+				if why != "" {
 					NoteLabelsAlone(why, 1)
 				}
 			}

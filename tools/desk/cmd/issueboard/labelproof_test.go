@@ -70,7 +70,7 @@ func TestReadAheadUsesOnlyAHistoryThatProvesItself(t *testing.T) {
 			if s.asked["timeline"] != alone {
 				t.Errorf("%d histories were read one by one, want %d: %v", s.asked["timeline"], alone, s.asked)
 			}
-			if c.why == "" && s.f.alone != "" || c.why != "" && !strings.HasPrefix(s.f.alone, "issueboard: 1 label histories") || !strings.Contains(s.f.alone, c.why) {
+			if c.why == "" && s.f.alone != "" || c.why != "" && !strings.HasPrefix(s.f.alone, "issueboard: 1 label history was not taken") || !strings.Contains(s.f.alone, c.why) {
 				t.Errorf("the run said %q, want %q", s.f.alone, c.why)
 			}
 		})

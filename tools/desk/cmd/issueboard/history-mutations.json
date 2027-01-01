@@ -164,12 +164,6 @@
       "new": "if e := (answerError{e.Type, e.Message}); false && e.limit() {"
     },
     {
-      "name": "take a refusal in place of an answer for lost items",
-      "file": "internal/deskkit/itembatch.go",
-      "old": "if e := (answerError{text: wire.Message}); e.limit() {",
-      "new": "if e := (answerError{text: wire.Message}); false && e.limit() {"
-    },
-    {
       "name": "ask for half of the comments after a limit",
       "file": "internal/deskkit/issuecomments.go",
       "old": "return nil, meta, pointShapeFailed, cmp.Or(limit, businessErr)",
@@ -250,8 +244,8 @@
     {
       "name": "say nothing of the histories read by themselves",
       "file": "cmd/issueboard/main.go",
-      "old": "alone != \"\" {",
-      "new": "false && alone != \"\" {"
+      "old": "n, alone := deskkit.LabelsAlone(); n > 0 {",
+      "new": "n, alone := deskkit.LabelsAlone(); n < 0 {"
     },
     {
       "name": "believe a shared answer at the cap of label events",

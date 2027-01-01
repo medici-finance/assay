@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -67,14 +68,36 @@ func TestRecordsSayWhichHistoriesTheyLeaveOut(t *testing.T) {
 		}
 	}
 	ciSetup(t, &recSrv{Server: h.Server})
+	refused := false
 	args := []string{"issue-record", "--ci-workflow-token"}
 	for n := 1; n <= 3; n++ {
 		args = append(args, "--issue", fmt.Sprintf("%s#%d", ciRepo, n))
+	}
+	h.before = func(w http.ResponseWriter, query string, _ obj) bool { // only for the second run
+		if refused && strings.Contains(query, "fragment item") {
+			refuse(w, http.StatusForbidden, "Resource not accessible by integration")
+		}
+		return refused && strings.Contains(query, "fragment item")
 	}
 	_, stderr, code := runCI(t, args...)
 	for _, want := range []string{"deskread: 2 label histories were not taken from a shared answer", "1: no events and no labels", "1: the events do not lead to the labels"} {
 		if code != 0 || !strings.Contains(stderr, want) {
 			t.Errorf("exit %d, no %q in %q", code, want, stderr)
 		}
+	}
+	h.after = func(a obj) { // the labels of the first issue are not given
+		if is, _ := a["data"].(obj)["repository"].(obj)["a0"].(obj); is != nil && is["marks"] != nil {
+			is["labels"] = nil
+		}
+	}
+	h.issues[2] = hubIssue(2, nil)
+	_, stderr, code = runCI(t, args...)
+	if want := "deskread: 1 label history was not taken from a shared answer: 1: the labels of the issue were not read. The record leaves it out"; code != 0 || !strings.Contains(stderr, want) {
+		t.Errorf("exit %d, no %q in %q", code, want, stderr)
+	}
+	refused = true
+	_, stderr, code = runCI(t, args...)
+	if want := "deskread: 3 label histories were not taken from a shared answer: 3: no shared answer held the issue. The records leave them out"; code != 0 || !strings.Contains(stderr, want) {
+		t.Errorf("exit %d, no %q in %q", code, want, stderr)
 	}
 }

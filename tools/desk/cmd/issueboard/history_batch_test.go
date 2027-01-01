@@ -166,7 +166,7 @@ func (f *historyFixture) issuePage(n int, cursor string) any {
 }
 
 // labelsAloneLine is what the board says of the histories that it read one by one. Serial reads say nothing.
-var labelsAloneLine = regexp.MustCompile(`(?m)^issueboard: \d+ label histories .*\n`)
+var labelsAloneLine = regexp.MustCompile(`(?m)^issueboard: \d+ label histor(?:y|ies) .*\n`)
 
 func (f *historyFixture) run(serial bool, args ...string) (int, string) {
 	f.queries, f.lists, f.paths = 0, 0, nil
