@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "measured-status/04",
+  "at": "2027-01-01T04:35:07.56046Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "3d8b743c8c5f0d56cf43c0351378a3b7f7d28695",
+    "new": "5e86c457a9715087a2806034cdb8e6184db1ba91",
+    "why": "The test that looks for a second place is there again. It reads every package, and it must name a second place that is planted in a copy of the sources."
+  }
+}
