@@ -67,7 +67,7 @@ func ScratchHolders(ctx context.Context) (ScratchUse, error) {
 			return ScratchUse{}, err
 		}
 		hidden := map[int]bool{}
-		use.Others = nil
+		use.Others, use.Unread = nil, 0
 		for pid, p := range all {
 			if pid == os.Getpid() {
 				continue
@@ -94,6 +94,9 @@ func ScratchHolders(ctx context.Context) (ScratchUse, error) {
 			}
 			if !p.envRead && !files[pid].read && !p.foreign && pid != 1 { // pid 1 is no desk's child
 				hidden[pid] = true
+			}
+			if p.foreign && !p.envRead && !files[pid].read {
+				use.Unread++
 			}
 		}
 		use.Strays, use.Hidden = nil, 0

@@ -52,7 +52,7 @@ func deadDesk(t *testing.T, s *Store) *Run {
 	r := scratchRun(t, s)
 	must(t, r.Started(deadChild))
 	writeProcesses(t, s, processes{Schema: processesSchema, ID: r.Record.ID, Boot: "boot-1", Machine: "machine-1", PIDSpace: pidSpace(),
-		Supervisor: deadSupervisor, SupervisorStart: "100.000001", Child: deadChild, ChildStart: "100.000002"})
+		Supervisor: deadSupervisor, SupervisorStart: "100.000001", Child: deadChild, ChildStart: "100.000002", Git: gitSettingsOf([]string{"GIT_CONFIG_NOSYSTEM=1"})})
 	must(t, r.Close())
 	return r
 }

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,7 +53,8 @@ type Store struct {
 	lockLog    io.Writer // late sweep-lock acquisitions; nil writes nothing
 	waited     time.Duration
 	walks      uint64
-	files      int // regular files the last measure counted
+	files      int      // regular files the last measure counted
+	mounts     []string // where it met another file system, slash paths from the root
 	scanLimit  int
 	// Tests inject deletion failure at this single destruction boundary.
 	remove func(string, pins) error
@@ -65,9 +67,9 @@ type Store struct {
 	sys    system
 	use    *cellstop.ScratchUse
 	useErr error
-	// servers is set only by AskServers; rewrites caches rewritten for one sweep.
-	servers  *serverAsker
-	rewrites *bool
+	// servers is set only by AskServers; redirects caches redirected for one sweep.
+	servers   *serverAsker
+	redirects map[string]bool
 }
 
 // sweepLockName is the cell-wide lock that serialises Open, Begin, Acknowledge
@@ -344,7 +346,12 @@ type Run struct {
 	// Started: a leftover of the desk may sit there and show nothing of the task.
 	Worktree string
 	lease    *os.File
+	git      *gitSettings
 }
+
+// Environment notes which Git configuration env, the child's environment, selects. Call it
+// before Started: without it the sweep cannot tell where the child's Git sent things.
+func (r *Run) Environment(env []string) { r.git = gitSettingsOf(env) }
 
 func (s *Store) Begin(session, task, revision string) (*Run, error) {
 	if session == "" || task == "" || revision == "" || len(session)+len(task)+len(revision) > 2048 {
@@ -368,7 +375,7 @@ func (s *Store) Begin(session, task, revision string) (*Run, error) {
 		return nil, err
 	}
 	r := Record{Schema: Schema, Owner: s.owner, ID: id, Session: session, Task: task, Revision: revision, Created: time.Now().UTC(), State: "running", Evidence: "pending", ExitCode: -1}
-	if err = s.saveProcesses(id, 0, ""); err == nil {
+	if err = s.saveProcesses(id, 0, "", nil); err == nil {
 		err = s.save(r)
 	}
 	if err == nil {
@@ -393,7 +400,7 @@ func (r *Run) Close() error {
 // Started records the role child, the leader of its own process group: its start
 // identity first, so a record that names a child is never without it.
 func (r *Run) Started(pid int) error {
-	err := r.Store.saveProcesses(r.Record.ID, pid, r.Worktree)
+	err := r.Store.saveProcesses(r.Record.ID, pid, r.Worktree, r.git)
 	r.Record.ChildGroup = pid
 	return errors.Join(err, r.Store.save(r.Record))
 }
@@ -572,7 +579,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		defer func() { s.scanLimit = 0 }()
 	}
 	s.dropHolders()
-	s.rewrites = nil
+	s.redirects = nil
 	if s.servers != nil {
 		defer func() { rep.Asked = s.servers.asked }()
 	}
@@ -650,6 +657,8 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		// git lists the entries of build that hold Git data proved to be elsewhere
 		// (judgeGit); the proof is repeated right before removal.
 		git []string
+		// mounted counts the entries kept for a file system mounted inside them.
+		mounted int
 		// seen pins the identities planning observed at every path deletion opens.
 		seen pins
 	}
@@ -673,6 +682,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		seen := pins{}
 		pinErr := s.pin(seen, e.Name())
 		size, _, sizeErr := s.measure(e.Name())
+		mounts := s.mounts
 		overLimit := pinErr == nil && errors.Is(sizeErr, deskkit.ErrScanLimit)
 		sizeErr = errors.Join(sizeErr, pinErr)
 		// An over-limit entry's bytes are what the walk counted before it stopped: a
@@ -724,6 +734,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 						sizeErr = errors.Join(sizeErr, openErr)
 					} else {
 						size, _, sizeErr = s.measure(e.Name())
+						mounts = s.mounts
 						rep.Bytes, row.Bytes = rep.Bytes+size-row.Bytes, size
 						overLimit = errors.Is(sizeErr, deskkit.ErrScanLimit)
 					}
@@ -755,6 +766,11 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 				case receiptErr != nil && wouldRecognise:
 					// The applied sweep takes nothing yet, so neither does its dry run.
 					row.Reason = "unfinished task: " + alive
+				case mountedElsewhere(mounts, r.ID+"/work") != "", receiptErr == nil && len(mounts) > 0:
+					// Work may go entry by entry only without a receipt; anything else is
+					// one removal, which the mount would be part of.
+					row.Reason = "another file system is mounted in it; kept until that is unmounted"
+					row.Kept = mountRows(r.ID, mounts)
 				case receiptErr != nil:
 					plan, buildErr := s.abandonedBuild(r, p, seen)
 					row.Reason, row.Kept = plan.wait, plan.kept
@@ -774,7 +790,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 						row.Reason = "could-not-check abandoned build output"
 						contained = append(contained, fmt.Errorf("%s: %w", e.Name(), buildErr))
 					} else if len(build) > 0 {
-						candidates = append(candidates, candidate{r: r, observed: r, entry: len(rep.Entries), size: size, work: plan.bytes, lease: lease, build: build, whole: plan.whole, more: plan.more, git: plan.git, seen: seen})
+						candidates = append(candidates, candidate{r: r, observed: r, entry: len(rep.Entries), size: size, work: plan.bytes, lease: lease, build: build, whole: plan.whole, more: plan.more, git: plan.git, mounted: plan.mounted, seen: seen})
 						rep.Entries = append(rep.Entries, row)
 						continue
 					}
@@ -864,7 +880,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 						fmt.Sprintf("; with it %d files outside any repository and %d that a repository ignores", row.LooseFiles, row.IgnoredFiles) + s.unseen()
 				}
 				if len(row.Kept) > 0 {
-					row.Reason += fmt.Sprintf("; %d entries with Git data not proved pushed kept", len(row.Kept))
+					row.Reason += "; " + keptNote(len(row.Kept), c.mounted)
 				}
 			}
 			if c.more {
@@ -899,9 +915,16 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		}
 		var git bool
 		var checkErr error
+		var mounts []string
 		for _, next := range recheck {
 			_, found, e := s.measure(next)
 			git, checkErr = git || found, errors.Join(checkErr, e)
+			mounts = append(mounts, s.mounts...)
+		}
+		if len(mounts) > 0 {
+			row.Action, row.Reason = "keep", "another file system was mounted in it since the sweep planned it"
+			row.Kept = append(row.Kept, mountRows(c.r.ID, mounts)...)
+			continue
 		}
 		git = git && build && !c.whole
 		if checkErr != nil || git {
@@ -921,7 +944,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			}
 		}
 		if build && c.whole && c.r.State == "recovered" {
-			if keep, _ := s.judgeGit(c.r, c.git); len(keep) > 0 {
+			if keep, _ := s.judgeGit(c.r, c.git, nil); len(keep) > 0 {
 				row.Action, row.Reason = "keep", "a repository changed since the sweep planned it"
 				for _, name := range sortedNames(keep) {
 					row.Kept = append(row.Kept, keptRow(c.r.ID, name, keep[name]))
@@ -1045,8 +1068,9 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 	}
 	return rep, errors.Join(errs...)
 }
-func (s *Store) measure(name string) (int64, bool, error) {
+func (s *Store) measure(name string) (size int64, git bool, err error) {
 	s.walks++
+	s.mounts = nil
 	st, err := s.root.Lstat(name)
 	if os.IsNotExist(err) {
 		return 0, false, nil
@@ -1057,8 +1081,12 @@ func (s *Store) measure(name string) (int64, bool, error) {
 	if st.Mode()&os.ModeSymlink != 0 {
 		return 0, false, nil
 	}
+	volumes, err := s.probeVolumes(s.root)
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { err = errors.Join(err, volumes.Close()) }()
 	var n int64
-	git := false
 	s.files = 0
 	// The walk pages through the tree rather than giving up at the inventory bound:
 	// it retains only a byte count, so a task holding a large build cache is measured
@@ -1071,6 +1099,15 @@ func (s *Store) measure(name string) (int64, bool, error) {
 			return err
 		}
 		if err := s.stopped(); err != nil {
+			return err
+		}
+		// What is mounted here is none of the task's: noted, not counted and not entered.
+		if err := volumes.check(p); errors.Is(err, errMounted) {
+			if s.mounts = append(s.mounts, p); d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		} else if err != nil {
 			return err
 		}
 		marked, err := s.gitMarker(p, d.Name())
@@ -1104,6 +1141,7 @@ type abandonedPlan struct {
 	wait  string   // why nothing, or no more, is reclaimed
 	// files that go unjudged: outside any repository, and ignored by one
 	loose, ignored int
+	mounted        int // those of kept with another file system mounted inside
 }
 
 // abandonedBuild names the reclaimable work entries of a task that never reached an
@@ -1184,6 +1222,7 @@ func (s *Store) abandonedBuild(r Record, p Policy, seen pins) (abandonedPlan, er
 	}
 	defer f.Close()
 	var repos []string
+	held := map[string]string{} // entries that stay whatever their Git data says
 	sizes := map[string]int64{}
 	rootRepo := false
 	// work is listed a page at a time and at most limit entries are examined, so
@@ -1210,6 +1249,12 @@ list:
 			if err != nil {
 				return plan, err
 			}
+			if len(s.mounts) > 0 {
+				held[name] = mountReason(strings.TrimPrefix(s.mounts[0], r.ID+"/work/"))
+				plan.kept = append(plan.kept, keptRow(r.ID, name, held[name]))
+				plan.mounted++
+				continue
+			}
 			if git && !plan.whole {
 				continue
 			}
@@ -1232,6 +1277,9 @@ list:
 			return plan, err
 		}
 	}
+	if plan.mounted > 0 {
+		plan.wait = "no evidence handoff; " + keptNote(len(plan.kept), plan.mounted)
+	}
 	if !dead {
 		return plan, nil
 	}
@@ -1240,21 +1288,11 @@ list:
 	if rootRepo, err = s.rootRepo(r.ID + "/work"); err != nil {
 		return plan, err
 	}
-	judged := repos[:0:0]
-	for _, name := range repos {
-		// Its proof was made before an earlier sweep began to remove it (setAside).
-		if strings.HasSuffix(name, removingSuffix) {
-			plan.build = append(plan.build, name)
-			plan.bytes += sizes[name]
-		} else {
-			judged = append(judged, name)
-		}
-	}
-	entries := judged
+	judged, entries := repos, repos
 	if rootRepo {
 		judged = []string{r.ID + "/work"}
 	}
-	keep, ignored := s.judgeGit(r, judged)
+	keep, ignored := s.judgeGit(r, judged, held)
 	for _, name := range judged {
 		if why := keep[name]; why != "" {
 			plan.kept = append(plan.kept, keptRow(r.ID, name, why))
@@ -1277,31 +1315,60 @@ list:
 		}
 	}
 	if len(plan.kept) > 0 {
-		plan.wait = fmt.Sprintf("desk died without finishing; %d entries with Git data not proved pushed kept until a person deals with them", len(plan.kept))
+		plan.wait = "desk died without finishing; " + keptNote(len(plan.kept), plan.mounted) + " until a person deals with them"
 	}
 	return plan, nil
+}
+
+// keptNote words how many entries stay, mounted of them for a mount.
+func keptNote(kept, mounted int) string {
+	git := fmt.Sprintf("%d entries with Git data not proved pushed kept", kept-mounted)
+	if mounted == 0 {
+		return git
+	}
+	note := fmt.Sprintf("%d entries with another file system mounted inside kept", mounted)
+	if kept > mounted {
+		note = git + "; " + note
+	}
+	return note
+}
+
+func mountRows(id string, mounts []string) []string {
+	var rows []string
+	for _, m := range mounts[:min(len(mounts), removesShown)] {
+		if work := id + "/work"; m != work && !strings.HasPrefix(m, work+"/") {
+			rows = append(rows, "the task itself: "+mountReason(m))
+		} else {
+			rows = append(rows, keptRow(id, m, "another file system is mounted there; unmount it first"))
+		}
+	}
+	return rows
 }
 
 // removesShown bounds how many removed entries one row names.
 const removesShown = 200
 
-// removingSuffix marks a work entry whose Git data was proved to be elsewhere and whose
-// removal began.
-const removingSuffix = ".assay-removing"
-
 // setAside renames each proved Git entry of c right before its removal. A removal that is
-// cut short leaves a repository no later sweep could judge; the new name carries the
-// proof. Of a work dir that is itself a repository only its .git is renamed: without it
+// cut short leaves a repository no later sweep could judge; the new name and the task's
+// record of it (finishing) carry the proof. Of a work dir that is itself a repository only its .git is renamed: without it
 // the rest is ordinary work. The pins move with the names, so a file swapped in before
 // the rename still fails its removal.
 func (s *Store) setAside(id string, git, build []string, seen pins) error {
-	for _, name := range git {
+	names := slices.Clone(git)
+	for i, name := range names {
 		if name == id+"/work" {
 			name += "/.git"
 			if _, err := s.root.Lstat(name); errors.Is(err, os.ErrNotExist) {
 				name = id + "/work/HEAD" // bare: without it the rest is no repository
 			}
+			names[i] = name
 		}
+	}
+	if len(names) > 0 {
+		// On a full disk this fails. Then only a removal that is cut short is not finished later.
+		_ = s.noteRemoving(id, names, seen)
+	}
+	for _, name := range names {
 		if strings.HasSuffix(name, removingSuffix) {
 			continue
 		}
@@ -1392,10 +1459,14 @@ func (s *Store) openWork(id string) error {
 	if err := s.realDir(id + "/work"); err != nil {
 		return err
 	}
-	return s.openDirs(id+"/work", 0)
+	volumes, err := s.probeVolumes(s.root)
+	if err != nil {
+		return err
+	}
+	return errors.Join(s.openDirs(volumes, id+"/work", 0), volumes.Close())
 }
 
-func (s *Store) openDirs(name string, depth int) (err error) {
+func (s *Store) openDirs(volumes *volumeProbe, name string, depth int) (err error) {
 	if depth > 64 { // the walk that follows stops there too
 		return deskkit.ErrScanDepth
 	}
@@ -1404,6 +1475,11 @@ func (s *Store) openDirs(name string, depth int) (err error) {
 	}
 	st, err := s.root.Lstat(name)
 	if err != nil || !st.IsDir() {
+		return err
+	}
+	if err := volumes.check(name); errors.Is(err, errMounted) {
+		return nil // not the task's; the walk that follows notes it
+	} else if err != nil {
 		return err
 	}
 	if st.Mode().Perm()&0o500 != 0o500 {
@@ -1420,7 +1496,7 @@ func (s *Store) openDirs(name string, depth int) (err error) {
 		page, err := f.ReadDir(1024)
 		for _, e := range page {
 			if e.IsDir() {
-				if err := s.openDirs(name+"/"+e.Name(), depth+1); err != nil {
+				if err := s.openDirs(volumes, name+"/"+e.Name(), depth+1); err != nil {
 					return err
 				}
 			}
@@ -1519,7 +1595,7 @@ func buildOutput(name string) bool {
 // the last name between its identity check and the unlink, or an empty directory
 // renamed there before the final empty-only removal, is removed in its place, and
 // entries moved into a pinned directory are emptied with it.
-func (s *Store) removeConfined(target string, seen pins) error {
+func (s *Store) removeConfined(target string, seen pins) (err error) {
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(target)), "/")
 	want := make([]os.FileInfo, len(parts))
 	for i := range parts {
@@ -1538,6 +1614,14 @@ func (s *Store) removeConfined(target string, seen pins) error {
 	}
 	parent := r
 	defer parent.Close()
+	volumes, err := s.probeVolumes(parent)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, volumes.Close()) }()
+	if err := volumes.check("."); err != nil {
+		return err
+	}
 	leaf, pinned := parts[len(parts)-1], want[len(want)-1]
 	st, err := parent.Lstat(leaf)
 	if os.IsNotExist(err) {
@@ -1549,47 +1633,95 @@ func (s *Store) removeConfined(target string, seen pins) error {
 	if pinned == nil || !os.SameFile(pinned, st) {
 		return errChanged
 	}
-	if !st.IsDir() {
-		return withWritableParent(parent, func() error { return parent.Remove(leaf) })
-	}
-	if r, err = parent.OpenRoot("."); err != nil {
-		return err
-	}
-	if r, err = descend(r, []string{leaf}, []os.FileInfo{pinned}); err != nil {
-		return err
-	}
 	// The directory is emptied a page at a time: a work dir wider than the
 	// inventory bound is removed in full rather than refused at the bound. The
 	// number of pages is bounded too, so a directory something keeps refilling
 	// fails this removal (reported, retried by a later sweep) instead of looping.
-	for pages := 0; err == nil; pages++ {
-		var f *os.File
-		var page []fs.DirEntry
-		if f, err = r.Open("."); err != nil {
-			break
-		}
-		page, err = f.ReadDir(s.inventoryLimit())
-		f.Close()
-		if err == io.EOF || err == nil && len(page) == 0 {
-			err = nil
-			break
-		}
-		if err == nil && pages >= RemovalPages {
-			err = errRefilled
-			break
-		}
-		for _, e := range page {
-			err = errors.Join(err, removeAllWritable(r, e.Name()))
-		}
-		if err == nil {
-			err = s.stopped()
+	return s.removeTree(parent, volumes, leaf, st, RemovalPages)
+}
+
+// removeTree removes name, which st describes, from the open directory parent. It never
+// leaves the scratch root's file system: each directory is opened first and the handle is
+// asked where it lies, so a file system mounted on that name later is not what the handle
+// empties. An unlink cannot cross one: it takes the name, never what is mounted there.
+// Every step works on an open handle, so no link is followed. maxPages bounds how often the
+// directory is listed again, 0 without a bound.
+//
+// Go's module cache marks its directories 0555 on purpose, and a tool may close one to its
+// owner (0000), so a directory of the tree is made owner-writable when its mode would
+// refuse the removal. A file's own mode never blocks its unlink.
+func (s *Store) removeTree(parent *os.Root, volumes *volumeProbe, name string, st os.FileInfo, maxPages int) (err error) {
+	if err := volumes.check(name); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if !st.IsDir() {
+		return withWritableParent(parent, func() error { return parent.Remove(name) })
+	}
+	if st.Mode().Perm()&0o700 != 0o700 {
+		if err := parent.Chmod(name, ownerRWX(st.Mode())); err != nil {
+			return err
 		}
 	}
-	r.Close()
+	dir, err := parent.OpenRoot(".")
 	if err != nil {
 		return err
 	}
-	return withWritableParent(parent, func() error { return removeEmptyDir(parent, leaf) })
+	if dir, err = descend(dir, []string{name}, []os.FileInfo{st}); err != nil {
+		return err
+	}
+	if err = errors.Join(s.emptyDir(dir, maxPages), dir.Close()); err != nil {
+		return err
+	}
+	return withWritableParent(parent, func() error { return removeEmptyDir(parent, name) })
+}
+
+// emptyDir removes everything in the open directory dir. One entry that cannot go does not
+// stop the rest of its page, but a mount does.
+func (s *Store) emptyDir(dir *os.Root, maxPages int) (err error) {
+	volumes, err := s.probeVolumes(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, volumes.Close()) }()
+	if err := volumes.check("."); err != nil {
+		return err
+	}
+	for pages := 0; ; pages++ {
+		f, err := dir.Open(".")
+		if err != nil {
+			return err
+		}
+		page, err := f.ReadDir(s.inventoryLimit())
+		err = errors.Join(err, f.Close())
+		if errors.Is(err, io.EOF) || err == nil && len(page) == 0 {
+			return nil
+		}
+		if err == nil && maxPages > 0 && pages >= maxPages {
+			err = errRefilled
+		}
+		if err != nil {
+			return err
+		}
+		var failed error
+		for _, e := range page {
+			st, err := dir.Lstat(e.Name())
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err == nil {
+				err = s.removeTree(dir, volumes, e.Name(), st, 0)
+			}
+			if errors.Is(err, errMounted) {
+				return err
+			}
+			if err != nil && failed == nil {
+				failed = err
+			}
+		}
+		if err := errors.Join(failed, s.stopped()); err != nil {
+			return err
+		}
+	}
 }
 
 // withWritableParent runs an unlink in parent, making parent (the root it is held
@@ -1616,55 +1748,11 @@ func ownerRWX(m fs.FileMode) fs.FileMode {
 	return m&(fs.ModePerm|fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) | 0o700
 }
 
-// removeAllWritable is RemoveAll inside r that also clears read-only directories.
-// Go's module cache marks its directories 0555 on purpose, so a task that set its
-// own GOMODCACHE leaves a tree RemoveAll cannot empty (permission denied). When the
-// first attempt fails, every directory still under name is made owner-writable
-// through r (confined: no link is followed out of the root), as is the directory r
-// itself, and removal is retried once. Only directories are changed; a file's own
-// mode never blocks its unlink.
-func removeAllWritable(r *os.Root, name string) error {
-	err := r.RemoveAll(name)
-	if err == nil || !errors.Is(err, fs.ErrPermission) {
-		return err
-	}
-	// The directory being emptied (r itself) needs its write bit to unlink name.
-	if st, statErr := r.Stat("."); statErr == nil && st.Mode().Perm()&0o700 != 0o700 {
-		if chErr := r.Chmod(".", ownerRWX(st.Mode())); chErr != nil {
-			return errors.Join(err, chErr)
-		}
-	}
-	walkErr := fs.WalkDir(r.FS(), name, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			// An unreadable directory is made owner-accessible; the second
-			// RemoveAll lists it again. Its children are not walked here.
-			if d != nil && d.IsDir() {
-				_ = r.Chmod(p, 0o700)
-			}
-			return nil
-		}
-		if d.IsDir() {
-			info, infoErr := d.Info()
-			if infoErr != nil {
-				return infoErr
-			}
-			if info.Mode().Perm()&0o700 != 0o700 {
-				return r.Chmod(p, ownerRWX(info.Mode()))
-			}
-		}
-		return nil
-	})
-	if walkErr != nil {
-		return errors.Join(err, walkErr)
-	}
-	return r.RemoveAll(name)
-}
-
 // gitMarker is a conservative filesystem classifier, not repository admission.
 // Partial/damaged repositories still contain required data. Do not run Git,
 // follow metadata links or require config parsing to decide whether to retain it.
 func (s *Store) gitMarker(path, name string) (bool, error) {
-	if metadataPath(name) {
+	if metadataPath(name) || foreignRepo(name) {
 		return true, nil
 	}
 	if !strings.EqualFold(name, "HEAD") {

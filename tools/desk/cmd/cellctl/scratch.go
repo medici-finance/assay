@@ -118,6 +118,7 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 				env = envSet(env, k, v)
 			}
 			fmt.Fprintf(os.Stderr, "[scratch] id=%s work=%s source=%s revision=%s; evidence pending\n", r.Record.ID, r.Work(), abs, sha)
+			r.Environment(env)
 			code, uncertain, runErr = cellrunner.RunObserved(ctx, command, env, r.Work(), io.MultiWriter(os.Stdout, tail), io.MultiWriter(os.Stderr, tail), r.Started)
 		}
 		if runErr != nil {

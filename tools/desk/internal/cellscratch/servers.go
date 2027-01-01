@@ -5,18 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
 
-// This file holds the two places where the judgement of a dead desk's repositories looks
-// at the user's own Git configuration, and the only one that uses the network. The
-// periodic sweep never does: AskServers is for a command a person runs.
+// This file is the only place where the judgement of a dead desk's repositories uses the
+// network. The periodic sweep never does: AskServers is for a command a person runs.
 
 // ServerAskLimit bounds one question to one server.
 var ServerAskLimit = 30 * time.Second
@@ -138,39 +134,4 @@ func userSSH(ctx context.Context) string {
 		return command
 	}
 	return "ssh"
-}
-
-// userGitCmd is Git under the user's own configuration and no repository's.
-func userGitCmd(ctx context.Context, args ...string) *exec.Cmd {
-	root := filepath.VolumeName(os.TempDir()) + string(filepath.Separator)
-	cmd := sourceGitCmd(ctx, root, args...)
-	cmd.Dir = root
-	cmd.Env = nil // sourceGitCmd leaves the user's configuration out
-	for _, entry := range os.Environ() {
-		if key := strings.ToUpper(entry); !strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "GIT_SSL_") {
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
-	cmd.Env = append(cmd.Env, "GIT_CEILING_DIRECTORIES="+root, "LC_ALL=C")
-	cmd.WaitDelay = 2 * time.Second
-	return cmd
-}
-
-// rewritten reports that the user's own Git configuration sends server addresses to
-// something that is no server, or that this could not be read.
-func (s *Store) rewritten(ctx context.Context) bool {
-	if s.rewrites == nil {
-		out, err := userGitCmd(ctx, "config", "--null", "--list", "--includes").Output()
-		if ctx.Err() != nil {
-			return true
-		}
-		yes := err != nil || slices.ContainsFunc(strings.Split(string(out), "\x00"), func(row string) bool {
-			key, _, _ := strings.Cut(row, "\n")
-			base, ok := strings.CutPrefix(key, "url.")
-			base = strings.TrimSuffix(strings.TrimSuffix(base, ".insteadof"), ".pushinsteadof")
-			return ok && !onServer(base)
-		})
-		s.rewrites = &yes
-	}
-	return *s.rewrites
 }

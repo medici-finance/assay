@@ -22,6 +22,8 @@ type ScratchUse struct {
 	Users map[string][]ScratchUser
 	// Hidden counts this user's processes that show neither environment nor files.
 	Hidden int
+	// Unread counts the processes of other users that show neither.
+	Unread int
 	// Others are the processes that show no tie to any task, with where they work and
 	// what they have open, for a caller that knows where a desk worked.
 	Others []ScratchPlace

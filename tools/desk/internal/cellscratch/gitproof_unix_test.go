@@ -46,7 +46,8 @@ func newProofForge(t *testing.T) *proofForge {
 
 func (f *proofForge) git(dir string, args ...string) string {
 	f.t.Helper()
-	all := []string{"-c", "url." + f.path + "/.insteadOf=" + forgeURL, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}
+	// file:// and not a path: a clone of a path links every object there, named or not.
+	all := []string{"-c", "url.file://" + f.path + "/.insteadOf=" + forgeURL, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}
 	cmd := exec.Command("git", append(all, args...)...)
 	cmd.Dir = dir
 	for _, kv := range os.Environ() {
@@ -64,7 +65,7 @@ func (f *proofForge) git(dir string, args ...string) string {
 		if p, err := exec.Command("git", "-C", dir, "rev-parse", "--absolute-git-dir").Output(); err == nil {
 			p := filepath.Join(strings.TrimSpace(string(p)), "FETCH_HEAD")
 			if b, err := os.ReadFile(p); err == nil {
-				must(f.t, os.WriteFile(p, []byte(strings.ReplaceAll(string(b), " of "+f.path+"/", " of "+forgeURL)), 0600))
+				must(f.t, os.WriteFile(p, []byte(strings.ReplaceAll(string(b), " of file://"+f.path+"/", " of "+forgeURL)), 0600))
 			}
 		}
 	}
@@ -794,8 +795,7 @@ func TestScratchListServer(t *testing.T) {
 	if _, err := listServer(t.Context(), "https://forge.example/repo"); err == nil {
 		t.Fatal("a server's address led to a local path and was answered")
 	}
-	s := scratchStore(t)
-	if !s.rewritten(t.Context()) {
+	if !redirects(t.Context(), configEnv(os.Environ())) {
 		t.Fatal("the user's rewrite to a local path was not noticed")
 	}
 	if got := shownAddress("https://user:secret@forge.example/r?token=x"); got != "https://forge.example/r" {

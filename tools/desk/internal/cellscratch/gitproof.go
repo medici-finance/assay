@@ -30,6 +30,11 @@ import (
 // part, with that server's address. There is no third class: a ref is not excused for
 // its kind, and a tracking ref is a claim like any other. So a way of making or
 // importing a commit that nobody thought of keeps the repository.
+//
+// What was not looked at keeps the repository too, and is named. gitContents admits a file
+// of a Git directory only if Git puts it there and it is judged, or known to hold no work;
+// storedWork takes every commit and tag object in the store for a claim, also one nothing
+// names any more; and a worktree counts as judged only if it was.
 
 // GitProofLimit bounds the Git work of judging one repository.
 var GitProofLimit = 2 * time.Minute
@@ -37,7 +42,6 @@ var GitProofLimit = 2 * time.Minute
 const (
 	gitProofOutput = 64 << 20 // bytes read from one Git command
 	gitProofRepos  = 64       // repositories judged inside one entry
-	gitProofTips   = 64       // unproved tips compared one by one with a local source
 	gitMetaLimit   = 16 << 20 // bytes read from one metadata file
 )
 
@@ -57,14 +61,18 @@ type gitJudge struct {
 	s       *Store
 	ignored map[string]int // files each entry's repositories ignore, for the report
 	work    string         // absolute, links resolved: Git answers with resolved paths
+	entries []string       // absolute: the entries judged together
 	uses    []gitUse
+	// redirected: see Store.redirected. Rows that show no real address prove nothing then.
+	redirected bool
 }
 
 // judgeGit returns why each named work entry must stay; an entry missing from the
 // answer may go. entries are slash paths from the scratch root, all inside r's work or
-// work itself. ignored counts, per entry, the files its repositories ignore: they go with
+// work itself. held are entries that stay for another reason: they are read only for what
+// they use. ignored counts, per entry, the files its repositories ignore: they go with
 // the entry, so the report says how many.
-func (s *Store) judgeGit(r Record, entries []string) (keep map[string]string, ignored map[string]int) {
+func (s *Store) judgeGit(r Record, entries []string, held map[string]string) (keep map[string]string, ignored map[string]int) {
 	keep = map[string]string{}
 	base, err := filepath.EvalSymlinks(filepath.Join(s.Path, r.ID, "work"))
 	if err != nil {
@@ -73,9 +81,20 @@ func (s *Store) judgeGit(r Record, entries []string) (keep map[string]string, ig
 		}
 		return keep, nil
 	}
-	j := &gitJudge{s: s, work: base, ignored: map[string]int{}}
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	j := &gitJudge{s: s, work: base, ignored: map[string]int{}, redirected: s.redirected(ctx, r)}
+	for _, e := range slices.Concat(entries, sortedNames(held)) {
+		j.entries = append(j.entries, filepath.Join(base, filepath.FromSlash(strings.TrimPrefix(e, r.ID+"/work"))))
+	}
+	for _, e := range sortedNames(held) {
+		_ = j.entry(r.ID+"/work", e) // it stays whatever this finds
+		keep[e] = held[e]
+	}
 	for _, e := range entries {
-		if err := j.entry(r.ID+"/work", e); err != nil {
+		if err := j.entry(r.ID+"/work", e); err != nil && !s.finishing(r.ID, e) {
 			keep[e] = proofReason(err)
 		}
 	}
@@ -118,6 +137,7 @@ func (j *gitJudge) entry(work, name string) error {
 	// The first finding keeps the entry; the rest is still read for what it uses.
 	var trees []string
 	bare := map[string]bool{}
+	judged := map[string]bool{} // the same, as Git names them
 	var keep error
 	err := deskkit.PagedWalkDir(j.s.root.FS(), name, j.s.inventoryLimit(), j.s.stopped, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -125,6 +145,9 @@ func (j *gitJudge) entry(work, name string) error {
 		}
 		if err := j.s.stopped(); err != nil {
 			return err
+		}
+		if foreignRepo(d.Name()) {
+			return keepf("it holds a repository that is not Git's (%s)", d.Name())
 		}
 		if metadataPath(d.Name()) {
 			if d.Name() != ".git" || !d.IsDir() && !d.Type().IsRegular() {
@@ -155,7 +178,10 @@ func (j *gitJudge) entry(work, name string) error {
 		return keepf("its Git data changed while it was read")
 	}
 	for _, tree := range trees {
-		if err := j.tree(name, abs(name), abs(tree), bare[tree]); err != nil && keep == nil {
+		judged[resolved(abs(tree))] = true
+	}
+	for _, tree := range trees {
+		if err := j.tree(name, abs(name), abs(tree), bare[tree], judged); err != nil && keep == nil {
 			keep = err
 		}
 	}
@@ -163,8 +189,8 @@ func (j *gitJudge) entry(work, name string) error {
 }
 
 // tree judges the repository whose working tree is top, or that is top itself when it is
-// bare. dir is the entry it lies in.
-func (j *gitJudge) tree(entry, dir, top string, bare bool) error {
+// bare. dir is the entry it lies in, and judged are the trees found in that entry.
+func (j *gitJudge) tree(entry, dir, top string, bare bool, judged map[string]bool) error {
 	parent := j.s.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -197,12 +223,23 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool) error {
 	if err != nil {
 		return err
 	}
-	tips, others, err := repoTips(ctx, top, gitDir, common, admins, linked, func(tree string) error {
-		if inside(dir, resolved(tree)) {
-			return nil // judged as a tree of this entry
+	if !linked { // a linked worktree's Git data stays behind in its repository
+		hooks, err := gitContents(common, bare)
+		if err != nil {
+			return err
 		}
-		if inside(j.work, resolved(tree)) {
+		j.ignored[entry] += hooks
+	}
+	tips, others, err := repoTips(ctx, top, gitDir, common, admins, linked, func(tree string) error {
+		at := resolved(tree)
+		if judged[at] {
+			return nil // as a tree of this entry
+		}
+		if !inside(dir, at) && slices.ContainsFunc(j.entries, func(e string) bool { return inside(e, at) }) {
 			return nil // judged with its own entry, which then needs this one (uses)
+		}
+		if inside(j.work, at) {
+			return keepf("one of its worktrees in this task was not judged")
 		}
 		return keepf("a linked worktree outside this task still uses it")
 	})
@@ -210,7 +247,12 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool) error {
 		return err
 	}
 	left := findings{tips: tips, others: others}
-	if err := left.prove(ctx, top, serverEvidence(common, admins, config, j.s.rewritten(ctx)), true); err != nil || left.none() {
+	if !linked {
+		if left.stored, left.storedTags, err = storedWork(ctx, top); err != nil {
+			return err
+		}
+	}
+	if err := left.prove(ctx, top, serverEvidence(common, admins, config, j.redirected), true); err != nil || left.none() {
 		return err
 	}
 	// A clone of a local repository proves nothing by itself. The local repository may,
@@ -219,14 +261,28 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool) error {
 		if !filepath.IsAbs(source) || inside(dir, resolved(source)) {
 			continue
 		}
-		proofs, err := sourceEvidence(ctx, source, j.s.rewritten(ctx))
+		if j.stays(resolved(source)) {
+			left.keptBy(ctx, source)
+		}
+		proofs, err := sourceEvidence(ctx, source, j.redirected)
 		if err != nil || len(proofs) == 0 {
+			if left.none() {
+				return nil
+			}
 			continue
 		}
 		_ = left.prove(ctx, source, proofs, false) // what it cannot answer stays unproved
 		if left.none() {
 			return nil
 		}
+	}
+	for _, use := range j.uses {
+		if use.by == entry && j.stays(use.needs) && filepath.Base(use.needs) == "objects" {
+			left.keptBy(ctx, filepath.Dir(use.needs)) // borrowed, so it stays where it is
+		}
+	}
+	if left.none() {
+		return nil
 	}
 	// Only a person's explicit command asks a server.
 	asked := ""
@@ -255,34 +311,68 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool) error {
 	return left.reason(asked)
 }
 
+// stays reports that no sweep of this scratch root takes the repository at path, or that it
+// is judged here itself.
+func (j *gitJudge) stays(path string) bool {
+	return !inside(resolved(j.s.Path), path) || slices.ContainsFunc(j.entries, func(e string) bool { return inside(e, path) })
+}
+
 // findings is what a removal would drop and nothing has proved to be on a server yet.
 type findings struct {
 	tips   []string
 	others []otherRef
+	// stored are the commits, and storedTags the tag objects, of the object store, named by
+	// something or not.
+	stored, storedTags []string
 }
 
-func (f *findings) none() bool { return len(f.tips) == 0 && len(f.others) == 0 }
+func (f *findings) none() bool {
+	return len(f.tips) == 0 && len(f.others) == 0 && len(f.stored) == 0 && len(f.storedTags) == 0
+}
+
+// keptBy drops what nothing names here and another repository on this machine still has:
+// removing this copy loses nothing. What is named needs more than a copy, for it was work.
+func (f *findings) keptBy(ctx context.Context, repo string) {
+	for _, list := range []*[]string{&f.stored, &f.storedTags} {
+		if len(*list) == 0 {
+			continue
+		}
+		types, err := objectTypes(ctx, repo, *list)
+		if err != nil {
+			return
+		}
+		*list = slices.DeleteFunc(*list, func(sha string) bool { return types[sha] != "" && types[sha] != "missing" })
+	}
+}
 
 // prove drops what proofs cover: commits by ancestry in repository top, and an object
 // without ancestry, such as an annotated tag, only by itself. That the commit under a
 // tag is saved says nothing about the tag's own text.
 func (f *findings) prove(ctx context.Context, top string, proofs map[string]bool, missingOK bool) error {
 	f.others = slices.DeleteFunc(f.others, func(o otherRef) bool { return proofs[o.sha] })
-	if len(f.tips) == 0 {
-		return nil
+	f.storedTags = slices.DeleteFunc(f.storedTags, func(sha string) bool { return proofs[sha] })
+	for _, list := range []*[]string{&f.tips, &f.stored} {
+		if len(*list) == 0 {
+			continue
+		}
+		left, err := absent(ctx, top, *list, proofs, missingOK)
+		if err != nil {
+			return err
+		}
+		*list = left
 	}
-	left, err := absent(ctx, top, f.tips, proofs, missingOK)
-	if err == nil {
-		f.tips = left
-	}
-	return err
+	return nil
 }
 
 func (f *findings) reason(asked string) error {
 	if len(f.others) > 0 {
 		return keepf("%s is not known to have come from a server (%d such)%s", f.others[0].ref, len(f.others), asked)
 	}
-	return keepf("commit %.12s is not known to have come from a server (%d such)%s", f.tips[0], len(f.tips), asked)
+	if len(f.tips) > 0 {
+		return keepf("commit %.12s is not known to have come from a server (%d such)%s", f.tips[0], len(f.tips), asked)
+	}
+	loose := slices.Concat(f.stored, f.storedTags)
+	return keepf("commit or tag %.12s, which nothing names any more, is not known to have come from a server (%d such)%s", loose[0], len(loose), asked)
 }
 
 // gitPaths returns the Git directory and the shared one of the repository at top, after
@@ -316,7 +406,7 @@ func gitPaths(ctx context.Context, top string, bare bool) (gitDir, common string
 }
 
 // sourceEvidence is serverEvidence for another repository on this machine.
-func sourceEvidence(ctx context.Context, source string, rewritten bool) (map[string]bool, error) {
+func sourceEvidence(ctx context.Context, source string, redirected bool) (map[string]bool, error) {
 	config, err := readConfig(ctx, source)
 	if err != nil {
 		return nil, err
@@ -330,7 +420,7 @@ func sourceEvidence(ctx context.Context, source string, rewritten bool) (map[str
 	if err != nil {
 		return nil, err
 	}
-	return serverEvidence(common, admins, config, rewritten), nil
+	return serverEvidence(common, admins, config, redirected), nil
 }
 
 func resolved(p string) string {
@@ -369,11 +459,12 @@ func proofGit(ctx context.Context, top string, stdin []byte, args ...string) ([]
 	var stdout, stderr proofBuffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		verb := args[slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })]
 		if ctx.Err() != nil {
-			return nil, fmt.Errorf("git %s: %w", args[0], ctx.Err())
+			return nil, fmt.Errorf("git %s: %w", verb, ctx.Err())
 		}
 		first, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, first)
+		return nil, fmt.Errorf("git %s: %w: %s", verb, err, first)
 	}
 	return stdout.Bytes(), nil
 }
@@ -428,7 +519,7 @@ func readConfig(ctx context.Context, top string) (repoConfig, error) {
 			return c, keepf("its Git layout is not one that can be judged")
 		case strings.HasPrefix(section, "url.") && !onServer(strings.TrimPrefix(section, "url.")):
 			return c, keepf("its configuration rewrites remote addresses to a local path")
-		case strings.HasPrefix(section, "url."):
+		case strings.HasPrefix(section, "url."), strings.HasPrefix(section, "remote.") && last == "vcs":
 			c.rewrites = true
 		case section == "include" || strings.HasPrefix(section, "includeif."):
 			c.included = true
@@ -604,7 +695,7 @@ func repoTips(ctx context.Context, top, gitDir, common string, admins []string, 
 	}
 	if !linked {
 		for _, admin := range admins {
-			if err := worktreeTree(admin, outside); err != nil {
+			if err := worktreeTree(ctx, top, admin, outside); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -640,8 +731,10 @@ func privateTips(dir string, linked bool, seen map[string]bool) error {
 		if err != nil {
 			return err
 		}
-		if head := strings.TrimSpace(string(b)); !strings.HasPrefix(head, "ref: ") {
+		if head := strings.TrimSpace(string(b)); objectName.MatchString(head) {
 			seen[head] = true
+		} else if !strings.HasPrefix(head, "ref: ") {
+			return keepf("the HEAD of one of its worktrees could not be read")
 		}
 		refs, err := filesUnder(filepath.Join(dir, "refs"))
 		if err != nil {
@@ -674,9 +767,11 @@ func privateTips(dir string, linked bool, seen map[string]bool) error {
 			return err
 		}
 		for line := range strings.Lines(string(b)) {
-			if sha, _, _ := strings.Cut(strings.TrimSpace(line), "\t"); sha != "" {
-				seen[sha] = true
+			sha, _, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+			if !objectName.MatchString(sha) {
+				return keepf("its %s does not read as Git writes it", name)
 			}
+			seen[sha] = true
 		}
 	}
 	return nil
@@ -684,7 +779,7 @@ func privateTips(dir string, linked bool, seen map[string]bool) error {
 
 // worktreeTree asks outside about the tree of the linked worktree admin, if it exists
 // and is that worktree's, not that of a repository this one was copied from.
-func worktreeTree(admin string, outside func(string) error) error {
+func worktreeTree(ctx context.Context, top, admin string, outside func(string) error) error {
 	b, err := readMeta(filepath.Join(admin, "gitdir"))
 	if err != nil {
 		return err
@@ -695,7 +790,7 @@ func worktreeTree(admin string, outside func(string) error) error {
 	}
 	back, err := readMeta(file)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil // that worktree is gone
+		return stagedOnly(ctx, top, admin) // that worktree is gone
 	}
 	if err != nil {
 		return err
@@ -705,9 +800,25 @@ func worktreeTree(admin string, outside func(string) error) error {
 		to = filepath.Join(filepath.Dir(file), to)
 	}
 	if !samePath(to, admin) {
-		return nil
+		return stagedOnly(ctx, top, admin)
 	}
 	return outside(filepath.Dir(file))
+}
+
+// stagedOnly keeps a repository when a worktree that is gone left files staged: its index is
+// all that is left of them.
+func stagedOnly(ctx context.Context, top, admin string) error {
+	if _, err := os.Lstat(filepath.Join(admin, "index")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	staged, err := proofGit(ctx, top, nil, "--git-dir="+admin, "diff-index", "--cached", "--name-only", "-z", "--ignore-submodules=none", "HEAD", "--")
+	if err != nil {
+		return err
+	}
+	if len(staged) > 0 {
+		return keepf("a worktree that is gone left staged files in it")
+	}
+	return nil
 }
 
 func filesUnder(dir string) ([]string, error) {
@@ -751,7 +862,7 @@ func readReflog(log string) ([]reflogRow, error) {
 			return nil, keepf("its reflog could not be read")
 		}
 		at, err := strconv.ParseInt(f[len(f)-2], 10, 64)
-		if err != nil {
+		if err != nil || !objectName.MatchString(f[0]) || !objectName.MatchString(f[1]) {
 			return nil, keepf("its reflog could not be read")
 		}
 		rows = append(rows, reflogRow{f[0], f[1], message, at})
@@ -766,7 +877,7 @@ const FetchedFile = "assay-fetched"
 
 // fetchedRow is one FETCH_HEAD line: the object, an optional mark, what it was, and the
 // address it really came from. Nothing in a ref name can stand for " of ": it has no spaces.
-var fetchedRow = regexp.MustCompile(`^([0-9a-f]{40,64})\t(?:not-for-merge)?\t(?:(?:(?:branch|tag|remote-tracking branch) )?'\S+' of )?(\S+)$`)
+var fetchedRow = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})\t(?:not-for-merge)?\t(?:(?:(?:branch|tag|remote-tracking branch) )?'\S+' of )?(\S+)$`)
 
 // serverEvidence is the set of objects a server is recorded to have had. Each source is a
 // record made when the server took part, never a conclusion from how things look now:
@@ -778,10 +889,10 @@ var fetchedRow = regexp.MustCompile(`^([0-9a-f]{40,64})\t(?:not-for-merge)?\t(?:
 //     when that remote's address is known to have been a server at that moment: see
 //     remoteThen.
 //
-// What cannot be read is no evidence. rewritten says that the user's own Git
-// configuration sends server addresses to a local path; then a row that shows an
+// What cannot be read is no evidence. redirected says that the Git
+// configuration of the user or the desk may send server addresses elsewhere; then a row that shows an
 // address as typed, or only a remote's name, proves nothing.
-func serverEvidence(common string, admins []string, config repoConfig, rewritten bool) map[string]bool {
+func serverEvidence(common string, admins []string, config repoConfig, redirected bool) map[string]bool {
 	had, elsewhere := map[string]bool{}, map[string]bool{}
 	dirs := append([]string{common}, admins...)
 	for _, dir := range dirs {
@@ -796,7 +907,7 @@ func serverEvidence(common string, admins []string, config repoConfig, rewritten
 			}
 		}
 	}
-	if rewritten {
+	if redirected {
 		return had
 	}
 	then := remotesThen(common, dirs, config)
@@ -926,17 +1037,20 @@ func clonedRefs(common, ref string, row reflogRow, had map[string]bool) {
 	if err != nil || !mark.Mode().IsRegular() {
 		return
 	}
-	// A copied repository has the copy's times, which order nothing.
-	if age := mark.ModTime().Unix() - row.at; age < 0 || age > 2 {
+	// A copied repository has the copy's times, which order nothing. Git reads the clock for
+	// the row just after it wrote the file, so the row can be one second on.
+	if age := mark.ModTime().Unix() - row.at; age < -1 || age > 2 {
 		return
 	}
+	// Times cut to whole seconds, as an archive does, do not order what one second saw.
+	whole := mark.ModTime().Nanosecond() == 0
 	loose, err := filesUnder(filepath.Join(common, "refs"))
 	if err != nil {
 		return
 	}
 	for _, file := range append(loose, filepath.Join(common, "packed-refs")) {
 		st, err := os.Lstat(file)
-		if err != nil || st.ModTime().After(mark.ModTime()) {
+		if err != nil || st.ModTime().After(mark.ModTime()) || whole && st.ModTime().Equal(mark.ModTime()) {
 			continue
 		}
 		b, err := readMeta(file)
@@ -958,41 +1072,35 @@ var objectName = regexp.MustCompile(`^[0-9a-f]{40}(?:[0-9a-f]{24})?$`)
 // whose object no longer exists, as an old reflog row's may: nothing is left to lose.
 // Without it every tip must be there: another repository that lacks one proves nothing.
 func absent(ctx context.Context, top string, tips []string, proofs map[string]bool, missingOK bool) ([]string, error) {
+	for _, t := range tips {
+		if !objectName.MatchString(t) {
+			return nil, keepf("one of its records names something that is no object")
+		}
+	}
 	if !missingOK {
 		if _, err := proofGit(ctx, top, []byte(strings.Join(tips, "\n")+"\n"), "rev-list", "--no-walk", "--stdin"); err != nil {
 			return nil, err
 		}
 	}
-	reach := func(tips []string) (bool, error) {
-		if len(tips) == 0 {
-			return true, nil
-		}
-		var in strings.Builder
-		for _, t := range tips {
-			in.WriteString(t + "\n")
-		}
-		for p := range proofs {
+	if len(tips) == 0 {
+		return nil, nil
+	}
+	var in strings.Builder
+	for _, t := range tips {
+		in.WriteString(t + "\n")
+	}
+	for p := range proofs {
+		if objectName.MatchString(p) { // never an option, whatever a record said
 			in.WriteString("^" + p + "\n")
 		}
-		out, err := proofGit(ctx, top, []byte(in.String()), "rev-list", "--ignore-missing", "--max-count=1", "--stdin")
-		return len(out) == 0, err
 	}
-	ok, err := reach(tips)
-	if err != nil || ok {
+	out, err := proofGit(ctx, top, []byte(in.String()), "rev-list", "--ignore-missing", "--stdin")
+	if err != nil {
 		return nil, err
 	}
-	if len(tips) > gitProofTips {
-		return tips, nil
+	unproved := map[string]bool{}
+	for line := range strings.Lines(string(out)) {
+		unproved[strings.TrimSuffix(line, "\n")] = true
 	}
-	var left []string
-	for _, t := range tips {
-		ok, err := reach([]string{t})
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			left = append(left, t)
-		}
-	}
-	return left, nil
+	return slices.DeleteFunc(slices.Clone(tips), func(t string) bool { return !unproved[t] }), nil
 }

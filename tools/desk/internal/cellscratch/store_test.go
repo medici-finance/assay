@@ -273,9 +273,8 @@ func TestScratchDeleteGuard(t *testing.T) {
 			sites = append(sites, e.Name()+":"+site)
 		}
 	}
-	// Both sites are removeAllWritable's: the attempt and the retry after clearing
-	// read-only directories.
-	if !reflect.DeepEqual(sites, []string{"store.go:r.RemoveAll", "store.go:r.RemoveAll"}) {
+	// removeTree asks about every directory before it empties it; RemoveAll cannot.
+	if len(sites) != 0 {
 		t.Fatal("unowned deletion site:", sites)
 	}
 }

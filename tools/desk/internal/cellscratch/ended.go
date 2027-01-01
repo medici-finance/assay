@@ -42,6 +42,8 @@ type processes struct {
 	// Recognised is this machine's process clock (now) when the desk was recognised as
 	// ended: a process that started later is none of its.
 	Recognised string `json:"recognised,omitempty"`
+	// Git is which Git configuration the child was given; without it that is unknown.
+	Git *gitSettings `json:"git,omitempty"`
 }
 
 func processesName(id string) string { return id + "/processes.json" }
@@ -61,6 +63,7 @@ type system struct {
 	// wallStart says a process's start identity is a wall-clock time (macOS), so it can
 	// be compared with a file's.
 	wallStart bool
+	volume    func(dir *os.File, name string) (volume, error)
 }
 
 func liveSystem() system {
@@ -70,14 +73,14 @@ func liveSystem() system {
 			return cellcadence.ProcessProbe{Start: start, Gone: gone, Err: err}
 		},
 		group: groupEmpty, boot: bootID, machine: machineID, pidSpace: pidSpace, now: processClock, startedAt: startedAt, holders: cellstop.ScratchHolders,
-		wallStart: runtime.GOOS == "darwin",
+		wallStart: runtime.GOOS == "darwin", volume: volumeOf,
 	}
 }
 
 // saveProcesses records the supervisor (this process) and, once started, its child. An
 // identity that cannot be read is left empty and later reads as could-not-check.
-func (s *Store) saveProcesses(id string, child int, worktree string) error {
-	p := processes{Schema: processesSchema, ID: id, PIDSpace: s.sys.pidSpace(), Supervisor: os.Getpid(), Child: child}
+func (s *Store) saveProcesses(id string, child int, worktree string, git *gitSettings) error {
+	p := processes{Schema: processesSchema, ID: id, PIDSpace: s.sys.pidSpace(), Supervisor: os.Getpid(), Child: child, Git: git}
 	p.Boot, _ = s.sys.boot()
 	p.Machine = s.sys.machine()
 	if worktree != "" {
@@ -334,10 +337,17 @@ func (s *Store) dropHolders() { s.use, s.useErr = nil, nil }
 
 // unseen words what the last process listing could not see, for a row that relied on it.
 func (s *Store) unseen() string {
-	if s.use == nil || s.use.Hidden == 0 {
+	if s.use == nil {
 		return ""
 	}
-	return fmt.Sprintf("; %d running processes showed neither their environment nor their files", s.use.Hidden)
+	note := ""
+	if s.use.Hidden > 0 {
+		note = fmt.Sprintf("; %d running processes showed neither their environment nor their files", s.use.Hidden)
+	}
+	if s.use.Unread > 0 {
+		note += fmt.Sprintf("; %d processes of other users could not be looked into", s.use.Unread)
+	}
+	return note
 }
 
 // recognise turns a "running" record whose desk provably ended into "recovered" and
