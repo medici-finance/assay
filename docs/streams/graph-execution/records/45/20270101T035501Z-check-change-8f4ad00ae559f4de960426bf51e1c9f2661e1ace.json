@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "graph-execution/45",
+  "at": "2027-01-01T03:55:01.148689Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "bd3b8bba186d867b08aeb036d4f98f9a6b3789dc",
+    "new": "98738552fd17fb61e486bfaaa4ee6bbdea62d394",
+    "why": "The board lists accepted handoffs with their receipt again, and the test that the check names is there again, so a builder has nothing left to mend."
+  }
+}
