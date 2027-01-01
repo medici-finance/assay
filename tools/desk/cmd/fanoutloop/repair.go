@@ -23,8 +23,6 @@ package main
 // floor and orphan-behind priority already wired in SelectQueue.
 
 import (
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,11 +31,6 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
-
-// repairSidecarName is the append-only repair-obligation projection under docs/streams/ — a sibling
-// of example-stream/16's verify-outcomes.jsonl, kept separate so the two projections never collide
-// on a shared parser.
-const repairSidecarName = "repair-obligations.jsonl"
 
 // repairLeaseTTL is how long a worker's obligation lease is honoured before a dead claim makes the
 // SAME obligation assignable again (task 2: lease expiry re-queues without duplicating). It mirrors
@@ -61,52 +54,6 @@ const (
 	payloadBrief          = "brief"
 	payloadBlockerKind    = "blocker_kind"
 )
-
-// readRepairLog reads ONE append-only repair-obligation sidecar into its raw (un-reconciled) rows.
-// A malformed or non-obligation line is skipped exactly as the wake reader skips a bad line
-// (deskkit.ParseRepairObligation reports ok=false). A missing sidecar is not an error — a root that
-// has never landed a failed verification simply has no obligations — so os.IsNotExist yields an
-// empty slice, never a failure that would wedge the whole cross-root read.
-func readRepairLog(path string) ([]deskkit.RepairObligation, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var out []deskkit.RepairObligation
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if o, ok := deskkit.ParseRepairObligation([]byte(line)); ok {
-			out = append(out, o)
-		}
-	}
-	return out, nil
-}
-
-// collectRepairObligations reads every root's repair sidecar, folds the whole append-only log across
-// ALL roots through deskkit.ReconcileObligations, and returns the CURRENT obligation per immutable
-// key, sorted by ID for determinism. Reconciling ACROSS roots (not per-root) is what makes a
-// cross-repo obligation — one whose deliverable is a sibling repo but whose projection may have been
-// re-posted from more than one tracking tree — fold to a single record rather than one per tree.
-//
-// A root whose sidecar cannot be read (a genuine I/O error, not a missing file) is returned as the
-// error: a could-not-read root is could-not-check, never silently dropped, exactly as the
-// multi-repo board refuses to skip a configured root.
-func collectRepairObligations(roots []deskkit.RootConfig) ([]deskkit.RepairObligation, error) {
-	var log []deskkit.RepairObligation
-	for _, r := range roots {
-		rows, err := readRepairLog(filepath.Join(r.Path, "docs", "streams", repairSidecarName))
-		if err != nil {
-			return nil, err
-		}
-		log = append(log, rows...)
-	}
-	return deskkit.ReconcileObligations(log), nil
-}
 
 // assignableRepairItems is the rework-lane projection of the reconciled obligations: it keeps only
 // the obligations a worker may pick up THIS pass — actionable (implementation / check-definition),

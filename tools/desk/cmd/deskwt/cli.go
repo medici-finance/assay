@@ -484,7 +484,9 @@ untracked file, or a git-ignored file that is not on the closed list of rebuilda
 (node_modules/ and the other entries "deskwt prune --help" lists). A worktree nested under an
 ignored path and an edit hidden with skip-worktree count too. An inventory that cannot be read
 in full is exit 6. Commit or copy out what should be kept, delete the named paths, and run
-remove again; there is no flag that skips the check.
+remove again; there is no flag that skips the check. Started inside the tree it is to delete,
+remove also refuses when the repository's own configuration names a filter program: start it
+from the main checkout then.
 
 remove releases a LOCKED worktree only when the lock is the caller's own session's
 ($DESK_SESSION, then $CLAUDE_SESSION_ID) and the tree holds no untracked or uncommitted
@@ -578,12 +580,15 @@ holding only executables of its commands. A .env, a log, a database, a compiled 
 build or dist directory anywhere else holds. So do:
   - a file placed directly in node_modules, or a dotenv file (.env, .envrc, prod.env) in it
   - a listed directory that is a symlink or contains a Git repository
-  - a submodule directory in use (run "git submodule deinit" on it in that worktree)
+  - a Git repository started anywhere in the worktree, beside tracked files too
+  - a submodule directory in use (push its commits, then run "git submodule deinit" on it there)
   - an edit hidden by assume-unchanged or skip-worktree
   - an inventory that cannot be read in full
+  - a setting in the worktree's own config.worktree that is not known to be harmless, such as a
+    filter program: no git status is started there, so nothing it names runs, dry run or not
 A live run and --dry-run both name the files (paths only, at most five of each kind and a
 count), and the check runs again just before the delete. To let a named worktree go, commit or
-copy out what should be kept and delete the named paths.
+copy out what should be kept and delete the named paths (not a submodule's directory).
 
 A worktree holding a verifier admission record (an admitted verifier run's home, whose
 Evidence still lands from it) is LEFT by both this sweep and --reap-dead-sessions for 24h

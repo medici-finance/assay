@@ -63,6 +63,8 @@ type Need struct {
 	Now      time.Time
 	Workflow bool // in a CI job: read with the job's own token, which reaches this repository only
 
+	Receipt *Receipt // keep here what each read was answered; nil keeps nothing
+
 	// Run reads one envelope; nil runs the installed read verb.
 	Run func(ctx context.Context, name string, args ...string) ([]byte, error)
 }
@@ -102,13 +104,23 @@ func (n Need) reader(used *usage) *reader {
 	do := r.Run
 	r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		if name != "deskread" {
-			return do(ctx, name, args...)
+			raw, err := do(ctx, name, args...)
+			n.Receipt.add(ctx, name, args, raw, err)
+			return raw, err
 		}
 		if r.Workflow {
 			args = append(args, "--ci-workflow-token")
 		}
+		if raw := r.none.answer(r.Repo, args); raw != nil {
+			used.add(raw)
+			return raw, nil
+		}
 		raw, err := do(ctx, name, args...)
 		used.add(raw)
+		if err == nil {
+			r.none.heard(r.Repo, raw)
+		}
+		n.Receipt.add(ctx, name, args, raw, err)
 		return raw, err
 	}
 	return r
@@ -300,9 +312,11 @@ func plain(why string) string {
 
 type reader struct {
 	Need
-	f    *tree.Forge
-	seen map[string]listing      // the pull requests, by the state that was asked for
-	held map[string]map[int]item // what a record gave already, by kind, flag and number
+	f     *tree.Forge
+	seen  map[string]listing      // the pull requests, by the state that was asked for
+	held  map[string]map[int]item // what a record gave already, by kind, flag and number
+	none  refusal
+	whole []int // of Issues, those of which every kind is asked
 }
 
 // lost notes that a whole read failed, and not only the answer about one thing.
@@ -344,6 +358,7 @@ func (r *reader) all(ctx context.Context) {
 	signOffs := r.signOffs(ctx)
 	signOffs = slices.Concat(signOffs, r.Edits)
 	r.Issues = append(slices.Clone(r.Issues), signOffs...)
+	r.whole = signOffs
 	r.record(ctx, "issue-record", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended))
 	r.items(ctx, "issue", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended), r.issue)
 	r.pulls(ctx, slices.Concat(r.Issues, r.Ended))
@@ -516,7 +531,8 @@ func (r *reader) toldBy(ctx context.Context) {
 }
 
 func (r *reader) openIssues(ctx context.Context) {
-	raw, err := r.Run(ctx, "deskread", "issues", "--repo", r.Repo)
+	// The labels say what is work, and what waits for a person.
+	raw, err := r.live(ctx, "issues", "--repo", r.Repo)
 	if err != nil {
 		r.lost("issues", "issues", err.Error())
 		return
@@ -688,6 +704,25 @@ func (r *reader) ask(ctx context.Context, env any, schema *int, args ...string) 
 	return decode(raw, env, schema)
 }
 
+// live runs one read of a list whose labels decide what is dispatched or trusted. deskread may
+// otherwise answer from a list that it keeps, in which a label that the forge served late can be
+// missing for up to 12 hours. The lists of pull requests, which carry no label here, and the label
+// histories, whose last event each read confirms, are asked for without it. A job keeps nothing.
+func (r *reader) live(ctx context.Context, args ...string) ([]byte, error) {
+	if r.Workflow {
+		return r.Run(ctx, "deskread", args...)
+	}
+	raw, err := r.Run(ctx, "deskread", append(slices.Clone(args), "--live")...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == exitRefused {
+		return r.Run(ctx, "deskread", args...) // one that is too old to know the word keeps nothing either
+	}
+	return raw, err
+}
+
+// exitRefused is how deskread ends when it refuses its command line, before it reads anything.
+const exitRefused = 5
+
 func decode(raw []byte, env any, schema *int) error {
 	if err := json.Unmarshal(raw, env); err != nil {
 		return fmt.Errorf("the forge read does not parse: %w", err)
@@ -777,7 +812,7 @@ var records = map[string][]string{
 // answer holds, so that such a kind fails as a whole read does.
 func (r *reader) record(ctx context.Context, kind, flag string, nums []int) {
 	nums = slices.Compact(slices.Sorted(slices.Values(nums)))
-	if len(nums) < 2 {
+	if len(nums) == 0 || len(nums) == 1 && !r.wanted(kind, nums[0]) {
 		return
 	}
 	args := []string{kind}
@@ -791,6 +826,9 @@ func (r *reader) record(ctx context.Context, kind, flag string, nums []int) {
 	}
 	if r.ask(ctx, &env, &env.Schema, args...) != nil {
 		return
+	}
+	if len(nums) == 1 && (len(env.Items) != 1 || len(env.Items[0].Failed) > 0) {
+		return // its own reads say what is wrong with it, or that it is of the other kind
 	}
 	if r.held == nil {
 		r.held = map[string]map[int]item{}
@@ -816,6 +854,12 @@ func (r *reader) record(ctx context.Context, kind, flag string, nums []int) {
 			r.held[k+flag][it.Number] = one
 		}
 	}
+}
+
+// wanted says that most of what a record holds is asked of n, so that one read for all of it is worth
+// it for a single item too.
+func (r *reader) wanted(kind string, n int) bool {
+	return kind == "change-record" && !r.either(n) || kind == "issue-record" && slices.Contains(r.Issues, n) && (r.History || slices.Contains(r.whole, n))
 }
 
 // asksAlone says that only the read of the label events tells the history: the record left it out, or

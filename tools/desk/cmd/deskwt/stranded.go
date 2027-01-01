@@ -57,17 +57,17 @@ func strandedCandidate(guard *pathGuard, locked map[string]string, rt string) bo
 
 // judgeStranded runs the report's two gates on one candidate. Any check it cannot make keeps
 // the tree, exactly as one that failed.
-func judgeStranded(rt string) strandedVerdict {
+func judgeStranded(common, rt string) strandedVerdict {
 	v := strandedVerdict{path: rt}
 	if _, err := os.Stat(rt); err != nil {
 		v.why = "its directory cannot be read (" + errText(err) + ")"
 		return v
 	}
-	if c := holderClean(rt); c.state != checkPass {
+	if c := holderClean(common, rt); c.state != checkPass {
 		v.why = "not clean: " + c.state + " (" + c.why + ")"
 		return v
 	}
-	ignored, err := ignoredReviewFiles(rt)
+	ignored, err := ignoredReviewFiles(common, rt)
 	if err != nil {
 		v.why = "not clean: could-not-check ignored files (" + errText(err) + ")"
 		return v
@@ -179,7 +179,7 @@ func runStranded(o strandedOpts) (err error) {
 	var verdicts []strandedVerdict
 	for _, rt := range roots {
 		if strandedCandidate(guard, locked, rt) {
-			v := judgeStranded(rt)
+			v := judgeStranded(guard.commonDir, rt)
 			v.lockReason = locked[rt]
 			verdicts = append(verdicts, v)
 		}
@@ -205,7 +205,7 @@ func strandedHolderLine(guard *pathGuard, dir, holder string) string {
 	if err != nil || !strandedCandidate(guard, locked, rt) {
 		return ""
 	}
-	if v := judgeStranded(rt); !v.clear {
+	if v := judgeStranded(guard.commonDir, rt); !v.clear {
 		return ""
 	}
 	return "\n" + deskkit.HolderStrandedMarker + " " + rt + " is clean, its HEAD equals its upstream, and its lock " +

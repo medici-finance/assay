@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose'",
+  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose|TestInertConfigKeys|TestRedirected|TestStartedInside|TestLinkedAdminDir|TestTargetGit|TestHolderReportForeignGitFile|TestCaseAlias'",
   "control": {
     "name": "CONTROL — invert the ancestor-set membership test (an unmerged worktree reads as merged and is deleted)",
     "file": "cmd/deskwt/prune.go",
@@ -76,8 +76,8 @@
     {
       "name": "the reap arm's clean gate stops holding a dirty worktree (uncommitted work is deleted)",
       "file": "cmd/deskwt/deadsession.go",
-      "old": "\tif dirty != \"\" {\n\t\tv.loose =",
-      "new": "\tif dirty == \"THIS WILL NEVER MATCH\" {\n\t\tv.loose ="
+      "old": "\tif dirty != \"\" {\n\t\tconst what",
+      "new": "\tif dirty == \"THIS WILL NEVER MATCH\" {\n\t\tconst what"
     },
     {
       "name": "the reap arm's clean gate stops COUNTING untracked files (the only copy of new source is deleted)",
@@ -136,14 +136,14 @@
     {
       "name": "the fresh-worktree guard holds an at-tip tree without ever checking its content (pristine reclaim residue is immortal again — the defect this change fixes)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(rt); hold != \"\" {\n\t\t\tif atTip {",
-      "new": "\t\tif hold := looseHold(rt); atTip || hold != \"\" {\n\t\t\tif atTip {"
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tif atTip {",
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt); atTip || hold != \"\" {\n\t\t\tif atTip {"
     },
     {
       "name": "the loose-file gate is dropped where prune judges a tree (a dry run plans to delete a tree holding a note, and only the check before the delete is left)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(rt); hold != \"\" {\n\t\t\tif atTip {",
-      "new": "\t\tif hold := looseHold(rt); false && hold != \"\" {\n\t\t\tif atTip {"
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tif atTip {",
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt); false && hold != \"\" {\n\t\t\tif atTip {"
     },
     {
       "name": "a cleared stale registration ALSO goes through the candidate loop (reported twice, and as a misleading unverifiable hold)",
@@ -346,20 +346,20 @@
     {
       "name": "prune stops asking about loose files again just before the delete (a file written during the sweep is lost)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(rt); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed",
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed",
       "new": "\t\tif hold := \"\"; hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed"
     },
     {
       "name": "the reap stops asking about loose files again just before the unlock and the delete",
       "file": "cmd/deskwt/prune.go",
-      "old": "\tif hold := looseHold(rt); hold != \"\" {\n\t\treturn \"\", deskkit.Refused(",
+      "old": "\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\treturn \"\", deskkit.Refused(",
       "new": "\tif hold := \"\"; hold != \"\" {\n\t\treturn \"\", deskkit.Refused("
     },
     {
       "name": "the dead-session arm stops asking about ignored files (a clean pushed tree is reaped with its .env)",
       "file": "cmd/deskwt/deadsession.go",
-      "old": "\tif hold := looseHold(rt); hold != \"\" {",
-      "new": "\tif hold := \"\"; hold != \"\" {"
+      "old": "\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\tv.loose = hold\n",
+      "new": "\tif hold := \"\"; hold != \"\" {\n\t\tv.loose = hold\n"
     },
     {
       "name": "a live reap sweep no longer names the files that hold a tree",
@@ -370,19 +370,19 @@
     {
       "name": "remove stops refusing a loose file before the hook runs",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "\tif err := refuseLooseFiles(rt); err != nil {\n\t\treturn err\n\t}\n\tif claim.releasedOwner() {",
+      "old": "\tif err := refuseLooseFiles(guard.commonDir, rt); err != nil {\n\t\treturn err\n\t}\n\tif claim.releasedOwner() {",
       "new": "\tif claim.releasedOwner() {"
     },
     {
       "name": "remove stops asking again just before the unlock and the delete",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "\tif err := refuseLooseFiles(rt); err != nil {\n\t\treturn err\n\t}\n\tif isLocked {",
+      "old": "\tif err := refuseLooseFiles(guard.commonDir, rt); err != nil {\n\t\treturn err\n\t}\n\tif isLocked {",
       "new": "\tif isLocked {"
     },
     {
       "name": "role-clean deletes a role worktree with its loose files",
       "file": "cmd/deskwt/roleinit.go",
-      "old": "\tif err := refuseLooseFiles(rt); err != nil {\n\t\treturn err\n\t}\n",
+      "old": "\tif err := refuseLooseFiles(guard.commonDir, rt); err != nil {\n\t\treturn err\n\t}\n",
       "new": ""
     },
     {
@@ -444,6 +444,114 @@
       "file": "cmd/deskwt/deskwt.go",
       "old": ", \"-c\", \"core.checkStat=default\"",
       "new": ""
+    },
+    {
+      "name": "git is started in a tree whose own configuration names a program (a sweep runs a filter the judged tree chose)",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "\tif err := worktreeConfigHold(common, admin); err != nil {\n\t\treturn \"\", \"\", err\n\t}\n",
+      "new": ""
+    },
+    {
+      "name": "status enters a populated submodule and obeys its configuration",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "\"--ignored=matching\", \"--ignore-submodules=dirty\")",
+      "new": "\"--ignored=matching\", \"--ignore-submodules=none\")"
+    },
+    {
+      "name": "remove's own-lock status enters a populated submodule",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "\"--untracked-files=normal\", \"--ignore-submodules=dirty\")",
+      "new": "\"--untracked-files=normal\", \"--ignore-submodules=none\")"
+    },
+    {
+      "name": "an unknown worktree setting is taken as harmless",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\t\treturn key == \"helper\" || key == \"username\"\n\t}\n\treturn false",
+      "new": "\t\treturn key == \"helper\" || key == \"username\"\n\t}\n\treturn true"
+    },
+    {
+      "name": "the reads may fetch a missing object (a partial clone's remote and helper come into play)",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": ", \"GIT_NO_LAZY_FETCH=1\", \"GIT_ALLOW_PROTOCOL=none\"",
+      "new": ""
+    },
+    {
+      "name": "a repository started beside tracked files is deleted with its commits",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "if isGit && rel != \".git\" {",
+      "new": "if false {"
+    },
+    {
+      "name": "core.ignorecase=true hides an untracked file that differs from a tracked one only by case",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "\"-c\", \"core.ignorecase=false\", ",
+      "new": ""
+    },
+    {
+      "name": "a tracked file under another case is taken for a loose one (a renamed file on a disk that ignores case holds its tree for ever)",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "os.SameFile(own, other)",
+      "new": "os.SameFile(own, other) && false"
+    },
+    {
+      "name": "a .git file that points into another repository is followed",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\tif !samePlace(rt, link, admin) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "git resolves commondir itself again (a link changed after the check leads a status read into another repository)",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "\"GIT_DIR=\"+admin, \"GIT_COMMON_DIR=\"+common, ",
+      "new": "\"GIT_DIR=\"+admin, "
+    },
+    {
+      "name": "the admin directory's commondir is not compared (git is given the right one, and a redirected tree is judged and deleted)",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\tif !samePlace(admin, shared, common) {",
+      "new": "\tif false && !samePlace(admin, shared, common) {"
+    },
+    {
+      "name": "a link file's path is cleaned before it is compared (link/.. names another place to git)",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\ta, err := os.Stat(written)",
+      "new": "\ta, err := os.Stat(filepath.Clean(written))"
+    },
+    {
+      "name": "a link file is trimmed of more than line ends (git keeps a space the check drops)",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "strings.TrimRight(string(raw), \"\\r\\n\")",
+      "new": "strings.TrimSpace(string(raw))"
+    },
+    {
+      "name": "a linked registry entry is accepted as this repository's own",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "} else if !fi.IsDir() {",
+      "new": "} else if false && !fi.IsDir() {"
+    },
+    {
+      "name": "a sibling's registry entry is accepted (the tree is judged by another worktree's HEAD and index)",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\tif !samePlace(admin, back, dotGit) {",
+      "new": "\tif false && !samePlace(admin, back, dotGit) {"
+    },
+    {
+      "name": "the reap's own status read keeps a tree the ordinary sweep removes (output only the user's excludes file ignores)",
+      "file": "cmd/deskwt/deadsession.go",
+      "old": "if hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tv.loose = what + hold",
+      "new": "if hold := looseHold(sc.commonDir, rt); true {\n\t\t\tv.loose = what + hold"
+    },
+    {
+      "name": "a link this process reads otherwise than git is accepted (commits judged in one repository, files in another: an unpushed commit is deleted)",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\t\t} else if !samePlace(rt, got, reading.want) {",
+      "new": "\t\t} else if false && !samePlace(rt, got, reading.want) {"
+    },
+    {
+      "name": "a command started inside the tree it deletes runs the filter of the repository the tree names",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\t\tif strings.HasPrefix(strings.ToLower(name), \"filter.\") {",
+      "new": "\t\tif false {"
     }
   ],
   "select": {

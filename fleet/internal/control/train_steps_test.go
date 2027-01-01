@@ -393,7 +393,7 @@ func TestLinksWaitForAPerson(t *testing.T) {
 		git(t, d, "init", "-q", "module")
 		git(t, filepath.Join(d, "module"), "commit", "-q", "--allow-empty", "-m", "elsewhere")
 	})
-	hold, err := c.takeBundle(ctx, 1, r.attempt(t, "a", "build", main), main, "", "x", &api.Result{Head: head, Bundle: bundle})
+	hold, _, err := c.takeBundle(ctx, 1, r.attempt(t, "a", "build", main), main, "", "x", &api.Result{Head: head, Bundle: bundle})
 	if err != nil || hold != "the change makes links, not files: link, module" {
 		t.Errorf("%q %v", hold, err)
 	}
@@ -423,7 +423,7 @@ func TestRemovedFilesAreSeen(t *testing.T) {
 		{[]string{"rm", "-q", "a_test.go"}, unnamed + "a_test.go"},
 	} {
 		head, bundle := r.work(t, main, func(d string) { git(t, d, tc.git...) })
-		hold, err := c.takeBundle(ctx, 1, id, main, "", r.text(t, `SELECT brief FROM jobs`), &api.Result{Head: head, Bundle: bundle})
+		hold, _, err := c.takeBundle(ctx, 1, id, main, "", r.text(t, `SELECT brief FROM jobs`), &api.Result{Head: head, Bundle: bundle})
 		if err != nil || hold != tc.want {
 			t.Errorf("%v: %q %v", tc.git, hold, err)
 		}

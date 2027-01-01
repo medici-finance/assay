@@ -352,8 +352,10 @@ func TestRemoveOwnLockedSubmoduleEditRefused(t *testing.T) {
 	if rc != deskkit.ExitRefused {
 		t.Fatalf("remove of an own locked home with an edited submodule rc=%d, want %d:\n%s", rc, deskkit.ExitRefused, stderr)
 	}
-	if !strings.Contains(stderr, "first:\n M vendor") {
-		t.Fatalf("the refusal does not list the submodule row with its status column:\n%s", stderr)
+	// Git is not let into the submodule to look (its own configuration would apply), so the
+	// refusal names the submodule as one in use.
+	if !strings.Contains(stderr, "submodule directories in use: vendor") {
+		t.Fatalf("the refusal does not name the submodule:\n%s", stderr)
 	}
 	assertExists(t, filepath.Join(home, "vendor", "lib.go"))
 	assertLocked(t, work, home, true)

@@ -180,6 +180,12 @@ var looseCases = []struct {
 	{"many files", put("n1", "n2", "n3", "n4", "n5", "n6", "n7"), "n5 and 2 more"},
 }
 
+// holdOf asks the check about rt as a worktree of the fixture repository it was cut from.
+func holdOf(rt string) string {
+	wd, _ := getwd()
+	return looseHold(resolvePath(filepath.Join(wd, ".git")), rt)
+}
+
 // The inventory itself, one row per rule.
 // regression: F-loose-files
 func TestLooseFilesRule(t *testing.T) {
@@ -188,7 +194,7 @@ func TestLooseFilesRule(t *testing.T) {
 			looseRepo(t)
 			rt := resolvePath(addWorktree(t, "rule"))
 			c.plant(t, rt)
-			got := looseHold(rt)
+			got := holdOf(rt)
 			if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 				t.Fatalf("hold = %q, want one naming %q", got, c.want)
 			}
@@ -201,12 +207,14 @@ func TestLooseFilesRule(t *testing.T) {
 
 // looseArms are the arms that delete a tree. Each builds a tree only the loose-file gate can
 // hold, and runs the arm on it.
-var looseArms = []struct {
+type looseArm struct {
 	name string
 	make func(t *testing.T, work string) string
 	args func(rt string) []string
 	kept int // exit code when the tree is kept
-}{
+}
+
+var looseArms = []looseArm{
 	{"prune", func(t *testing.T, work string) string {
 		rt := addWorktree(t, "loose")
 		advanceMain(t, work, "past")
@@ -335,7 +343,7 @@ func TestLooseFilesWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hold := looseHold(resolvePath(rt)); hold != "" {
+	if hold := holdOf(resolvePath(rt)); hold != "" {
 		t.Fatalf("hold = %q", hold)
 	}
 	if after, err := os.Stat(index); err != nil || !after.ModTime().Equal(before.ModTime()) || !os.SameFile(before, after) {
@@ -351,7 +359,7 @@ func TestLooseFilesInventoryFailureHolds(t *testing.T) {
 			work := looseRepo(t)
 			rt := arm.make(t, work)
 			orig := looseFilesIn
-			looseFilesIn = func(string) (looseFiles, error) { return looseFiles{}, errors.New("planted failure") }
+			looseFilesIn = func(string, string) (looseFiles, error) { return looseFiles{}, errors.New("planted failure") }
 			t.Cleanup(func() { looseFilesIn = orig })
 			rc, stderr := runCapErr(t, arm.args(rt))
 			assertExists(t, rt)
@@ -381,9 +389,14 @@ func TestLooseGitFailsClosed(t *testing.T) {
 				t.Skip("needs a POSIX shell")
 			}
 			orig := execCommand
-			execCommand = func(string, ...string) *exec.Cmd { return exec.Command("/bin/sh", "-c", script) }
+			execCommand = func(name string, args ...string) *exec.Cmd {
+				if slices.Contains(args, "config") {
+					return orig(name, args...)
+				}
+				return exec.Command("/bin/sh", "-c", script)
+			}
 			t.Cleanup(func() { execCommand = orig })
-			if hold := looseHold(rt); !strings.HasPrefix(hold, "could-not-check") {
+			if hold := holdOf(rt); !strings.HasPrefix(hold, "could-not-check") {
 				t.Fatalf("hold = %q, want could-not-check", hold)
 			}
 		})
@@ -391,7 +404,7 @@ func TestLooseGitFailsClosed(t *testing.T) {
 	if err := os.Remove(filepath.Join(rt, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	if hold := looseHold(rt); !strings.HasPrefix(hold, "could-not-check") {
+	if hold := holdOf(rt); !strings.HasPrefix(hold, "could-not-check") {
 		t.Fatalf("a tree with no .git: hold = %q, want could-not-check", hold)
 	}
 }
@@ -409,7 +422,7 @@ func TestLooseFilesUnreadableDirectoryHolds(t *testing.T) {
 		if err := os.Chmod(closed, 0); err != nil {
 			t.Fatal(err)
 		}
-		hold := looseHold(rt)
+		hold := holdOf(rt)
 		if err := os.Chmod(closed, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -430,11 +443,11 @@ func TestLooseFilesSubmoduleHolds(t *testing.T) {
 	mustGit(t, work, "commit", "-m", "submodule")
 	mustGit(t, work, "update-ref", "refs/remotes/origin/main", mustGit(t, work, "rev-parse", "HEAD"))
 	rt := resolvePath(addWorktree(t, "submodule"))
-	if hold := looseHold(rt); hold != "" {
+	if hold := holdOf(rt); hold != "" {
 		t.Fatalf("an uninitialised submodule holds the tree: %q", hold)
 	}
 	put("vendor/lib/notes.md")(t, rt)
-	if hold := looseHold(rt); !strings.Contains(hold, "vendor/lib") {
+	if hold := holdOf(rt); !strings.Contains(hold, "vendor/lib") {
 		t.Fatalf("hold = %q, want vendor/lib named", hold)
 	}
 }
@@ -465,7 +478,8 @@ func TestLooseFilesUnusedSubmoduleDoesNotHold(t *testing.T) {
 					}
 					return
 				}
-				if err != nil || rc != arm.kept || !strings.Contains(stderr, "vendor/lib") || !strings.Contains(stderr, "git submodule deinit") {
+				if err != nil || rc != arm.kept || !strings.Contains(stderr, "vendor/lib") || !strings.Contains(stderr, "git submodule deinit") ||
+					!strings.Contains(stderr, "push its commits") || strings.Contains(stderr, "delete the named paths") {
 					t.Fatalf("rc=%d, tree error %v, want it kept with vendor/lib and the way out named:\n%s", rc, err, stderr)
 				}
 			})
@@ -549,8 +563,8 @@ func TestLooseFileCreatedBeforeDeleteHolds(t *testing.T) {
 			t.Setenv("DESK_SESSION", "")
 			rt := arm.make(t, work)
 			orig, reads := looseFilesIn, 0
-			looseFilesIn = func(dir string) (looseFiles, error) {
-				l, err := orig(dir)
+			looseFilesIn = func(common, dir string) (looseFiles, error) {
+				l, err := orig(common, dir)
 				if reads++; reads == 1 {
 					put("late.md")(t, rt)
 				}
@@ -586,7 +600,7 @@ func TestLooseFilesReadOnlyForSurvivors(t *testing.T) {
 	fresh := addWorktree(t, "r-fresh")
 	reads := map[string]int{}
 	orig := looseFilesIn
-	looseFilesIn = func(rt string) (looseFiles, error) { reads[rt]++; return orig(rt) }
+	looseFilesIn = func(common, rt string) (looseFiles, error) { reads[rt]++; return orig(common, rt) }
 	t.Cleanup(func() { looseFilesIn = orig })
 	if rc, stderr := runCapErr(t, []string{"prune"}); rc != deskkit.ExitOK {
 		t.Fatalf("rc=%d:\n%s", rc, stderr)
@@ -667,5 +681,36 @@ func TestPruneBinaryKeepsLooseFiles(t *testing.T) {
 	}
 	if !strings.Contains(out, "removed 2 ") || !strings.Contains(out, "notes.md") || !strings.Contains(out, ".env") {
 		t.Errorf("live run does not name the files that held a tree:\n%s", out)
+	}
+}
+
+// The reap's own status read does not know the user's excludes file, so it calls a
+// node_modules/ ignored only there untracked. That must not take the decision from the
+// ordinary sweep: with and without --reap-dead-sessions a merged tree gets one answer.
+func TestReapAgreesWithPruneOnUserExcludes(t *testing.T) {
+	for _, reap := range []bool{false, true} {
+		for _, c := range []struct {
+			plant, want string // want is named when the tree is kept; "" means removed
+		}{{"node_modules/p/index.js", ""}, {"private.txt", "private.txt"}, {"notes.md", "notes.md"}} {
+			t.Run(map[bool]string{false: "prune/", true: "reap/"}[reap]+c.plant, func(t *testing.T) {
+				work := newRepo(t)
+				withEnv(t, work)
+				rt := addWorktree(t, "excluded")
+				advanceMain(t, work, "past")
+				user := filepath.Join(t.TempDir(), "ignore")
+				writeFile(t, user, "node_modules/\nprivate.txt\n")
+				mustGit(t, work, "config", "--global", "core.excludesFile", user)
+				put(c.plant)(t, rt)
+				args := []string{"prune"}
+				if reap {
+					args = append(args, "--reap-dead-sessions")
+				}
+				rc, stderr := runCapErr(t, args)
+				_, err := os.Stat(rt)
+				if rc != deskkit.ExitOK || (err == nil) != (c.want != "") || !strings.Contains(stderr, c.want) {
+					t.Fatalf("rc=%d, kept=%v, want kept=%v naming %q:\n%s", rc, err == nil, c.want != "", c.want, stderr)
+				}
+			})
+		}
 	}
 }
