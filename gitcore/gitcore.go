@@ -565,7 +565,13 @@ type FetchOpts struct {
 	// waited in vain for a lock that another process holds, or that a stopped one left. nil
 	// prints it to standard error.
 	Warn func(message string)
+	// Received, when set, is called once, last, after a fetch that returns no error, with every
+	// value the remote advertised for RefSpecs: each was written or was already there.
+	Received func([]ReceivedRef)
 }
+
+// ReceivedRef is one advertised value: the local ref a refspec maps it to, and its object.
+type ReceivedRef struct{ Name, Object string }
 
 func (o FetchOpts) warn(message string) {
 	if o.Warn != nil {
@@ -607,6 +613,12 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 	if err != nil {
 		return err
 	}
+	var received []ReceivedRef
+	defer func() { // registered first, so it runs after the last step that can fail
+		if err == nil && opts.Received != nil {
+			opts.Received(received)
+		}
+	}()
 	defer func() {
 		warn := opts.warn
 		if err != nil {
@@ -635,7 +647,8 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 	if ferr != nil && ferr != git.NoErrAlreadyUpToDate {
 		return fmt.Errorf("gitcore: fetch: %w", ferr)
 	}
-	return r.applyStaged(stage, staged, opts.Prune)
+	received, err = r.applyStaged(stage, staged, opts.Prune)
+	return err
 }
 
 // PushOpts configures an in-process Push. Same shape and same containment guarantee
