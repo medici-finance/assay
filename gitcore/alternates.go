@@ -179,19 +179,27 @@ func (r *Repo) headTreeComplete() error {
 
 // headTree is the id of HEAD's tree, once every folder of it was read from store.
 func (r *Repo) headTree(store storer.EncodedObjectStorer, packs *PackReader) (plumbing.Hash, error) {
-	ref, err := r.repo.Head()
+	commit, err := r.headCommit(store)
 	if err != nil {
-		return plumbing.ZeroHash, fmt.Errorf("resolve HEAD: %w", err)
-	}
-	commit, err := object.GetCommit(store, ref.Hash())
-	if err != nil {
-		return plumbing.ZeroHash, r.incompleteErr(fmt.Sprintf("HEAD commit %s", ref.Hash()), err)
+		return plumbing.ZeroHash, err
 	}
 	root, err := commit.Tree()
 	if err != nil {
-		return plumbing.ZeroHash, r.incompleteErr(fmt.Sprintf("tree of HEAD commit %s", ref.Hash()), err)
+		return plumbing.ZeroHash, r.incompleteErr(fmt.Sprintf("tree of HEAD commit %s", commit.Hash), err)
 	}
 	return root.Hash, r.treeCompleteIn(store, packs, root)
+}
+
+func (r *Repo) headCommit(store storer.EncodedObjectStorer) (*object.Commit, error) {
+	ref, err := r.repo.Head()
+	if err != nil {
+		return nil, fmt.Errorf("resolve HEAD: %w", err)
+	}
+	commit, err := object.GetCommit(store, ref.Hash())
+	if err != nil {
+		return nil, r.incompleteErr(fmt.Sprintf("HEAD commit %s", ref.Hash()), err)
+	}
+	return commit, nil
 }
 
 func (r *Repo) treeComplete(root *object.Tree) error {

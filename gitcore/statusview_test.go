@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-git/go-billy/v5"
@@ -399,9 +400,11 @@ func TestQuickStatusStaysOutOfIgnoredFolders(t *testing.T) {
 	}
 
 	// The tracked answers look at no untracked file, ignored or not, nor does the view behind them.
-	infos := 0
-	entryInfo = func(e fs.DirEntry) (fs.FileInfo, error) { infos++; return e.Info() }
-	defer func() { entryInfo = fs.DirEntry.Info }()
+	var infos atomic.Int64 // the walk looks from several goroutines
+	lstat := lstatTracked
+	entryInfo = func(e fs.DirEntry) (fs.FileInfo, error) { infos.Add(1); return e.Info() }
+	lstatTracked = func(p string) (fs.FileInfo, error) { infos.Add(1); return lstat(p) }
+	defer func() { entryInfo, lstatTracked = fs.DirEntry.Info, lstat }()
 	clear(seen.paths)
 	if got, err := r.DirtyTrackedPorcelain(); err != nil || got != " M mixed/tracked" {
 		t.Fatal(got, err)
@@ -412,8 +415,8 @@ func TestQuickStatusStaysOutOfIgnoredFolders(t *testing.T) {
 	if got, err := trackedByView(r); err != nil || got != " M mixed/tracked" {
 		t.Fatal(got, err)
 	}
-	if infos > 30 || len(seen.paths) > 30 {
-		t.Errorf("looked at %d entries and %d paths for a few tracked files", infos, len(seen.paths))
+	if n := infos.Load(); n > 30 || len(seen.paths) > 30 {
+		t.Errorf("looked at %d entries and %d paths for a few tracked files", n, len(seen.paths))
 	}
 }
 

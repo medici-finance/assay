@@ -24,9 +24,14 @@ import (
 // walkSaid is the walk's own answer, and whether it gave one or left the checkout to go-git.
 func walkSaid(t *testing.T, r *Repo) (changed string, look TrackedLook, ok bool) {
 	t.Helper()
-	st, look, err := r.walkTracked()
+	st, look, err := r.walkTracked(false)
+	short, _, shortErr := r.walkTracked(true)
 	if err != nil {
 		return "", look, false
+	}
+	// The short answer is empty just when the whole one is, and it is so for every checkout here.
+	if shortErr != nil || (len(short) == 0) != (len(st) == 0) {
+		t.Errorf("the short look says %q (%v), the whole one %q", trackedPorcelain(short), shortErr, trackedPorcelain(st))
 	}
 	return trackedPorcelain(st), look, true
 }
@@ -71,7 +76,12 @@ func (m treeMaker) stir() {
 	p := m.pick(trackedNames)
 	full := filepath.Join(m.Dir, filepath.FromSlash(p))
 	tracked := func() bool { out, err := m.Git("ls-files", "--", p); return err == nil && out != "" }()
-	text := func() { putFile(m.t, m.Dir, p, m.pick([]string{"one\n", "two\n", "two\n", ""})) }
+	text := func() {
+		if fi, err := os.Lstat(full); err == nil && !fi.Mode().IsRegular() {
+			_ = os.Remove(full)
+		}
+		putFile(m.t, m.Dir, p, m.pick([]string{"one\n", "two\n", "two\n", ""}))
+	}
 	switch m.IntN(16) {
 	case 0, 1:
 		text()
@@ -133,6 +143,9 @@ func TestTrackedWalkAgreesWithGoGitAndGit(t *testing.T) {
 			backdate(t, f)
 			for range m.IntN(4) {
 				m.stir()
+			}
+			if m.IntN(3) == 0 {
+				gittest.PlantStaleTreeNotes(t, f.Dir)
 			}
 			r := openRepo(t, f.Dir)
 			want, wantErr := walkedPorcelain(r, true)
@@ -304,13 +317,11 @@ func TestTrackedWalkSpecialCases(t *testing.T) {
 		}, changed: " D c/four"},
 		"assume-unchanged":         {do: run("update-index", "--assume-unchanged", "a/one")},
 		"assume-unchanged, edited": {do: then(run("update-index", "--assume-unchanged", "a/one"), edit("a/one")), changed: " M a/one"},
-		// A mark set by hand makes git drop its note of the folder, and go-git takes no notice of what
-		// is staged at the marked path. A sparse checkout keeps the notes.
-		"skip-worktree":         {do: run("update-index", "--skip-worktree", "a/one"), changed: "?"},
-		"skip-worktree, edited": {do: then(run("update-index", "--skip-worktree", "a/one"), edit("a/one")), changed: "?"},
+		"skip-worktree":            {do: run("update-index", "--skip-worktree", "a/one")},
+		"skip-worktree, edited":    {do: then(run("update-index", "--skip-worktree", "a/one"), edit("a/one"))},
 		"skip-worktree, absent": {do: then(run("update-index", "--skip-worktree", "a/one"),
-			func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(at(f, "a/one")) }), changed: "?"},
-		"skip-worktree, edited beside it": {do: then(run("update-index", "--skip-worktree", "a/one"), edit("a/two")), changed: "?"},
+			func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(at(f, "a/one")) })},
+		"skip-worktree, edited beside it": {do: then(run("update-index", "--skip-worktree", "a/one"), edit("a/two")), changed: " M a/two"},
 		"skip-worktree, its folder absent": {do: then(run("update-index", "--skip-worktree", "a/one"),
 			func(t *testing.T, f *gittest.Fixture) { _ = os.RemoveAll(at(f, "a")) }), changed: "?"},
 		"skip-worktree, staged":   {do: then(run("update-index", "--skip-worktree", "a/one"), edit("a/two"), run("add", "a/two")), changed: "?"},
@@ -405,48 +416,22 @@ func TestTrackedWalkSpecialCases(t *testing.T) {
 func TestTrackedWalkIndexWrittenMeanwhile(t *testing.T) {
 	f := walkFixture(t)
 	r := openRepo(t, f.Dir)
-	orig, done := entryInfo, false
+	orig, done := lstatTracked, false
 	was := walkers
-	entryInfo, walkers = func(e os.DirEntry) (os.FileInfo, error) {
+	lstatTracked, walkers = func(p string) (os.FileInfo, error) {
 		if !done {
 			done = true
 			putFile(t, f.Dir, "c/new", "x\n")
 			mustGitOutput(t, f, "add", "c/new")
 		}
-		return orig(e)
+		return orig(p)
 	}, 1
-	defer func() { entryInfo, walkers = orig, was }()
-	if got, _, ok := walkSaid(t, r); ok {
-		t.Fatalf("the walk answers %q from an index that is no longer there", got)
+	defer func() { lstatTracked, walkers = orig, was }()
+	if st, _, err := r.walkTracked(false); err == nil {
+		t.Fatalf("the walk answers %q from an index that is no longer there", trackedPorcelain(st))
 	}
 	if got, err := r.DirtyTrackedPorcelain(); err != nil || got != "A  c/new" {
 		t.Fatal(got, err)
-	}
-}
-
-// The trees git keeps in the index stand for the folders nobody staged a change in. A note that does
-// not fit the entries is not believed.
-func TestTrackedWalkCachedTreeOfAnotherSize(t *testing.T) {
-	f := walkFixture(t)
-	mustGitOutput(t, f, "rm", "-q", "--cached", "a/two")
-	mustGitOutput(t, f, "read-tree", "HEAD") // the notes are those of HEAD again
-	name := filepath.Join(f.Dir, ".git", "index")
-	idx, err := readIndexFile(name)
-	if err != nil || idx.folders["a"].entries != 3 || idx.folders[""].entries != 7 {
-		t.Fatalf("%+v, %v", idx, err)
-	}
-	r := openRepo(t, f.Dir)
-	w := &trackedWalk{idx: idx}
-	tree, err := r.treeAt("HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !w.unstaged("", tree.Hash) {
-		t.Fatal("the index does not note HEAD's tree")
-	}
-	idx.entries = append(idx.entries, indexEntry{name: "z"})
-	if w.unstaged("", tree.Hash) {
-		t.Fatal("a note over 7 entries is believed of 8")
 	}
 }
 
@@ -460,7 +445,7 @@ func TestTrackedWalkDamagedIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 		whole := &indexFile{}
-		if !whole.decode(raw) || len(whole.entries) != 7 || len(whole.folders) != 5 {
+		if !whole.decode(raw) || len(whole.entries) != 7 {
 			t.Fatalf("version %s: %+v", version, whole)
 		}
 		body := raw[:len(raw)-20]
@@ -516,26 +501,47 @@ func TestTrackedWalkLostFolder(t *testing.T) {
 	}
 }
 
-// The walk reads each folder once and each tracked file at most once, however many it is asked about.
+// The walk looks at each tracked file once, lists each folder once, and lists none for a caller that
+// only asks whether there is a change, once there is one.
 func TestTrackedWalkLooksOnce(t *testing.T) {
 	f := walkFixture(t)
 	putFile(t, f.Dir, "node_modules/p/x", "x\n")
 	r := openRepo(t, f.Dir)
-	orig, looks := entryInfo, map[string]int{}
-	was := walkers
-	entryInfo, walkers = func(e os.DirEntry) (os.FileInfo, error) { looks[e.Name()]++; return orig(e) }, 1
-	defer func() { entryInfo, walkers = orig, was }()
+	lstat, open, was := lstatTracked, openFolder, walkers
+	defer func() { lstatTracked, openFolder, walkers = lstat, open, was }()
+	looks, lists := map[string]int{}, map[string]int{}
+	walkers = 1
+	lstatTracked = func(p string) (os.FileInfo, error) { looks[p]++; return lstat(p) }
+	openFolder = func(p string) (*os.File, error) { lists[p]++; return open(p) }
+	count := func(what string, counts map[string]int, want int) {
+		t.Helper()
+		if len(counts) != want {
+			t.Errorf("%s %v, want %d", what, counts, want)
+		}
+		for name, n := range counts {
+			if n != 1 {
+				t.Errorf("%s %s %d times", what, name, n)
+			}
+		}
+		clear(counts)
+	}
 	if got, err := r.DirtyTrackedPorcelain(); got != "" || err != nil {
 		t.Fatal(got, err)
 	}
-	if len(looks) != 7 {
-		t.Errorf("looked at %v, want the 7 tracked files", looks)
+	count("looked at", looks, 7)
+	count("listed", lists, 5)
+	putFile(t, f.Dir, "a/one", "edited\n")
+	if got, err := r.LookUntilChanged(); got.Changed != " M a/one" || err != nil {
+		t.Fatal(got, err)
 	}
-	for name, n := range looks {
-		if n != 1 {
-			t.Errorf("%s: %d looks", name, n)
-		}
+	count("looked at", looks, 7)
+	count("listed", lists, 0)
+	mustGitOutput(t, f, "add", "a/one")
+	if got, err := r.LookUntilChanged(); got.Changed != "M  a/one" || err != nil {
+		t.Fatal(got, err)
 	}
+	count("looked at", looks, 0)
+	count("listed", lists, 0)
 }
 
 func sealed(body []byte) []byte {
@@ -551,7 +557,7 @@ func TestTrackedWalkFolderOpensUnderAnotherSpelling(t *testing.T) {
 	w := &trackedWalk{
 		idx: &indexFile{entries: []indexEntry{entry}}, names: map[string]int{"": ^0, "c": ^1, "c/four": 0},
 		folders: []trackedFolder{{kept: true, listed: true, beside: []string{"C"}}, {path: "c", kept: true}},
-		changed: []git.StatusCode{git.Unmodified},
+		changed: []git.StatusCode{git.Unmodified}, inexact: []bool{false}, seen: []bool{true},
 	}
 	st, look, err := w.result(nil)
 	if got := trackedPorcelain(st); err != nil || got != " D c/four" || look.Exact {

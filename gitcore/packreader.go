@@ -67,6 +67,17 @@ func (p *PackReader) over(st storage.Storer, common string) (storage.Storer, *Pa
 	return tolerant, p
 }
 
+// heldReads is a store for several reads in a row that opens each pack once, and the reader behind
+// it: the one that r was opened with, or one of its own until done is called.
+func (r *Repo) heldReads() (store storage.Storer, packs *PackReader, done func()) {
+	if r.packs != nil {
+		return r.repo.Storer, r.packs, func() {}
+	}
+	own := NewPackReader(NewObjectCache())
+	store, packs = own.over(r.repo.Storer, r.commonDir)
+	return store, packs, func() { _ = own.Close() } // only read from
+}
+
 func (s extensionTolerantStorer) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
 	if s.packs != nil {
 		if o, err := s.packs.objects.EncodedObject(t, h); err == nil {

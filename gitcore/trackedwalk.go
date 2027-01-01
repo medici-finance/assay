@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-git/go-billy/v5"
@@ -16,19 +17,18 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/plumbing/storer"
 )
 
 // The tracked-files walk answers what status(false) answers, without the work go-git puts in:
 //
-//   - Staged changes. The index keeps the tree id of each folder that nobody staged a change in.
-//     Where that id is the one HEAD has, the folder is not compared.
-//   - Changed files. Each folder that holds a tracked file is listed once, by several goroutines,
-//     and each tracked file in it is looked at once. It is read only when its size or times do not
-//     settle it, by go-git's own rule. No .gitignore is read: it says nothing about a tracked file.
-//
-// It goes by the names the disk lists and never looks a name up, so a disk that ignores case cannot
-// answer for another spelling, nor a link for a folder.
+//   - Staged changes. The tree id of each folder is worked out from the entries of the index. Where
+//     it is the one HEAD has, the folder is not compared. What the index file says else is not
+//     believed (indexfile.go).
+//   - Changed files. Each tracked file is looked at once. It is read only when its size or times do
+//     not settle it, by go-git's own rule. No .gitignore is read: it says nothing about a tracked
+//     file.
+//   - Names. Each folder that holds a tracked file is then listed once. What the disk does not list
+//     is not there: it may open a file by another spelling, or through a link.
 //
 // It knows plain cases only: files and links, and folders on both sides. For anything else, and for
 // every error, go-git is asked as before, and its answer or its error stands.
@@ -48,8 +48,15 @@ type TrackedLook struct {
 }
 
 // LookTracked is DirtyTrackedPorcelain with what the same look at the disk says besides.
-func (r *Repo) LookTracked() (TrackedLook, error) {
-	st, look, err := r.trackedStatus()
+func (r *Repo) LookTracked() (TrackedLook, error) { return r.lookTracked(false) }
+
+// LookUntilChanged is LookTracked for a caller that asks only whether Changed is empty. Changed may
+// then leave out changes, and call one by another letter. No folder is listed once a change is
+// found, so one that cannot be listed no longer makes the answer an error.
+func (r *Repo) LookUntilChanged() (TrackedLook, error) { return r.lookTracked(true) }
+
+func (r *Repo) lookTracked(anyChange bool) (TrackedLook, error) {
+	st, look, err := r.trackedStatus(anyChange)
 	if err != nil {
 		return TrackedLook{}, err
 	}
@@ -58,8 +65,8 @@ func (r *Repo) LookTracked() (TrackedLook, error) {
 }
 
 // trackedStatus is status(false) by the walk, or by go-git where the walk does not know.
-func (r *Repo) trackedStatus() (git.Status, TrackedLook, error) {
-	st, look, err := r.walkTracked()
+func (r *Repo) trackedStatus(anyChange bool) (git.Status, TrackedLook, error) {
+	st, look, err := r.walkTracked(anyChange)
 	if err != nil {
 		st, err = r.status(false)
 		look = TrackedLook{}
@@ -74,7 +81,9 @@ type trackedWalk struct {
 	idx     *indexFile
 	names   map[string]int // an entry's place in idx.entries, or ^ a folder's place in folders
 	folders []trackedFolder
-	changed []git.StatusCode // for each entry
+	changed []git.StatusCode // for each entry: 0 when nothing was found by its name
+	inexact []bool           // for each entry
+	seen    []bool           // for each entry: its folder lists it
 }
 
 type trackedFolder struct {
@@ -83,11 +92,10 @@ type trackedFolder struct {
 	listed        bool // its parent's listing has it as a folder
 	absent        bool // it could not be opened, as there is none
 	beside        []string
-	inexact       bool
 	err           error
 }
 
-func (r *Repo) walkTracked() (git.Status, TrackedLook, error) {
+func (r *Repo) walkTracked(anyChange bool) (git.Status, TrackedLook, error) {
 	none := TrackedLook{}
 	if r.gitDir == "" {
 		return nil, none, errIndexUnknown
@@ -97,6 +105,9 @@ func (r *Repo) walkTracked() (git.Status, TrackedLook, error) {
 		return nil, none, err
 	}
 	indexPath := filepath.Join(r.gitDir, "index")
+	if fi, err := os.Lstat(indexPath); err != nil || !fi.Mode().IsRegular() {
+		return nil, none, errIndexUnknown
+	}
 	idx, err := readIndexFile(indexPath)
 	if err != nil {
 		return nil, none, err
@@ -113,7 +124,23 @@ func (r *Repo) walkTracked() (git.Status, TrackedLook, error) {
 	if err != nil {
 		return nil, none, err
 	}
-	w.run()
+	if len(staged) > 0 && anyChange {
+		return stagedStatus(staged), none, nil
+	}
+	if err := w.lookAll(); err != nil {
+		return nil, none, err
+	}
+	if anyChange {
+		for i, code := range w.changed {
+			if e := &w.idx.entries[i]; code == 0 && !e.skipped {
+				code = git.Deleted // no name opens it
+			} else if code != git.Modified {
+				continue
+			}
+			return git.Status{w.idx.entries[i].name: {Staging: git.Unmodified, Worktree: code}}, none, nil
+		}
+	}
+	w.listAll()
 	st, look, err := w.result(staged)
 	if err != nil {
 		return nil, none, err
@@ -129,9 +156,11 @@ func (r *Repo) walkTracked() (git.Status, TrackedLook, error) {
 func (w *trackedWalk) plan() error {
 	w.folders = []trackedFolder{{listed: true}}
 	w.names[""] = ^0
-	w.changed = make([]git.StatusCode, len(w.idx.entries))
-	for i, e := range w.idx.entries {
-		if _, taken := w.names[e.name]; taken || !treeName(lastName(e.name)) {
+	n := len(w.idx.entries)
+	w.changed, w.inexact, w.seen = make([]git.StatusCode, n), make([]bool, n), make([]bool, n)
+	for i := range w.idx.entries {
+		e := &w.idx.entries[i]
+		if _, taken := w.names[e.name]; taken || !e.settled() || e.mode == filemode.Submodule || !treeName(lastName(e.name)) {
 			return errIndexUnknown
 		}
 		w.names[e.name] = i
@@ -197,132 +226,125 @@ func treeName(name string) bool {
 	return err == nil
 }
 
-// stagedChanges is what differs between HEAD and the index.
+// stagedChanges is what differs between HEAD and the index, where go-git says so too.
 func (r *Repo) stagedChanges(w *trackedWalk) (map[string]git.StatusCode, error) {
-	packs, store := r.packs, r.repo.Storer
-	if packs == nil {
-		own := NewPackReader(NewObjectCache())
-		defer func() { _ = own.Close() }() // only read from
-		store, packs = own.over(store, r.commonDir)
-	}
+	store, packs, done := r.heldReads()
+	defer done()
 	head, err := r.headTree(store, packs)
 	if err != nil {
 		return nil, err
 	}
-	if w.unstaged("", head) {
-		return nil, nil
-	}
-	if w.folders[0].skipped {
-		return nil, errIndexUnknown // go-git takes no notice of what is staged there
-	}
-	d := stagedDiff{w, store, map[string]git.StatusCode{}, make([]bool, len(w.idx.entries))}
-	if err := d.folder("", head); err != nil {
+	staged, err := stagedEntries(w.idx.entries, store, head)
+	if err != nil {
 		return nil, err
 	}
-	for i, seen := range d.inHead {
-		if !seen {
-			d.found[w.idx.entries[i].name] = git.Added
+	if len(staged) > 0 && w.folders[0].skipped {
+		return nil, errIndexUnknown // go-git takes no notice of what is staged there
+	}
+	for p, code := range staged {
+		if code == git.Deleted && !w.surelyDeleted(p) {
+			return nil, errIndexUnknown
 		}
 	}
-	return d.found, nil
+	return staged, nil
 }
 
-// below is the range of the entries in folder, which the index keeps together.
-func (w *trackedWalk) below(folder string) (from, to int) {
-	if folder == "" {
-		return 0, len(w.idx.entries)
+// surelyDeleted reports whether go-git too calls p, which only HEAD has, deleted. It takes a path
+// that is still on disk for an untracked file, unless git ignores it, and refuses some names.
+func (w *trackedWalk) surelyDeleted(p string) bool {
+	if _, folder := w.names[p]; folder {
+		return false
 	}
-	first := func(bound string) int {
-		at, _ := slices.BinarySearchFunc(w.idx.entries, bound, func(e indexEntry, s string) int { return strings.Compare(e.name, s) })
-		return at
+	_, err := os.Lstat(filepath.Join(w.top, filepath.FromSlash(p)))
+	if !os.IsNotExist(err) {
+		return false
 	}
-	return first(folder + "/"), first(folder + "0") // the character after the slash
-}
-
-// unstaged reports whether the index holds in folder just what tree does, by git's own note of it.
-func (w *trackedWalk) unstaged(folder string, tree plumbing.Hash) bool {
-	noted, ok := w.idx.folders[folder]
-	from, to := w.below(folder)
-	return ok && noted.tree == tree && noted.entries == to-from
-}
-
-// stagedDiff compares the folders of HEAD with the index.
-type stagedDiff struct {
-	*trackedWalk
-	store  storer.EncodedObjectStorer
-	found  map[string]git.StatusCode
-	inHead []bool // for each entry
-}
-
-func (d *stagedDiff) folder(folder string, id plumbing.Hash) error {
-	if d.unstaged(folder, id) {
-		from, to := d.below(folder)
-		for i := from; i < to; i++ {
-			d.inHead[i] = true
+	for ; p != ""; p = parentFolder(p) {
+		if at, known := w.names[p]; known && at >= 0 || !treeName(lastName(p)) {
+			return false
 		}
-		return nil
 	}
-	tree, err := object.GetTree(d.store, id)
-	if err != nil {
-		return err
+	return true
+}
+
+func stagedStatus(staged map[string]git.StatusCode) git.Status {
+	st := git.Status{}
+	for p, code := range staged {
+		st[p] = &git.FileStatus{Staging: code, Worktree: git.Unmodified}
 	}
-	for _, e := range tree.Entries {
-		name := strings.TrimPrefix(folder+"/"+e.Name, "/")
-		at, known := d.names[name]
-		switch {
-		case !treeName(e.Name) || known && (at < 0) != (e.Mode == filemode.Dir):
-			return errIndexUnknown
-		case e.Mode == filemode.Dir:
-			if err := d.folder(name, e.Hash); err != nil {
-				return err
+	return st
+}
+
+// walkers is how many goroutines look at the disk at a time. The kernel does most of the work, and
+// more than a few callers at once wait for each other there.
+var walkers = min(4, runtime.GOMAXPROCS(0))
+
+// each calls do for every number below n, from several goroutines. It stops at an error.
+func each(n int, do func(int) error) error {
+	const batch = 64
+	var next atomic.Int64
+	var failed atomic.Pointer[error]
+	var wg sync.WaitGroup
+	for range min(walkers, n/batch+1) {
+		wg.Go(func() {
+			for failed.Load() == nil {
+				to := int(next.Add(batch))
+				if to-batch >= n {
+					return
+				}
+				for i := to - batch; i < min(to, n); i++ {
+					if err := do(i); err != nil {
+						failed.Store(&err)
+						return
+					}
+				}
 			}
-		case !known:
-			// go-git takes a path that is still on disk for an untracked file, unless git ignores it.
-			if _, err := os.Lstat(filepath.Join(d.top, filepath.FromSlash(name))); !os.IsNotExist(err) {
-				return errIndexUnknown
-			}
-			d.found[name] = git.Deleted
-		default:
-			d.inHead[at] = true
-			mode := e.Mode
-			if mode == filemode.Deprecated {
-				mode = filemode.Regular
-			}
-			if in := &d.idx.entries[at]; in.hash != e.Hash || in.mode != mode {
-				d.found[name] = git.Modified
-			}
-		}
+		})
+	}
+	wg.Wait()
+	if err := failed.Load(); err != nil {
+		return *err
 	}
 	return nil
 }
 
-// run lists every folder that has a file checked out.
-func (w *trackedWalk) run() {
-	todo := make(chan *trackedFolder)
-	var wg sync.WaitGroup
-	for range min(walkers, len(w.folders)) {
-		wg.Go(func() {
-			for f := range todo {
-				f.err = w.list(f)
-			}
-		})
-	}
-	for i := range w.folders {
-		if w.folders[i].kept {
-			todo <- &w.folders[i]
+var lstatTracked = os.Lstat // a test counts the files that are looked at
+
+// lookAll looks at every tracked file by its name. What it finds counts only if the folder lists it.
+func (w *trackedWalk) lookAll() error {
+	return each(len(w.idx.entries), func(i int) error {
+		e := &w.idx.entries[i]
+		if e.skipped {
+			return nil
 		}
-	}
-	close(todo)
-	wg.Wait()
+		fi, err := lstatTracked(filepath.Join(w.top, filepath.FromSlash(e.name)))
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		code, exact, err := w.look(e, fi)
+		w.changed[i], w.inexact[i] = code, !exact
+		return err
+	})
 }
 
-// walkers is how many folders are read at a time. The kernel does most of the work, and more than a
-// few callers at once wait for each other there.
-var walkers = min(8, runtime.GOMAXPROCS(0))
+// listAll lists every folder that has a file checked out.
+func (w *trackedWalk) listAll() {
+	_ = each(len(w.folders), func(i int) error { // each folder keeps its own error
+		if f := &w.folders[i]; f.kept {
+			f.err = w.list(f)
+		}
+		return nil
+	})
+}
+
+var openFolder = os.Open // a test counts the folders that are listed
 
 // list reads one folder. What it finds counts only if every folder above turns out to be one.
 func (w *trackedWalk) list(f *trackedFolder) error {
-	dir, err := os.Open(filepath.Join(w.top, filepath.FromSlash(f.path)))
+	dir, err := openFolder(filepath.Join(w.top, filepath.FromSlash(f.path)))
 	if os.IsNotExist(err) {
 		f.absent = true
 		return nil
@@ -349,25 +371,15 @@ func (w *trackedWalk) list(f *trackedFolder) error {
 			return errIndexUnknown // a file where a folder was, or the other way round
 		case at < 0:
 			w.folders[^at].listed = true // no other goroutine writes it: a folder has one parent
-		case w.idx.entries[at].skipped:
 		default:
-			code, exact, err := w.look(&w.idx.entries[at], e)
-			if err != nil {
-				return err
-			}
-			w.changed[at] = code
-			f.inexact = f.inexact || !exact
+			w.seen[at] = true
 		}
 	}
 	return nil
 }
 
 // look compares a file with its entry as go-git does. exact is whether git would not read it.
-func (w *trackedWalk) look(e *indexEntry, found os.DirEntry) (code git.StatusCode, exact bool, err error) {
-	fi, err := entryInfo(found)
-	if err != nil {
-		return 0, false, err
-	}
+func (w *trackedWalk) look(e *indexEntry, fi os.FileInfo) (code git.StatusCode, exact bool, err error) {
 	mode, err := filemode.NewFromOSFileMode(fi.Mode())
 	if err != nil { // a pipe, a socket or a device
 		return 0, false, err
@@ -424,10 +436,7 @@ func (w *trackedWalk) hash(name string, fi os.FileInfo) plumbing.Hash {
 
 // result puts together what the goroutines found.
 func (w *trackedWalk) result(staged map[string]git.StatusCode) (git.Status, TrackedLook, error) {
-	st := git.Status{}
-	for p, code := range staged {
-		st[p] = &git.FileStatus{Staging: code, Worktree: git.Unmodified}
-	}
+	st := stagedStatus(staged)
 	look := TrackedLook{Exact: len(staged) == 0 && !w.folders[0].skipped}
 	order := make([]int, len(w.folders))
 	for i := range order {
@@ -445,18 +454,19 @@ func (w *trackedWalk) result(staged map[string]git.StatusCode) (git.Status, Trac
 		if f.err != nil || f.absent && f.kept {
 			return nil, look, errors.Join(errIndexUnknown, f.err)
 		}
-		look.Exact = look.Exact && !f.inexact
 		look.Untracked = append(look.Untracked, f.beside...)
 	}
 	for i := range w.idx.entries {
 		e := &w.idx.entries[i]
-		look.Exact = look.Exact && !e.assumed
+		look.Exact = look.Exact && !e.assumed && !w.inexact[i]
 		if e.skipped {
 			continue
 		}
 		code := w.changed[i]
-		if code == 0 || !w.folders[^w.names[parentFolder(e.name)]].listed {
-			code = git.Deleted // no listing has it
+		if !w.seen[i] || !w.folders[^w.names[parentFolder(e.name)]].listed {
+			code = git.Deleted
+		} else if code == 0 {
+			return nil, look, errIndexUnknown // it came between the look and the listing
 		}
 		if code == git.Unmodified {
 			continue

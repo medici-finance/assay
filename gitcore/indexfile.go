@@ -8,26 +8,38 @@ import (
 	"io"
 	"os"
 	"path"
-	"strconv"
-	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 )
 
-// go-git's decoder leaves out two things the tracked-files walk needs: the assume-unchanged mark of
-// an entry, and which folders of the cached trees are out of date (it drops those lines, and with
-// them the folder that each later line belongs to). So the walk reads the file itself. It takes
-// only what it knows for certain: for anything else the caller asks go-git, whose answer or error
-// stands.
+// go-git's decoder drops the assume-unchanged mark, which the tracked-files walk has to know. So the
+// index is read here. This takes only what it knows for certain: for anything else the caller asks
+// go-git, whose answer or error stands.
+//
+// WHAT IS TRUSTED. Any program can write this file, and some keep parts of it that they do not
+// understand, as they were before their change. So nothing in it is believed about anything else in
+// it:
+//
+//   - The checksum only says that the file is whole.
+//   - An entry's mode, id, stage and marks are believed: they are what is staged.
+//   - An entry's size and times are believed as git and go-git believe them: a file that still has
+//     all of them was not written since, unless it is as new as the index (trackedWalk.look). They
+//     come from whoever wrote the entry. One that took them from a file it did not read would
+//     deceive git, go-git and this alike, and only reading every file would show it.
+//   - The cached tree ids (TREE) are NOT used. GitPython writes the old ones back after a change, so
+//     git status takes what was staged that way for committed. indexTrees works the ids out.
+//   - The untracked cache (UNTR), the fsmonitor state (FSMN) and the conflicts that were resolved
+//     (REUC) are not used either, nor are the tables that say where the entries are (EOIE, IEOT).
+//     Each of them only saves a reader some work, or is about the past.
+//   - A split index (link) and a sparse one (sdir) keep entries elsewhere: they are left to go-git.
 
 // errIndexUnknown is an index, or a checkout, that the walk leaves to go-git.
 var errIndexUnknown = errors.New("gitcore: not for the tracked-files walk")
 
-// indexFile is a git index with every entry at stage 0 and in order.
+// indexFile is a git index with its entries in order.
 type indexFile struct {
 	entries []indexEntry
-	folders map[string]cachedFolder // the folders whose tree id is up to date; "" is the root
 	stat    os.FileInfo
 }
 
@@ -38,37 +50,34 @@ type indexEntry struct {
 	ctime, mtime     [2]uint32 // seconds, nanoseconds
 	inode, uid, gid  uint32
 	size             uint32
-	assumed, skipped bool // assume-unchanged, skip-worktree
+	assumed, skipped bool  // assume-unchanged, skip-worktree
+	toAdd            bool  // only to be added (git add -N)
+	stage            uint8 // not 0: a side of a conflict
 }
 
-// cachedFolder is the id of a folder's tree, and how many entries it was made from.
-type cachedFolder struct {
-	tree    plumbing.Hash
-	entries int
-}
+// settled reports whether the entry is what a commit would take.
+func (e *indexEntry) settled() bool { return e.stage == 0 && !e.toAdd }
 
 const (
 	indexHeader  = 12
 	entryHeader  = 62 // up to the name, with a SHA-1 id
 	entryAssumed = 1 << 15
 	entryLonger  = 1 << 14
-	entryStage   = 3 << 12
+	entryStage   = 12 // and up, 2 bits
 	entryNameLen = 1<<12 - 1
 	entrySkipped = 1 << 14 // in the second flags word
+	entryToAdd   = 1 << 13 // also there
 )
 
 // readIndexFile reads the index at file. The time it gives is that of the bytes it read.
 func readIndexFile(file string) (*indexFile, error) {
-	if fi, err := os.Lstat(file); err != nil || !fi.Mode().IsRegular() {
-		return nil, errIndexUnknown
-	}
 	f, err := os.Open(file)
 	if err != nil {
 		return nil, err
 	}
 	stat, err := f.Stat()
 	var raw []byte
-	if err == nil {
+	if err == nil && stat.Mode().IsRegular() {
 		raw, err = io.ReadAll(f)
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
@@ -94,21 +103,20 @@ func (x *indexFile) decode(raw []byte) bool {
 		return false
 	}
 	x.entries = make([]indexEntry, count)
-	rest, before := body[indexHeader:], ""
+	rest, before := body[indexHeader:], indexEntry{}
 	for i := range x.entries {
 		e := &x.entries[i]
-		n := e.decode(rest, version, before)
-		if n == 0 || e.name <= before { // also an empty name
+		n := e.decode(rest, version, before.name)
+		if n == 0 || e.name < before.name || e.name == before.name && (e.stage <= before.stage || before.stage == 0) {
 			return false
 		}
-		rest, before = rest[n:], e.name
+		rest, before = rest[n:], *e
 	}
-	return x.extensions(rest)
+	return skippable(rest)
 }
 
-// decode reads one entry and returns how many bytes it took, or 0 for one the walk does not know: a
-// stage of a conflict, a path that is only to be added (git add -N), a submodule, or a name that no
-// checkout can have.
+// decode reads one entry and returns how many bytes it took, or 0 for one it does not know, such as a
+// name that no checkout can have.
 func (e *indexEntry) decode(raw []byte, version uint32, before string) int {
 	if len(raw) < entryHeader {
 		return 0
@@ -119,7 +127,10 @@ func (e *indexEntry) decode(raw []byte, version uint32, before string) int {
 	copy(e.hash[:], raw[40:])
 	flags, n := binary.BigEndian.Uint16(raw[60:]), entryHeader
 	e.assumed = flags&entryAssumed != 0
-	if flags&entryStage != 0 || e.mode != filemode.Regular && e.mode != filemode.Executable && e.mode != filemode.Symlink {
+	e.stage = uint8(flags>>entryStage) & 3
+	switch e.mode {
+	case filemode.Regular, filemode.Executable, filemode.Symlink, filemode.Submodule:
+	default:
 		return 0
 	}
 	if flags&entryLonger != 0 {
@@ -127,10 +138,10 @@ func (e *indexEntry) decode(raw []byte, version uint32, before string) int {
 			return 0
 		}
 		more := binary.BigEndian.Uint16(raw[n:])
-		if more&^entrySkipped != 0 {
+		if more&^(entrySkipped|entryToAdd) != 0 {
 			return 0
 		}
-		e.skipped = true
+		e.skipped, e.toAdd = more&entrySkipped != 0, more&entryToAdd != 0
 		n += 2
 	}
 	kept := ""
@@ -146,7 +157,7 @@ func (e *indexEntry) decode(raw []byte, version uint32, before string) int {
 		return 0
 	}
 	e.name = kept + string(raw[n:n+end])
-	if path.Clean("/"+e.name) != "/"+e.name {
+	if e.name == "" || path.Clean("/"+e.name) != "/"+e.name {
 		return 0
 	}
 	if version == 4 {
@@ -174,9 +185,9 @@ func offsetVarint(raw []byte) (value, size int) {
 	return 0, 0
 }
 
-// extensions looks for the cached trees. An extension that git may not skip (a split or a sparse
-// index) makes the entries above only a part of the answer.
-func (x *indexFile) extensions(raw []byte) bool {
+// skippable reports whether raw is a list of extensions that a reader may pass over. One that it may
+// not (a split or a sparse index) makes the entries only a part of the answer.
+func skippable(raw []byte) bool {
 	for len(raw) > 0 {
 		if len(raw) < 8 || raw[0] < 'A' || raw[0] > 'Z' {
 			return false
@@ -185,48 +196,7 @@ func (x *indexFile) extensions(raw []byte) bool {
 		if size > len(raw)-8 {
 			return false
 		}
-		if string(raw[:4]) == "TREE" {
-			x.folders = map[string]cachedFolder{}
-			if left, ok := x.cached("", true, raw[8:8+size]); !ok || len(left) > 0 {
-				return false
-			}
-		}
 		raw = raw[8+size:]
 	}
 	return true
-}
-
-// cached reads one folder of the cached trees and those below it. above is empty or ends in a slash.
-func (x *indexFile) cached(above string, root bool, raw []byte) (left []byte, ok bool) {
-	name, raw, ok := bytes.Cut(raw, []byte{0})
-	if !ok || (len(name) == 0) != root {
-		return nil, false
-	}
-	line, raw, ok := bytes.Cut(raw, []byte{'\n'})
-	if !ok {
-		return nil, false
-	}
-	count, below, _ := strings.Cut(string(line), " ")
-	entries, err := strconv.Atoi(count)
-	folders, err2 := strconv.Atoi(below)
-	if err != nil || err2 != nil {
-		return nil, false
-	}
-	folder := above + string(name)
-	if entries >= 0 {
-		f := cachedFolder{entries: entries}
-		if copy(f.tree[:], raw) != len(f.tree) {
-			return nil, false
-		}
-		raw, x.folders[folder] = raw[len(f.tree):], f
-	}
-	if folder != "" {
-		folder += "/"
-	}
-	for range folders {
-		if raw, ok = x.cached(folder, false, raw); !ok {
-			return nil, false
-		}
-	}
-	return raw, true
 }
