@@ -115,11 +115,17 @@ checks:
     text: 'exit 0 — NO REGRESSION: the phase-1 overlap (max not sum) + coverage>40% notice + concave scale-down still hold as the floor + critical tier land beside them; three drives at once are refused'
   - id: R
     class: host
-    run: cd statusgen && go test ./ -run TestDriveDepEdgeReciprocity -v
+    run: cd statusgen && GOWORK=off go test ./rules ./board -run '^(TestBothBriefsNameADependency|TestCriticalWorkComesFirst)$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The lint gives no notice when only one of two briefs names a dependency.
-    text: the dependency-edge reciprocity lint rejects a dangling / self-referential / one-sided depends edge (so blockedCount cannot be gamed into the high-unblocks arm) as a --lint PROBLEM, and passes a genuine reciprocated edge
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestBothBriefsNameADependency \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBothBriefsNameADependency/both_name_it \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBothBriefsNameADependency/only_the_later \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBothBriefsNameADependency/only_the_earlier \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBothBriefsNameADependency/there_is_no_such_brief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBothBriefsNameADependency/it_names_itself \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCriticalWorkComesFirst \('}
+    text: the lint reports a dependency on a brief that does not exist, or on the brief itself, as a PROBLEM. It gives a NOTICE, not a PROBLEM (medici-finance/assay#92), when only one of two open briefs names the dependency, whichever of the two it is, and says nothing when both name it. A dependency that only one brief names does not count towards the critical tier
   - id: A
     class: host
     run: cd statusgen && GOWORK=off go test ./cli -run '^(TestNoDriveChangesNothing)$' -count=1 -v
