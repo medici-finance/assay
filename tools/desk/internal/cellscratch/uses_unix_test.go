@@ -45,7 +45,9 @@ var useLayouts = []struct {
 	{"alternates file that is a link", func(t *testing.T, forge *proofForge, at, d string) {
 		moveObjects(t, forge, at, d)
 		plantFiles(t, d, "lists/one")
-		must(t, os.WriteFile(filepath.Join(d, "lists/one"), []byte(filepath.Join(d, "store")+"\n"), 0600))
+		rel, err := filepath.Rel(filepath.Join(at, ".git/objects"), filepath.Join(d, "store"))
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(d, "lists/one"), []byte(rel+"\n"), 0600))
 		must(t, os.MkdirAll(filepath.Join(at, ".git/objects/info"), 0700))
 		must(t, os.Symlink(filepath.Join(d, "lists/one"), filepath.Join(at, ".git/objects/info/alternates")))
 	}, []string{"store", "lists"}},
@@ -57,8 +59,7 @@ var useLayouts = []struct {
 		moveObjects(t, forge, at, d)
 		must(t, os.MkdirAll(filepath.Join(d, "hop"), 0700))
 		must(t, os.Symlink("../store", filepath.Join(d, "hop/two")))
-		must(t, os.Symlink(filepath.Join(d, "hop"), filepath.Join(at, ".git/one")))
-		must(t, os.Symlink("one/two", filepath.Join(at, ".git/objects")))
+		must(t, os.Symlink(filepath.Join(d, "hop/two"), filepath.Join(at, ".git/objects")))
 	}, []string{"hop", "store"}},
 	{"a pack that is a link", func(t *testing.T, forge *proofForge, at, d string) {
 		moveObjects(t, forge, at, d)
@@ -93,6 +94,13 @@ var useLayouts = []struct {
 		forge.git("", "clone", "-q", "--shared", filepath.Join(d, "store"), filepath.Join(d, "between"))
 		forge.git("", "clone", "-q", "--shared", filepath.Join(d, "between"), at)
 		forge.commit(at, "mine")
+	}, []string{"between", "store"}},
+	{"lender that needs something itself", func(t *testing.T, forge *proofForge, at, d string) {
+		forge.clone(filepath.Join(d, "between"))
+		forge.git("", "clone", "-q", "--shared", filepath.Join(d, "between"), at)
+		forge.commit(at, "mine")
+		forge.git(filepath.Join(d, "between"), "config", "core.worktree", filepath.Join(d, "store"))
+		plantFiles(t, d, "store/one")
 	}, []string{"between", "store"}},
 	{"files of the repository elsewhere", func(t *testing.T, forge *proofForge, at, d string) {
 		forge.clone(at)

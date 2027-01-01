@@ -1106,18 +1106,6 @@
       "new": "} else if false {"
     },
     {
-      "name": "trust the name of a removal alone",
-      "file": "internal/cellscratch/removing.go",
-      "old": "!ok || len(was) == 0 || was[0] != number",
-      "new": "!ok"
-    },
-    {
-      "name": "trust another directory under a recorded name",
-      "file": "internal/cellscratch/removing.go",
-      "old": "|| was[0] != number",
-      "new": "|| false && was[0] != number"
-    },
-    {
       "name": "trust files that changed after the proof",
       "file": "internal/cellscratch/removing.go",
       "old": "!ok || changed.After(at)",
@@ -1217,7 +1205,7 @@
       "name": "compare names only",
       "file": "internal/cellscratch/uses.go",
       "old": "os.SameFile(info, v.info)",
-      "new": "false"
+      "new": "false && os.SameFile(info, v.info)"
     },
     {
       "name": "split the work dir that is a repository",
@@ -1229,13 +1217,13 @@
       "name": "take a bare repository that lost its HEAD",
       "file": "internal/cellscratch/store.go",
       "old": "return slices.ContainsFunc(entries, storeName), errors.Join(err, f.Close())",
-      "new": "return false, errors.Join(err, f.Close())"
+      "new": "return false && slices.ContainsFunc(entries, storeName), errors.Join(err, f.Close())"
     },
     {
       "name": "trust a directory moved into a half-removed repository",
       "file": "internal/cellscratch/removing.go",
       "old": "if !known[number] {",
-      "new": "if false {"
+      "new": "if false && !known[number] {"
     },
     {
       "name": "leave a half-removed bare work dir a repository",

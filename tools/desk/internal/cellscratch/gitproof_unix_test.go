@@ -818,6 +818,12 @@ func TestScratchBareRoot(t *testing.T) {
 		t.Fatalf("row: %+v", row)
 	}
 	askForge(t, s, forge)
+	original := s.remove
+	s.remove = func(string, pins) error { return os.ErrDeadlineExceeded }
+	if _, err := s.Sweep(DefaultPolicy(), true); err == nil {
+		t.Fatal("not cut short")
+	}
+	s.remove = original
 	if row := rowOf(t, s, r, true); row.Action != "reclaim-work" || workWidth(t, r) != 0 {
 		t.Fatalf("row: %+v", row)
 	}

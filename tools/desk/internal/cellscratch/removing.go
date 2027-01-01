@@ -18,7 +18,7 @@ const removingSchema = "assay-scratch-removing-v1"
 
 // removing is <task>/removing.json: the repositories one sweep had proved when it began to
 // remove them, each by its name in the work dir and the file numbers of every directory in
-// it, its own first. The time of the file is the time of the proof.
+// it, its own among them. The time of the file is the time of the proof.
 type removing struct {
 	Schema  string              `json:"schema"`
 	ID      string              `json:"id"`
@@ -79,17 +79,8 @@ func (s *Store) finishing(id, name string) bool {
 	if err != nil {
 		return false
 	}
-	top, err := s.root.Lstat(name)
-	if err != nil {
-		return false
-	}
-	number, _, ok := fileMark(top)
-	was := note.Entries[name]
-	if !ok || len(was) == 0 || was[0] != number {
-		return false
-	}
 	known := map[uint64]bool{}
-	for _, n := range was {
+	for _, n := range note.Entries[name] {
 		known[n] = true
 	}
 	_, at, _ := fileMark(proved)
