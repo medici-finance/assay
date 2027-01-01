@@ -373,7 +373,8 @@ repository in it is proved safe to lose:
   a file with an unknown name keeps it, and the row names that file;
 - every worktree it lists was judged in the same sweep, or is gone with nothing staged;
 - no submodule, content filter, hidden index mark or other layout that cannot be judged;
-- no kept repository beside it, and no worktree outside the task, still uses its data.
+- no worktree outside the task, and no repository that stays, still uses its data: see "What
+  another repository uses".
 
 A server is an address over https, http, ssh or git, or in the form `host:path`, that is
 not this machine. A path, `file://` and every remote helper such as `ext::` are not. These
@@ -438,6 +439,28 @@ directory during it, so a mount that appears meanwhile stops the removal there. 
 mounts are told apart by their number, on macOS by their device. If the system does not
 answer, the files stay. Unmount it, and the next sweep goes on.
 
+#### What another repository uses
+
+A repository can have its objects, its refs or its whole Git directory somewhere else. An
+entry that a repository which stays needs stays too and is named, in every kind of task,
+also when it looks like an ordinary folder. Repositories that stay are looked for in the
+whole scratch of this cell and of the other cells under the same cells root, live desks
+included; another task that the same sweep would take counts as one that stays, so what it
+uses goes one sweep later. Followed are, through any number of steps, `objects/info/alternates`, a
+`.git` file, `commondir`, every link inside a Git directory, `core.worktree`, included configuration
+files, and the pointers of Jujutsu, Got, Mercurial, Sapling and Bazaar.
+
+- A path that leads nowhere here, as one written in a container does, keeps every entry it
+  could mean: one of the same name, or all of the task it names.
+- A folder that cannot be read may hold a repository, and a pointer that cannot be read may
+  mean anything. Either keeps every entry with Git data, in every task, until it can be read;
+  the row names it. Other files still go.
+- The search is repeated for each task right before its removal.
+
+**Repositories outside the scratch are not looked for.** One that borrows objects from a clone in
+the scratch (`git clone --shared` or `--reference` of it) loses them when that clone goes. Make such a
+copy with a plain `git clone`, or run `git repack -ad` in it.
+
 An annotated tag is proved by itself. That its commit is on a server does not show that its
 text is.
 
@@ -446,11 +469,14 @@ still be found by the same records in that repository, if it still exists.
 
 #### What goes without being judged
 
-These hold no commit, and go with a repository that is otherwise proved:
+These go, with a repository that is otherwise proved or as files outside one:
 
 - files the repository ignores, and hooks somebody wrote; the row counts both;
 - its settings (`config`, `info/exclude` and the like), branch descriptions among them, and the
   text of the last commit message typed;
+- empty folders;
+- a folder of Git objects alone, without refs or a HEAD, that no repository uses. Its files
+  count as files outside a repository;
 - contents that were staged once and never committed, when nothing is staged any more.
   Git keeps them for a while without a name;
 - a change of a file's mode where the repository sets `core.fileMode=false`, and of line endings
@@ -467,8 +493,10 @@ These are kept until a person deals with them, although nothing in them may be u
 - a repository without a server, such as a test's fixture;
 - one with a directory or file in `.git` that Git did not put there, a lock of a killed Git
   included;
-- a repository of another version control system (`.hg`, `.jj`, `.svn` and others), also beside a
-  Git one;
+- a repository of another version control system (`.hg`, `.sl`, `.jj`, `.got`, `.svn` and
+  others), also beside a Git one;
+- a bare repository that lost its HEAD;
+- an entry that a repository which stays uses;
 - and, rightly, every one with a commit, tag, note or stash made there and not pushed, or
   with uncommitted files.
 
@@ -496,7 +524,8 @@ clones are kept with that reason. So are they when the answer names no ref at al
 web page's does. The question uses your own Git configuration for access, its
 `core.sshCommand` included, never the clone's, and only https, http, ssh and git addresses; a password in an address is
 not used, and neither it nor Git's own message is shown. A commit that was replaced on the
-server by a force push is not there any more, so its clone stays.
+server by a force push is not there any more, so its clone stays. A clone of a local checkout
+names no server to ask, so the flag cannot clear one that an earlier `cellctl`'s desk left.
 
 **The periodic sweep never uses the network**, and neither does any sweep without this flag.
 
@@ -508,8 +537,8 @@ network or configuration from outside the repository, for at most two minutes pe
 repository. The proof is repeated right before removal. The entry is then noted in the task's
 `removing.json` and renamed with the ending `.assay-removing`, so a removal that is cut short
 can be finished later. The ending alone proves nothing. Such an entry is judged again like
-any other; if that fails, it goes only when the note names it, it is the same directory, and
-no file in it is new or changed since.
+any other; if that fails, it goes only when the note names it, it and every folder in it
+were there then, and no file in it is new or changed since.
 Every kept entry is named with its reason in the row's `kept` list and in the
 maintenance log (`kept_git`). It stays until a person pushes or deletes it, or
 acknowledges the task: an acknowledgment releases the whole task, Git data included.
