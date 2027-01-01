@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -24,15 +23,15 @@ import (
 )
 
 var (
-	prRepoPartRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
-	prShaRe      = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
-	intLexemeRe  = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})$`)
+	prRepoPartRe = lazyRegexp(`^[A-Za-z0-9._-]{1,100}$`)
+	prShaRe      = lazyRegexp(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+	intLexemeRe  = lazyRegexp(`^(0|[1-9][0-9]{0,8})$`)
 	// dispatchRefRe is the dispatch-ref suffix grammar with a bounded prefix: 1-226
 	// printable-ASCII bytes with no '@', whitespace or control byte, '@', a basic-form UTC
 	// timestamp, '.', and 12 lowercase hex characters. 226 + the 30-byte suffix stays within
 	// that brief's 256-byte string cap.
-	dispatchRefRe = regexp.MustCompile(`^[\x21-\x3F\x41-\x7E]{1,226}@[0-9]{8}T[0-9]{6}Z\.[0-9a-f]{12}$`)
-	sha256HexRe   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	dispatchRefRe = lazyRegexp(`^[\x21-\x3F\x41-\x7E]{1,226}@[0-9]{8}T[0-9]{6}Z\.[0-9a-f]{12}$`)
+	sha256HexRe   = lazyRegexp(`^[0-9a-f]{64}$`)
 )
 
 // DispatchRefShape reports whether ref matches the dispatch-ref dispatch_ref grammar.

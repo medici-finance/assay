@@ -364,3 +364,24 @@ func TestRun_OutboundHintNamesEnv(t *testing.T) {
 		}
 	}
 }
+
+// The hook reads every new commit of a push to a public target: a line that a later commit
+// removes is refused there, and the refusal says that the later commit does not help.
+//
+// regression: #5186
+func TestRun_OutboundReadsEveryCommitOnPublicTarget(t *testing.T) {
+	t.Setenv(deskkit.EnvWithheldIdentifiers, obPGWithheld)
+	dir, _ := newOutboundPushFixture(t, "mirrors the "+obPGWithheld+" stream")
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("intro\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGitT(t, dir, "commit", "-a", "-m", "docs: shorten notes")
+	sha := runGitT(t, dir, "rev-parse", "HEAD")
+	rc, out := runOutboundPush(t, dir, sha, "example-org/example-k8s")
+	if rc != deskkit.ExitRefused || !strings.Contains(out, "notes.txt:2") || !strings.Contains(out, "later commit is not enough") {
+		t.Errorf("public target: rc=%d, want %d for notes.txt:2\n%s", rc, deskkit.ExitRefused, out)
+	}
+	if rc, out := runOutboundPush(t, dir, sha, "example-org/tracker"); rc != deskkit.ExitOK {
+		t.Errorf("private target: rc=%d, want 0\n%s", rc, out)
+	}
+}

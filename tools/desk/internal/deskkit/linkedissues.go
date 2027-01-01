@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -15,7 +14,7 @@ const linkedIssuesQuery = `query($owner:String!,$name:String!,$number:Int!){repo
 
 // gitlabIssuePath is where the page of a project's issue is: /-/issues/N, /-/work_items/N on newer
 // servers, /issues/N on older ones. An item of a group is under /groups/ and is of no project.
-var gitlabIssuePath = regexp.MustCompile(`^(\.?\w[\w.-]*(?:/\.?\w[\w.-]*)+)/(?:-/issues|-/work_items|issues)/([1-9][0-9]*)$`)
+var gitlabIssuePath = lazyRegexp(`^(\.?\w[\w.-]*(?:/\.?\w[\w.-]*)+)/(?:-/issues|-/work_items|issues)/([1-9][0-9]*)$`)
 
 // gitlabIssueName is i as owner/repo#N, "" when i does not say it. closes_issues sends no references
 // (neither its documentation nor its source has them), so the web_url has to tell the project.

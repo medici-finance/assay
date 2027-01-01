@@ -1,7 +1,6 @@
 package deskkit
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -62,7 +61,7 @@ var (
 	// A leading unified-diff marker is tolerated because the surface deskpr scans is a
 	// diff. deskpr strips the marker itself — this is belt and braces
 	// for any other caller that hands a raw diff to the scan.
-	reGoSumDigest = regexp.MustCompile(`(?m)^[+\- ]?[ \t]*[^ \t\n]+[ \t]+v[^ \t\n]+[ \t]+h1:([A-Za-z0-9+/]{43}=)[ \t]*$`)
+	reGoSumDigest = lazyRegexp(`(?m)^[+\- ]?[ \t]*[^ \t\n]+[ \t]+v[^ \t\n]+[ \t]+h1:([A-Za-z0-9+/]{43}=)[ \t]*$`)
 
 	// reSRIDigest matches a Subresource-Integrity digest field as npm/yarn/pnpm lockfiles
 	// write it, and captures the algorithm and the payload separately so the payload's
@@ -70,7 +69,7 @@ var (
 	//
 	// Anchored on the `integrity` KEY, not on the `sha512-` prefix alone: `sha512-<blob>`
 	// appearing anywhere in prose is not a lockfile field and stays scanned.
-	reSRIDigest = regexp.MustCompile(`"?integrity"?[ \t]*:[ \t]*"?(sha256|sha384|sha512)-([A-Za-z0-9+/]+={0,2})"?`)
+	reSRIDigest = lazyRegexp(`"?integrity"?[ \t]*:[ \t]*"?(sha256|sha384|sha512)-([A-Za-z0-9+/]+={0,2})"?`)
 
 	// reSopsEnvelope matches a COMPLETE sops encrypted-value envelope and captures its
 	// three ciphertext payloads. sops writes every encrypted value as
@@ -78,19 +77,19 @@ var (
 	// partial marker (`ENC[AES256…,data:x]`) is NOT this shape and is refused by
 	// ScanSurface's sops arm, which is what keeps a coincidental
 	// substring and a hand-written imitation on the refusing side.
-	reSopsEnvelope = regexp.MustCompile(
+	reSopsEnvelope = lazyRegexp(
 		`ENC\[AES256_GCM,data:([A-Za-z0-9+/=]*),iv:([A-Za-z0-9+/=]*),tag:([A-Za-z0-9+/=]*),type:([a-z]+)\]`)
 
 	// reArmorBegin matches an armor/PEM BEGIN delimiter and captures the rest of its line,
 	// which is what decides whether the delimiter is secret-bearing (see
 	// armorBeginIsSecretBearing).
-	reArmorBegin = regexp.MustCompile(`-{5}BEGIN([^\n]*)`)
+	reArmorBegin = lazyRegexp(`-{5}BEGIN([^\n]*)`)
 
 	// reArmorLabel matches the LABEL half of a well-formed delimiter — a space, an
 	// upper-alnum label, and the closing five dashes. A `-{5}BEGIN` occurrence that does
 	// not match this is not a delimiter at all: it is the marker quoted in prose or in the
 	// detector's own source.
-	reArmorLabel = regexp.MustCompile(`^ ([A-Z0-9][A-Z0-9 ]*)-{5}`)
+	reArmorLabel = lazyRegexp(`^ ([A-Z0-9][A-Z0-9 ]*)-{5}`)
 )
 
 // privateKeyLabel is the substring that makes an armor label secret-bearing whatever else

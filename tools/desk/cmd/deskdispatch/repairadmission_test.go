@@ -514,7 +514,7 @@ func TestCountLiveNoteAge(t *testing.T) {
 		"dispatch-claim: HELD assay--s--1 — dispatch-claim assay--s--1 owner=c state=claimed branch=- note=handover age=99m by_operator at=2026-09-20T00:00:00Z age=3m",
 		"dispatch-claim: HELD assay--s--2 — dispatch-claim assay--s--2 owner=d state=claimed branch=- note=handover\tage=99m at=2026-09-20T00:00:00Z age=3m",
 	}, "\n")
-	if n := countLiveClaims(out, lease); n != 2 {
+	if n := deskkit.CountLiveClaims(out, lease); n != 2 {
 		t.Fatalf("countLiveClaims = %d, want 2 (a note's age= must not make a live claim free)", n)
 	}
 }
@@ -530,7 +530,7 @@ func TestCountLiveSuffixItem(t *testing.T) {
 		"dispatch-claim: HELD assay--other-loop--admission — dispatch-claim owner=b state=claimed at=2026-09-20T00:00:00Z age=1m",
 		"dispatch-claim: HELD assay--s--1 — dispatch-claim owner=c state=claimed at=2026-09-20T00:00:00Z age=1m",
 	}, "\n")
-	if n := countLiveClaims(out, lease); n != 2 {
+	if n := deskkit.CountLiveClaims(out, lease); n != 2 {
 		t.Fatalf("countLiveClaims = %d, want 2 (only the scope's own lease is excluded)", n)
 	}
 }

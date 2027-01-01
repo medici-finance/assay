@@ -101,10 +101,9 @@ checks:
     text: the full statusgen suite, including the unknown-subcommand test with `brief` added to the known list
   - id: "8"
     class: ci
-    run: gofmt -l statusgen/briefinfo.go statusgen/briefinfo_test.go > /tmp/sg-fmt.out; test ! -s /tmp/sg-fmt.out
+    run: out=$(gofmt -l statusgen/cli/decide.go statusgen/cli/faults_test.go) && printf "%s" "$out" && test -z "$out"
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The files it searches are gone with the switch, so it finds nothing and would pass. The check has to look at the files that do this work now. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
     text: the brief's touched files only; the unrelated pre-existing `statusgen` files flag only under a newer local gofmt, not the CI toolchain (#555's module-wide drift), and are out of scope.
   - id: "9"
     class: ci

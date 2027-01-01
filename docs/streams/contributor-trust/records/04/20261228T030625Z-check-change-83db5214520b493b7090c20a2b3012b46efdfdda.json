@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "contributor-trust/04",
+  "at": "2026-12-28T03:06:25.028735Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "12",
+    "old": "fafc4db09f1392eff960c2c8652b49a5174a24da",
+    "new": "fdd4e07f6316d86b71b0d596690fbe8ac33c341d",
+    "why": "The words that must not appear are looked for in the whole output now, with standard error."
+  }
+}

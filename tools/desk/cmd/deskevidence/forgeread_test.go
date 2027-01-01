@@ -137,7 +137,7 @@ func TestUnreadForge(t *testing.T) {
 				}
 				lintDiffFn, landedClosureFn, outcomeGuardFn = lintDiffAt, landedClosureTree, guardVerifiedOutcomes
 				verifiedClosureCheckFn, outcomeEvidenceBindingFn = verifiedClosureCheckAt, productionOutcomeEvidenceBinding
-				decisionGateDiffFn = decisionGateDiffAt
+				decisionGateDiffFn, decisionGateSameFn = decisionGateDiffAt, decisionGateSame
 				root, args := plan(t, f)
 				if err := os.Rename(filepath.Join(dir, "commits.txt"), filepath.Join(filepath.Dir(answers), "commits.txt")); err != nil {
 					t.Fatal(err)
