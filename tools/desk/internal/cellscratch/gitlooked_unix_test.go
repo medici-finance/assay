@@ -156,6 +156,13 @@ func TestScratchGitLookedAt(t *testing.T) {
 			must(t, os.RemoveAll(wt))
 		}, ""},
 		{"repository of another system", func(d string) { plantFiles(t, d, ".hg/store/data") }, "not Git's (.hg)"},
+		{"Sapling repository", func(d string) { plantFiles(t, d, "s/.sl/store/data") }, "not Git's (.sl)"},
+		{"Got repository", func(d string) { plantFiles(t, d, ".got/path-prefix") }, "not Git's (.got)"},
+		{"bare repository that lost its HEAD", func(d string) {
+			forge.git("", "clone", "-q", "--bare", forgeURL+"repo.git", d)
+			must(t, os.Remove(filepath.Join(d, "HEAD")))
+		}, "could-not-check its Git data"},
+		{"folders called objects and refs", func(d string) { plantFiles(t, d, "objects/door.obj", "refs/list") }, ""},
 		{"another system's beside Git's", put(".jj/repo/store", "x"), "not Git's (.jj)"},
 		{"work in a copy a local source still has", func(d string) {
 			src := filepath.Join(t.TempDir(), "src")
@@ -283,27 +290,13 @@ func TestScratchWorktreeBeyondBatch(t *testing.T) {
 	main, wt := filepath.Join(r.Work(), "main"), filepath.Join(r.Work(), "wt")
 	forge.clone(main)
 	forge.git(main, "worktree", "add", "-q", "--detach", wt)
-	keep, _ := s.judgeGit(r.Record, []string{r.Record.ID + "/work/main"}, nil)
+	keep, _ := s.judgeGit(r.Record, []string{r.Record.ID + "/work/main"})
 	if why := keep[r.Record.ID+"/work/main"]; !strings.Contains(why, "was not judged") {
 		t.Fatalf("kept for %q", why)
 	}
-	if keep, _ = s.judgeGit(r.Record, []string{r.Record.ID + "/work/main", r.Record.ID + "/work/wt"}, nil); len(keep) != 0 {
+	if keep, _ = s.judgeGit(r.Record, []string{r.Record.ID + "/work/main", r.Record.ID + "/work/wt"}); len(keep) != 0 {
 		t.Fatal(keep)
 	}
-	// A borrower kept for a mount needs its lender, which knows nothing of it.
-	user := filepath.Join(r.Work(), "user")
-	forge.git("", "clone", "-q", "--reference", main, forgeURL+"repo.git", user)
-	entries, held := []string{r.Record.ID + "/work/main", r.Record.ID + "/work/wt"}, map[string]string{r.Record.ID + "/work/user": "mounted"}
-	if keep, _ = s.judgeGit(r.Record, entries, held); keep[r.Record.ID+"/work/main"] == "" {
-		t.Fatal(keep)
-	}
-	must(t, os.RemoveAll(user))
-	// So does a worktree too broken to be judged.
-	must(t, os.Rename(filepath.Join(main, ".git/worktrees/wt/HEAD"), filepath.Join(main, ".git/worktrees/wt/index.old")))
-	if keep, _ = s.judgeGit(r.Record, []string{r.Record.ID + "/work/main", r.Record.ID + "/work/wt"}, nil); len(keep) != 2 {
-		t.Fatal(keep)
-	}
-	must(t, os.Rename(filepath.Join(main, ".git/worktrees/wt/index.old"), filepath.Join(main, ".git/worktrees/wt/HEAD")))
 	// An entry kept for a mount still needs its repository.
 	foreignAt(s, "/work/wt/one")
 	if row := rowOf(t, s, r, true); len(row.Kept) != 2 || !exists(t, main) {
@@ -516,6 +509,18 @@ func TestScratchRemovingJudged(t *testing.T) {
 			must(t, os.Rename(other, at))
 		})
 		if row := rowOf(t, s, r, true); len(row.Kept) != 1 || !exists(t, d+removingSuffix) {
+			t.Fatalf("row: %+v", row)
+		}
+	})
+	t.Run("folder of old files moved in after the cut", func(t *testing.T) {
+		s, r, d := setup(t)
+		forge.clone(d)
+		old := filepath.Join(t.TempDir(), "old")
+		plantFiles(t, old, "precious")
+		time.Sleep(20 * time.Millisecond)
+		cut(t, s, d, func(at string) { must(t, os.RemoveAll(filepath.Join(at, ".git/refs"))) })
+		must(t, os.Rename(old, filepath.Join(d+removingSuffix, "old")))
+		if row := rowOf(t, s, r, true); len(row.Kept) != 1 || !exists(t, filepath.Join(d+removingSuffix, "old/precious")) {
 			t.Fatalf("row: %+v", row)
 		}
 	})

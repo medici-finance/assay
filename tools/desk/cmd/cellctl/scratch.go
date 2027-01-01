@@ -65,7 +65,7 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 			s.Bind(ctx)
 			s.AskServers()
 		}
-		report, err := sweepScratch(s, policy, apply)
+		report, err := c.sweepScratch(s, policy, apply)
 		scratchJSON(report)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -157,6 +157,7 @@ func scratchJSON(v any) {
 // This explicit maintenance boundary is cellctl's only direct caller of Sweep. The
 // other route to reclamation is the supervisor's periodic SweepIfDue
 // (scratch_maintain.go); neither runs on the launch or completion path.
-func sweepScratch(s *cellscratch.Store, p cellscratch.Policy, apply bool) (cellscratch.Report, error) {
+func (c *Cell) sweepScratch(s *cellscratch.Store, p cellscratch.Policy, apply bool) (cellscratch.Report, error) {
+	s.NeighbourRoots(c.scratchNeighbours()...)
 	return s.Sweep(p, apply)
 }

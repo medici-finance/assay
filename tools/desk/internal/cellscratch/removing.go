@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -16,29 +17,42 @@ const removingSuffix = ".assay-removing"
 const removingSchema = "assay-scratch-removing-v1"
 
 // removing is <task>/removing.json: the repositories one sweep had proved when it began to
-// remove them, each by its name in the work dir and its file number. The time of the file
-// is the time of the proof.
+// remove them, each by its name in the work dir and the file numbers of every directory in
+// it, its own first. The time of the file is the time of the proof.
 type removing struct {
-	Schema  string            `json:"schema"`
-	ID      string            `json:"id"`
-	Entries map[string]uint64 `json:"entries"`
+	Schema  string              `json:"schema"`
+	ID      string              `json:"id"`
+	Entries map[string][]uint64 `json:"entries"`
 }
 
 func removingName(id string) string { return id + "/removing.json" }
 
 // noteRemoving records names, as they will be called, before the first of them goes.
 func (s *Store) noteRemoving(id string, names []string, seen pins) error {
-	note := removing{Schema: removingSchema, ID: id, Entries: map[string]uint64{}}
+	note := removing{Schema: removingSchema, ID: id, Entries: map[string][]uint64{}}
 	for _, name := range names {
-		info := seen[name]
-		if info == nil {
-			var err error
-			if info, err = s.root.Lstat(name); err != nil {
+		var numbers []uint64
+		err := deskkit.PagedWalkDir(s.root.FS(), name, s.inventoryLimit(), s.stopped, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || p != name && !d.IsDir() {
 				return err
 			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if p == name && seen[name] != nil && !os.SameFile(seen[name], info) {
+				return errChanged
+			}
+			if number, _, ok := fileMark(info); ok {
+				numbers = append(numbers, number)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
 		}
-		if number, _, ok := fileMark(info); ok {
-			note.Entries[strings.TrimSuffix(name, removingSuffix)+removingSuffix] = number
+		if len(numbers) > 0 {
+			note.Entries[strings.TrimSuffix(name, removingSuffix)+removingSuffix] = numbers
 		}
 	}
 	b, err := json.Marshal(note)
@@ -49,8 +63,8 @@ func (s *Store) noteRemoving(id string, names []string, seen pins) error {
 }
 
 // finishing reports that name is what an earlier sweep left when its removal was cut short,
-// and nothing else: the task's own record says it was proved, it is the same directory, and no
-// file in it is new or changed since. Such a repository may be too broken to be judged, and
+// and nothing else: the task's own record says it was proved, it and every directory in it were
+// there then, and no file in it is new or changed since. Such a repository may be too broken to be judged, and
 // what it still holds was judged then. Anything else with this name is judged like any other.
 func (s *Store) finishing(id, name string) bool {
 	if !strings.HasSuffix(name, removingSuffix) {
@@ -70,20 +84,32 @@ func (s *Store) finishing(id, name string) bool {
 		return false
 	}
 	number, _, ok := fileMark(top)
-	if was, noted := note.Entries[name]; !ok || !noted || was != number {
+	was := note.Entries[name]
+	if !ok || len(was) == 0 || was[0] != number {
 		return false
+	}
+	known := map[uint64]bool{}
+	for _, n := range was {
+		known[n] = true
 	}
 	_, at, _ := fileMark(proved)
 	err = deskkit.PagedWalkDir(s.root.FS(), name, s.inventoryLimit(), s.stopped, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return err
 		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
+		number, changed, ok := fileMark(info)
+		if d.IsDir() { // its time moves with every removal in it
+			if !known[number] {
+				return errors.New("was not there")
+			}
+			return nil
+		}
 		// Moving a file here changes this time too, whatever its content's age.
-		if _, changed, ok := fileMark(info); !ok || changed.After(at) {
+		if !ok || changed.After(at) {
 			return errors.New("changed since")
 		}
 		return nil

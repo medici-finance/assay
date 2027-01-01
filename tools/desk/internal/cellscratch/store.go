@@ -67,6 +67,8 @@ type Store struct {
 	sys    system
 	use    *cellstop.ScratchUse
 	useErr error
+	// neighbours are the scratch roots of other cells (NeighbourRoots).
+	neighbours []string
 	// servers is set only by AskServers; redirects caches redirected for one sweep.
 	servers   *serverAsker
 	redirects map[string]bool
@@ -659,6 +661,12 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		git []string
 		// mounted counts the entries kept for a file system mounted inside them.
 		mounted int
+		// ignored counts, by entry, the files its repositories ignore.
+		ignored map[string]int
+		// used counts the entries a repository that stays needs.
+		used int
+		// dropped marks a candidate of which nothing may go.
+		dropped bool
 		// seen pins the identities planning observed at every path deletion opens.
 		seen pins
 	}
@@ -790,7 +798,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 						row.Reason = "could-not-check abandoned build output"
 						contained = append(contained, fmt.Errorf("%s: %w", e.Name(), buildErr))
 					} else if len(build) > 0 {
-						candidates = append(candidates, candidate{r: r, observed: r, entry: len(rep.Entries), size: size, work: plan.bytes, lease: lease, build: build, whole: plan.whole, more: plan.more, git: plan.git, mounted: plan.mounted, seen: seen})
+						candidates = append(candidates, candidate{r: r, observed: r, entry: len(rep.Entries), size: size, work: plan.bytes, lease: lease, build: build, whole: plan.whole, more: plan.more, git: plan.git, mounted: plan.mounted, ignored: plan.ignoredIn, seen: seen})
 						rep.Entries = append(rep.Entries, row)
 						continue
 					}
@@ -844,11 +852,52 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		rep.Partial = true
 		return rep, errors.Join(append(errs, contained...)...)
 	}
+	// What a repository that stays needs stays with it. A task in the same plan counts as
+	// staying: whether it goes is known only once it has gone.
+	if len(candidates) > 0 {
+		scan := s.lookForUses()
+		for i := range candidates {
+			c := &candidates[i]
+			row := &rep.Entries[c.entry]
+			keep := scan.used(removalUnits(c.r.ID, c.build, c.git))
+			if len(keep) == 0 {
+				continue
+			}
+			for _, name := range sortedNames(keep) {
+				row.Kept = append(row.Kept, keptRow(c.r.ID, name, keep[name]))
+				c.used++
+			}
+			_, whole := keep[c.r.ID+"/work"]
+			c.build = slices.DeleteFunc(c.build, func(name string) bool {
+				if _, stays := keep[name]; !stays && !whole {
+					return false
+				}
+				n, git, err := s.measure(name)
+				if err != nil {
+					errs = append(errs, err)
+				}
+				c.work -= n
+				if !git {
+					row.LooseFiles -= s.files
+				}
+				row.IgnoredFiles -= c.ignored[name]
+				row.Removes = slices.DeleteFunc(row.Removes, func(shown string) bool { return c.r.ID+"/work/"+shown == name })
+				return true
+			})
+			c.git = slices.DeleteFunc(c.git, func(name string) bool { _, stays := keep[name]; return stays || whole })
+			if c.dropped = whole || len(c.build) == 0; c.dropped {
+				row.Reason = "nothing reclaimed: " + keptNote(len(row.Kept), c.mounted, c.used)
+			}
+		}
+	}
 	// Oldest retained diagnostics leave first. Successful acknowledged tasks need no
 	// local evidence; failed/recovered records retain exit status, receipt and bounded tail.
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].r.Created.Before(candidates[j].r.Created) })
 	remaining := rep.Bytes
 	for _, c := range candidates {
+		if c.dropped {
+			continue
+		}
 		remaining -= c.work
 		if c.build != nil {
 			continue
@@ -862,6 +911,9 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 	}
 	var growthWritten int64
 	for _, c := range candidates {
+		if c.dropped {
+			continue
+		}
 		row := &rep.Entries[c.entry]
 		build := c.build != nil
 		entire := !build && (c.r.ExitCode == 0 || time.Since(c.r.Created) > p.MaxAge || remaining > p.MaxBytes)
@@ -880,7 +932,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 						fmt.Sprintf("; with it %d files outside any repository and %d that a repository ignores", row.LooseFiles, row.IgnoredFiles) + s.unseen()
 				}
 				if len(row.Kept) > 0 {
-					row.Reason += "; " + keptNote(len(row.Kept), c.mounted)
+					row.Reason += "; " + keptNote(len(row.Kept), c.mounted, c.used)
 				}
 			}
 			if c.more {
@@ -944,13 +996,21 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			}
 		}
 		if build && c.whole && c.r.State == "recovered" {
-			if keep, _ := s.judgeGit(c.r, c.git, nil); len(keep) > 0 {
+			if keep, _ := s.judgeGit(c.r, c.git); len(keep) > 0 {
 				row.Action, row.Reason = "keep", "a repository changed since the sweep planned it"
 				for _, name := range sortedNames(keep) {
 					row.Kept = append(row.Kept, keptRow(c.r.ID, name, keep[name]))
 				}
 				continue
 			}
+		}
+		// Last, because it looks at every other task too, live ones among them.
+		if keep := s.lookForUses().used(removalUnits(c.r.ID, c.build, c.git)); len(keep) > 0 {
+			row.Action, row.Reason = "keep", "a repository that stays came to use it since the sweep planned it"
+			for _, name := range sortedNames(keep) {
+				row.Kept = append(row.Kept, keptRow(c.r.ID, name, keep[name]))
+			}
+			continue
 		}
 		lock, lockErr := s.sweepLock()
 		if lockErr != nil {
@@ -1143,7 +1203,8 @@ type abandonedPlan struct {
 	wait  string   // why nothing, or no more, is reclaimed
 	// files that go unjudged: outside any repository, and ignored by one
 	loose, ignored int
-	mounted        int // those of kept with another file system mounted inside
+	ignoredIn      map[string]int // ignored, by entry
+	mounted        int            // those of kept with another file system mounted inside
 }
 
 // abandonedBuild names the reclaimable work entries of a task that never reached an
@@ -1224,7 +1285,6 @@ func (s *Store) abandonedBuild(r Record, p Policy, seen pins) (abandonedPlan, er
 	}
 	defer f.Close()
 	var repos []string
-	held := map[string]string{} // entries that stay whatever their Git data says
 	sizes := map[string]int64{}
 	rootRepo := false
 	// work is listed a page at a time and at most limit entries are examined, so
@@ -1252,8 +1312,7 @@ list:
 				return plan, err
 			}
 			if len(s.mounts) > 0 {
-				held[name] = mountReason(strings.TrimPrefix(s.mounts[0], r.ID+"/work/"))
-				plan.kept = append(plan.kept, keptRow(r.ID, name, held[name]))
+				plan.kept = append(plan.kept, keptRow(r.ID, name, mountReason(strings.TrimPrefix(s.mounts[0], r.ID+"/work/"))))
 				plan.mounted++
 				continue
 			}
@@ -1280,7 +1339,7 @@ list:
 		}
 	}
 	if plan.mounted > 0 {
-		plan.wait = "no evidence handoff; " + keptNote(len(plan.kept), plan.mounted)
+		plan.wait = "no evidence handoff; " + keptNote(len(plan.kept), plan.mounted, 0)
 	}
 	if !dead {
 		return plan, nil
@@ -1294,7 +1353,8 @@ list:
 	if rootRepo {
 		judged = []string{r.ID + "/work"}
 	}
-	keep, ignored := s.judgeGit(r, judged, held)
+	keep, ignored := s.judgeGit(r, judged)
+	plan.ignoredIn = ignored
 	for _, name := range judged {
 		if why := keep[name]; why != "" {
 			plan.kept = append(plan.kept, keptRow(r.ID, name, why))
@@ -1317,22 +1377,25 @@ list:
 		}
 	}
 	if len(plan.kept) > 0 {
-		plan.wait = "desk died without finishing; " + keptNote(len(plan.kept), plan.mounted) + " until a person deals with them"
+		plan.wait = "desk died without finishing; " + keptNote(len(plan.kept), plan.mounted, 0) + " until a person deals with them"
 	}
 	return plan, nil
 }
 
-// keptNote words how many entries stay, mounted of them for a mount.
-func keptNote(kept, mounted int) string {
-	git := fmt.Sprintf("%d entries with Git data not proved pushed kept", kept-mounted)
-	if mounted == 0 {
-		return git
+// keptNote words how many entries stay: mounted of them for a mount, used of them for a
+// repository that stays.
+func keptNote(kept, mounted, used int) string {
+	var notes []string
+	if git := kept - mounted - used; git > 0 {
+		notes = append(notes, fmt.Sprintf("%d entries with Git data not proved pushed kept", git))
 	}
-	note := fmt.Sprintf("%d entries with another file system mounted inside kept", mounted)
-	if kept > mounted {
-		note = git + "; " + note
+	if mounted > 0 {
+		notes = append(notes, fmt.Sprintf("%d entries with another file system mounted inside kept", mounted))
 	}
-	return note
+	if used > 0 {
+		notes = append(notes, fmt.Sprintf("%d entries that a repository which stays uses kept", used))
+	}
+	return strings.Join(notes, "; ")
 }
 
 func mountRows(id string, mounts []string) []string {
@@ -1347,6 +1410,16 @@ func mountRows(id string, mounts []string) []string {
 	return rows
 }
 
+// removalUnits are the paths one candidate takes, each of which stays whole if anything in
+// it is needed: the entries of its plan, or the work dir, of a handed-off task and of one that is
+// itself a repository.
+func removalUnits(id string, build, git []string) []string {
+	if build == nil || slices.Contains(git, id+"/work") {
+		return []string{id + "/work"}
+	}
+	return build
+}
+
 // removesShown bounds how many removed entries one row names.
 const removesShown = 200
 
@@ -1359,11 +1432,11 @@ func (s *Store) setAside(id string, git, build []string, seen pins) error {
 	names := slices.Clone(git)
 	for i, name := range names {
 		if name == id+"/work" {
-			name += "/.git"
-			if _, err := s.root.Lstat(name); errors.Is(err, os.ErrNotExist) {
-				name = id + "/work/HEAD" // bare: without it the rest is no repository
+			names[i] = name + "/.git"
+			if _, err := s.root.Lstat(names[i]); errors.Is(err, os.ErrNotExist) {
+				names[i] = name + "/HEAD" // bare: without these two the rest is no repository
+				names = append(names, name+"/objects")
 			}
-			names[i] = name
 		}
 	}
 	if len(names) > 0 {
@@ -1412,7 +1485,7 @@ func (s *Store) renameAside(name string, seen pins) error {
 
 // rootRepo reports that a work dir is itself a repository, plain or bare.
 func (s *Store) rootRepo(work string) (bool, error) {
-	for _, name := range []string{".git", "HEAD"} {
+	for _, name := range []string{".git", "HEAD", "objects"} {
 		if _, err := s.root.Lstat(work + "/" + name); os.IsNotExist(err) {
 			continue
 		} else if err != nil {
@@ -1757,6 +1830,9 @@ func (s *Store) gitMarker(path, name string) (bool, error) {
 	if metadataPath(name) || foreignRepo(name) {
 		return true, nil
 	}
+	if name == "objects" {
+		return s.headless(path)
+	}
 	if !strings.EqualFold(name, "HEAD") {
 		return false, nil
 	}
@@ -1772,6 +1848,30 @@ func (s *Store) gitMarker(path, name string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// headless reports that objects is the store of a bare repository that lost its HEAD.
+func (s *Store) headless(objects string) (bool, error) {
+	dir := filepath.Dir(objects)
+	there := func(name string) (bool, error) {
+		_, err := s.root.Lstat(filepath.Join(dir, name))
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	head, err := there("HEAD")
+	refs, refsErr := there("refs")
+	packed, packedErr := there("packed-refs")
+	if err = errors.Join(err, refsErr, packedErr); err != nil || head || !refs && !packed {
+		return false, err
+	}
+	f, err := s.root.Open(objects)
+	if err != nil {
+		return false, err
+	}
+	entries, err := f.ReadDir(-1)
+	return slices.ContainsFunc(entries, storeName), errors.Join(err, f.Close())
 }
 
 // Inventory is intentionally read-only and has no adoption or deletion flag. Legacy

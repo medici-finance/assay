@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -182,6 +183,36 @@ func TestScratchAskServersFlag(t *testing.T) {
 	}
 	if code := inproc("scratch", "example", "ack", "--ask-servers", "--id", "x", "--receipt", "y"); code == 0 {
 		t.Fatal("ack took --ask-servers")
+	}
+}
+
+// What a repository in another cell uses is not taken from this one.
+//
+// regression: #5353
+func TestScratchNeighbourCells(t *testing.T) {
+	for _, other := range []string{"other", "group/other"} {
+		root := t.TempDir()
+		c := &Cell{Name: "mine", Dir: filepath.Join(root, "mine"), Root: root, Ref: "mine"}
+		mine := filepath.Join(c.Dir, "run", "scratch")
+		must(t, os.MkdirAll(filepath.Dir(mine), 0700))
+		build, _, _ := plantAbandoned(t, mine)
+		user := filepath.Join(root, filepath.FromSlash(other), "run", "scratch", "task-x", "work", "user")
+		must(t, os.MkdirAll(filepath.Join(user, ".git", "objects", "info"), 0700))
+		must(t, os.WriteFile(filepath.Join(user, ".git", "objects", "info", "alternates"), []byte(build+"\n"), 0600))
+		sweep := func() {
+			t.Helper()
+			s, err := cellscratch.Open(mine)
+			must(t, err)
+			_, err = c.sweepScratch(s, cellscratch.DefaultPolicy(), true)
+			must(t, errors.Join(err, s.Close()))
+		}
+		if sweep(); !scratchExists(t, build) {
+			t.Fatal("took what a repository in", other, "uses")
+		}
+		must(t, os.RemoveAll(user))
+		if sweep(); scratchExists(t, build) {
+			t.Fatal("kept with nobody to use it")
+		}
 	}
 }
 

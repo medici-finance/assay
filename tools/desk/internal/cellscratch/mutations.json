@@ -166,8 +166,8 @@
     {
       "name": "preserve ordinary HEAD output",
       "file": "internal/cellscratch/store.go",
-      "old": "return false, nil\n}\n\n// Inventory is intentionally",
-      "new": "return true, nil\n}\n\n// Inventory is intentionally"
+      "old": "return false, nil\n}\n\n// headless reports that",
+      "new": "return true, nil\n}\n\n// headless reports that"
     },
     {
       "name": "plant unclassified cleanup caller",
@@ -514,7 +514,7 @@
     {
       "name": "skip the Git proof at removal",
       "file": "internal/cellscratch/store.go",
-      "old": "if keep, _ := s.judgeGit(c.r, c.git, nil); len(keep) > 0 {",
+      "old": "if keep, _ := s.judgeGit(c.r, c.git); len(keep) > 0 {",
       "new": "if keep := map[string]string{}; len(keep) > 0 {"
     },
     {
@@ -597,9 +597,9 @@
     },
     {
       "name": "take a repository from under its user",
-      "file": "internal/cellscratch/gitproof.go",
-      "old": "keep[use.by] != \"\" && keep[e] == \"\"",
-      "new": "false"
+      "file": "internal/cellscratch/store.go",
+      "old": "if keep := s.lookForUses().used(removalUnits(c.r.ID, c.build, c.git)); len(keep) > 0 {",
+      "new": "if false {\n\t\t\tkeep := map[string]string{}"
     },
     {
       "name": "take a repository an outside worktree uses",
@@ -856,8 +856,8 @@
     {
       "name": "plan an entry with a mount inside",
       "file": "internal/cellscratch/store.go",
-      "old": "if len(s.mounts) > 0 {\n\t\t\t\theld",
-      "new": "if false {\n\t\t\t\theld"
+      "old": "if len(s.mounts) > 0 {\n\t\t\t\tplan.kept",
+      "new": "if false {\n\t\t\t\tplan.kept"
     },
     {
       "name": "take a task whose work dir is a mount",
@@ -1018,7 +1018,7 @@
     {
       "name": "take a repository of another system",
       "file": "internal/cellscratch/gitcontents.go",
-      "old": "case \".hg\", \".jj\"",
+      "old": "case \".hg\", \".sl\"",
       "new": "case \".never\""
     },
     {
@@ -1032,12 +1032,6 @@
       "file": "internal/cellscratch/gitproof.go",
       "old": "if inside(j.work, at) {\n\t\t\treturn keepf(\"one",
       "new": "if false {\n\t\t\treturn keepf(\"one"
-    },
-    {
-      "name": "drop what an entry kept for a mount uses",
-      "file": "internal/cellscratch/gitproof.go",
-      "old": "_ = j.entry(r.ID+\"/work\", e) // it stays whatever this finds\n",
-      "new": ""
     },
     {
       "name": "take unnamed work its source no longer has",
@@ -1114,14 +1108,14 @@
     {
       "name": "trust the name of a removal alone",
       "file": "internal/cellscratch/removing.go",
-      "old": "!ok || !noted || was != number",
-      "new": "!ok || false && (!noted || was != number)"
+      "old": "!ok || len(was) == 0 || was[0] != number",
+      "new": "!ok"
     },
     {
       "name": "trust another directory under a recorded name",
       "file": "internal/cellscratch/removing.go",
-      "old": "|| was != number",
-      "new": "|| false && was != number"
+      "old": "|| was[0] != number",
+      "new": "|| false && was[0] != number"
     },
     {
       "name": "trust files that changed after the proof",
@@ -1140,6 +1134,120 @@
       "file": "internal/cellscratch/gitcontents.go",
       "old": "case !objectName.MatchString(sha): //",
       "new": "case false: //"
+    },
+    {
+      "name": "plan what a repository that stays needs",
+      "file": "internal/cellscratch/store.go",
+      "old": "if len(keep) == 0 {\n\t\t\t\tcontinue",
+      "new": "if true {\n\t\t\t\tcontinue"
+    },
+    {
+      "name": "look at this cell only",
+      "file": "internal/cellscratch/uses.go",
+      "old": "slices.Concat([]string{s.Path}, s.neighbours)",
+      "new": "[]string{s.Path}"
+    },
+    {
+      "name": "stop after the first repository that stays",
+      "file": "internal/cellscratch/uses.go",
+      "old": "\t\t\t\t\tagain = true\n",
+      "new": ""
+    },
+    {
+      "name": "follow one step only",
+      "file": "internal/cellscratch/uses.go",
+      "old": "\t\t\t\tqueue = append(queue, l.path)\n",
+      "new": ""
+    },
+    {
+      "name": "ignore links in a Git directory",
+      "file": "internal/cellscratch/uses.go",
+      "old": "case d.Type()&fs.ModeSymlink != 0:\n\t\t\t\tto(filepath.Dir(p), d.Name())\n",
+      "new": "case d.Type()&fs.ModeSymlink != 0:\n"
+    },
+    {
+      "name": "ignore the links a path passes",
+      "file": "internal/cellscratch/uses.go",
+      "old": "\t\tout = append(out, lead{path: next, open: false})\n",
+      "new": ""
+    },
+    {
+      "name": "ignore borrowed objects",
+      "file": "internal/cellscratch/uses.go",
+      "old": "case \"alternates\":\n\t\tif filepath",
+      "new": "case \"never\":\n\t\tif filepath"
+    },
+    {
+      "name": "read a linked list of lenders from the wrong place",
+      "file": "internal/cellscratch/uses.go",
+      "old": "\t\t\t\tout = append(out, pointers(p, false)...)\n\t\t\tcase d.IsDir()",
+      "new": "\t\t\tcase d.IsDir()"
+    },
+    {
+      "name": "ignore a path that leads nowhere here",
+      "file": "internal/cellscratch/uses.go",
+      "old": "l.open && couldMean(l.path, v.name), holds",
+      "new": "holds"
+    },
+    {
+      "name": "ignore a place that could not be read",
+      "file": "internal/cellscratch/uses.go",
+      "old": "case l.blind && u.gitData(v.path):",
+      "new": "case false:"
+    },
+    {
+      "name": "keep ordinary files for a place that could not be read",
+      "file": "internal/cellscratch/uses.go",
+      "old": "case l.blind && u.gitData(v.path):",
+      "new": "case l.blind:"
+    },
+    {
+      "name": "ignore the path of the working files",
+      "file": "internal/cellscratch/uses.go",
+      "old": "(?:worktree|path)",
+      "new": "(?:never)"
+    },
+    {
+      "name": "ignore what other systems point to",
+      "file": "internal/cellscratch/uses.go",
+      "old": "case \"git_target\", \"repo\", \"repository\"",
+      "new": "case \"never\""
+    },
+    {
+      "name": "compare names only",
+      "file": "internal/cellscratch/uses.go",
+      "old": "os.SameFile(info, v.info)",
+      "new": "false"
+    },
+    {
+      "name": "split the work dir that is a repository",
+      "file": "internal/cellscratch/store.go",
+      "old": "if build == nil || slices.Contains(git, id+\"/work\") {",
+      "new": "if build == nil {"
+    },
+    {
+      "name": "take a bare repository that lost its HEAD",
+      "file": "internal/cellscratch/store.go",
+      "old": "return slices.ContainsFunc(entries, storeName), errors.Join(err, f.Close())",
+      "new": "return false, errors.Join(err, f.Close())"
+    },
+    {
+      "name": "trust a directory moved into a half-removed repository",
+      "file": "internal/cellscratch/removing.go",
+      "old": "if !known[number] {",
+      "new": "if false {"
+    },
+    {
+      "name": "leave a half-removed bare work dir a repository",
+      "file": "internal/cellscratch/store.go",
+      "old": "\t\t\t\tnames = append(names, name+\"/objects\")\n",
+      "new": ""
+    },
+    {
+      "name": "ask no neighbour cells",
+      "file": "cmd/cellctl/scratch.go",
+      "old": "\ts.NeighbourRoots(c.scratchNeighbours()...)\n",
+      "new": ""
     }
   ]
 }

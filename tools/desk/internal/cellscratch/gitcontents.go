@@ -12,7 +12,7 @@ import (
 // Nothing here can judge one.
 func foreignRepo(name string) bool {
 	switch strings.ToLower(name) {
-	case ".hg", ".jj", ".svn", ".bzr", "_darcs", ".pijul", ".fslckout", "_fossil_":
+	case ".hg", ".sl", ".jj", ".got", ".svn", ".bzr", "_darcs", ".pijul", ".fslckout", "_fossil_":
 		return true
 	}
 	return false

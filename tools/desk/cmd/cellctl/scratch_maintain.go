@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
@@ -113,6 +114,7 @@ func (c *Cell) deferredScratchSweep(ctx context.Context, role string, interval t
 		return false, err
 	}
 	s.Label(c.Name, role)
+	s.NeighbourRoots(c.scratchNeighbours()...)
 	rep, ran, err = s.SweepIfDue(p, interval, true)
 	return ran, errors.Join(err, s.Close())
 }
@@ -150,6 +152,36 @@ func (c *Cell) recogniseEndedDesks(ctx context.Context, role string, log io.Writ
 	s.Label(c.Name, role)
 	ids, err = s.RecogniseEnded()
 	return ids, errors.Join(err, s.Close())
+}
+
+// scratchNeighbours are the scratch roots of the cells beside this one, one or two levels
+// below the cells root. A repository there may use what this cell's sweep would take, so one
+// that cannot be looked at is in the list too: the sweep then says so.
+func (c *Cell) scratchNeighbours() []string {
+	root, _ := c.reenter()
+	var out []string
+	var look func(dir string, deeper bool)
+	look = func(dir string, deeper bool) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			out = append(out, dir)
+			return
+		}
+		for _, e := range entries {
+			if !e.IsDir() && e.Type()&os.ModeSymlink == 0 || e.Name() == "lost+found" {
+				continue
+			}
+			cell := filepath.Join(dir, e.Name())
+			scratch := filepath.Join(cell, "run", "scratch")
+			if _, err := os.Stat(scratch); err == nil || !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+				out = append(out, scratch)
+			} else if info, err := os.Stat(cell); deeper && err == nil && info.IsDir() {
+				look(cell, false)
+			}
+		}
+	}
+	look(root, true)
+	return out
 }
 
 // scratchKeptLimit bounds how many kept Git entries one log line names.

@@ -52,27 +52,21 @@ func (e errKeep) Error() string { return string(e) }
 
 func keepf(format string, a ...any) error { return errKeep(fmt.Sprintf(format, a...)) }
 
-// gitUse is one repository's dependence on files outside its own entry: borrowed objects
-// or the repository a linked worktree belongs to.
-type gitUse struct{ by, needs string }
-
 // gitJudge judges the Git-holding entries of one task.
 type gitJudge struct {
 	s       *Store
 	ignored map[string]int    // files each entry's repositories ignore, for the report
 	work    string            // absolute, links resolved: Git answers with resolved paths
 	entries map[string]string // the entries judged together, by absolute path
-	uses    []gitUse
 	// redirected: see Store.redirected. Rows that show no real address prove nothing then.
 	redirected bool
 }
 
 // judgeGit returns why each named work entry must stay; an entry missing from the
-// answer may go. entries are slash paths from the scratch root, all inside r's work or
-// work itself. held are entries that stay for another reason: they are read only for what
-// they use. ignored counts, per entry, the files its repositories ignore: they go with
+// answer may go, unless a repository that stays needs it (useScan). entries are slash paths
+// from the scratch root, all inside r's work or work itself. ignored counts, per entry, the files its repositories ignore: they go with
 // the entry, so the report says how many.
-func (s *Store) judgeGit(r Record, entries []string, held map[string]string) (keep map[string]string, ignored map[string]int) {
+func (s *Store) judgeGit(r Record, entries []string) (keep map[string]string, ignored map[string]int) {
 	keep = map[string]string{}
 	base, err := filepath.EvalSymlinks(filepath.Join(s.Path, r.ID, "work"))
 	if err != nil {
@@ -86,29 +80,12 @@ func (s *Store) judgeGit(r Record, entries []string, held map[string]string) (ke
 		ctx = context.Background()
 	}
 	j := &gitJudge{s: s, work: base, ignored: map[string]int{}, entries: map[string]string{}, redirected: s.redirected(ctx, r)}
-	for _, e := range slices.Concat(entries, sortedNames(held)) {
+	for _, e := range entries {
 		j.entries[filepath.Join(base, filepath.FromSlash(strings.TrimPrefix(e, r.ID+"/work")))] = e
-	}
-	for _, e := range sortedNames(held) {
-		_ = j.entry(r.ID+"/work", e) // it stays whatever this finds
-		keep[e] = held[e]
 	}
 	for _, e := range entries {
 		if err := j.entry(r.ID+"/work", e); err != nil && !s.finishing(r.ID, e) {
 			keep[e] = proofReason(err)
-		}
-	}
-	// A kept repository may borrow objects from, or be a worktree of, one that could go.
-	for changed := true; changed; {
-		changed = false
-		for _, use := range j.uses {
-			for _, e := range entries {
-				dir := filepath.Join(base, filepath.FromSlash(strings.TrimPrefix(e, r.ID+"/work")))
-				if keep[use.by] != "" && keep[e] == "" && use.by != e && inside(dir, use.needs) {
-					keep[e] = "a kept repository beside it uses its Git data"
-					changed = true
-				}
-			}
 		}
 	}
 	return keep, j.ignored
@@ -199,15 +176,11 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool, judged map[string]boo
 	defer cancel()
 	gitDir, common, err := gitPaths(ctx, top, bare)
 	if err != nil {
-		// It stays, and what it borrows from must stay with it.
-		_, _ = j.borrows(entry, top), j.borrows(entry, filepath.Join(top, ".git"))
 		return err
 	}
 	linked := !samePath(gitDir, common)
-	if linked {
-		j.uses = append(j.uses, gitUse{entry, resolved(common)})
-	}
-	if err := j.borrows(entry, common); err != nil {
+	lenders, err := borrows(common)
+	if err != nil {
 		return err
 	}
 	config, err := readConfig(ctx, top)
@@ -240,8 +213,7 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool, judged map[string]boo
 			return nil // as a tree of this entry
 		}
 		if other := j.entryOf(at); other != "" && other != entry {
-			j.uses = append(j.uses, gitUse{other, resolved(common)})
-			return nil // judged with its own entry, which needs this one
+			return nil // judged with its own entry; if that stays, so does this one (useScan)
 		}
 		if inside(j.work, at) {
 			return keepf("one of its worktrees in this task was not judged")
@@ -281,9 +253,9 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool, judged map[string]boo
 			return nil
 		}
 	}
-	for _, use := range j.uses {
-		if use.by == entry && j.stays(use.needs) && filepath.Base(use.needs) == "objects" {
-			left.keptBy(ctx, filepath.Dir(use.needs)) // borrowed, so it stays where it is
+	for _, lender := range lenders {
+		if j.stays(lender) && filepath.Base(lender) == "objects" {
+			left.keptBy(ctx, filepath.Dir(lender)) // borrowed, so it stays where it is
 		}
 	}
 	if left.none() {
@@ -626,15 +598,15 @@ func cleanTree(ctx context.Context, top, gitDir, common string) (ignored int, er
 	return bytes.Count(list, []byte{0}), err
 }
 
-// borrows notes the object stores a repository reads from besides its own.
-func (j *gitJudge) borrows(entry, common string) error {
+// borrows lists the object stores a repository reads from besides its own.
+func borrows(common string) (lenders []string, err error) {
 	objects := filepath.Join(common, "objects")
 	b, err := readMeta(filepath.Join(objects, "info", "alternates"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		if line = strings.TrimSpace(line); line == "" {
@@ -643,9 +615,9 @@ func (j *gitJudge) borrows(entry, common string) error {
 		if !filepath.IsAbs(line) {
 			line = filepath.Join(objects, line)
 		}
-		j.uses = append(j.uses, gitUse{entry, resolved(line)})
+		lenders = append(lenders, resolved(line))
 	}
-	return nil
+	return lenders, nil
 }
 
 func readMeta(p string) ([]byte, error) {

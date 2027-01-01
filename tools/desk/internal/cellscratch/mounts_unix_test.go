@@ -202,31 +202,65 @@ func TestScratchMountModeUntouched(t *testing.T) {
 	}
 }
 
+// ownMounts runs the test again in a mount namespace of its own, where the system allows one,
+// and answers true there.
+func ownMounts(t *testing.T) bool {
+	t.Helper()
+	const inside = "ASSAY_TEST_OWN_MOUNTS"
+	if os.Getenv(inside) != "" {
+		return true
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("mount namespaces are Linux's")
+	}
+	if out, err := exec.Command("unshare", "-m", "mount", "-t", "tmpfs", "none", t.TempDir()).CombinedOutput(); err != nil {
+		t.Skipf("no mount namespace here: %v %s", err, out)
+	}
+	cmd := exec.Command("unshare", "-m", os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd.Env = append(os.Environ(), inside+"=1")
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return false
+}
+
+func mount(t *testing.T, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("mount", args...).CombinedOutput(); err != nil {
+		t.Fatalf("mount %v: %v %s", args, err, out)
+	}
+}
+
+// A repository may know an entry by another path to the same directory.
+//
+// regression: #5353
+func TestScratchUsedUnderAnotherName(t *testing.T) {
+	if !ownMounts(t) {
+		return
+	}
+	s := scratchStore(t)
+	quietSystem(s)
+	r := expiredDesk(t, s)
+	plantFiles(t, r.Work(), "store/pack/x", "user/.git/HEAD")
+	alias := t.TempDir()
+	mount(t, "--bind", filepath.Join(r.Work(), "store"), alias)
+	lend(t, filepath.Join(r.Work(), "user/.git/objects"), alias)
+	row := rowOf(t, s, r, true)
+	if out, err := exec.Command("umount", alias).CombinedOutput(); err != nil {
+		t.Fatalf("umount: %v %s", err, out)
+	}
+	if len(row.Kept) != 2 || !exists(t, filepath.Join(r.Work(), "store/pack/x")) {
+		t.Fatalf("row: %+v", row)
+	}
+}
+
 // The same with real mounts, among them bind mounts that have the device of the scratch
 // root. It runs again in a mount namespace of its own, where the system allows one.
 //
 // regression: #5353
 func TestScratchRealMount(t *testing.T) {
-	const inside = "ASSAY_TEST_OWN_MOUNTS"
-	if os.Getenv(inside) == "" {
-		if runtime.GOOS != "linux" {
-			t.Skip("mount namespaces are Linux's")
-		}
-		if out, err := exec.Command("unshare", "-m", "mount", "-t", "tmpfs", "none", t.TempDir()).CombinedOutput(); err != nil {
-			t.Skipf("no mount namespace here: %v %s", err, out)
-		}
-		cmd := exec.Command("unshare", "-m", os.Args[0], "-test.run=^TestScratchRealMount$", "-test.v")
-		cmd.Env = append(os.Environ(), inside+"=1")
-		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: TestScratchRealMount/") {
-			t.Fatalf("%v\n%s", err, out)
-		}
+	if !ownMounts(t) {
 		return
-	}
-	mount := func(args ...string) {
-		t.Helper()
-		if out, err := exec.Command("mount", args...).CombinedOutput(); err != nil {
-			t.Fatalf("mount %v: %v %s", args, err, out)
-		}
 	}
 	for kind, start := range mountKinds {
 		for _, how := range []string{"file system", "bind", "file", "work dir", "late"} {
@@ -239,17 +273,17 @@ func TestScratchRealMount(t *testing.T) {
 				plantFiles(t, outside, "precious")
 				precious := filepath.Join(outside, "precious")
 				at := filepath.Join(r.Work(), "go-build1/data")
-				place := func() { mount("--bind", outside, at) }
+				place := func() { mount(t, "--bind", outside, at) }
 				switch how {
 				case "file system":
 					place = func() {
-						mount("-t", "tmpfs", "none", at)
+						mount(t, "-t", "tmpfs", "none", at)
 						plantFiles(t, at, "precious")
 						precious = filepath.Join(at, "precious")
 					}
 				case "file":
 					at = filepath.Join(at, "under")
-					place = func() { mount("--bind", precious, at) }
+					place = func() { mount(t, "--bind", precious, at) }
 				case "work dir":
 					at = r.Work()
 					plantFiles(t, outside, "go-build1/x")
