@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "tool-refactoring/03",
+  "at": "2027-01-01T02:56:10.060431Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "4e6bb0dcde0bf53a3e47cb6d315c43d156619c91",
+    "new": "c982afa2f16ba8ac6598edb738731d9bd35e59bd",
+    "why": "The check judged the consumer list as it stood in the delivery, where the entry for statusgen/evaluation/declared_api.go calls work still owed that the design record had deferred, so it could never pass. It judges the list as it reads now against the same delivery. That file is gone since the rebuild of statusgen, so its entry is out of scope and a reviewer judges it; the check also fails if code of that API comes back. The other five entries have to be borne out by the delivery."
+  }
+}
