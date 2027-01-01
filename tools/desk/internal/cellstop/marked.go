@@ -86,6 +86,9 @@ type Unattributed struct {
 	Identity           string
 }
 
+// Ended reports that no process has this pid any more.
+func (u Unattributed) Ended() bool { return departed(u.PID, "") }
+
 // Scan is MarkedProcesses plus, for each process-group id in groups (the recorded, now-dead
 // role children: each was its own group leader), the live members that are not listed as
 // marked. One inventory serves both.

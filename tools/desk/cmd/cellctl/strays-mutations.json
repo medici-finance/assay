@@ -76,8 +76,8 @@
     {
       "name": "let a command that has ended keep a record alive",
       "file": "cmd/cellctl/strays.go",
-      "old": "if ended := gone && err == nil; !listed",
-      "new": "if ended := false && gone && err == nil; !listed"
+      "old": "if !listed && !u.Ended() {",
+      "new": "if !listed {"
     }
   ]
 }

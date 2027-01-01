@@ -15,7 +15,6 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
-	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // When a desk ends, its harness and the harness's process group are gone, but a process that left
@@ -353,8 +352,7 @@ func (c *Cell) addKeptStrays(marked []cellstop.Marked, unattributed map[int][]ce
 		for _, u := range members {
 			_, listed := at[u.PID]
 			// The command of a loop can have ended between that listing and this one.
-			_, gone, err := deskkit.ProcessStart(u.PID)
-			if ended := gone && err == nil; !listed && !ended {
+			if !listed && !u.Ended() {
 				rest = append(rest, u)
 			}
 		}
