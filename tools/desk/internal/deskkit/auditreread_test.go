@@ -62,7 +62,7 @@ func appendLedger(t *testing.T, path, body string) {
 func sameAsWholeRead(t *testing.T, r *LedgerReader, after string) []Entry {
 	t.Helper()
 	got, gotErr := r.Load()
-	want, wantErr := LoadEntries()
+	want, wantErr := SelectEntries(r.Want)
 	if fmt.Sprint(gotErr) != fmt.Sprint(wantErr) || ExitCodeOf(gotErr) != ExitCodeOf(wantErr) {
 		t.Fatalf("after %s: refusal %v, LoadEntries says %v", after, gotErr, wantErr)
 	}
@@ -76,7 +76,7 @@ func sameAsWholeRead(t *testing.T, r *LedgerReader, after string) []Entry {
 // returns, and it leaves the rows of the first as they were.
 func TestLedgerReaderAlwaysAgreesWithLoadEntries(t *testing.T) {
 	settleQuickly(t)
-	for seed := int64(1); seed <= 6; seed++ {
+	for seed := int64(1); seed <= 8; seed++ {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			dir, rnd, n := rereadDir(t), rand.New(rand.NewSource(seed)), 0
 			live := filepath.Join(dir, "audit.jsonl")
@@ -154,6 +154,9 @@ func TestLedgerReaderAlwaysAgreesWithLoadEntries(t *testing.T) {
 				}},
 			}
 			var r LedgerReader
+			if seed%2 == 0 {
+				r.Want = func(l *LedgerLine) bool { return l.PR%2 == 0 }
+			}
 			held := sameAsWholeRead(t, &r, "the first read")
 			for range 60 {
 				before := append([]Entry(nil), held...)

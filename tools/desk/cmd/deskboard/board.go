@@ -2586,11 +2586,13 @@ func tombstonesFor(currentOpen map[string]bool, scope []string, truncated ...str
 	if len(scope) == 0 {
 		return nil
 	}
-	entries, err := deskkit.LoadEntries()
+	cutoff := time.Now().Add(-time.Hour)
+	entries, err := deskkit.SelectEntries(func(l *deskkit.LedgerLine) bool {
+		return (string(l.Verb) == "prs" || string(l.Verb) == "actions") && !l.Before(cutoff)
+	})
 	if err != nil {
 		return nil
 	}
-	cutoff := time.Now().Add(-time.Hour)
 	priorOpen := map[string]bool{}
 	for _, e := range entries {
 		if e.Verb != "prs" && e.Verb != "actions" {

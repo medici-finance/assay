@@ -248,6 +248,9 @@ func attemptOutward(args []string, opts postOpts, repo string, pr int, verb writ
 // not be read or its gate refuses. The lock's own read then says so, or, if that has changed by
 // then, the body does all its reading under the lock.
 func prepare(at *attempt, opts postOpts, repo string, pr int) (ran preparation, seen int) {
+	// Every duplicate check of every verb is about this target; the gate is about this tool.
+	onTarget, ofTool := deskkit.OnPR(repo, pr), deskkit.OfTool(toolName)
+	at.ledger.Want = func(l *deskkit.LedgerLine) bool { return onTarget(l) || ofTool(l) }
 	entries, err := at.ledger.Load()
 	if err != nil || at.ledger.AllowWriteAt(toolName, repo, pr, timeNow()) != nil {
 		return notPrepared, 0

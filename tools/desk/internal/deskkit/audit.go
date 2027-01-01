@@ -2,6 +2,7 @@ package deskkit
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -376,15 +377,23 @@ func Log(e Entry) error {
 //     which resets the counter and idempotency store (see auditrecover.go).
 //
 // This is the canonical reader the outward-write flow calls (under its flock) BEFORE
-// AllowWrite / AlreadyDoneIn, so corruption surfaces as a single exit-6 refusal.
+// AllowWrite / AlreadyDoneIn, so corruption surfaces as a single exit-6 refusal. A caller that
+// needs only some of the rows asks SelectEntries for those; the refusals are the same.
 func LoadEntries() ([]Entry, error) {
+	return SelectEntries(nil)
+}
+
+// SelectEntries returns those rows of LoadEntries, in order, that want accepts, and refuses
+// whatever LoadEntries refuses: a malformed line anywhere, also among the rows want would not
+// take. Only the rows it returns are decoded (auditline.go). A nil want accepts all.
+func SelectEntries(want func(*LedgerLine) bool) ([]Entry, error) {
 	paths, err := segmentPaths()
 	if err != nil {
 		return nil, err
 	}
 	var all []Entry
 	for _, p := range paths {
-		entries, lerr := loadEntriesFrom(p)
+		entries, lerr := loadEntriesFrom(p, want)
 		if lerr != nil {
 			return nil, lerr
 		}
@@ -393,10 +402,10 @@ func LoadEntries() ([]Entry, error) {
 	return all, nil
 }
 
-// loadEntriesFrom is LoadEntries over ONE file. The whole-ledger reader is the loop above
+// loadEntriesFrom is SelectEntries over ONE file. The whole-ledger reader is the loop above
 // it, so the file-level semantics — missing file is empty history, first malformed line is
 // a refusal — stay stated in one place.
-func loadEntriesFrom(path string) ([]Entry, error) {
+func loadEntriesFrom(path string, want func(*LedgerLine) bool) ([]Entry, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -405,7 +414,7 @@ func loadEntriesFrom(path string) ([]Entry, error) {
 		return nil, auditUnreadable(err)
 	}
 	defer f.Close()
-	return parseEntries(f, path, 0, bufio.ScanLines)
+	return parseEntries(f, path, 0, bufio.ScanLines, want)
 }
 
 func auditUnreadable(err error) error {
@@ -414,19 +423,26 @@ func auditUnreadable(err error) error {
 
 // parseEntries parses the lines r still has to give. n is how many lines of path came before them,
 // so that a refusal names the line's number in the file.
-func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc) ([]Entry, error) {
+func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc, want func(*LedgerLine) bool) ([]Entry, error) {
 	var entries []Entry
+	var row LedgerLine
+	rows := 0
 	sc := bufio.NewScanner(r)
 	sc.Split(split)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
 		n++
-		raw := strings.TrimSpace(sc.Text())
-		if raw == "" {
+		raw := bytes.TrimSpace(sc.Bytes())
+		if len(raw) == 0 {
+			continue
+		}
+		rows++
+		parsed := want != nil && row.parse(raw)
+		if parsed && !want(&row) {
 			continue
 		}
 		var e Entry
-		if err := json.Unmarshal([]byte(raw), &e); err != nil {
+		if err := json.Unmarshal(raw, &e); err != nil {
 			where := ""
 			if base := filepath.Base(path); base != "audit.jsonl" {
 				where = " of " + base
@@ -434,9 +450,14 @@ func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc) ([]Ent
 			return nil, Unverifiable(
 				fmt.Sprintf("malformed audit line %d%s — run `deskaudit recover` (quarantines the bad line and carries good entries forward; a plain move resets the budget + idempotency)", n, where), err)
 		}
+		if want != nil && !parsed {
+			if row.from(&e); !want(&row) {
+				continue
+			}
+		}
 		entries = append(entries, e)
 	}
-	ledgerRowsParsed.Add(int64(len(entries)))
+	ledgerRowsParsed.Add(int64(rows))
 	if err := sc.Err(); err != nil {
 		return nil, Unverifiable("error scanning audit file", err)
 	}
@@ -447,7 +468,12 @@ func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc) ([]Ent
 // (a suspicious audit-file reset — history lost — is visible). Empty string on
 // empty history; Unverifiable on a corrupt file.
 func FirstTS() (string, error) {
-	entries, err := LoadEntries()
+	first := true
+	entries, err := SelectEntries(func(*LedgerLine) bool {
+		is := first
+		first = false
+		return is
+	})
 	if err != nil {
 		return "", err
 	}

@@ -10,8 +10,8 @@
     {
       "name": "reduce the determinacy stop to the time window alone (a breaker run older than one hour is truncated into a closed breaker — the fail-OPEN a horizon-based bounded read produces)",
       "file": "internal/deskkit/ratelimitread.go",
-      "old": "\tdone := func() bool {\n\t\tif !windowSettled {\n\t\t\treturn false\n\t\t}\n\t\tfor _, w := range walks {\n\t\t\tif w.needed && !w.terminated {\n\t\t\t\treturn false\n\t\t\t}\n\t\t}\n\t\treturn true\n\t}",
-      "new": "\tdone := func() bool {\n\t\treturn windowSettled\n\t}"
+      "old": "\tdone := func() bool { return windowSettled && open == 0 }",
+      "new": "\tdone := func() bool { return windowSettled }"
     },
     {
       "name": "return the partial read instead of falling back (an answer that was never determined is handed to the meters as if it were)",

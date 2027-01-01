@@ -303,3 +303,26 @@ func TestNextupIsNotScopeGuarded(t *testing.T) {
 		t.Error("nextup was added to boardWideVerbs — it sweeps roots, not AllowedRepos()")
 	}
 }
+
+// Only what the last hour's rows remember counts, and a ledger with a malformed line anywhere, even
+// in an old closed file, remembers nothing.
+func TestTombstonesComeFromTheLastHourOfAReadableLedger(t *testing.T) {
+	installFakeGH(t)
+	seedPriorOpenSet(t)
+	dir := filepath.Join(os.Getenv("HOME"), ".config", "assay")
+	old := filepath.Join(dir, "audit.jsonl.2026-11-01")
+	row := `{"ts":"2026-11-01T00:00:00Z","tool":"deskboard","verb":"prs","result":"ok","detail":"open=example-org/tracker#9"}` + "\n"
+	scope := []string{"example-org/tracker"}
+	if err := os.WriteFile(old, []byte(row), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := tombstonesFor(map[string]bool{}, scope); len(got) != len(rememberedPRs) {
+		t.Errorf("%d tombstones, want the %d of the last hour: %+v", len(got), len(rememberedPRs), got)
+	}
+	if err := os.WriteFile(old, []byte(row+"{damaged\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := tombstonesFor(map[string]bool{}, scope); len(got) != 0 {
+		t.Errorf("%d tombstones from a ledger that cannot be read: %+v", len(got), got)
+	}
+}

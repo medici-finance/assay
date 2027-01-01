@@ -44,6 +44,10 @@ var ledgerSettled = time.Minute
 // LedgerReader reads the audit ledger, and reads it again at the price of what changed. The zero
 // value is ready to use. It is for one goroutine, and the rows it returns must not be modified.
 type LedgerReader struct {
+	// Want selects the rows to keep, as for SelectEntries; nil keeps all. Set it before the first
+	// Load, and include the tool's own rows (OfTool) if AllowWriteAt is asked.
+	Want func(*LedgerLine) bool
+
 	files map[string]ledgerFile
 	live  ledgerFile
 	rows  []Entry
@@ -62,23 +66,23 @@ type ledgerFile struct {
 	sum              [sha256.Size]byte
 }
 
-// ledgerRowsParsed counts the rows this process has parsed, by a LedgerReader or by LoadEntries. Like tailBytes it
+// ledgerRowsParsed counts the rows this process has parsed, selected or not. Like tailBytes it
 // is there so that a test can assert what was read; no production path reads it.
 var ledgerRowsParsed atomic.Int64
 
 // LedgerRowsParsed reports the rows parsed so far. Test instrumentation.
 func LedgerRowsParsed() int64 { return ledgerRowsParsed.Load() }
 
-// Load returns what LoadEntries would return now, rows and refusals alike.
+// Load returns what SelectEntries(r.Want) would return now, rows and refusals alike.
 func (r *LedgerReader) Load() ([]Entry, error) {
 	old := *r
-	*r = LedgerReader{} // after a refusal the next read starts from nothing
+	*r = LedgerReader{Want: old.Want} // after a refusal the next read starts from nothing
 
 	paths, err := segmentPaths()
 	if err != nil {
 		return nil, err
 	}
-	next := LedgerReader{files: map[string]ledgerFile{}, rows: old.rows[:0]}
+	next := LedgerReader{Want: old.Want, files: map[string]ledgerFile{}, rows: old.rows[:0]}
 	// While every file so far has come out as it was, next.rows is a prefix of old.rows in the same
 	// memory. Callers may still hold old.rows, so none of its elements is ever overwritten: the
 	// first difference before its end moves next.rows to memory of its own.
@@ -97,7 +101,7 @@ func (r *LedgerReader) Load() ([]Entry, error) {
 			prev, seen = old.live, false
 		}
 		first := len(next.rows)
-		f, rows, kept, lerr := readLedgerFile(path, live, seen, prev)
+		f, rows, kept, lerr := readLedgerFile(path, live, seen, prev, old.Want)
 		if lerr != nil {
 			return nil, lerr
 		}
@@ -149,7 +153,7 @@ func (r *LedgerReader) AllowWriteAt(tool, repo string, pr int, now time.Time) er
 // still stand; rows are those parsed now, which follow them. seen says that prev is what was read
 // under this very name and may be kept on its identity; otherwise prev is the live file as last
 // read, and only its content counts. f.info is nil when there is no such file.
-func readLedgerFile(path string, live, seen bool, prev ledgerFile) (f ledgerFile, rows []Entry, kept int, err error) {
+func readLedgerFile(path string, live, seen bool, prev ledgerFile, want func(*LedgerLine) bool) (f ledgerFile, rows []Entry, kept int, err error) {
 	began := time.Now()
 	file, err := os.Open(path)
 	if err != nil {
@@ -182,7 +186,7 @@ func readLedgerFile(path string, live, seen bool, prev ledgerFile) (f ledgerFile
 	}
 
 	split := bufio.ScanLines
-	partial := 0
+	partial := false
 	if live {
 		split = func(data []byte, atEOF bool) (int, []byte, error) {
 			n, line, serr := bufio.ScanLines(data, atEOF)
@@ -192,17 +196,24 @@ func readLedgerFile(path string, live, seen bool, prev ledgerFile) (f ledgerFile
 				f.whole += int64(n)
 				hash.Write(data[:n])
 			case n > 0 && len(bytes.TrimSpace(line)) > 0:
-				partial = 1
+				partial = true
 			}
 			return n, line, serr
 		}
 	}
-	rows, err = parseEntries(file, path, f.lines, split)
+	last := false // whether the last line was selected
+	rows, err = parseEntries(file, path, f.lines, split, func(l *LedgerLine) bool {
+		last = want == nil || want(l)
+		return last
+	})
 	if err != nil {
 		return ledgerFile{}, nil, 0, err
 	}
 	if live {
-		f.wholeRows = kept + len(rows) - partial
+		f.wholeRows = kept + len(rows)
+		if partial && last {
+			f.wholeRows--
+		}
 		hash.Sum(f.sum[:0])
 	}
 	return f, rows, kept, nil

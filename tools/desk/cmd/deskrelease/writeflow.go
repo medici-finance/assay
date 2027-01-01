@@ -155,7 +155,8 @@ func runOutward(args, rest []string) int {
 	var cut *preparedCut
 	// The ledger is parsed here, so that under the lock only the rows written since have to be. If
 	// it cannot be read, nothing is prepared, and the read under the lock says why.
-	var ledger deskkit.LedgerReader
+	// A cut looks at no row but its own tool's, for the gate.
+	ledger := deskkit.LedgerReader{Want: deskkit.OfTool(toolName)}
 	if _, err := ledger.Load(); err == nil && ledger.AllowWriteAt(toolName, repoSlug, 0, time.Now()) == nil {
 		cut = prepareCut(rest)
 	}
