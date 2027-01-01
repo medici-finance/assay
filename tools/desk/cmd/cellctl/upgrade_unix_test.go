@@ -335,7 +335,7 @@ func (w *upgradeWorld) strange() (out []string) {
 		dirs = append(dirs, slices.DeleteFunc(filepath.SplitList(value), func(p string) bool { return !filepath.IsAbs(p) || strings.HasPrefix(p, "//") })...)
 	}
 	dirs = append(dirs, deskToolsBin(envWithFileForCursor(filepath.Join(w.dir, "cells/acme/cell.env"), nil))) // the machine's own if there is no line
-	_ = filepath.WalkDir(home, func(p string, e fs.DirEntry, err error) error { // such as the roster
+	_ = filepath.WalkDir(home, func(p string, e fs.DirEntry, err error) error {                               // such as the roster
 		if err == nil && e.Type() == fs.ModeSymlink && filepath.Dir(p) != filepath.Join(home, "system") {
 			dirs = append(dirs, p)
 		}
