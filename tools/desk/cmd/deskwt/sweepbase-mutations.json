@@ -36,6 +36,12 @@
       "file": "cmd/deskwt/prune.go",
       "old": "\t\tif ran {\n\t\t\tsc.forgetBases()\n\t\t}\n",
       "new": "\t\t_ = ran\n"
+    },
+    {
+      "name": "every worktree parses the shared config for itself",
+      "file": "cmd/deskwt/prune.go",
+      "old": "gitcore.OpenWithConfig(rt, sc.objects, &sc.config)",
+      "new": "gitcore.OpenWithConfig(rt, sc.objects, nil)"
     }
   ]
 }

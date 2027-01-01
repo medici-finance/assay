@@ -141,3 +141,39 @@ func TestPruneHookIsToldTheRepositoryOfNow(t *testing.T) {
 		t.Errorf("the hooks were told %q (%v), want %q", got, err, want)
 	}
 }
+
+// Opening a worktree, its status and its upstream each need the config that all worktrees share.
+// A sweep parses it once, and again only when it has changed.
+func TestSweepParsesTheSharedConfigOnce(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	var homes []string
+	for i := range 3 {
+		home, _ := openPRWorktree(t, work, fmt.Sprintf("pr-%d", i))
+		homes = append(homes, home)
+		landOnMain(t, work, "mainline.txt", fmt.Sprintf("after %d\n", i))
+	}
+	sc := newSweepCtx(work)
+	ask := func() {
+		t.Helper()
+		for _, home := range homes {
+			if why := unmergedReason(sc, home); !strings.Contains(why, "active work") {
+				t.Errorf("%s: %s", home, why)
+			}
+			if dirty, err := dirtyTrackedIn(sc, home); dirty != "" || err != nil {
+				t.Errorf("%s: status %q (%v), want clean", home, dirty, err)
+			}
+		}
+	}
+	ask()
+	if n := sc.config.Parses(); n != 1 {
+		t.Errorf("a sweep over 3 worktrees parsed their shared config %d times, want 1", n)
+	}
+	mustGit(t, homes[0], "branch", "--unset-upstream")
+	if why := unmergedReason(sc, homes[0]); !strings.Contains(why, "active work") {
+		t.Errorf("without an upstream: %s", why)
+	}
+	if n := sc.config.Parses(); n != 2 {
+		t.Errorf("after one change the config was parsed %d times in all, want 2", n)
+	}
+}
