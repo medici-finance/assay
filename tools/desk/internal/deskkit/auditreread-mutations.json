@@ -38,6 +38,12 @@
       "new": "\tsize, err := f.info.Size(), error(nil)\n"
     },
     {
+      "name": "read on behind the last whole row (a row begun during the read is taken for a broken one)",
+      "file": "internal/deskkit/auditreread.go",
+      "old": "io.NewSectionReader(file, 0, size)",
+      "new": "io.NewSectionReader(file, 0, 1<<62)"
+    },
+    {
       "name": "write the new rows over the ones an earlier read handed out",
       "file": "internal/deskkit/auditreread.go",
       "old": "\t\tif shared && len(next.rows) < len(old.rows) {",

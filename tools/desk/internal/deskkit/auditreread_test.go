@@ -295,6 +295,32 @@ func TestLedgerReaderHalfWrittenRow(t *testing.T) {
 	}
 }
 
+// A row begun while a read is under way is the next read's. The ledger is longer than the scanner's
+// buffer, so the read comes to its end after the half row is there.
+func TestLedgerReaderRowBegunDuringTheRead(t *testing.T) {
+	live := filepath.Join(rereadDir(t), "audit.jsonl")
+	var b strings.Builder
+	for i := range 1000 {
+		b.WriteString(rereadRow(i))
+	}
+	writeLedger(t, live, b.String())
+	row, begun := rereadRow(1000), false
+	r := LedgerReader{Want: func(*LedgerLine) bool {
+		if !begun {
+			begun = true
+			appendLedger(t, live, row[:40])
+		}
+		return true
+	}}
+	if rows, err := r.Load(); err != nil || len(rows) != 1000 {
+		t.Fatalf("%d rows, want the 1000 that were whole: %v", len(rows), err)
+	}
+	appendLedger(t, live, row[40:])
+	if rows := sameAsWholeRead(t, &r, "the end of the row"); len(rows) != 1001 {
+		t.Fatalf("%d rows, want 1001", len(rows))
+	}
+}
+
 // Writers append while a reader reads: each read holds all rows written before it began, and the
 // last one is LoadEntries' answer.
 func TestLedgerReaderBesideWriters(t *testing.T) {
