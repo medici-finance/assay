@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/16",
+  "at": "2026-12-28T03:07:04.663058Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "3d47848100e08ed01b9a0e3d04aef3971379e25d",
+    "new": "91c08bca5a5b498445ea7be129c0b9d38bb4bdec",
+    "why": "The command wrote the output of the test to a file and showed one line of it. When the test fails for want of something that a sandbox does not give, the runner could not see that. Now the output is shown, and the same line has to be in it. It has not been seen to pass or to fail in the sandbox yet: there it ends as \"could not check\"."
+  }
+}

@@ -520,6 +520,93 @@ func TestEditedDesignRecordNeedsANewRuling(t *testing.T) {
 	}
 }
 
+// The same holds where the briefs that cite the record link its rulings, and the record links none.
+func TestEditedDesignRecordNeedsANewRulingOnABrief(t *testing.T) {
+	const at = "https://github.com/acme/app/issues/7#issuecomment-"
+	type change struct {
+		*world
+		rec  map[string]any
+		a, b *tree.Brief // both cite the record
+		c    *tree.Brief // does not
+	}
+	title := func(x change) { x.rec["title"] = "Two readers" }
+	said := func(x change, body string) string { return at + fmtInt(x.say(x.a, ada, body).ID) }
+	for name, c := range map[string]struct {
+		code string
+		edit func(x change)
+	}{
+		"nothing":                         {"", func(change) {}},
+		"a brief alone":                   {"", func(x change) { x.a.Title = "Another" }},
+		"the record alone":                {"design-edited", title},
+		"the record and a brief":          {"design-edited", func(x change) { title(x); x.a.Title = "Another" }},
+		"with a new ruling on one brief":  {"", func(x change) { title(x); x.b.Ruling = said(x, "approve DR-a") }},
+		"with a new ruling on the record": {"", func(x change) { title(x); x.rec["ruling"] = said(x, "approve DR-a") }},
+		"with a new link to no ruling":    {"needs-design", func(x change) { title(x); x.b.Ruling = said(x, "good") }},
+		"with a new ruling that says no":  {"approval-refused", func(x change) { title(x); x.b.Ruling = said(x, "decline DR-a") }},
+		"the briefs exchange their links": {"design-edited", func(x change) { title(x); x.a.Ruling, x.b.Ruling = x.b.Ruling, x.a.Ruling }},
+		"the link moves to the record":    {"design-edited", func(x change) { title(x); x.rec["ruling"] = x.a.Ruling }},
+		"the link is written another way": {"design-edited", func(x change) {
+			title(x)
+			x.a.Ruling = strings.Replace(x.a.Ruling, "acme/app/issues", "Acme/App/pull", 1)
+		}},
+		"another brief cites it now":       {"design-edited", func(x change) { title(x); x.c.Design = "DR-a" }},
+		"no brief links a ruling any more": {"needs-design", func(x change) { title(x); x.a.Ruling, x.b.Ruling = "", "" }},
+		"the link alone, to the record":    {"", func(x change) { x.rec["ruling"] = x.a.Ruling }},
+	} {
+		for _, by := range []string{"human:ada", "human:<name>"} {
+			for _, archived := range []bool{false, true} {
+				w := newWorld()
+				for _, n := range []string{"1", "2", "3"} {
+					b := w.brief(n, func(b *tree.Brief) { guardedBrief(b); b.Authored, b.Archived = t0, archived })
+					if n != "3" {
+						b.Design = "DR-a"
+					}
+					b.Ruling = at + fmtInt(w.say(b, ada, "approve x/"+n+" and DR-a").ID)
+				}
+				w.Reg.Decisions = []tree.Record{{ID: "DR-a", Path: "docs/streams/decisions/DR-a.md", Fields: map[string]any{"title": "One reader", "decided-by": by}}}
+				w = w.branch()
+				rec := w.Reg.Decisions[0]
+				rec.Fields = copyMap(rec.Fields)
+				w.Reg.Decisions = []tree.Record{rec}
+				c.edit(change{w, rec.Fields, w.ByID["x/1"], w.ByID["x/2"], w.ByID["x/3"]})
+				if archived {
+					for _, side := range []*tree.Tree{w.Tree, w.Base} {
+						side.Streams, side.Archived = nil, side.Streams
+					}
+				}
+				if got := codes(New(w.Tree).edited(&rec)); got != c.code {
+					t.Errorf("%s, decided by %s, archived %v: %q, want %q", name, by, archived, got, c.code)
+				}
+				if c.code != "" {
+					stopped(t, w, c.code)
+				} else if fs := Transitions(w.Tree); slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Path == rec.Path && f.Sev == tree.Problem }) {
+					t.Errorf("%s, decided by %s, archived %v: %v", name, by, archived, fs)
+				}
+			}
+		}
+	}
+}
+
+// What a conversion writes into a record, and the decision that a draft gets, are no other words than those
+// that a person ruled on.
+func TestARulingOnABriefHoldsWhereTheRecordSaysTheSame(t *testing.T) {
+	for name, was := range map[string]map[string]any{"a conversion": {"decided-by": "human:<name>"}, "a draft": {"decided-by": "", "status": "draft"}} {
+		w := newWorld()
+		b := w.brief("1", func(b *tree.Brief) { guardedBrief(b); b.Authored, b.Design = t0, "DR-a" })
+		b.Ruling = "https://github.com/acme/app/issues/7#issuecomment-" + fmtInt(w.say(b, ada, "approve DR-a").ID)
+		w.Streams[0].Native = false
+		w = w.branch()
+		w.Streams[0].Native = true
+		w.Base.Reg.Decisions = []tree.Record{{ID: "DR-a", Path: "docs/streams/decisions/DR-a.md", Fields: was}}
+		w.Base.ReadBy(func(string) ([]byte, error) { return []byte("---\nid: DR-a\n---\n\n**Status:** draft\n"), nil })
+		now := tree.Record{ID: "DR-a", Path: "docs/streams/decisions/DR-a.md", Fields: map[string]any{"decided-by": "human:<name>", "status": "draft"}}
+		w.Reg.Decisions = []tree.Record{now}
+		if got := codes(New(w.Tree).edited(&now)); got != "" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 // The runner asks for the commit instead of whoever starts it: a carried delivery names none.
 func TestDeliveredBy(t *testing.T) {
 	w, b := inChange("app/main.go")

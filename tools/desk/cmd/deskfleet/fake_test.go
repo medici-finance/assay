@@ -398,7 +398,7 @@ func (f *fakeForge) handle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{})
 	case r.Method == "GET" && api == pid:
 		writeJSON(w, 200, map[string]any{"id": fakeProjectID, "only_allow_merge_if_pipeline_succeeds": true,
-			"only_allow_merge_if_all_discussions_are_resolved": true})
+			"only_allow_merge_if_all_discussions_are_resolved": true, "merge_commit_template": nil})
 	case r.Method == "GET" && strings.HasPrefix(api, "/projects/") && strings.HasSuffix(api, "/labels"):
 		var inherited map[string]bool
 		if r.URL.Query().Get("include_ancestor_groups") == "true" {

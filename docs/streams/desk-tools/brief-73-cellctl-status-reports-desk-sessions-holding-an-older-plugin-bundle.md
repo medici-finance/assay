@@ -24,11 +24,11 @@ sources:
   - "tools/desk/cmd/cellctl/status.go (cmdStatus), cadence.go (cadenceDir, printCadenceStatus, runInteractiveHarness), launch.go (deskLaunch and its harness branch), cell.go (houseMechanicsKind: house and peer), read at c21c198038"
   - freshness-checked 2026-12-21 @ c21c198038 (origin/main)
 consumers:
-  - "tools/desk/cmd/cellctl/launch.go: follow-up desk-tools/73 (this brief; the launch path writes the bundle record)"
-  - "tools/desk/cmd/cellctl/cadence.go: follow-up desk-tools/73 (this brief; the cadenced and interactive runs write the record per harness start; status prints the bundle line)"
-  - "tools/desk/cmd/cellctl/bundlerecord.go: follow-up desk-tools/73 (this brief; new: the record type, its reader and the stale decision)"
-  - "tools/desk/cmd/cellctl/status.go: follow-up desk-tools/73 (this brief; house and peer cells print one bundle line per role)"
-  - "docs/cellctl.md: follow-up desk-tools/73 (this brief; the `status` section documents the bundle line and its remedy)"
+  - "tools/desk/cmd/cellctl/launch.go: fixed-here (the launch path writes the bundle record)"
+  - "tools/desk/cmd/cellctl/cadence.go: fixed-here (the cadenced and interactive runs write the record per harness start; status prints the bundle line)"
+  - "tools/desk/cmd/cellctl/bundlerecord.go: fixed-here (new: the record type, its reader and the stale decision)"
+  - "tools/desk/cmd/cellctl/status.go: fixed-here (house and peer cells print one bundle line per role)"
+  - "docs/cellctl.md: fixed-here (the `status` section documents the bundle line and its remedy)"
   - "tools/desk/cmd/cellctl/kube_compat.go: out-of-scope (kubeStatus reports pods, not cadence dirs; a pod restarts on a new image, which is a different remedy)"
 files:
     - tools/desk/cmd/cellctl/launch.go

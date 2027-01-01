@@ -196,6 +196,13 @@ checked and a five-minute freshness limit. Incompatible or unreadable inputs bli
 that stage, preserving the other independently measured stages. There is no silent
 provider fallback. See [compatibility and rollback](review-efficiency-compatibility.md).
 
+### Bounding a throughput run
+
+`deskboard throughput --deadline 2m` (the default) prints the table after at most that long
+spent reading, and names what was not read: a stage with no depth is `could-not-check`, and a
+partial review depth is a lower bound listing the unread repositories. `--deadline 0` waits
+for every read. Only `throughput` accepts the flag.
+
 ## Inspect one change during shepherding
 
 `deskboard change <owner/repo> <number> [expected-head] --json` reads one PR or MR with the normal repository allowlist and role credential. The optional full commit SHA stops a stale invocation after the subject read. The output identifies the repository, number, observed head, merge state, and collection interval. Reviews and CI can change during that interval. Before acting on a later revision, read that revision. The review desk’s existing gates still decide readiness.

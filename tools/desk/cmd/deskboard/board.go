@@ -2311,9 +2311,9 @@ var lastSweepCost *sweepCost
 // armed for its duration, and a sweep during which the forge reported quota below the floor
 // is refused (exit 4, naming the reset time) whether or not the sweep itself completed — a
 // board read with requests withheld part-way would look complete, so it is never printed.
-func cmdActions(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Duration) (*Report, error) {
+func cmdActions(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Duration, opts ...actionsSweepOptions) (*Report, error) {
 	boardMeter.begin(rateFloor)
-	rep, err := actionsSweep(hdr, mergeNowThreshold, unreviewedThreshold)
+	rep, err := actionsSweep(hdr, mergeNowThreshold, unreviewedThreshold, opts...)
 	boardMeter.end()
 	cost := boardMeter.snapshot()
 	lastSweepCost = &cost
@@ -2327,7 +2327,20 @@ func cmdActions(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Duratio
 	return rep, nil
 }
 
-func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Duration) (*Report, error) {
+// actionsSweepOptions narrows the sweep for a caller that reads only its rows' actions.
+type actionsSweepOptions struct {
+	// rowsOnly skips the default-branch health and policy drift probes. Their results go
+	// into notes and header fields; neither changes a row's action.
+	rowsOnly bool
+	// swept is told of each repository as its sweep ends, from that sweep's goroutine.
+	swept func(repo string, part actionsPartial, err error)
+}
+
+func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Duration, opts ...actionsSweepOptions) (*Report, error) {
+	var opt actionsSweepOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
 	hdr.Scope = boardScope() // #359: a sweeping verb states its coverage
 	rep := actionsReport{Header: *hdr, Rows: []actionRow{}, Tombstones: []tombstone{}, External: []externalRow{}}
 	currentOpen := map[string]bool{}
@@ -2349,7 +2362,10 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	// annotated with the state of the branch it would merge into. Unlike the PR reads
 	// this never fails the run — an unreadable branch yields an `unknown` row (loud,
 	// never green), because a failed health probe does not make the PR rows wrong.
-	mainHealth := assessBranchHealth()
+	var mainHealth branchHealthReport
+	if !opt.rowsOnly {
+		mainHealth = assessBranchHealth()
+	}
 	redBases := mainHealth.redRepoSet()
 
 	// Bounded-concurrency sweep (per-repo → product → full). Each repo's work runs in
@@ -2358,7 +2374,11 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	// (0/0/0 rollups) runs per-PR inside classifyPR, which sweepActionsRepo calls.
 	repos := deskkit.AllowedRepos()
 	partials, err := sweepRepos(repos, sweepConcurrency, func(repo string) (actionsPartial, error) {
-		return sweepActionsRepo(repo, briefScore, knownBriefs, redBases, now)
+		part, err := sweepActionsRepo(repo, briefScore, knownBriefs, redBases, now)
+		if opt.swept != nil {
+			opt.swept(repo, part, err)
+		}
+		return part, err
 	})
 	if err != nil {
 		return nil, err
@@ -2370,7 +2390,10 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	for i, repo := range repos {
 		visibility[repo] = partials[i].visibility
 	}
-	policyAlarm := assessPolicyDriftFrom(visibility)
+	var policyAlarm policyDriftAlarm
+	if !opt.rowsOnly {
+		policyAlarm = assessPolicyDriftFrom(visibility)
+	}
 
 	// Merge per-repo partials → product-level → full. The merge order is deterministic
 	// (products sorted, repos in roster order within each product), and the full report is
@@ -2440,8 +2463,10 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 			}
 		}
 	}
-	rep.Header.MainHealth = &mainHealth
-	rep.Header.PolicyDrift = &policyAlarm
+	if !opt.rowsOnly {
+		rep.Header.MainHealth = &mainHealth
+		rep.Header.PolicyDrift = &policyAlarm
+	}
 	// #400 T2: the population every count below rests on, stated in-band. Set BEFORE the
 	// counters so a reader meets the coverage claim before the numbers derived from it.
 	rep.Header.PRPopulation = newPRPopulation(truncatedRepos)

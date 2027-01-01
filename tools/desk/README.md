@@ -568,11 +568,13 @@ deskperf report --tool deskpr --days 2 --top 5
 deskperf boot --role worker-desk --json
 ```
 
-**What is recorded** — and nothing else, enforced by the record's type: the schema tag, a
+**What is recorded** while no profile is selected (the default) — and nothing else, enforced
+by the record's type: the schema tag, a
 second-resolution UTC timestamp, the tool (canonical key, else `other`), the verb (the verb's
 own registered subcommand, else `other`; boot steps as `step:<name>`), the role (`$DESK_LOOP`
 canonical name, else `none`), the exit code and its fixed result word, the build stamp (hex,
-else `unpinned`), and a random per-install id. A `perf-v2` invocation record adds: the
+else `unpinned`), a random per-install id and, from a release build only (`perf-v5`), the
+release tag it was stamped with. A `perf-v2` invocation record adds: the
 measurement `boundary` (`process-init`: wall and CPU both start at a mark taken as the
 shared recorder initialises, so `main`'s configuration and activation checks are inside),
 wall ms and — only when `cpu` is `measured` — process CPU ms over that same interval, the
@@ -593,10 +595,19 @@ HTTP client is outside both seams and is not counted: `deskboot`'s boot-step chi
 `desktoken`'s token mint, `deskpost`'s posts, and the repository-visibility read when no
 client is injected. A `0` from those means "not counted", not "none made".
 
-**What is never recorded:** argv, flags or their values, repo, PR or issue numbers, branch,
-path, title, body, error text, session tag, any environment value, hostname, user name, or
-any token. Every string field passes through a mapper whose return is one of its OWN
-constants — an unknown input becomes `other` / `none`, never the input.
+**What is never recorded** while no profile is selected: argv, flags or their values, repo, PR
+or issue numbers, branch, path, title, body, error text, session tag, any environment value,
+hostname, user name, or any token. The tool, verb, role and result each pass through a mapper
+whose return is one of its OWN constants — an unknown input becomes `other` / `none`, never
+the input.
+
+**What the workflow profile adds:** with `ASSAY_TELEMETRY=1` and also
+`ASSAY_PERF_PROFILE=workflow` (or `--perf-profile workflow`), a record may carry the
+repository, the brief id or issue number, the forge's host name (such as `github.com`),
+session, agent and parent ids, and the assigned role. Such a file identifies the work
+and is not anonymous. The `tool` profile adds none of these. Both settings are off by default,
+and the files stay on the local machine either way. Details:
+[Local perf-v3 profiles](../../docs/telemetry.md#local-perf-v3-profiles--19-october-2026).
 
 **Where it lives:** `<state dir>/perf/<YYYY-MM-DD>.jsonl` (state dir: `~/.config/assay`), files
 0600 in a 0700 directory, plus `perf/install-id`. With the switch off, nothing is created —
@@ -699,6 +710,11 @@ At runtime the tools read/write, under `~/.config/assay/`:
   `perf/<YYYY-MM-DD>.jsonl` day files kept 7 UTC days and pruned on write, plus
   `perf/install-id`. Separate from the audit ledger by design — see
   [Local performance history](#local-performance-history--deskperf).
+- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`,
+  `deskpr`, `deskfile`, `deskclose` and `deskreply` commands may have in flight together
+  (8, half of `ASSAY_TOKEN_CONCURRENCY_TRIP`). A command that finds none free reads one
+  request at a time, and never waits for one. The locks end with their process, so the
+  files need no cleaning up.
 - `DISABLED` — kill switch. `touch ~/.config/assay/DISABLED` (or export
   `DESK_TOOLS_DISABLED=1`) halts the whole suite: every tool exits 3 after auditing
   `result=disabled`. Its first line is shown as the reason.
@@ -1132,6 +1148,13 @@ are scanned again. A flagged string that an earlier push cleared with
 create; each needs its own audited override. This breadth is deliberate: a value
 already on the destination is still in the history the PR publishes.
 
+For the same reason the outbound check, on a target that is not known-private, also reads
+the paths and lines that each commit of the branch adds, and not only the net diff. A line
+that one commit adds and a later one removes is refused, and the refusal names the commit.
+Another commit on top does not clear it: push a new branch without that commit. Commits
+merged in from the default branch are not read, and of a merge commit only what differs
+from all of its parents is.
+
 `--check-remote` is also the preflight for the public-repo write gate. Offline
 `--check` cannot read live visibility, so it reports that gate as not checked and
 names `--check-remote` as the mode that runs it. `--check-remote` runs the real gate
@@ -1371,10 +1394,13 @@ Boundaries mirror the push-transport gate's:
 
 ### The logged scan override (`--force-scan-override`)
 
-`deskpr create`, `deskpr update`, `deskpr edit` and `deskreply` accept
-`--force-scan-override "<why>"`, which proceeds past a **secret-scan refusal** and writes
+`deskpr create`, `deskpr update`, `deskpr edit`, `deskreply`, `deskdigest --post` and
+`deskdisposition set` accept `--force-scan-override "<why>"`, which proceeds past a **secret-scan refusal** and writes
 an audit row naming the tool, the verb, the surface digest, the stated reason and the
 identity that stated it. The reason is required and must be long enough to be one.
+`deskdigest --post` is narrower: its flag covers the personal-data and self-containment
+refusals only. The digest body is first scanned for credentials and ruling claims, and that
+scan has no override; the source text must be fixed.
 
 `git push` takes no flag of ours, so the `deskpushguard` pre-push hook takes the same
 audited override from its environment instead: `DESKPUSHGUARD_SCAN_OVERRIDE="<why>"`. A
@@ -2232,6 +2258,14 @@ there was no way to say which stage that was — nor any value to move once you 
   nothing re-parses the board, so the ratio always describes the queue those desks really work.
   **SLOTS is capacity, not live occupancy**: nothing in the tree counts in-flight agents, and a
   guessed occupancy would look precise while being a guess.
+- **The bound on a run — `--deadline`.** A run waits at most this long for its reads (default
+  `2m`; `0` waits for every one), then prints what it has and exits 0. The reads go in the
+  order standing orders, stream roots, verify, dispatch, review. A stage not read in time is
+  `could-not-check` with no depth. A review sweep cut short reports the count from the
+  repositories that finished as a lower bound and names the others, so no widening is advised.
+  A read left behind is not cancelled: its result is dropped, and a `statusgen` already started
+  runs to its own end. Throughput does not read default-branch health or policy drift, which it
+  never printed.
 - **The knob — `deskroster set --role <loop> --width N`**, read back with
   `deskroster width --role <loop>`. Keyed by canonical LOOP name (`worker-desk`,
   `review-desk`, `verify-desk`, `intake-desk`, `the-desk`) through the same equivalence class
@@ -2267,7 +2301,10 @@ there was no way to say which stage that was — nor any value to move once you 
     reserve → item-claim → release: a crash before the item claim leaks no slot (the item claim is
     the durable occupancy; the lease is TTL-bounded) and the item-claim CAS makes a resume
     idempotent, so no worker is duplicated. Unreadable occupancy/demand is a visible
-    could-not-check (exit 6), never a fabricated free slot. **Limits:** it enforces the rework
+    could-not-check (exit 6), never a fabricated free slot; one unreadable line in a repair log is
+    enough, and the refusal names its file and line. `fanoutloop plan` prints the same evaluator's
+    answer as `admission preview`, with the gate on or off: HOLD or ADMIT for a fresh item and for a
+    repair, with the first waiting repair named. The preview holds nothing. **Limits:** it enforces the rework
     floor only (the resume floor's orphan-PR demand is a forge read outside the gate's offline
     envelope and stays the planner's advisory line); occupancy is the target repo's claim
     namespace (a multi-repo pool is counted per namespace, over-counting toward HOLD, the safe
@@ -2519,6 +2556,26 @@ check the item again, its act is offered again as `changed` or its withdrawal
 is sent. The verified events are still delivered under the receipt. Only a poll in which no repository could be listed
 exits 6 and preserves the cursor. Acknowledgement uses local state and requires
 no new forge read.
+
+On GitHub a poll reads its issues together: one query answers for up to a hundred
+issues of a repository, with their comments and the time of the last edit, and the
+default branch, the briefs that the replies name and the sign-off cards are read once
+per repository. The queue itself is one list of the issues that carry any of the labels, a
+hundred to a request; where GitHub does not give that list, or it is not proven whole, all open
+issues are listed as before. A repository whose label names go on past a hundred pages is could-not-check. Every poll judges what the forge says at that time; nothing
+that a poll read is kept for the next one. Issues that the shared query does not give whole
+are asked for again in smaller queries, for as long as each round gives at least half of them, and
+then each on its own, however many they are. When the text of an issue is read again and has
+changed, so is the time of its last edit. When GitHub's limit for queries is used up, no more queries are sent;
+the issue itself is still read on its own, which GitHub counts against another limit, and an issue
+that cannot be judged without its history is could-not-check. A used-up limit for those reads ends
+them for that repository, even one that soon passes: its other lost issues are not read on their
+own again in that poll. On
+GitLab every issue is read on its own, and a refused read costs that issue alone.
+`deskinbox html` reads its issues together too, but goes on with its single reads after such a
+refusal. Its Flow section comes from `statusgen` and `deskboard`, whose own reads are not part of
+this.
+
 A corrupt cursor error names its file in the desk state directory under
 `inbox-changes/<scope>/cursor.json`. To recover, pause that consumer, move the
 named file aside for inspection and resume polling. The next complete poll
@@ -3733,7 +3790,11 @@ wrote, with exactly the values it wrote for a checkout cut from this checkout ba
 `https://<host>:443/<repo>.git`, plus the single App helper under
 `credential.https://<host>.helper`. That helper's credential file is resolved at
 provisioning, so retirement checks only that the value is the fixed helper command for
-the role username and one absolute file path. Any other value, a second value, or a key
+the role username and one absolute file path. One inherited form is also accepted: the same
+key spelled with the default port, `credential.https://<host>:443.helper`, holding one empty
+value and then exactly the helper found under the port-less key. `git worktree add` copies the
+`config.worktree` of the worktree it is run in, so a home that carries that pair passes it to
+every checkout cut from it. Any other value, a second value, or a key
 such as `core.fsmonitor`, `core.sshCommand`, `core.attributesFile`, a `filter.<driver>`
 program or `include.path` keeps the checkout until the file is corrected. Just before
 the removal, retirement moves `config.worktree` aside in the administration directory,
@@ -4852,7 +4913,7 @@ should have been a comment on a class issue never gets minted.
 
 ```bash
 deskfile new    -R <owner/repo> --title <t> --body-file <f> [--label ...] [--raised-by <role>] [--force-new --reason <r>]
-deskfile attach -R <owner/repo> --to <N> --body-file <f>
+deskfile attach -R <owner/repo> --to <N> --body-file <f> [--kind issue|mr]
 deskfile check  -R <owner/repo> --title <t>
 ```
 
@@ -4863,7 +4924,9 @@ deskfile check  -R <owner/repo> --title <t>
 - **`attach`** posts the observation as a comment on issue `N` — a class issue or a duplicate
   target. **Never charged to the new-issue budget**: attaching is the motion the gate exists
   to force, so it must never be the path the budget refuses. A CLOSED target refuses (exit 5)
-  with reopen-or-new guidance; deskfile has no reopen verb (C-7).
+  with reopen-or-new guidance; deskfile has no reopen verb (C-7). One comment
+  passes on a closed change: the line `approve <brief> run <digest>` alone, with `--kind mr`,
+  with which a verifier confirms its own run on GitLab.
 - **`check`** is the dry run: same dedupe, same 0/5 exit, writes nothing. This is the verb
   skills embed in an authoring loop before composing a `new`.
 
@@ -5707,7 +5770,10 @@ and is named rather than performed:
 `TestReportOnlyNeverMutates` enumerates every argv the read paths construct and fails on any
 mutating gh verb, which is what makes this a property of the binary rather than a claim in a
 comment. The write path itself is `gh issue create` **or** `gh issue edit`, on the tool's own
-weekly issue and nothing else.
+weekly issue and nothing else. Because that path is `gh` and not the checking forge library,
+`--post` calls the common outbound check itself, over the title and the body, before it writes.
+`--force-scan-override "<why>"` proceeds past that check, but not past the credential and
+ruling-claim scan of the body that runs before it.
 
 ### Weekly lifecycle
 
@@ -6161,11 +6227,25 @@ write does not trust its reads: in `enterWriteWindow`, after the audit lock and 
 budget, every input the write relies on is re-read through the uncached forge and a change
 refuses with nothing written. These are the admission (attestation, trust, labels, the home and
 tracking checkouts), the local evidence input (pinned by SHA-256 at preparation), visibility,
-the on-behalf-of principal, the board and the decision-gate verdict; on the outcome path, the
+the on-behalf-of principal, the board and what the decision-gate verdict rests on; on the outcome path, the
 record bytes, the join facts and their redaction, visibility, the principal and (for a
 branch-tip binding) the Evidence and observation bindings. The expensive staged gates (the
 statusgen PROBLEM-diff, verdict and sidecar checks) stay in preparation, their inputs pinned
-by those re-reads (`prepwindow_test.go`). A run that ends before its write window (refusal, noop, dry-run)
+by those re-reads (`prepwindow_test.go`).
+
+**The decision gate is judged once, in preparation** (#10475). It reads the whole board at two
+commits, which takes more than a minute on a large tree and a busy computer, so it has its own limit
+there of 5 minutes (`decisionGateLimit`), while nobody waits for the audit lock. A run that is still going
+then is killed and is could-not-check. A clean run leaves what it was judged on: every answer of the forge, the
+roster, origin, and the clones and boards beside the landing home. To that `deskevidence` adds a digest of the write, the file it
+replaces, the branch's board files, the records that land with it, and the home's commit. The write window compares
+all of it (`statusgen gate-inputs`) and does not judge again. Something that changed refuses, and something that
+cannot be compared is could-not-check: run the landing again, and preparation judges what is there then.
+On a repository where pull requests or the clones beside the home change all the time, a landing can
+be refused for a change that would not have altered the verdict. `deskevidence` needs the `statusgen` of its own release for this
+(`gateinputs_test.go`).
+
+A run that ends before its write window (refusal, noop, dry-run)
 takes the audit lock only for its one audit append. `TestBudgetOnlyInWriteWindow` fails any
 budget spend or audit-lock acquisition outside that window. The two locks share ONE 60s wait
 budget per run, so a refusal never waits twice: a run whose write-window lock (or preparation
@@ -6192,23 +6272,19 @@ Two limits, so the guarantee is not read as more than it is:
   do not serialise against each other. Each also writes its own `~/.config/assay/
   audit.jsonl`, so the rate-limit ledger they are protecting is per-host too — the lock is
   exactly as wide as the thing it guards, and no wider.
-- **The holder's in-process forge requests are bounded; the decision-gate child is bounded once #6747 lands.**
+- **The holder's in-process forge requests and its decision-gate child are bounded.**
   Every forge request in the write window runs inside the critical section: the window
   rechecks' re-reads through the uncached forge (the re-admission, the board re-read, the
   visibility read and, on the outcome path, the join-fact and delivery-PR re-reads and, for a
-  branch-tip binding, the Evidence and observation binding re-reads), the decision-gate
-  judge's re-run on the re-read board, then the forge write and the attribution read. Each
+  branch-tip binding, the Evidence and observation binding re-reads), the comparison
+  of what the decision gate was judged on, then the forge write and the attribution read. Each
   in-process request gives up after 30 seconds (`deskkit.ForgeRequestTimeout`): the GitHub
   backend's REST client and its diff read, the GitLab client, and the clients `deskpost` and
   `deskrelease` use for their own forge calls all carry that per-request bound, and a client a
-  caller injects with its own non-zero timeout keeps it. The judge re-run is not an
-  in-process request: it is a `statusgen --decision-gate` child process, run twice, that reads
-  from the forge who wrote each ruling. Until #6747 lands, that child is started with
-  `context.Background()` and nothing in this process bounds it, so a hung forge connection
-  inside it can pin the *shared* `audit.lock` until the child exits, and no other desk writer
-  that needs the lock, `deskpost` and `deskrelease` included, can take it meanwhile. #6747
-  runs the child under the write-window bound, `lockWait` (60s), kills it at that deadline and
-  reads the kill as could-not-check. `TestNoUnboundedForgeClient`
+  caller injects with its own non-zero timeout keeps it. The comparison is
+  not an in-process request: it is a `statusgen gate-inputs` child process that asks the forge
+  again. It is killed after 28 seconds, and with the drain of its output that is half of `lockWait`
+  (60s), the longest that another desk writer waits for the lock. The kill is could-not-check. `TestNoUnboundedForgeClient`
   (`internal/deskkit/forgetimeout_test.go`) is a source guard behind the shared helpers: a
   pattern scan of the forge library, the credential package and the lock-holding tools for
   the common deadline-free client shapes and for an `io.ReadAll` whose error is not checked,
@@ -6455,6 +6531,15 @@ so there is nothing for a pin to pin. It calls `gitcore`'s go-git fetch directly
   `TestEveryFetchLeavesUpdatesToGitcore` fails on any go-git
   `FetchOptions`/`PullOptions` literal under `tools/desk` that is not `Force: true` or that
   sets `Prune`, with a planted positive control (`TestFetchUpdateGuardFlagsPlant`).
+- **Refs are removed and written under git's own locks** (`gitcore/reflock.go`). go-git rewrites
+  `packed-refs` without `packed-refs.lock`, so a branch that a concurrent `git pack-refs` packed in
+  between was lost (#10457). `gitcore` takes `<ref>.lock` and `packed-refs.lock` as git does, removes
+  all refs of a fetch in one rewrite, and keeps a ref whose value changed. A lock that stays held is
+  never broken: the ref stays, and the fetch exits with an error that names the lock file. A process
+  stopped by a signal in the few milliseconds that it holds a lock leaves the file. Delete it by
+  hand once no git and no desk command runs in the repository; until then git refuses as well. A
+  fetch that has nothing to remove from `packed-refs` succeeds all the same, after 5 seconds, and
+  prints a warning that names the file.
 - **A local origin tolerates local-only commits.** A checkout routinely holds commits its
   origin has never seen; the client offers them as "haves", and the local in-process session
   drops any have the origin cannot resolve before the server walks them — as `git
@@ -8611,7 +8696,7 @@ is the default, the real filing sink is the human-gated cutover), keyed by (repo
 receipt, failing rows) so a duplicate delivery or a lost acknowledgement reconciles to the SAME
 obligation via `deskkit.ReconcileObligations`. `fanoutloop` reads the reconciled obligations across
 the configured roots and surfaces the ASSIGNABLE ones (actionable, unresolved, awaiting-assignment or
-dead-lease) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
+dead-lease; a log line it cannot read is exit 6, never a skipped repair) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
 obligation id so a replacement worker resumes the SAME obligation after a dead lease. The
 load-bearing invariant (`deskkit.RepairObligation.Resolve`): worker completion, issue closure and a
 merge ALONE never resolve an implementation obligation — a merge WAKES independent reverification, and
@@ -9035,6 +9120,58 @@ The pace and cap in force are echoed on the `MONITOR-ARMED` line so a transcript
 was set. Each script's `.test.sh` runs hermetically against a stubbed `gh` on `PATH`; no test
 touches the network.
 
+### Lists kept on this machine
+
+On GitHub, `deskmonitor inbound` and `deskread` (`issues`, `changes`, `issue-list --label`) keep the
+lists they read, under `kept-lists/` in the desk state directory (files that only their owner can
+read). They hold titles, and for changes the text too. A read asks for what was updated since the last
+one. It uses the kept list only when the forge's answer to that same read confirms it: the same
+repository by its id, as many items as the forge counts, and the same names of labels, accounts and
+forks. Otherwise it reads the whole list again, and when that does not add up either, or anything
+fails, it makes the plain read and gives that answer or that error. The whole list is walked again
+every 12 hours in any case.
+
+**Who shares.** A list is kept per App, installation and granted permissions. Two callers that differ
+in any never see each other's; a token whose grant is not recorded beside it shares with nobody. Only a
+digest of either is stored.
+
+**When a list goes.** Every command that resolves a repository's backend removes the files that nobody
+has used for 7 days, of every repository, whatever it reads itself. When the forge answers a read of
+the repository or of its lists with 403 or 404, all that this caller keeps of it is removed at once. A
+404 about one issue that the caller asked for removes nothing. One that a list needed to name
+the author of an item removes that caller's lists too; they are read again.
+
+**What it costs.** A repeat is one request, up to 5,000 different names of accounts, labels and forks
+in a list; with more, the list is not kept, which is tried once in 12 hours. Where more was updated in the last 20 minutes than one
+request brings (100 issues or 25 changes), it is one for every such page and one more. The first read,
+and one after a name changed, takes one or two requests more than the plain read. When the forge says
+that a limit is used up, nothing more is sent, but for the open issues when only the points for GraphQL
+are used up: their plain read is REST, which has a quota of its own. In an outage of GraphQL a read of
+issues sends one request more than the plain read, and so does a first read of changes.
+
+`deskread label-events` for three or more issues keeps the histories in the same place. It reads an
+issue again when its update time or its last label event has moved, and when an account, an app or a
+label in the history is not certainly still called what it was. Comments, reviews, edits and trust
+data are never kept. Deleting `kept-lists/` is always safe: the next read takes longer. GitLab
+repositories, and jobs that read with a workflow token, keep nothing.
+
+**How stale an answer can be.** Each read goes back 20 minutes before the newest update that the last
+one saw, for updates that the forge serves late. An update that it serves later than that can be
+missing from a kept list if it leaves the count as it is (a label, a title), or if the list is one of
+changes with more than the 500 that are given out. It stays missing until the item is updated again or
+the list is walked whole, so for up to 12 hours. For the readers that decide something:
+
+| Reader | What it uses | How stale |
+|---|---|---|
+| `statusgen`: open issues with their labels, questions to a person (`needs-decision`), sign-off cards | `deskread ... --live` | nothing kept |
+| `statusgen`: who put a trust label on, and who took it off | kept histories, each confirmed up to its last label event by that read | nothing older than the forge's answer |
+| `statusgen`: lists of changes, and of bugs for its reports | kept lists | up to 12 hours, for a late update only |
+| `scanloop`: the trust gate (author and thread) | the forge, in every pass | nothing kept |
+| `scanloop` and `deskmonitor inbound`: which issues are new or updated | the kept list | a late update is reported up to 12 hours late; a late new issue changes the count, so the list is walked |
+
+`deskread --live` reads every list and history from the forge and leaves what is kept alone. A caller
+that decides by a label in a list what is dispatched or trusted must use it.
+
 ## Handoff coverage
 
 Every point where one desk role hands work to another is a place two racers can both act. The
@@ -9098,7 +9235,11 @@ complete current membership and every readable manifest byte, plus the stored
 payload checksum/revision. Reference enumeration and validation share the same
 membership traversal: `.git` is excluded, nested checkouts carrying a `.git` file
 or directory are excluded and diagnosed, and ignored/untracked paths are included.
-A hit still traverses the entire tree and reads/hashes every manifest. It saves
+That traversal (`internal/deskkit/activationwalk.go`) opens and lists every directory
+on every call and remembers nothing between calls. It lists several directories at once
+and looks a directory's `.git` up only where the listing shows an entry that could be one; any
+tree it cannot list completely is walked again by the plain serial form, whose errors
+are the ones reported. A hit still traverses the entire tree and reads/hashes every manifest. It saves
 YAML parsing, sorting and duplicate derivation only. HEAD, directory mtimes, TTLs
 and the previously read file list are insufficient evidence of membership.
 

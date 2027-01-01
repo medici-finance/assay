@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/25",
+  "at": "2026-12-28T03:06:49.756994Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "15",
+    "old": "f6b27899e7cc438f53a054efe46d1ec894ebe454",
+    "new": "767e1b6d56a6015be2de606c1ef725d36cfa4ab8",
+    "why": "The program also ends with 0 when a planted fault survived or was never planted. The command now takes the seven faults that the check names out of the two lists, four from one and three from the other, and each has to be on its list, planted and caught, with the positive control of both lists caught as well. The other faults on the lists have grown to 258 since; a run over all of them takes hours, and a check may take 45 minutes at most."
+  }
+}

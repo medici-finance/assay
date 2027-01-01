@@ -130,9 +130,9 @@ func TestWriteWindowRemints(t *testing.T) {
 		return nil, nil
 	}
 	var gateCred string
-	decisionGateDiffFn = func(_, _ string, _ []byte, _ bool, _ []byte, _ []boardEdit, o childOptions) ([]string, error) {
+	decisionGateSameFn = func(_, _ string, _ []byte, _ bool, _ []byte, _ []boardEdit, o childOptions) error {
 		gateCred = o.credential.Token // the statusgen child's GH_TOKEN
-		return nil, nil
+		return nil
 	}
 
 	target := "docs/streams/x/a.md"

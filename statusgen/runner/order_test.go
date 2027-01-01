@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,6 +208,15 @@ func TestOrderedHostWithDisposablePostgres(t *testing.T) {
 	// reports an execution it could not have started.
 	exit := 0
 	answered := fact.CheckResult{ID: db.ID, Hash: db.Hash(), Result: fact.Pass, Exit: &exit, Sandbox: box, Output: "sha256:" + someImage[len(someImage)-64:]}
+	// A converted host check runs only with the fresh database. Its answer
+	// must account for that input, never a value inherited from the host.
+	for _, inputs := range [][]string{nil, {dsn + "=inherited"}, {"OTHER=generated"}, {dsn + "=generated", dsn + "=generated"}} {
+		answered.Inputs = inputs
+		if order.impossible(order.Checks[0], answered) == "" {
+			t.Errorf("accepted host database answer with inputs %v", inputs)
+		}
+	}
+	answered.Inputs = []string{dsn + "=generated"}
 	if why := order.impossible(order.Checks[0], answered); why != "" {
 		t.Fatal(why)
 	}
@@ -243,5 +253,34 @@ func TestOrderedHostWithDisposablePostgres(t *testing.T) {
 	r.Lanes["service"] = Lane{}
 	if got := fill(order).Checks[0]; got.Result != fact.Held || got.Base != fact.Unknown {
 		t.Errorf("no service hook: %+v", got)
+	}
+}
+
+// regression: #10162
+func TestPodInputOrigins(t *testing.T) {
+	const key = "ASSAY_TEST_POSTGRES_DSN"
+	c := in(one("1", "service", "true"), "service:pg:"+key)
+	o := Order{Service: "pg", Image: someImage, Grant: []string{key}}
+	zero := 0
+	res := fact.CheckResult{ID: c.ID, Hash: c.Hash(), Result: fact.Pass, Exit: &zero, Output: Outcome{}.Digest(), Sandbox: Sealed{someImage}.Name()}
+	for _, v := range []string{"", "=inherited", "=generated", "=generated\nextra", "=dir:<input-root>/path", "=other"} {
+		res.Inputs = nil
+		if v != "" {
+			res.Inputs = []string{key + v}
+		}
+		ok := v == "=inherited" || v == "=generated"
+		if why := o.impossible(Ordered{Check: c}, res); (why == "") != ok || !ok && !strings.Contains(why, "origins") {
+			t.Errorf("origin %q: %q", v, why)
+		}
+	}
+	res.Inputs = []string{key + "=inherited"}
+	o.Service = "other"
+	if o.impossible(Ordered{Check: c}, res) == "" {
+		t.Error("accepted an input of another service")
+	}
+	o.Service = "pg"
+	o.Grant = nil
+	if o.impossible(Ordered{Check: c}, res) == "" {
+		t.Error("accepted a variable that was never granted")
 	}
 }

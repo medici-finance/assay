@@ -171,7 +171,7 @@ var tools = map[string]tool{
 	"git": {thing: Network, only: []string{"fetch", "pull", "push", "clone", "ls-remote"}},
 	"npm": {thing: Network, only: download}, "pnpm": {thing: Network, only: download}, "yarn": {thing: Network, only: download},
 	"pip": {thing: Network, only: download}, "pip3": {thing: Network, only: download}, "uv": {thing: Network, except: about}, "uvx": {thing: Network}, "npx": {thing: Network},
-	"statusgen": {thing: Forge, only: []string{"--forge", "--acceptance-forge", "rowread", "corroborate", "--corroborate", "decision-gate", "--decision-gate"},
+	"statusgen": {thing: Forge, only: []string{"--forge", "--acceptance-forge", "rowread", "corroborate", "--corroborate", "decision-gate", "--decision-gate", "gate-inputs"},
 		except: []string{"--offline", "--forge-snapshot"}},
 }
 

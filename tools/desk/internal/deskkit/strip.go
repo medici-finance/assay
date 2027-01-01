@@ -1,7 +1,5 @@
 package deskkit
 
-import "regexp"
-
 // controlSeq matches the two classes of terminal-active bytes that must never survive
 // into a rendered board line:
 //
@@ -16,7 +14,7 @@ import "regexp"
 //
 // Tab and newline are kept: the renderers use them for layout and neither can move the
 // cursor backwards.
-var controlSeq = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f]")
+var controlSeq = lazyRegexp("\x1b\\[[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f]")
 
 // StripControl removes ANSI escape sequences and control characters from public-origin
 // text (PR/issue titles) before it is printed as ordinary board text.

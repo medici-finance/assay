@@ -99,7 +99,7 @@ func TestWorkpadUpsertIsIdempotent(t *testing.T) {
 	created = true
 
 	*calls = nil
-	forgeRec(t).requests = nil
+	forgeRec(t).forgetRequests()
 	bf2 := bodyFileWith(t, workpadBody("w@def5678", "- step one\n- step two"))
 	rc = run([]string{"example-org/tracker", "7", "--workpad", "--body-file", bf2})
 	if rc != deskkit.ExitOK {
@@ -187,8 +187,8 @@ func TestWorkpadBodycheckRefuses(t *testing.T) {
 	if rc != deskkit.ExitRefused {
 		t.Fatalf("workpad body with a secret rc = %d, want 5 (refused)", rc)
 	}
-	if rec := forgeRec(t); len(rec.requests) != 0 {
-		t.Fatalf("the verb reached the forge despite a secret in the workpad body: %v", rec.requests)
+	if rec := forgeRec(t); len(rec.asked()) != 0 {
+		t.Fatalf("the verb reached the forge despite a secret in the workpad body: %v", rec.asked())
 	}
 }
 
@@ -204,8 +204,8 @@ func TestWorkpadWithoutMarkerRefuses(t *testing.T) {
 	if rc != deskkit.ExitRefused {
 		t.Fatalf("--workpad body without the marker rc = %d, want 5 (refused)", rc)
 	}
-	if rec := forgeRec(t); len(rec.requests) != 0 {
-		t.Fatalf("the verb reached the forge despite the missing workpad marker: %v", rec.requests)
+	if rec := forgeRec(t); len(rec.asked()) != 0 {
+		t.Fatalf("the verb reached the forge despite the missing workpad marker: %v", rec.asked())
 	}
 }
 
@@ -232,11 +232,11 @@ func TestPlainReplyDryRunRehearsesWithoutWriting(t *testing.T) {
 		t.Fatalf("dry-run stdout = %q, want it to report what would post", out)
 	}
 	rec := forgeRec(t)
-	if len(rec.requests) == 0 {
+	if len(rec.asked()) == 0 {
 		t.Fatalf("--dry-run reached no forge read at all — it must still verify the PR is OPEN and its own")
 	}
 	if rec.posted() {
-		t.Fatalf("--dry-run posted a comment: %v", rec.requests)
+		t.Fatalf("--dry-run posted a comment: %v", rec.asked())
 	}
 }
 

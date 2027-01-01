@@ -39,7 +39,7 @@ func TestSignOffCards(t *testing.T) {
 	if len(lost(f)) > 0 || len(f.Issues) != 1 || !read(i.States) || !i.History || i.Author.UID != 13 || i.Created.IsZero() || !i.Closed.Equal(at) || !reflect.DeepEqual(ids(i.States, func(e tree.StateEvent) tree.StateEvent { return e })[1:], []tree.StateEvent{want}) || ids(i.States, func(e tree.StateEvent) bool { return e.Closed })[0] {
 		t.Errorf("%+v, missing %v", i, lost(f))
 	}
-	if asked[0] != "deskread issue-list --repo acme/app --state all --label verify-gate" {
+	if asked[0] != "deskread issue-list --repo acme/app --state all --label verify-gate --live" {
 		t.Errorf("asked %q", asked[0])
 	}
 
@@ -85,7 +85,7 @@ func TestLabelledIssues(t *testing.T) {
 	} {
 		var asked []string
 		f := Load(context.Background(), Need{Repo: "acme/app", Labelled: true, Run: fake(&asked, c.answers)})
-		if len(asked) != 2 || asked[0] != "deskread issue-list --repo acme/app --state all --label bug" || !strings.HasSuffix(asked[1], " needs-decision") {
+		if len(asked) != 2 || asked[0] != "deskread issue-list --repo acme/app --state all --label bug" || !strings.HasSuffix(asked[1], " needs-decision --live") {
 			t.Errorf("%s: asked %q", name, asked)
 		}
 		if !read(f.Decisions) == !c.missing || (f.Missing[tree.DecisionIssues] != "") != c.missing {

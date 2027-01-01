@@ -70,9 +70,12 @@ WORKPAD BODY — supported with installed binaries (no source checkout needed).
 Exactly one <!-- assay:workpad --> marker must be on its own line, outside a code
 fence. Use the four sections below in order. The optional stamp must be safe for
 the PR's audience; omit machine paths, session identifiers and scratch names.
-Set REPO and PR to your own open PR, then replace the example section content:
+Set REPO and PR to your own open PR, then replace the example section content.
+In a dispatched run, SCRATCH is the folder your assignment names under "Your
+scratch folder"; a body file outside it is refused.
 
-WORKPAD=$(mktemp "${TMPDIR:-/tmp}/workpad.XXXXXX")
+SCRATCH="${TMPDIR:-/tmp}"   # dispatched run: your scratch folder's full path
+WORKPAD=$(mktemp "$SCRATCH/workpad.XXXXXX")
 cat > "$WORKPAD" <<'WORKPAD_BODY'
 <!-- assay:workpad -->
 example@abc1234

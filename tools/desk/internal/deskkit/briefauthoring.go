@@ -79,7 +79,8 @@ func IssueIntakeOnly(n int, files []ChangedFile) bool {
 		if !isIntakePath(f.Filename) || f.PreviousFilename != "" && !isIntakePath(f.PreviousFilename) {
 			return false
 		}
-		stem, isMD := strings.CutSuffix(path.Base(cleanRepoPath(f.Filename)), ".md")
+		// Only the file on the board: a changelog fragment is often named for its issue too.
+		stem, isMD := strings.CutSuffix(boardFile(f.Filename), ".md")
 		if isMD && strings.EqualFold(strings.TrimSpace(f.Status), "added") && PlaceholderIssueNumber(stem) == n {
 			added = true
 		}
@@ -91,11 +92,7 @@ func isIntakePath(p string) bool {
 	if isAuthoringPath(p) {
 		return true
 	}
-	in, ok := strings.CutPrefix(cleanRepoPath(p), "docs/streams/")
-	stream, rest, nested := strings.Cut(in, "/")
-	if !ok || !nested || stream == "" {
-		return false
-	}
+	rest := boardFile(p)
 	if rest == "records/.gitkeep" {
 		return true
 	}
@@ -104,6 +101,16 @@ func isIntakePath(p string) bool {
 		stem, ok = strings.CutSuffix(rest, ".md")
 	}
 	return ok && PlaceholderIssueNumber(stem) > 0
+}
+
+// boardFile is the path below docs/streams/<stream>/, and "" for a file that is in no stream's folder.
+func boardFile(p string) string {
+	in, ok := strings.CutPrefix(cleanRepoPath(p), "docs/streams/")
+	stream, rest, _ := strings.Cut(in, "/")
+	if !ok || stream == "" {
+		return ""
+	}
+	return rest
 }
 
 // cleanRepoPath normalises a forge-reported repo-relative path so a `./` prefix or a `..` segment
@@ -196,6 +203,13 @@ func CompleteChangedFilesOf(fg Forge, fr ForgeRepo, number int) (*PullRequest, [
 		return nil, nil, err
 	}
 	return completeChangedFilesObservation(pr, files, fr, number)
+}
+
+// ReconciledChangedFiles is CompleteChangedFiles for a caller that already holds pr, change
+// number as the forge serves it, and the files that listing its diff returned.
+func ReconciledChangedFiles(pr *PullRequest, files []ChangedFile, fr ForgeRepo, number int) ([]ChangedFile, error) {
+	_, files, err := completeChangedFilesObservation(pr, files, fr, number)
+	return files, err
 }
 
 // Both ordinary native walks and planning batches use this count proof.
