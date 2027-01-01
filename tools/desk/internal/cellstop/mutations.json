@@ -215,7 +215,7 @@
       "name": "offer a helper marked by hand as an orphan",
       "file": "internal/cellstop/marked.go",
       "old": "by != \"\" && by != MarkedByCellctl",
-      "new": "false"
+      "new": "by == \"never\" && by != MarkedByCellctl"
     }
   ]
 }
