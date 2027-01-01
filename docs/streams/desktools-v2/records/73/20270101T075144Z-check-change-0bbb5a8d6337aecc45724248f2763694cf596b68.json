@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/73",
+  "at": "2027-01-01T07:51:44.577023Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "7e33809350b77a1d88b5d0e0f5caaa5f39a3f6da",
+    "new": "cf4caa1007ab8eb710d1a8d490ab6bcc44149ce6",
+    "why": "The lint of the whole repository was clean before the work too, so the check could not show the change; CI still runs that lint. It now asks for the rule that #4075 wrote into the published page and for the rule that #4102 wrote there."
+  }
+}

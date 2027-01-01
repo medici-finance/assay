@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/73",
+  "at": "2027-01-01T07:51:44.571023Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "f0b4a10c2fd654ba73af8044b7b8577ff3b620fc",
+    "new": "9ad752ca1d87bbf5034a0008bb15127cccce7849",
+    "why": "The gate takes a run only when its before commit is the parent of the recorded delivery, #4102, and that parent already holds the main work, #4075, so the check passed there. The comparison with the lint stays on the merged tree of #4075. The check now also runs a test that #4102 added, in the code under test: lines that the lint and a renderer read as different tables are refused."
+  }
+}

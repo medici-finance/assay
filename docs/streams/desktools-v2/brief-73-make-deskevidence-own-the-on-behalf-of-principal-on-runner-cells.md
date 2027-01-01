@@ -14,7 +14,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "Changes how the tool writes human attribution into Evidence: the stamped subject is a login on a target the roster states private, and the on-behalf-of annotation is an attribution control the segregation-of-duties checks trust. Human acceptance of the restamp-or-refuse rule is required at done."
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-22 by statusgen newbrief
 sources:
   - 'desktools-v2: Make deskevidence own the on-behalf-of principal on Runner cells'
@@ -44,64 +44,72 @@ checks:
   - id: "1"
     class: ci
     tags: [mutation]
-    run: cd tools/desk && go test ./cmd/deskevidence/ -run '^TestPrincipalStamp$' -count=1 -v
+    run: cd tools/desk && go test ./cmd/deskevidence/ -run '^(TestPrincipalStamp|TestStampRefusesShapeFamily)$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'and named PASS; the desk-role annotation and the unknown `human:` name are restamped to the resolved subject; the same-subject cell is byte-identical; a different known human refuses with nothing written; rows already on the branch are untouched; mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail'
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPrincipalStamp \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestStampRefusesShapeFamily \('}
+    text: 'and both named PASS lines; the desk-role annotation and the unknown `human:` name are restamped to the resolved subject; the same-subject cell is byte-identical; a different known human refuses with nothing written; rows already on the branch are untouched; a Runner cell that shows an App run in a form the lint does not read is refused with nothing written; mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail'
   - id: "2"
     class: ci
     tags: [flow, mutation]
-    run: d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && git archive d8b64df87c1d94a61ca398fb5371acfe81569f78 | tar -x -C "$d" && cd "$d/tools/desk" && GOWORK=off go test ./cmd/deskevidence/ -run '^TestPrincipalStampLintParity$' -count=1 -v
+    run: d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && git archive d8b64df87c1d94a61ca398fb5371acfe81569f78 | tar -x -C "$d" && (cd "$d/tools/desk" && GOWORK=off go test ./cmd/deskevidence/ -run '^TestPrincipalStampLintParity$' -count=1 -v) && cd tools/desk && go test ./cmd/deskevidence/ -run '^TestStampRefusesLayoutRows$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPrincipalStampLintParity \('}
-    text: 'In the merged code: for every fixture where the stamp succeeds, the lint reports no attribution PROBLEM on the stamped row; the fixture with a different known human is refused with nothing written and is the one named case that is stricter than the lint; the fixture in the other form is stamped again in the form of the target'
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestStampRefusesLayoutRows \('}
+    text: 'In the merged code: for every fixture where the stamp succeeds, the lint reports no attribution PROBLEM on the stamped row; the fixture with a different known human is refused with nothing written and is the one named case that is stricter than the lint; the fixture in the other form is stamped again in the form of the target. In the code under test: a line that the lint and a renderer read as different tables is refused with nothing written'
   - id: "3"
     class: ci
-    run: cd tools/desk && go test ./cmd/deskevidence/ -run '^TestDryRunRestampsPlantedPrincipal$' -count=1 -v
+    run: cd tools/desk && go test ./cmd/deskevidence/ -run '^(TestDryRunRestampsPlantedPrincipal|TestStampAppendAfterAttest)$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: and named PASS; a dry-run of a landing with a planted desk-role annotation shows the restamped row and runs the PROBLEM-diff before stopping
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestDryRunRestampsPlantedPrincipal \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestStampAppendAfterAttest \('}
+    text: and both named PASS lines; a dry-run of a landing with a planted desk-role annotation shows the restamped row and runs the PROBLEM-diff before stopping; a landing that appends a table under an attestation line stamps its App row
   - id: "4"
     class: ci
-    run: cd tools/desk && go test ./cmd/deskevidence/ ./internal/deskkit/ -count=1
+    run: cd tools/desk && go test ./cmd/deskevidence/ ./internal/deskkit/ -count=1 -timeout 43m && go test ./cmd/deskevidence/ -run '^TestStampRefusesShownOnly$' -count=1 -v
+    timeout: 45m
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: every package reports `ok`
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestStampRefusesShownOnly \('}
+    text: every package reports `ok`, and the named PASS of a test that the recorded delivery added
   - id: "5"
     class: ci
-    run: grep -n 'on-behalf-of' plugins/assay/skills/verify-desk/SKILL.md
+    run: grep -n 'on-behalf-of' plugins/assay/skills/verify-desk/SKILL.md && grep -n -F -- 'the landed Evidence section must be one both readings agree on' docs/on-behalf-of.md
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: lines, op: '>=', value: "1"}
       - {kind: stdout, op: regex, value: '(?m)^[0-9]+:.*--dry-run'}
-    text: at least one match, in the Evidence-landing passage, naming `--dry-run`
+    text: at least one match in the skill, in the Evidence-landing passage, naming `--dry-run`; and the published page states which Evidence sections that pre-check refuses
     unmatched:
       - That this hit stands in the Evidence-landing passage (reading).
   - id: "6"
     class: ci
-    run: cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check
+    run: grep -F -q -- 'Leave Runner cells unannotated' .cursor/skills/verify-desk/SKILL.md && cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check && go test ./cmd/deskevidence/ -run '^TestStampRefusesLinkedRunner$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: no Cursor-mirror drift reported
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestStampRefusesLinkedRunner \('}
+    text: the Cursor mirror holds the guidance that this brief added, no Cursor-mirror drift is reported, and the tool refuses a Runner cell that is not left plain as the guidance asks
   - id: "7"
     class: host
-    run: D=d8b64df87c1d94a61ca398fb5371acfe81569f78 && B=19ec1644d5d8a1098756ae1d7605dd0d2abfb1b9 && statusgen --root . --consumers --brief desktools-v2/73 --delivery "$D" --base "$B"
+    run: grep -q '^func runnerMarkup(' tools/desk/cmd/deskevidence/principalstamp.go && D=d8b64df87c1d94a61ca398fb5371acfe81569f78 && B=19ec1644d5d8a1098756ae1d7605dd0d2abfb1b9 && statusgen --root . --consumers --brief desktools-v2/73 --delivery "$D" --base "$B"
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: lines, op: contains, value: 'summary: 2 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'}
       - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope)\b[^\n]*\n)*\z'}
       - {kind: exit, op: unknown, value: "2"}
-    text: 'pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved'
+    text: 'pre-merge, on the implementation branch: exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved; the stamper that the first claim names also holds the part that the follow-up #4102 added'
     unmatched:
       - Whether the out-of-scope reasons hold (reviewer).
       - That the pinned commit is the delivery of this brief (reviewer).
   - id: "8"
-    class: host
-    run: statusgen --root . --lint
+    class: ci
+    run: grep -F -q -- 'annotation never survives and a login never stays on a public target' docs/on-behalf-of.md && grep -F -q -- 'Only the cell the lint reads as Runner may show as an App-run Runner cell' docs/on-behalf-of.md
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: no PROBLEM line names this brief
+    text: the published page on the on-behalf-of annotation states the rule of the main delivery, #4075, and the rule of the follow-up, #4102
   - id: F2
     class: model
     target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail. Check 2: mutation: revert `needsPrincipalStamp` to the bare `on-behalf-of` skip — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
@@ -191,6 +199,18 @@ implemented.
 
 ## Verify
 
+How to run the checks after the merge: run `statusgen verifyrun` without `--delivering-commit`. The
+work landed in two merges, #4075 (the main work) and its follow-up #4102. Only #4102 is on record as
+a delivery, so the gate counts a run only when its "before" commit is the parent of #4102. That
+parent already holds the main work. Therefore checks 1 to 8 each ask for two things: what #4075
+delivered, and something that #4102 added. Without #4102 the second part is missing and the check
+fails.
+
+What this shows, and what it does not: the recorded run proves that the checks notice when the
+follow-up is missing. It does not prove the same for the main work, because that was there before.
+For the main work the mutations named in checks 1 and 2 show it (question F2). Checks 2 and 7 also
+name fixed commits: the first part of check 2 tests the merged tree of #4075, and check 7 answers
+"unknown" (exit 2) where that commit is not in the history.
 
 Pre-mortem: a parser that differs from the lint's (first rather than last occurrence, or
 case-sensitive) lets a planted cell through. Row 2 catches that by comparing against the
