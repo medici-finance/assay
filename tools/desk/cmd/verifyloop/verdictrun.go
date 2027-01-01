@@ -20,8 +20,9 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
 
-// This process only composes unsigned results. A separate host holds the
-// signing key and verifies the dispatch record after the composer exits.
+// This process only composes unsigned results. An unsigned verdict body is never emitted;
+// an unsigned PAYLOAD is written only to an explicit `--unsigned-out` file. A separate host
+// holds the signing key and verifies the dispatch record after the composer exits.
 
 // rowExec runs one Verify command from `root` and returns its exit code and combined output.
 // It is the runner's single side-effecting primitive, injectable so the batch/payload logic
