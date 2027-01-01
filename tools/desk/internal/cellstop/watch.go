@@ -579,9 +579,9 @@ func KeptStrays(path, run, role string, protect []int) ([]Marked, Report) {
 	if len(stop) == 0 {
 		return nil, rep
 	}
-	all, err := inventoryAll()
-	if err != nil {
-		rep.Err = err
+	all, _ := inventoryAll()
+	if all == nil {
+		rep.Err = errors.New("the processes it can prove could not be described")
 		return nil, rep
 	}
 	var out []Marked
