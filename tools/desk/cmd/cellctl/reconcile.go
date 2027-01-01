@@ -77,6 +77,7 @@ type reconcilePlan struct {
 	Entries   []*reconcileEntry
 	Orphans   []cellstop.Marked
 	Watched   []cellstop.Marked // what only a killed supervisor's record proves; never a reason to refuse
+	Kept      []keptReport      // what of that a stop would leave, or why it could not be told
 	Live      []cellstop.Marked // marked processes that are not orphans: an owned child is alive
 	ScanErr   error             // the orphan scan could not run: could-not-check
 	scanned   bool
@@ -149,8 +150,9 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 	plan := c.reconcileInventory(roles, comms)
 	if !plan.actionable() {
 		// A record is not needed to launch, so nothing is asked about these alone.
+		plan.printKept(rio.Out)
 		for _, o := range plan.Watched {
-			_, _ = fmt.Fprintf(rio.Out, "[reconcile] left running: pid %d (%s), started by an earlier %s; stop it by hand if it is not wanted\n", o.PID, o.Identity, o.Role)
+			_, _ = fmt.Fprintf(rio.Out, "[reconcile] left running: pid %d (%q), started by an earlier %s; stop it by hand if it is not wanted\n", o.PID, o.Identity, o.Role)
 		}
 		return nil
 	}
@@ -310,7 +312,7 @@ func (c *Cell) inventory(roles []string, comms *deskCommsConfig, kept bool) *rec
 		return plan
 	}
 	if kept {
-		marked, unattributed = c.addKeptStrays(marked, unattributed, eligible, plan.protected)
+		marked, unattributed, plan.Kept = c.addKeptStrays(marked, unattributed, eligible, plan.protected)
 	}
 	plan.scanned = true
 	// A live member of a dead role child's process group descends from that child, but without a
@@ -497,7 +499,7 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 	m := c.cellMarker()
 	if len(plan.Watched) > 0 {
 		// Said at the end: the steps below may still stop some of it.
-		say := c.stopKept(plan.Watched)
+		say := c.stopKept(plan)
 		defer say()
 		plan = c.reconcileInventory(roles, comms)
 		if why := plan.blocked(); why != "" {
@@ -609,6 +611,7 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 	for _, o := range p.stoppable() {
 		fmt.Fprintf(w, "[reconcile] orphan pid=%d role=%s parent=%d started=%s\n", o.PID, o.Role, o.Parent, o.Identity)
 	}
+	p.printKept(w)
 	if p.ScanErr != nil {
 		fmt.Fprintf(w, "[reconcile] process listing could-not-check: %v\n", p.ScanErr)
 	}
@@ -630,6 +633,15 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 		sh := operatorShell()
 		fmt.Fprintf(w, "[reconcile] Go cache consumer records are never cleared here: if `cellctl --cells-root %s cache %s status` names a process this run proved dead, recover it with `cache %s recover --confirm-stopped`\n",
 			sh.quote(root), sh.quote(name), sh.quote(name))
+	}
+}
+
+// printKept names what the kept records prove and nothing will stop.
+func (p *reconcilePlan) printKept(w io.Writer) {
+	for _, k := range p.Kept {
+		for _, line := range k.lines() {
+			_, _ = fmt.Fprintln(w, line)
+		}
 	}
 }
 

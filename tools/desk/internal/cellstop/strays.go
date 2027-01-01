@@ -228,6 +228,8 @@ type scene struct {
 	self    int
 	uid     int
 	protect []int // live lease holders
+	// adopter is the process orphans are handed to, pid 1 apart: a child of it may be a leftover.
+	adopter ID
 	// used are the tmux sockets some process that is not this run's was seen to use; "" is one
 	// that could not be read. defaultSocket is the user's shared tmux server.
 	used          map[string]bool
@@ -374,6 +376,15 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 			continue
 		}
 		f := s.facts[pid]
+		// Its environment says it is this run's, but a program may start a process with the
+		// environment a client handed it: a terminal or an editor asked for a new window. While
+		// such a parent lives, the process is in its hands. One that was watched coming down from
+		// the desk needs no such doubt, whoever adopted it since.
+		if host, up := s.table[r.parent]; up && r.parent > 1 && !host.zombie && !proven[r.parent] && !handed[pid] &&
+			host.id() != s.adopter && s.seen[pid].Start != r.start {
+			hold(pid, Left{Why: "it runs in " + strconv.Quote(host.name) + " (pid " + strconv.Itoa(r.parent) + "), and that this desk started that is not known", transient: true})
+			continue
+		}
 		switch {
 		case terminalHosts[r.name]:
 			hold(pid, Left{Why: "it hosts terminals, and whether someone uses them cannot be checked"})
@@ -448,7 +459,7 @@ func (s scene) follow(proven, handed map[int]bool, keep map[int]Left, hold func(
 				return "", true
 			}
 			if alive(v) && stays(v.PID) {
-				return "it came out of " + s.table[v.PID].name + " (pid " + strconv.Itoa(v.PID) + "), which was left", false
+				return "it came out of " + strconv.Quote(s.table[v.PID].name) + " (pid " + strconv.Itoa(v.PID) + "), which was left", false
 			}
 		}
 		f := s.facts[pid]

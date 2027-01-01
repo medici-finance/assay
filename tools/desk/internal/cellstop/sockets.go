@@ -15,6 +15,9 @@ func listening(address, nonce string) string {
 	if filepath.IsAbs(address) && nonce != "" && slices.Contains(strings.Split(address, "/"), nonce) {
 		return ""
 	}
+	if !strings.HasPrefix(address, "TCP port ") {
+		address = strconv.Quote(address) // a process chooses its socket's name
+	}
 	return "accepts connections on " + address
 }
 
@@ -79,5 +82,3 @@ func parseLsof(out, nonce string) map[int]string {
 	end()
 	return found
 }
-
-func atoi(s string) int { n, _ := strconv.Atoi(s); return n }

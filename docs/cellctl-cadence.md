@@ -174,8 +174,9 @@ on the way down from the desk, even if it has since detached from that. When thi
 shown, the process is left and named.
 
 cellctl sends SIGTERM, waits two seconds, then sends SIGKILL. Right before each signal it
-looks at the process table again and reads the target's start time once more. The stop ends
-within about six seconds and never changes the desk's exit code. If it takes more than a
+looks at the process table again and reads the target's start time once more. No new signal is
+sent after six seconds. A reading under way at that moment is still finished, which can take a few
+seconds more when `lsof` is slow. The desk's exit code never changes. If it takes more than a
 second, a terminal shows `[desk] stopping what this desk left running`.
 
 **What is left alone.** cellctl itself, everything above it, other users' processes and
@@ -187,6 +188,7 @@ other runs are never touched. These are left running even when the desk started 
 | A process started with `ASSAY_OUTLIVES_DESK=1` in its environment | no |
 | A process that hosts something live: another desk, a running `cellctl`, a process of another run or another user. Everything beside it stays too | yes |
 | A process that accepts connections, on a TCP port or a unix socket outside the run's own work directory, with what it runs under and what it runs: a development server, `adb`, an editor server | yes |
+| A process that only its environment ties to this desk, while it runs in a live program that is not the desk's: a shell in a window that a terminal or an editor, already running, opened for the desk | yes |
 | Your default tmux server; a tmux server that something outside the desk was seen using; a window in a server the desk did not start; `screen`, `zellij`, `herdr` and other terminal servers | yes |
 | What was started in something that is left, and detached from it | yes |
 | Helpers other programs share, known by name: `gpg-agent`, `ssh-agent`, a shared `ssh` connection, git's background maintenance, file monitor and credential cache, `watchman`, `colima`, virtual machines, any `<program> daemon` | yes |
@@ -199,10 +201,11 @@ seen. One short command from outside, such as a single `tmux new-window`, can be
 between two readings, and then it is not.
 
 "Yes" is one plain line on the terminal once the harness has given it back, for example
-`[desk] left running: tmux: server (pid 4242), started by this desk: something other than the desk was seen using this tmux server`.
+`[desk] left running: "tmux: server" (pid 4242), started by this desk: something other than the desk was seen using this tmux server`.
 A process that was sent a signal and still runs "did not stop"; one that was never reached
 says "no time was left to stop it". The same lines, and the number of processes stopped, go
-to `run/desk-strays.log` in the cell, because a closed window shows nothing. While a process
+to `run/desk-strays.log` in the cell, because a closed window shows nothing. The terminal
+names five and counts the rest; the log names all. While a process
 of the desk still runs (a helper known by name aside), the desk's scratch is not acknowledged
 and not recorded as reaped.
 
@@ -234,7 +237,8 @@ connections; macOS's `open` hands those to the system, so they are never the des
 holds on `cellctl scratch run`.
 
 To turn the whole thing off, set
-`CELL_STOP_STRAYS=off` in `cell.env` or in the machine-wide `defaults.env`.
+`CELL_STOP_STRAYS=off` in `cell.env` or in the machine-wide `defaults.env`. A launch then does not
+read `strays.json` either, and leaves it where it is.
 
 **A nested task** (`cellctl scratch run` inside a desk) has its own scratch id and lease.
 While its supervisor runs it is left alone and named, with everything it detached. Once that supervisor is gone, what
@@ -247,7 +251,13 @@ and boot), and once more just before it starts to stop them. The preflight below
 file at the next launch. The file also stays when something was left running. What only that
 file proves never stands in the way of a launch: it is stopped with the rest on a `y`, and what
 cannot be stopped, or cannot be proved any more, is named. When no record has to be cleared,
-nothing is asked about it at all; it is named and left.
+nothing is asked about it at all; it is named and left. What a stop would leave is named in both
+cases, and so is a file that cannot be used: one that is damaged, is not a plain file, or is not
+about the role's last run. The file goes when the desk starts.
+
+**macOS.** Stopping has never been run on macOS. What this relies on there was looked at on a Mac
+with a probe that only reads: start times, which programs hide their environment, and what `lsof`
+answers.
 
 **What it can miss.** The supervisor reads the process table four times a second on macOS
 and once a second on Linux. A process that carries no readable scratch id is missed when it
@@ -256,7 +266,8 @@ fork, anywhere a daemon that also emptied its environment, `TMPDIR` included. It
 running and is not named, as before. A process that serves others in a way that is not a
 listening socket, and is not known by name, is stopped with the rest: mark it. So is one that
 listens in another network namespace than its own, and, once a `zellij` has ended, one that was
-started in it without `zellij`'s own environment. On macOS the
+started in it without `zellij`'s own environment. And so is what was started in a window that
+another program opened for the desk, and has detached from that window since. On macOS the
 sockets are read with the system's `lsof`; what it gives no full answer about is left. Desks of a scrubbed, container or k8s cell are not
 covered, and a Windows desk needs none of this: its job object ends everything.
 
@@ -315,7 +326,7 @@ one answer instead of one recovery per role. The preflight:
    watched and kept in `strays.json` (see above): the same pid with the same start time in the
    same boot is proof as strong as the marker, so it is listed as an orphan and stopped on the
    same `y`, unless it hosts something live or is one of the kinds left alone above. Unlike an
-orphan with the marker, one that cannot be stopped is named and the launch goes on. On a Linux host where orphans re-parent to a child
+   orphan with the marker, one that cannot be stopped is named and the launch goes on. On a Linux host where orphans re-parent to a child
    subreaper rather than pid 1, a real orphan is shielded (the subreaper is an ancestor of the
    invoking process) and is never signalled, but it is still listed: the record is `alive`
    and the preflight refuses, the safe direction.

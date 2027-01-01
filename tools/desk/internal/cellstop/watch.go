@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -67,6 +68,7 @@ type Watch struct {
 	root  int
 	// ownTmux and ownScreen name the terminal server the desk itself runs in.
 	ownTmux, ownScreen, ownZellij string
+	adopter                       ID
 
 	ended map[ID]bool // signalled by this stop
 	bound time.Duration
@@ -104,6 +106,9 @@ func newWatch(nonce string, t *trace) *Watch {
 func (w *Watch) run() {
 	defer close(w.done)
 	defer func() { _ = recover() }() // a watch that breaks never takes the desk with it
+	w.mu.Lock()
+	w.adopter = findAdopter()
+	w.mu.Unlock()
 	tick := time.NewTicker(watchEvery)
 	defer tick.Stop()
 	for {
@@ -120,6 +125,13 @@ func (w *Watch) run() {
 func stillStarted(pid int, start string) bool {
 	now, gone, err := deskkit.ProcessStart(pid)
 	return cellcadence.JudgeProcess(start, cellcadence.ProcessProbe{Start: now, Gone: gone, Err: err}) == cellcadence.ProcessSame
+}
+
+// departed is proof that a process is gone or its pid is another's now. A start time that cannot
+// be read proves neither.
+func departed(pid int, start string) bool {
+	now, gone, err := deskkit.ProcessStart(pid)
+	return cellcadence.JudgeProcess(start, cellcadence.ProcessProbe{Start: now, Gone: gone, Err: err}).Departed()
 }
 
 // look takes one process table and learns from it.
@@ -142,8 +154,8 @@ func (w *Watch) look() (map[int]row, error) {
 		if w.asked[id] {
 			continue
 		}
-		f := processFacts(pid)
-		if len(f.args) == 0 && !stillStarted(pid, r.start) {
+		f, gone := settledFacts(pid, r.start)
+		if gone {
 			continue
 		}
 		w.asked[id] = true
@@ -154,6 +166,24 @@ func (w *Watch) look() (map[int]row, error) {
 	}
 	return table, nil
 }
+
+// settledFacts reads a process that may be just starting or ending: for a moment it has neither
+// arguments nor environment to read, which is not the same as one that keeps them back.
+func settledFacts(pid int, start string) (f facts, gone bool) {
+	for range 200 {
+		if f = processFacts(pid); len(f.args) > 0 && f.envRead {
+			break
+		}
+		if departed(pid, start) {
+			return f, true
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return f, false
+}
+
+// readSockets is listeners; a test puts an answer of its own in its place.
+var readSockets = listeners
 
 // batch is what one round of signals reads only once: what each process says about itself and where
 // it accepts connections. A process that is new, or runs another program now, is read when it
@@ -180,7 +210,7 @@ func (w *Watch) decide(b *batch, protect []int) (stop []row, left []Left, err er
 	defer w.mu.Unlock()
 	uid := os.Geteuid()
 	s := scene{nonce: w.nonce, table: table, facts: map[int]facts{}, seen: w.trace.seen, self: os.Getpid(), uid: uid,
-		protect: protect, used: w.used, ownTmux: w.ownTmux, ownScreen: w.ownScreen, ownZellij: w.ownZellij, ended: w.ended, taskLive: taskLive,
+		protect: protect, used: w.used, ownTmux: w.ownTmux, ownScreen: w.ownScreen, ownZellij: w.ownZellij, ended: w.ended, adopter: w.adopter, taskLive: taskLive,
 		defaultSocket: tmuxSocket(facts{envRead: true, args: []string{"tmux"}, env: map[string]string{"TMUX_TMPDIR": os.Getenv("TMUX_TMPDIR")}}, uid)}
 	for pid, r := range table {
 		if r.uid != uid || r.zombie {
@@ -202,8 +232,8 @@ func (w *Watch) decide(b *batch, protect []int) (stop []row, left []Left, err er
 			}
 		}
 		if len(ask) > 0 {
-			for pid, where := range listeners(ask, w.nonce) {
-				if where == socketsUnknown && !stillStarted(pid, table[pid].start) {
+			for pid, where := range readSockets(ask, w.nonce) {
+				if where == socketsUnknown && departed(pid, table[pid].start) {
 					where = "" // it has ended meanwhile, as each short command of a loop does
 				}
 				b.sockets[table[pid].id()] = where
@@ -247,20 +277,24 @@ func (r Report) Holds() bool {
 
 // StillRunning is the report without what has ended since.
 func (r Report) StillRunning() Report {
-	r.Left = slices.DeleteFunc(slices.Clone(r.Left), func(l Left) bool { return !stillStarted(l.PID, l.Start) })
+	r.Left = slices.DeleteFunc(slices.Clone(r.Left), func(l Left) bool { return departed(l.PID, l.Start) })
 	return r
 }
 
-// Lines words the report for a person, one plain line a process.
-func (r Report) Lines() []string {
-	const most = 5
+// Lines words the report for a person, one plain line a process, and a count where they are many.
+func (r Report) Lines() []string { return r.lines(5) }
+
+// AllLines leaves none out.
+func (r Report) AllLines() []string { return r.lines(len(r.Left)) }
+
+func (r Report) lines(most int) []string {
 	var out []string
 	for i, l := range r.Left {
 		if i == most {
 			out = append(out, fmt.Sprintf("[desk] and %d more left running", len(r.Left)-most))
 			break
 		}
-		out = append(out, fmt.Sprintf("[desk] left running: %s (pid %d), started by this desk: %s", l.Name, l.PID, l.Why))
+		out = append(out, fmt.Sprintf("[desk] left running: %q (pid %d), started by this desk: %s", l.Name, l.PID, l.Why))
 	}
 	if r.Err != nil {
 		out = append(out, fmt.Sprintf("[desk] could not check what this desk left running: %v", r.Err))
@@ -273,14 +307,18 @@ func (r Report) Lines() []string {
 // a process table at most freshTable old, and the target's start time is read once more after
 // that. It returns within StrayBound plus one reading. protect names the live lease holders. slow,
 // when given, is called once if this takes longer than a moment.
-func (w *Watch) StopStrays(protect func() []int, slow func()) Report {
+func (w *Watch) StopStrays(protect func() []int, slow func()) (rep Report) {
+	defer func() {
+		if broke := recover(); broke != nil { // the desk still has its own end to record
+			rep.Err = fmt.Errorf("stopping them broke off: %v", broke)
+		}
+	}()
 	w.once.Do(func() { close(w.quit) })
 	<-w.done
 	began := time.Now()
 	w.save(true)                // should this process be killed now, the next launch still finds them
 	asked := map[ID]time.Time{} // when each was sent SIGTERM
 	killed := map[ID]bool{}
-	var rep Report
 	quiet := 0
 	var hosted time.Time // when a stray was first held back only by something live in it
 	for {
@@ -323,7 +361,7 @@ func (w *Watch) StopStrays(protect func() []int, slow func()) Report {
 		}
 	}
 	for id := range asked {
-		if !stillStarted(id.PID, id.Start) {
+		if departed(id.PID, id.Start) {
 			rep.Stopped++
 		}
 	}
@@ -416,6 +454,8 @@ type kept struct {
 	Tmux   string          `json:"own_tmux,omitempty"`
 	Screen string          `json:"own_screen,omitempty"`
 	Zellij string          `json:"own_zellij,omitempty"`
+	// Adopter is where this desk's orphans went. A later launch may be under another one.
+	Adopter ID `json:"adopter"`
 }
 
 // save writes the watched processes, when they changed: those that have lasted a little while, or
@@ -425,7 +465,7 @@ func (w *Watch) save(all bool) {
 		return
 	}
 	w.mu.Lock()
-	k := kept{Nonce: w.nonce, Used: w.used, Tmux: w.ownTmux, Screen: w.ownScreen, Zellij: w.ownZellij}
+	k := kept{Nonce: w.nonce, Used: w.used, Tmux: w.ownTmux, Screen: w.ownScreen, Zellij: w.ownZellij, Adopter: w.adopter}
 	for pid, s := range w.trace.seen {
 		if pid != w.root && (all || time.Since(s.since) >= saveEvery) {
 			k.Seen = append(k.Seen, s)
@@ -446,27 +486,43 @@ func (w *Watch) save(all bool) {
 		return
 	}
 	w.wrote = time.Now()
-	tmp := w.path + "." + strconv.Itoa(os.Getpid())
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		_ = os.Remove(tmp) // a full disk leaves part of one
+	tmp, err := os.CreateTemp(filepath.Dir(w.path), filepath.Base(w.path)+".*") // 0600, and never an existing file
+	if err != nil {
 		return
 	}
-	if err := os.Rename(tmp, w.path); err != nil {
-		_ = os.Remove(tmp)
+	_, err = tmp.Write(b)
+	if err = errors.Join(err, tmp.Close()); err == nil {
+		err = os.Rename(tmp.Name(), w.path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name()) // a full disk leaves part of one
 		return
 	}
 	w.saved = string(key)
 }
 
 // openKept is the watch a killed supervisor left in path, taken up again. It is nil when there is
-// nothing to take up: no file, or one of an earlier boot.
-func openKept(path string) (*Watch, error) {
-	f, err := os.Open(path)
+// nothing to take up: no file, or one of an earlier boot. run is the id the file must be about.
+func openKept(path, run string) (*Watch, error) {
+	// A plain file and nothing else, as cellcadence.Probe takes a lock: no link is followed, and a
+	// pipe put in its place is not waited on.
+	st, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|keptOpenFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
+		_ = f.Close()
+		return nil, fmt.Errorf("%s changed while it was opened", filepath.Base(path))
 	}
 	b, err := io.ReadAll(io.LimitReader(f, keptLimit+1))
 	_ = f.Close()
@@ -483,6 +539,9 @@ func openKept(path string) (*Watch, error) {
 	if boot, err := bootID(); err != nil || boot != k.Boot {
 		return nil, err
 	}
+	if k.Nonce != run {
+		return nil, fmt.Errorf("%s is not about the last run of this role", filepath.Base(path))
+	}
 	t := newTrace(0, "")
 	delete(t.seen, 0)
 	for _, s := range k.Seen {
@@ -493,45 +552,85 @@ func openKept(path string) (*Watch, error) {
 		w.used[socket] = true
 	}
 	w.ownTmux, w.ownScreen, w.ownZellij = k.Tmux, k.Screen, k.Zellij
+	w.adopter = k.Adopter
 	close(w.done) // it is never run: whoever opened it looks when it needs to
 	return w, nil
 }
 
 // KeptStrays lists, as orphans of role, the processes a killed supervisor watched and left in
-// path: same pid, same start time, same boot, and nothing live in or beside them. The caller has
-// established that no supervisor holds the role.
-func KeptStrays(path, role string, protect []int) ([]Marked, error) {
-	w, err := openKept(path)
+// path: same pid, same start time, same boot, and nothing live in or beside them. The report holds
+// the run's other processes, which a stop would leave, or why nothing could be told. run is the id
+// of the role's last run. The caller has established that no supervisor holds the role.
+func KeptStrays(path, run, role string, protect []int) ([]Marked, Report) {
+	w, err := openKept(path, run)
 	if w == nil {
-		return nil, err
+		return nil, Report{Err: err}
 	}
-	stop, _, err := w.decide(newBatch(), protect)
+	stop, left, err := w.decide(newBatch(), protect)
 	// On a busy host a process can end between being read and its child being read.
 	for try := 0; err != nil && try < 10; try++ {
 		time.Sleep(20 * time.Millisecond)
-		stop, _, err = w.decide(newBatch(), protect)
+		stop, left, err = w.decide(newBatch(), protect)
 	}
 	if err != nil {
-		return nil, err
+		return nil, Report{Err: err}
 	}
-	all, _ := inventory() // without it nothing can be described, and nothing is listed
+	rep := Report{Left: w.topmost(left)}
+	if len(stop) == 0 {
+		return nil, rep
+	}
+	all, err := inventoryAll()
+	if err != nil {
+		rep.Err = err
+		return nil, rep
+	}
 	var out []Marked
 	for _, r := range stop {
 		if p, ok := all[r.pid]; ok && stillStarted(r.pid, r.start) {
 			out = append(out, Marked{PID: r.pid, Parent: p.parent, Identity: p.identity, Start: r.start, Role: role, Orphan: true, Watched: true})
 		}
 	}
-	return out, nil
+	return out, rep
 }
 
 // StopKept stops what KeptStrays lists, as a living supervisor would: one watch follows it from
 // beginning to end, so the command of a loop that has just been stopped is still known. The file
 // goes when nothing is left.
-func StopKept(path string, protect func() []int) Report {
-	w, err := openKept(path)
+func StopKept(path, run string, protect func() []int) Report {
+	w, err := openKept(path, run)
 	if w == nil {
 		return Report{Err: err}
 	}
 	w.path = path
 	return w.StopStrays(protect, nil)
 }
+
+// findAdopter finds out who takes in an orphan here: it makes one, a short sleep, and looks. On
+// Linux that is pid 1 or the nearest process above that asked for it, such as a user's service
+// manager or a container's own init; nothing lists which process did. The zero ID is "not known",
+// and then only pid 1 counts.
+func findAdopter() ID {
+	cmd := exec.Command("/bin/sh", "-c", "sleep 5 >/dev/null 2>&1 & echo $!")
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	pid := atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 1 {
+		return ID{}
+	}
+	table, err := processTable()
+	if err != nil {
+		return ID{}
+	}
+	r, ok := table[pid]
+	if !ok {
+		return ID{}
+	}
+	_ = signalWatched(pid, r.start, syscall.SIGKILL)
+	if r.parent == cmd.Process.Pid {
+		return ID{}
+	}
+	return table[r.parent].id()
+}
+
+func atoi(s string) int { n, _ := strconv.Atoi(s); return n }

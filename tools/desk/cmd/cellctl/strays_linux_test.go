@@ -207,7 +207,8 @@ func TestDeskWindowClosedStopsStrays(t *testing.T) {
 	t.Logf("the supervisor ended %s after the window closed", time.Since(began).Round(time.Millisecond))
 	for n, pid := range pids {
 		if strayRunning(pid) {
-			t.Errorf("%s (pid %d) outlived its window", n, pid)
+			b, _ := os.ReadFile(filepath.Join(f.cellDir, "run", "desk-strays.log"))
+			t.Errorf("%s (pid %d) outlived its window; the log says:\n%s", n, pid, b)
 		}
 	}
 	if b, _ := os.ReadFile(filepath.Join(f.cellDir, "run", "desk-strays.log")); !strings.Contains(string(b), "worker-desk [desk] stopped ") {
@@ -498,6 +499,95 @@ func TestStampDropsHandSetMark(t *testing.T) {
 	}
 }
 
+// A listener whose environment names no cell is the only thing the kept record still proves. It is
+// left, and named, whether or not there is a record to clear: the file goes with the launch.
+func TestKeptListenerAloneIsNamed(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	f := newStrayFixture(t, `env -i D="$D" PATH="$PATH" setsid python3 -c 'import os,socket,time
+s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(1)
+p=os.environ["D"]+"/listener"
+open(p+".tmp","w").write(str(os.getpid())); os.rename(p+".tmp",p)
+time.sleep(300)' </dev/null >/dev/null 2>&1 &
+`, `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk("listener")
+	_ = exec.Command("tmux", "-S", filepath.Join(f.dir, "s"), "kill-server").Run()
+	for _, n := range strayNames {
+		_ = syscall.Kill(pids[n], syscall.SIGKILL)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if p := c.reconcileInventory([]string{"worker-desk"}, nil); len(p.stoppable()) == 0 {
+			break // and so have the commands they were waiting for
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the others did not end")
+		}
+	}
+	want := "[reconcile] worker-desk: left running: \"python3\" (pid " + strconv.Itoa(pids["listener"]) + "), started by an earlier desk: "
+	kept := c.keptStraysPath("worker-desk")
+	good, err := os.ReadFile(kept)
+	must(t, err)
+	launch := func(state string) string {
+		t.Helper()
+		var out bytes.Buffer
+		said := captureStdout(t, func() {
+			if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader("y\n"), Out: &out}); err != nil {
+				t.Fatalf("%s: %v\n%s", state, err, out.String())
+			}
+		})
+		if !strayRunning(pids["listener"]) {
+			t.Fatalf("%s: the listener was stopped", state)
+		}
+		return out.String() + said
+	}
+	if said := launch("a record to clear"); strings.Count(said, want) != 1 {
+		t.Errorf("with a record to clear:\n%s", said)
+	}
+	must(t, os.WriteFile(kept, good, 0o600))
+	if said := launch("nothing to clear"); strings.Count(said, want) != 1 {
+		t.Errorf("with nothing to clear:\n%s", said)
+	}
+	// A file that cannot be used is not passed over either.
+	must(t, os.WriteFile(kept, good[:len(good)/2], 0o600))
+	if said := launch("a damaged file"); !strings.Contains(said, "[reconcile] worker-desk: could not check what an earlier desk left running: ") {
+		t.Errorf("with a damaged file:\n%s", said)
+	}
+	must(t, os.WriteFile(kept, []byte(strings.Replace(string(good), `"nonce":"`, `"nonce":"x`, 1)), 0o600))
+	if said := launch("another run's file"); !strings.Contains(said, "not about the last run of this role") {
+		t.Errorf("with another run's file:\n%s", said)
+	}
+}
+
+// With the switch off the next launch neither lists nor stops what a killed desk had kept.
+func TestStopStraysOffInPreflight(t *testing.T) {
+	f := newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk()
+	c.Env = &Env{vals: map[string]string{"CELL_STOP_STRAYS": "off"}}
+	var out bytes.Buffer
+	if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader("y\n"), Out: &out}); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !strayRunning(pids["cleared"]) || strings.Contains(out.String(), "pid="+strconv.Itoa(pids["cleared"])+" ") {
+		t.Errorf("listed or stopped with the switch off:\n%s", out.String())
+	}
+	if _, err := os.Lstat(c.keptStraysPath("worker-desk")); err != nil {
+		t.Errorf("the record is gone: %v", err)
+	}
+}
+
+// The log is a file of the cell's own: nothing is written through a link in its place.
+func TestStrayLogFollowsNoLink(t *testing.T) {
+	c := &Cell{Name: "fixture", Dir: t.TempDir()}
+	must(t, os.MkdirAll(filepath.Join(c.Dir, "run"), 0o700))
+	target := filepath.Join(c.Dir, "target")
+	must(t, os.Symlink(target, filepath.Join(c.Dir, "run", "desk-strays.log")))
+	c.logStrays("worker-desk", cellstop.Report{Stopped: 1})
+	if _, err := os.Lstat(target); err == nil {
+		t.Error("the log was written through a link")
+	}
+}
+
 func TestStopStraysOff(t *testing.T) {
 	f := newStrayFixture(t, "", "exit 0", "CELL_STOP_STRAYS=off\n")
 	cmd := f.desk("--cadence", "off")
@@ -634,7 +724,7 @@ env -i N=host D="$D" PATH="$PATH" setsid bash -c 'echo $$ > "$D/$N.tmp"; mv "$D/
 			t.Fatalf("the launch was refused: %v\n%s", err, out.String())
 		}
 	})
-	if !strings.Contains(said, "[reconcile] worker-desk: left running: bash (pid "+strconv.Itoa(pids["host"])+")") {
+	if !strings.Contains(said, "[reconcile] worker-desk: left running: \"bash\" (pid "+strconv.Itoa(pids["host"])+")") {
 		t.Errorf("not named:\n%s", said)
 	}
 	for n, pid := range pids {

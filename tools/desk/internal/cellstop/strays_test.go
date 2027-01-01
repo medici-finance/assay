@@ -472,8 +472,8 @@ func TestParseLsof(t *testing.T) {
 		"p17", "f1", "n(error)", "f5", "tIPv4", "n*:80", "TST=LISTEN", "",
 	}, "\n")
 	got := parseLsof(out, "task-mine")
-	want := map[int]string{10: "", 11: "accepts connections on *:8080", 12: "", 13: "accepts connections on /tmp/shared.sock",
-		14: socketsUnknown, 15: socketsUnknown, 16: socketsUnknown, 17: "accepts connections on *:80"}
+	want := map[int]string{10: "", 11: `accepts connections on "*:8080"`, 12: "", 13: `accepts connections on "/tmp/shared.sock"`,
+		14: socketsUnknown, 15: socketsUnknown, 16: socketsUnknown, 17: `accepts connections on "*:80"`}
 	for pid, where := range want {
 		if have, listed := got[pid]; !listed || have != where {
 			t.Errorf("pid %d: %q (listed %v), want %q", pid, have, listed, where)
@@ -504,4 +504,44 @@ func TestStrayHiddenHelperUnderCellctl(t *testing.T) {
 	r.parent = 1
 	w.table[11] = r
 	w.want(t, nil, 11, 12)
+}
+
+func TestStrayHostedByStranger(t *testing.T) {
+	for _, host := range []string{"gnome-terminal-", "konsole", "kitty", "node", "systemd"} {
+		w := newWorld()
+		w.add(5, 1, host)
+		w.add(10, 5, "bash", mineEnv)
+		w.add(11, 10, "vim", mineEnv)
+		w.add(20, 1, "bash", mineEnv)
+		if l := w.want(t, []int{20}, 10, 11); !l[0].Holds() || !l[0].transient {
+			t.Errorf("%s: %+v", host, l)
+		}
+		// Shown to take in orphans, it is no host: what it has may be the desk's leftovers.
+		w.adopter = w.table[5].id()
+		w.want(t, []int{20, 10, 11})
+		w.adopter.Start = "an earlier start"
+		w.want(t, []int{20}, 10, 11)
+		// One that was watched coming down from the desk is the desk's, whoever has it now.
+		w.adopter = ID{}
+		w.watched(10)
+		w.want(t, []int{20, 10, 11})
+	}
+	// The terminal the desk itself runs in may have been asked for a window too.
+	w := newWorld()
+	w.add(10, 800, "bash", mineEnv)
+	w.want(t, nil, 10)
+}
+
+// A process chooses its name and its socket's. Neither may forge a line of its own.
+func TestStrayReportQuotesNames(t *testing.T) {
+	bad := "x\x1b[2J\n[desk] stopped everything"
+	r := Report{Left: []Left{{PID: 7, Name: bad, Why: listening("/tmp/"+bad, "task-mine")}}}
+	lines := r.Lines()
+	if len(lines) != 1 || strings.ContainsAny(lines[0], "\x1b\n") {
+		t.Errorf("%q", lines)
+	}
+	r.Left = make([]Left, 9)
+	if len(r.Lines()) != 6 || len(r.AllLines()) != 9 {
+		t.Errorf("%d lines on the terminal, %d in the log", len(r.Lines()), len(r.AllLines()))
+	}
 }

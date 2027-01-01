@@ -313,9 +313,9 @@ func TestKeptStrays(t *testing.T) {
 	d.w.once.Do(func() { close(d.w.quit) })
 	<-d.w.done // as if the supervisor had been killed: nothing is stopped or removed
 	has := func() bool {
-		got, err := KeptStrays(d.kept, "worker-desk", nil)
-		if err != nil {
-			t.Fatal(err)
+		got, rep := KeptStrays(d.kept, d.w.nonce, "worker-desk", nil)
+		if rep.Err != nil {
+			t.Fatal(rep.Err)
 		}
 		for _, m := range got {
 			if m.PID == pid {

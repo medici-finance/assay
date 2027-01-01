@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +13,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
+	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 )
 
@@ -49,16 +53,25 @@ func (c *Cell) keptStraysPath(role string) string {
 
 // watchStrays starts following the desk's child. It never fails a launch.
 func (c *Cell) watchStrays(scratch *scratchLaunch, pid int) {
-	path := ""
-	if c.cadenceLease != nil {
-		path = c.keptStraysPath(scratch.run.Record.Task)
-		_ = os.Remove(path)
-	}
 	if on, err := c.stopStraysOn(); err != nil || !on {
 		return
 	}
-	if w, err := cellstop.StartWatch(scratch.run.Record.ID, pid, path); err == nil {
-		scratch.strays = &strayWatch{watch: w}
+	path := ""
+	if c.cadenceLease != nil {
+		// What an earlier run's file proved has been named by the preflight, or by that run's end.
+		path = c.keptStraysPath(scratch.run.Record.Task)
+		old, _ := filepath.Glob(path + ".*") // a write that was cut off
+		for _, p := range append(old, path) {
+			_ = os.Remove(p)
+		}
+	}
+	w, err := cellstop.StartWatch(scratch.run.Record.ID, pid, path)
+	if errors.Is(err, errors.ErrUnsupported) {
+		return // a Windows desk's job object ends everything
+	}
+	scratch.strays = &strayWatch{watch: w}
+	if err != nil {
+		scratch.strays.report.Err = err
 	}
 }
 
@@ -70,6 +83,16 @@ func (c *Cell) stopStrays(scratch *scratchLaunch) {
 	if s == nil {
 		return
 	}
+	if s.watch != nil {
+		s.stop(c)
+	}
+	if s.holds() {
+		scratch.ackOnClose = false
+	}
+	c.logStrays(scratch.run.Record.Task, s.report)
+}
+
+func (s *strayWatch) stop(c *Cell) {
 	s.report = s.watch.StopStrays(c.liveLeaseHolders, func() {
 		// The runner has given the terminal back by now. A pipe is not written to: a closed one
 		// would end the supervisor before it has recorded how the desk ended.
@@ -77,10 +100,6 @@ func (c *Cell) stopStrays(scratch *scratchLaunch) {
 			_, _ = fmt.Fprintln(os.Stderr, "[desk] stopping what this desk left running")
 		}
 	})
-	if s.holds() {
-		scratch.ackOnClose = false
-	}
-	c.logStrays(scratch.run.Record.Task, s.report)
 }
 
 func (s *strayWatch) holds() bool { return s != nil && s.report.Holds() }
@@ -96,7 +115,7 @@ func (s *strayWatch) say(w io.Writer) {
 }
 
 func (c *Cell) logStrays(role string, r cellstop.Report) {
-	lines := r.Lines()
+	lines := r.AllLines()
 	if r.Stopped > 0 {
 		lines = append([]string{fmt.Sprintf("[desk] stopped %d process(es) this desk left behind", r.Stopped)}, lines...)
 	}
@@ -104,10 +123,15 @@ func (c *Cell) logStrays(role string, r cellstop.Report) {
 		return
 	}
 	path := filepath.Join(c.Dir, "run", "desk-strays.log")
-	if st, err := os.Stat(path); err == nil && st.Size() > strayLogLimit {
-		_ = os.Rename(path, path+".1")
+	if st, err := os.Lstat(path); err == nil {
+		if !st.Mode().IsRegular() {
+			return // a link or a pipe put in its place is not written to
+		}
+		if st.Size() > strayLogLimit {
+			_ = os.Rename(path, path+".1")
+		}
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY|oNoFollow, 0o600)
 	if err != nil {
 		return
 	}
@@ -149,49 +173,103 @@ func nestedTaskEnv(env []string) []string {
 	return envSet(env, cellstop.EnvScratchParent, parents)
 }
 
+// keptReport is what a role's killed supervisor had watched and a stop would leave, or why that
+// could not be told.
+type keptReport struct {
+	role   string
+	report cellstop.Report
+}
+
+func (k keptReport) lines() []string {
+	var out []string
+	for _, line := range k.report.Lines() {
+		line = strings.Replace(line, "[desk]", "[reconcile] "+k.role+":", 1)
+		out = append(out, strings.Replace(line, "this desk", "an earlier desk", 1))
+	}
+	return out
+}
+
 // stopKept stops what killed supervisors left. What it cannot stop, or cannot prove any more, never
-// stands in a launch's way; say names what of it still runs by then.
-func (c *Cell) stopKept(watched []cellstop.Marked) (say func()) {
-	var reports []func()
-	done := map[string]bool{}
-	for _, w := range watched {
+// stands in a launch's way; say names what of it still runs by then and the plan has not named.
+func (c *Cell) stopKept(plan *reconcilePlan) (say func()) {
+	var reports []keptReport
+	done, named := map[string]bool{}, map[string]bool{}
+	for _, k := range plan.Kept {
+		for _, l := range k.report.Left {
+			named[fmt.Sprint(l.PID, l.Start)] = true
+		}
+	}
+	for _, w := range plan.Watched {
 		if done[w.Role] {
 			continue
 		}
 		done[w.Role] = true
+		k := keptReport{role: w.Role}
 		// A role that has a live owner again is that owner's business.
 		if busy, err := cellcadence.Probe(c.cadenceDir(w.Role)); err != nil || busy {
-			continue
+			k.report.Err = errors.New("the role has a live owner again")
+		} else {
+			k.report = cellstop.StopKept(c.keptStraysPath(w.Role), c.lastRun(w.Role), c.liveLeaseHolders)
 		}
-		report := cellstop.StopKept(c.keptStraysPath(w.Role), c.liveLeaseHolders)
-		reports = append(reports, func() {
-			for _, line := range report.StillRunning().Lines() {
-				fmt.Println(strings.Replace(line, "[desk]", "[reconcile] "+w.Role+":", 1))
-			}
-		})
+		reports = append(reports, k)
 	}
 	return func() {
-		for _, report := range reports {
-			report()
+		for _, k := range reports {
+			k.report = k.report.StillRunning()
+			k.report.Left = slices.DeleteFunc(k.report.Left, func(l cellstop.Left) bool { return named[fmt.Sprint(l.PID, l.Start)] })
+			for _, line := range k.lines() {
+				fmt.Println(line)
+			}
 		}
 	}
 }
 
+// lastRun is the scratch id of role's latest run, or "" when no record of one can be read.
+func (c *Cell) lastRun(role string) string {
+	paths, _ := filepath.Glob(filepath.Join(c.Dir, "run", "scratch", "task-*", "record.json"))
+	var last cellscratch.Record
+	for _, p := range paths {
+		if st, err := os.Lstat(p); err != nil || !st.Mode().IsRegular() || st.Size() > 1<<16 {
+			continue
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var r cellscratch.Record
+		if json.Unmarshal(b, &r) == nil && r.Task == role && r.ID == filepath.Base(filepath.Dir(p)) && r.Created.After(last.Created) {
+			last = r
+		}
+	}
+	return last.ID
+}
+
 // addKeptStrays adds, for each role whose lease is free, what its killed supervisor had watched
 // and left. That is proof as strong as the marker for a process whose environment cannot be read.
-// A record that cannot be used adds nothing: the marker still speaks for the rest.
-func (c *Cell) addKeptStrays(marked []cellstop.Marked, unattributed map[int][]cellstop.Unattributed, free map[string]*reconcileEntry, protect []int) ([]cellstop.Marked, map[int][]cellstop.Unattributed) {
+// What would be left, and a record that cannot be used, is reported: this is the last time it is
+// read. With CELL_STOP_STRAYS=off it is not read, and stays for a launch without that.
+func (c *Cell) addKeptStrays(marked []cellstop.Marked, unattributed map[int][]cellstop.Unattributed, free map[string]*reconcileEntry, protect []int) ([]cellstop.Marked, map[int][]cellstop.Unattributed, []keptReport) {
+	if on, err := c.stopStraysOn(); err != nil || !on {
+		return marked, unattributed, nil
+	}
+	var reports []keptReport
 	at := map[int]int{}
 	for i, m := range marked {
 		at[m.PID] = i
 	}
-	for role := range free {
+	for _, role := range slices.Sorted(maps.Keys(free)) {
 		if role == "comms" {
 			continue
 		}
-		strays, err := cellstop.KeptStrays(c.keptStraysPath(role), role, protect)
-		if err != nil {
+		path := c.keptStraysPath(role)
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue
+		}
+		strays, rep := cellstop.KeptStrays(path, c.lastRun(role), role, protect)
+		// What carries the marker is listed with the orphans, or as what keeps a record alive.
+		rep.Left = slices.DeleteFunc(rep.Left, func(l cellstop.Left) bool { _, listed := at[l.PID]; return listed })
+		if len(rep.Left) > 0 || rep.Err != nil {
+			reports = append(reports, keptReport{role, rep})
 		}
 		for _, s := range strays {
 			if i, listed := at[s.PID]; listed {
@@ -213,5 +291,5 @@ func (c *Cell) addKeptStrays(marked []cellstop.Marked, unattributed map[int][]ce
 		}
 		unattributed[group] = rest
 	}
-	return marked, unattributed
+	return marked, unattributed, reports
 }
