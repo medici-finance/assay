@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "desk-tools/73",
+  "at": "2027-01-01T03:48:34.203278935Z",
+  "by": {
+    "login": "assay-board-writer[bot]",
+    "uid": 319272446,
+    "kind": "app"
+  },
+  "commit": "3feea18a90ec540b1d15d2aaedc4d60537140ac0",
+  "basis": "recorded",
+  "state": {
+    "to": "implemented",
+    "from": "todo",
+    "why": "delivered"
+  }
+}
