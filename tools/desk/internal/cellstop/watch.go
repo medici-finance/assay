@@ -293,7 +293,7 @@ func (w *Watch) StopStrays(protect func() []int, slow func()) Report {
 			if waiting && hosted.IsZero() {
 				hosted = time.Now()
 			}
-			if len(stop) == 0 && !(waiting && time.Since(hosted) < straySettle) {
+			if len(stop) == 0 && (!waiting || time.Since(hosted) >= straySettle) {
 				quiet++
 			} else {
 				quiet = 0
@@ -377,7 +377,7 @@ func signalWatched(pid int, start string, sig syscall.Signal) error {
 	if err != nil {
 		return err
 	}
-	defer p.Release()
+	defer func() { _ = p.Release() }()
 	if !stillStarted(pid, start) {
 		return os.ErrProcessDone
 	}
@@ -463,7 +463,7 @@ func openKept(path string) (*Watch, error) {
 		return nil, err
 	}
 	b, err := io.ReadAll(io.LimitReader(f, keptLimit+1))
-	f.Close()
+	_ = f.Close()
 	if err != nil {
 		return nil, err
 	}
@@ -508,10 +508,7 @@ func KeptStrays(path, role string, protect []int) ([]Marked, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, err := inventory()
-	if err != nil {
-		return nil, err
-	}
+	all, _ := inventory() // without it nothing can be described, and nothing is listed
 	var out []Marked
 	for _, r := range stop {
 		if p, ok := all[r.pid]; ok && stillStarted(r.pid, r.start) {
@@ -529,9 +526,6 @@ func StopKept(path string, protect func() []int) Report {
 	if w == nil {
 		return Report{Err: err}
 	}
-	rep := w.StopStrays(protect, nil)
-	if len(rep.Left) == 0 && rep.Err == nil {
-		_ = os.Remove(path)
-	}
-	return rep
+	w.path = path
+	return w.StopStrays(protect, nil)
 }

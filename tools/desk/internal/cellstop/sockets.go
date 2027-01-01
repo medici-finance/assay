@@ -1,3 +1,5 @@
+//go:build darwin || linux
+
 package cellstop
 
 import (
@@ -6,9 +8,6 @@ import (
 	"strconv"
 	"strings"
 )
-
-// socketsUnknown is what a listens answer says of a process whose sockets could not be read.
-const socketsUnknown = "has sockets that could not be read"
 
 // listening words where a process accepts connections: a unix socket by its path, anything else by
 // its address. A socket inside the run's own scratch, whose path holds the run's id, serves the run.
@@ -82,12 +81,3 @@ func parseLsof(out, nonce string) map[int]string {
 }
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
-
-// hexPort reads a port as /proc/net writes it.
-func hexPort(s string) string {
-	n, err := strconv.ParseUint(s, 16, 16)
-	if err != nil {
-		return s
-	}
-	return strconv.FormatUint(n, 10)
-}

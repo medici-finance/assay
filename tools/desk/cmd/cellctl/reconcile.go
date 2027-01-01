@@ -144,7 +144,7 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 	if !plan.actionable() {
 		// A record is not needed to launch, so nothing is asked about these alone.
 		for _, o := range plan.Watched {
-			fmt.Fprintf(rio.Out, "[reconcile] left running: pid %d (%s), started by an earlier %s; stop it by hand if it is not wanted\n", o.PID, o.Identity, o.Role)
+			_, _ = fmt.Fprintf(rio.Out, "[reconcile] left running: pid %d (%s), started by an earlier %s; stop it by hand if it is not wanted\n", o.PID, o.Identity, o.Role)
 		}
 		return nil
 	}
@@ -169,7 +169,7 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 		plan.printCommands(rio.Out, c)
 		return refusal
 	}
-	fmt.Fprintf(rio.Out, "Clear stale state and stop %d orphaned processes? [y/N] ", len(plan.stoppable()))
+	_, _ = fmt.Fprintf(rio.Out, "Clear stale state and stop %d orphaned processes? [y/N] ", len(plan.stoppable()))
 	if !readYes(rio.In) {
 		fmt.Fprintln(rio.Out, "[reconcile] not confirmed: nothing was changed")
 		plan.printCommands(rio.Out, c)

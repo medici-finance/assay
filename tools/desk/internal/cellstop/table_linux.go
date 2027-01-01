@@ -16,7 +16,7 @@ func processTable() (map[int]row, error) {
 		return nil, err
 	}
 	names, err := dir.Readdirnames(-1)
-	dir.Close()
+	_ = dir.Close()
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +37,7 @@ func processTable() (map[int]row, error) {
 		n, readErr := f.Read(buf)
 		var owner syscall.Stat_t
 		statErr := syscall.Fstat(int(f.Fd()), &owner)
-		f.Close()
+		_ = f.Close()
 		if readErr != nil || statErr != nil {
 			continue
 		}

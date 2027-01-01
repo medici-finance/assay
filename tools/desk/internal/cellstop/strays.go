@@ -215,6 +215,9 @@ func servesTerminals(r row) bool {
 	return terminalHosts[r.name] || r.name == "tmux: server" || r.name == "tmux" && r.parent == 1 && r.group == r.pid
 }
 
+// socketsUnknown is what a listens answer says of a process whose sockets could not be read.
+const socketsUnknown = "has sockets that could not be read"
+
 // scene is everything one decision reads.
 type scene struct {
 	nonce   string
@@ -601,22 +604,4 @@ func sharedHelper(name string, args []string) bool {
 	// "<program> daemon ..." is how a program says it is a service of its own (a harness's
 	// background-session daemon hosts the user's other sessions).
 	return len(args) > 1 && args[1] == "daemon"
-}
-
-// parseProcargs2 splits macOS's kern.procargs2: the argument count, the executable, padding, the
-// arguments, then the environment. env is empty when the kernel withheld it.
-func parseProcargs2(b []byte, order func([]byte) uint32) (args, env []string, ok bool) {
-	if len(b) < 4 {
-		return nil, nil, false
-	}
-	argc := int(order(b[:4]))
-	_, rest, found := strings.Cut(string(b[4:]), "\x00")
-	if !found {
-		return nil, nil, false
-	}
-	fields := strings.Split(strings.TrimLeft(rest, "\x00"), "\x00")
-	if argc < 0 || argc >= len(fields) {
-		return nil, nil, false
-	}
-	return fields[:argc], fields[argc:], true
 }

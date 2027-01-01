@@ -3,6 +3,7 @@ package cellstop
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -88,4 +89,13 @@ func listeningSockets(dir string) (map[string]string, error) {
 		}
 	}
 	return found, nil
+}
+
+// hexPort reads a port as /proc/net writes it.
+func hexPort(s string) string {
+	n, err := strconv.ParseUint(s, 16, 16)
+	if err != nil {
+		return s
+	}
+	return strconv.FormatUint(n, 10)
 }

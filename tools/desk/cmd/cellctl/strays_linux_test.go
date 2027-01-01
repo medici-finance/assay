@@ -650,8 +650,7 @@ func TestStrayEnvironment(t *testing.T) {
 	}
 	scratch, env, err := c.beginScratch("worker-desk", envSet(os.Environ(), "ASSAY_SOURCE_REVISION", "r"))
 	must(t, err)
-	defer scratch.store.Close()
-	defer scratch.run.Close()
+	defer func() { _, _ = scratch.run.Close(), scratch.store.Close() }()
 	if get(env, "ASSAY_SCRATCH_PARENT") != "" || get(env, "ASSAY_OUTLIVES_DESK") != "" || get(env, "ASSAY_SCRATCH_ID") != scratch.run.Record.ID {
 		t.Error("a new desk belongs to the one it was opened from")
 	}
