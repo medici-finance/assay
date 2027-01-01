@@ -359,11 +359,19 @@ After it, its work entries go, with one difference. **A crash is not a handoff, 
 work stays.** An entry that holds a Git repository anywhere inside goes only if every
 repository in it is proved safe to lose:
 
-- no uncommitted, staged or untracked file, no stash, no merge or rebase in progress;
+- no uncommitted, staged or untracked file, no stash, no operation in progress or cut
+  short, such as a merge, a rebase or the edits `git merge --autostash` set aside;
 - everything any ref names (branches, tags, notes, tracking refs, any other), every
   reflog row, `FETCH_HEAD`, `ORIG_HEAD` and the HEAD of every linked worktree is recorded to
   have come from a server, or gone to one. No kind of ref is excused, and a tracking ref
   is no proof of itself;
+- so is every commit and every annotated tag in its object store that nothing names any
+  more, such as a dropped stash or the work of a removed worktree. Here it is also enough
+  that a repository outside the scratch, which the clone was made from or borrows from, still has it;
+- its Git directory holds nothing but what Git is known to put there and the check reads.
+  A worktree or repository below `.git`, a tool's own directory, a lock a killed Git left or
+  a file with an unknown name keeps it, and the row names that file;
+- every worktree it lists was judged in the same sweep, or is gone with nothing staged;
 - no submodule, content filter, hidden index mark or other layout that cannot be judged;
 - no kept repository beside it, and no worktree outside the task, still uses its data.
 
@@ -387,24 +395,66 @@ records count:
   `git config`, do not matter in the first case. A second address, one only for pushes, or a
   rule that rewrites addresses voids it, and so does a clone from anywhere but a server.
 
-Two things are taken for granted, because Git keeps no lasting trace of them. In each case a
-commit that is on no server could be deleted:
+Three things are taken for granted, because nothing shows afterwards that they were not so.
+In each case a commit that is on no server could be deleted:
 
 - that nobody sent the clone's remote to another repository for a time and back again. One
-  command is enough: `git -c url.<local path>.insteadOf=<server> fetch`. Only `FETCH_HEAD`
-  shows the address really used, and is believed over a row, but the next ordinary
-  `git fetch` overwrites it. A rewriting rule in the user's own Git configuration, as
-  `cellctl` sees it, voids those rows;
+  command is enough: `git -c url.<local path>.insteadOf=<server>` with `clone`, `fetch` or
+  `push`. After a fetch `FETCH_HEAD` shows the address really used, and is believed over a row,
+  but the next ordinary `git fetch` overwrites it. A rule that was set for a while and is
+  there neither when the desk starts nor when the sweep runs is the same case;
 - that the clock was not set back after the clone was made. A branch or tag written
   afterwards could then look older than the clone's `<remote>/HEAD`, and so like one that the
-  clone brought.
+  clone brought;
+- that the records in the clone are Git's and `deskgit`'s own. A desk that writes them by hand
+  can claim anything.
+
+What counts is that a server had the commit once. It may have dropped it since, for instance
+after a force push.
+
+#### Redirected addresses
+
+A rule `url.<local path>.insteadOf` in Git configuration outside the clone sends a server's
+address elsewhere, and Git's own records do not show it. So does an address the
+configuration adds to a remote. The sweep therefore reads the configuration Git uses for
+`cellctl` itself (the files it finds by default or through `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`
+and `GIT_CONFIG_NOSYSTEM`, and what `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` adds) and the one
+the desk was started with. Files included under a condition are read whether it holds or not.
+`processes.json` records which files the desk was given, and whether they redirected anything
+then, never a value from the environment. If either configuration redirects to
+something that is no server, cannot be read or is unknown, only `FETCH_HEAD` and
+`assay-fetched` still count.
+
+**A desk started by an earlier `cellctl` has no such record.** Almost all of its clones
+stay, until a person sweeps with `--ask-servers`.
+
+#### File systems mounted inside
+
+An entry that holds a mounted file system (a disk image, a network share, a bind mount, a
+single mounted file) stays and is named, in every kind of task: nothing on it is the
+task's. A mount at the work dir itself, or in a task that was handed off, keeps the whole
+task. This is checked in the plan, again right before the removal, and on every open
+directory during it, so a mount that appears meanwhile stops the removal there. On Linux
+mounts are told apart by their number, on macOS by their device. If the system does not
+answer, the files stay. Unmount it, and the next sweep goes on.
 
 An annotated tag is proved by itself. That its commit is on a server does not show that its
 text is.
 
 A clone of a repository on this machine proves nothing by itself. Its commits and tags may
-still be found by the same records in that repository, if it still exists. Commits that
-nothing names any more, such as a dropped stash, are not found.
+still be found by the same records in that repository, if it still exists.
+
+#### What goes without being judged
+
+These hold no commit, and go with a repository that is otherwise proved:
+
+- files the repository ignores, and hooks somebody wrote; the row counts both;
+- its settings (`config`, `info/exclude` and the like), branch descriptions among them, and the
+  text of the last commit message typed;
+- contents that were staged once and never committed, when nothing is staged any more.
+  Git keeps them for a while without a name;
+- a change of a file's mode where the repository sets `core.fileMode=false`, and of line endings
+  where its settings convert them.
 
 #### Clones that stay
 
@@ -415,12 +465,19 @@ These are kept until a person deals with them, although nothing in them may be u
 - a bare or mirror clone, in which Git records no origin;
 - one fetched with `deskgit` from before it wrote `assay-fetched`;
 - a repository without a server, such as a test's fixture;
+- one with a directory or file in `.git` that Git did not put there, a lock of a killed Git
+  included;
+- a repository of another version control system (`.hg`, `.jj`, `.svn` and others), also beside a
+  Git one;
 - and, rightly, every one with a commit, tag, note or stash made there and not pushed, or
   with uncommitted files.
 
+The path as a whole, from a killed desk to its removal, has not been run on macOS.
+
 Every sweep judges a kept clone again. That is a few Git reads each: 24 kept clones of a
 large repository took 15 seconds of processor time in one measurement, and about 30 when they
-were cloned from a local checkout.
+were cloned from a local checkout. Reading the whole object store, which was added after that,
+took about 0.4 seconds more for a store with 21,000 commits.
 
 To clear them, a person can let the sweep ask their servers:
 
@@ -448,8 +505,11 @@ ignores, such as `.env`, go like any other scratch file after the wait. No proof
 them, so the row counts both (`loose_files`, `ignored_files`). A work dir that is itself a
 repository is judged as one. Git is run read-only: without hooks, file monitor, prompts,
 network or configuration from outside the repository, for at most two minutes per
-repository. The proof is repeated right before removal, and the entry is then renamed with
-the ending `.assay-removing`, so a removal that is cut short can be finished later.
+repository. The proof is repeated right before removal. The entry is then noted in the task's
+`removing.json` and renamed with the ending `.assay-removing`, so a removal that is cut short
+can be finished later. The ending alone proves nothing. Such an entry is judged again like
+any other; if that fails, it goes only when the note names it, it is the same directory, and
+no file in it is new or changed since.
 Every kept entry is named with its reason in the row's `kept` list and in the
 maintenance log (`kept_git`). It stays until a person pushes or deletes it, or
 acknowledges the task: an acknowledgment releases the whole task, Git data included.
@@ -477,7 +537,7 @@ When something cannot be told, the files stay and the row says what is missing:
 - If the process list or `lsof` fails or takes over a minute, every dead desk is kept. Both end when the sweep is stopped.
 - A desk that ran in a container is kept once that container has been replaced, even
   after the host restarts. Remove such a task by hand.
-- A process of another user that this user may not inspect, and one that shows both
+- A process of another user that this user may not inspect (the row counts them), and one that shows both
   its environment and its files but has nothing of the task in either, are not taken for
   leftovers, with one exception. A process that works in the desk's own worktree, or has a
   file open there, names no task at all and may have started during the desk's life, could
