@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "contributor-trust/03",
+  "at": "2027-01-01T09:03:09.37486Z",
+  "by": {
+    "login": "assay-issue-loop-app[bot]",
+    "uid": 306484374,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "fa48a37c94544527d8d3073e425bffcc1a4c3d03",
+    "new": "f45bb5b74b3ee4f5f1cda1198a9165101e7c4a95",
+    "why": "The old check only asked for the word ok, which the tests of today already give. It now also asks for the PASS line of a test that this brief adds, so it cannot pass before the delivery."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "contributor-trust/03",
+  "at": "2027-01-01T09:03:09.374863Z",
+  "by": {
+    "login": "assay-issue-loop-app[bot]",
+    "uid": 306484374,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "c42610e7d64a033f530a92ecdf374cfc6f6cb519",
+    "new": "ad99f021d4c3e28c905e2e912885b85d02cb0044",
+    "why": "The three tests it names exist already, so the check passed before the delivery. It now also asks for the PASS line of TestBlessVectors, which this brief adds. The three old lines are still asked for."
+  }
+}

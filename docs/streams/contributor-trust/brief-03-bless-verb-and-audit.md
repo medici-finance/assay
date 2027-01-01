@@ -128,21 +128,22 @@ files:
 checks:
   - id: "1"
     class: host
-    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Bless' -count=1
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Bless' -count=1 -v
     expect:
-      - {kind: stdout, op: contains, value: ok}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestBlessScopedToOneItem \('}
       - {kind: exit, op: ==, value: "0"}
-    text: exit 0; output contains `ok`
+    text: 'exit 0 for every test in the package with `Bless` in its name, the new ones included; named PASS of `TestBlessScopedToOneItem`, which does not exist before this brief is delivered'
   - id: "2"
     class: host
     tags: [neighbour]
-    run: cd statusgen && GOWORK=off go test ./intake ./tree -run '^(TestTrust|TestUnreadIsNotTrusted|TestRosterVectors)$' -count=1 -v
+    run: cd statusgen && GOWORK=off go test ./intake ./tree -run '^(TestTrust|TestUnreadIsNotTrusted|TestRosterVectors|TestBlessVectors)$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestTrust \('}
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestUnreadIsNotTrusted \('}
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestRosterVectors \('}
-    text: 'named PASS of the three tests in statusgen: that a roster is refused when the one who may bless has no id, is a list or is an app; who may bless, by login and account id together; that a comment, an edit or a changed text after it, or at the same moment, ends a blessing; and that an issue whose history was not read is not trusted'
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBlessVectors \('}
+    text: 'named PASS of four tests in statusgen. Three exist already and must go on passing: that a roster is refused when the one who may bless has no id, is a list or is an app; who may bless, by login and account id together; that a comment, an edit or a changed text after it, or at the same moment, ends a blessing; and that an issue whose history was not read is not trusted. The fourth, `TestBlessVectors`, comes with this brief: the shared vectors, marker included'
   - id: "3"
     class: host
     run: cd tools/desk && GOWORK=off go build ./cmd/deskbless && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'scoped test' --fixture cmd/deskbless/testdata/authority.json; echo rc=$?
@@ -259,7 +260,7 @@ checks:
     expect:
       - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestFixtureNeedsDryRun \('}
       - {kind: exit, op: ==, value: "0"}
-    text: 'exit 0; named PASS of `TestFixtureNeedsDryRun` (`--fixture` without `--dry-run` exits 5, posts nothing and leaves the ledger as it was)'
+    text: 'exit 0; named PASS of `TestFixtureNeedsDryRun` (`--fixture` without `--dry-run` exits 5, posts nothing and leaves the ledger as it was; a fixture file that is missing or does not parse exits 6 with a message that names the file, a different one from that for an item that cannot be read)'
   - id: "18"
     class: host
     tags: [mutation]
@@ -451,7 +452,8 @@ facts:
   switch; 4 rate-limited; 5 refused: the caller is not the blessing authority, no ledger path is
   configured, the ledger lies in a checkout with a repository that is not private, or `--fixture`
   came without `--dry-run`; 6 unverifiable: the item, its author's account number, the caller's
-  account, the ledger or its place cannot be read.
+  account, the ledger or its place cannot be read, or the `--fixture` file is missing or does not
+  parse.
 - The comment is posted first, then the row is written. If the row cannot be written, the item is
   admitted without one: the verb says so and exits 6. A second run finds the valid marked comment,
   posts no other and adds only the row that is missing. It never adds a second row for the item.
@@ -549,13 +551,18 @@ NEEDS_CONTEXT. Do not start before #10371 is merged: it decides which of several
    author's, and the caller's), no ledger path, a dry run without `--fixture`, a ledger write that
    fails, the second run after it, and the audit line of a refusal. Build the checkouts in a
    temporary directory and fake the forge; no test reads the network. Keep the tests' own git calls
-   in there too: no inherited `GIT_*` variable and a made-up `HOME`, as `FixtureEnv` and
-   `IsolateGit` in `tools/desk/internal/regression/fixtureenv.go` do. One remote URL carries a user
-   part, which must not be printed. A `--fixture` file supplies
-   everything that the verb would read elsewhere: the caller, the item, the ledger's path and the
-   visibility of each remote's repository. Checks 3, 8 and 9 then give the same answer on every
-   host. `--fixture` without `--dry-run` is refused with exit 5, so no made-up answer can lead to
-   a real comment or row.
+   in there too. `FixtureEnv` and `IsolateGit` in `tools/desk/internal/regression/fixtureenv.go`
+   take away the inherited `GIT_*` variables and nothing else, so the tests do three more things
+   themselves, after that call: set `HOME` to a directory made for the test, set
+   `GIT_CONFIG_NOSYSTEM=1` and remove `XDG_CONFIG_HOME`, so that no git configuration of the host
+   counts, `insteadOf` rules included. One remote URL carries a user part, which must not be
+   printed. A `--fixture` file supplies everything that the verb would read elsewhere: the
+   configured blessing authority, the caller, the item, the ledger's path and the visibility of
+   each remote's repository. Checks 3, 8 and 9 then give the same answer on every host. A fixture
+   file that is missing or does not parse is exit 6 with a message of its own that names the
+   file, never the message for an item that cannot be read; `TestFixtureNeedsDryRun` holds the
+   two messages apart. `--fixture` without `--dry-run` is refused with exit 5, so no made-up
+   answer can lead to a real comment or row.
 5. Add the sanctioned admission path and the rule about the ledger's place to the published model,
    and add the changelog fragment. That model says today that the structured act writes a
    `blessed-once` or `contributor` row; correct it to `blessed-once` only. Correct every text that
