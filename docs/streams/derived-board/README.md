@@ -60,8 +60,8 @@ passes `--backfill`, so it also folds in the historical branch/body fallback.
 | 05 | [desk skills — reference the brief, never flip the cell (author-brief, worker-desk, pr-review-desk, verify-desk; public copies)](brief-05-skill-updates.md) | 1 | S | done | 2026-09-01 opus-4.8[1m]-verifier | 2026-09-02 assay-reviewer-app[bot] (approved PR #316 @ 7d9ab3f8a772155ef8e4347a16b5f25b421e23e6) |
 | 06 | [v1.0.0 — deskmigrate statusgen-regen op, the v0.28.0→v1.0.0 migration, paired-versions bump, same-tag pin lint, brief-reading tools refuse v2 below v1](brief-06-v1-migration-and-cut.md) | 3 | M | implemented | — | — |
 | 07 | [this repo's rollout — brief-v2 migration, scheduled reconcile, historical backfill as a drift-report PR; --backfill kept for the reconcile verb](brief-07-rollout-backfill.md) | 4 | L | in-progress | — | — |
-| 08 | [witness ledger — the board writer records every merged-PR fact the fold reads, so a merged PR is read from the forge once, ever](brief-08-witness-ledger.md) | 2 | M | todo | — | — |
-| 09 | [incremental reconcile — forge reads scale with open PRs plus PRs changed since the last regen, never with total PR history](brief-09-incremental-reconcile.md) | 3 | M | todo | — | — |
+| 08 | [witness ledger — the board writer records every merged-PR fact the fold reads, so a merged PR is read from the forge once, ever](brief-08-witness-ledger.md) | 2 | M | withdrawn | — | — |
+| 09 | [incremental reconcile — forge reads scale with open PRs plus PRs changed since the last regen, never with total PR history](brief-09-incremental-reconcile.md) | 3 | M | withdrawn | — | — |
 | 10 | [Complete candidate coverage for partial-delivery reconciliation](brief-10-complete-candidate-coverage-for-partial-delivery-reconciliation.md) | 0 | M | implemented | — | — |
 | 11 | [Preserve incomplete delivery in the audited board cohort](brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md) | 0 | M | verified | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2907 (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | — |
 | 12 | [A docs-only pull request is not delivery of a code brief](brief-12-a-docs-only-pull-request-is-not-delivery-of-a-code-brief.md) | 0 | M | done | 2026-12-05 assay-verifier-app[bot] @ 76a42880d740 (claude-opus-5-5) | 2026-12-05 assay-reviewer-app[bot] (approved PR #8357 @ 791999b832b0b8ff520266cd6a412030899b5050) |
@@ -103,16 +103,12 @@ rows. The cell is derived or it is not trustworthy; there is no third option.
   scheduled reconcile having landed through the human-promoted workflow; consumer repos' rollouts
   are tracked on their own boards).
 
-- **Wave 2 (forge-cost follow-on)** — `derived-board/08` (depends on 03): the witness ledger.
-- **Wave 3 (forge-cost follow-on)** — `derived-board/09` (depends on 08): incremental reconcile.
-  Both edit the staged workflow (`ci/staged-workflows/assay-statusgen.yml`) that a
-  maintainer promotes, and 08 asks the maintainer to make `lint` a required check.
+- **Withdrawn** — `derived-board/08` (witness ledger) and `derived-board/09` (incremental
+  reconcile). Both changed files that the statusgen rebuild removed. The reconcile now asks the
+  forge for at most the 500 merged pull requests that changed last and takes their file lists
+  from local Git, so its cost no longer grows with the history.
 
 Path: `01 → 03 → 04 → 06 → 07`, with `02 → 03` joining at wave 1 and `05` running beside 03.
-The forge-cost follow-on `03 → 08 → 09` is off that path: it changes what a regeneration
-costs in rate-limited forge requests, not what a cell may claim. Its head is 08, because 09
-has nothing to read until the ledger exists, and until the promoted workflow carries 08's edit every run is
-today's full read.
 
 ## Shared conventions
 

@@ -448,7 +448,8 @@ def tolerance_problems(entries):
 
 # Every release test leg, in order; muhar-bodycheck, muhar-light and the deskmerge shards are the
 # mutation harnesses, the rest are the suites a release must also pass.
-TEST_MATRIX = [('statusgen', ''), ('desk-tools', ''), ('drainloop', ''), ('qualgen', ''),
+TEST_MATRIX = [('statusgen', ''), ('desk-tools', '1/4'), ('desk-tools', '2/4'), ('desk-tools', '3/4'),
+               ('desk-tools', '4/4'), ('drainloop', ''), ('qualgen', ''),
                ('muhar-light', ''), ('muhar-bodycheck', ''), ('deskmerge', '0/3'), ('deskmerge', '1/3'),
                ('deskmerge', '2/3')]
 # The whole live body of one mutation harness step. Anything added, dropped or
@@ -957,7 +958,7 @@ SPELLING_PLANTS = {
     'qualgen-leg-dropped': (
         'test', '          - leg: qualgen\n', '', 'the test matrix must be exactly TEST_MATRIX'),
     'desk-tools-leg-renamed': (
-        'test', '          - leg: desk-tools\n', '          - leg: desk-tool\n',
+        'test', '          - leg: desk-tools\n            shard: 1/4\n', '          - leg: desk-tool\n            shard: 1/4\n',
         'the test matrix must be exactly TEST_MATRIX'),
     'matrix-dimension-added': (
         'test', '        include:\n', '        leg: [statusgen]\n        include:\n',

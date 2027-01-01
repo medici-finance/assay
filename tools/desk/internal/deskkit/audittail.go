@@ -110,11 +110,10 @@ func scanBackwards(path string, fn func(line []byte) bool) error {
 	}
 	defer f.Close()
 
-	fi, err := f.Stat()
+	pos, err := writtenSize(f)
 	if err != nil {
 		return err
 	}
-	pos := fi.Size()
 	buf := make([]byte, tailBlockSize)
 	// carry holds the bytes of the line that straddles the block boundary — the front of
 	// the block just consumed, which the NEXT (older) block completes.
