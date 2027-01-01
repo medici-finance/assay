@@ -1029,14 +1029,7 @@ func (r *Repo) CommitVerifyQuiet(rev string) (bool, error) {
 // object makes go-git's answer WRONG rather than absent, in both directions. A caller
 // must surface that as could-not-check; it is never a clean tree and never a dirty one.
 func (r *Repo) HasStagedChanges() (bool, error) {
-	if err := r.headTreeComplete(); err != nil {
-		return false, fmt.Errorf("gitcore: staged-changes: %w", err)
-	}
-	wt, err := r.repo.Worktree()
-	if err != nil {
-		return false, fmt.Errorf("gitcore: staged-changes: %w", err)
-	}
-	st, err := wt.Status()
+	st, err := r.status(false)
 	if err != nil {
 		return false, fmt.Errorf("gitcore: staged-changes: %w", err)
 	}
@@ -1057,14 +1050,7 @@ func (r *Repo) HasStagedChanges() (bool, error) {
 // Entries are sorted by path (git's own porcelain output is already path-sorted; go-git's
 // Status is a map, so this sorts explicitly to match).
 func (r *Repo) DirtyTrackedPorcelain() (string, error) {
-	if err := r.headTreeComplete(); err != nil { // Status would compare with a part of HEAD
-		return "", fmt.Errorf("gitcore: status: %w", err)
-	}
-	wt, err := r.repo.Worktree()
-	if err != nil {
-		return "", fmt.Errorf("gitcore: status: %w", err)
-	}
-	st, err := wt.Status()
+	st, err := r.status(false)
 	if err != nil {
 		return "", fmt.Errorf("gitcore: status: %w", err)
 	}
@@ -1102,14 +1088,7 @@ func (r *Repo) DirtyTrackedPorcelain() (string, error) {
 // session is left to speak for: an untracked file is unreachable from any commit, so a
 // gate that ignored it could destroy the only copy of new source.
 func (r *Repo) DirtyPorcelain() (string, error) {
-	if err := r.headTreeComplete(); err != nil { // Status would compare with a part of HEAD
-		return "", fmt.Errorf("gitcore: status: %w", err)
-	}
-	wt, err := r.repo.Worktree()
-	if err != nil {
-		return "", fmt.Errorf("gitcore: status: %w", err)
-	}
-	st, err := wt.Status()
+	st, err := r.status(true)
 	if err != nil {
 		return "", fmt.Errorf("gitcore: status: %w", err)
 	}

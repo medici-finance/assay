@@ -1,0 +1,72 @@
+{
+  "build": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null .",
+  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=300s -run '^(TestStatus.*|TestUnreadableFolder)$' .",
+  "control": {
+    "name": "CONTROL every folder reads as empty",
+    "file": "statusview.go",
+    "old": "if !v.folder(viewPath(p)).closed {",
+    "new": "if false {"
+  },
+  "mutations": [
+    {
+      "name": "an ignored folder is walked again (#10501)",
+      "file": "statusview.go",
+      "old": "if !v.folder(viewPath(p)).closed {",
+      "new": "if true {"
+    },
+    {
+      "name": "an ignored folder that holds a tracked file is not entered",
+      "file": "statusview.go",
+      "old": "!v.tracked[p] && allIgnored(up.rules, domain)",
+      "new": "allIgnored(up.rules, domain)"
+    },
+    {
+      "name": "a ! line outside an ignored folder no longer has it entered",
+      "file": "statusview.go",
+      "old": "\t\tif rules[i].reachesBelow(folder) {\n\t\t\treturn false\n\t\t}\n",
+      "new": ""
+    },
+    {
+      "name": "every ! line has every ignored folder entered",
+      "file": "statusview.go",
+      "old": "ok, err := filepath.Match(name, rest[0]); err != nil || !ok",
+      "new": "ok, err := filepath.Match(name, rest[0]); false && (err != nil || !ok)"
+    },
+    {
+      "name": "the ignore files of a folder go-git stops at count",
+      "file": "statusview.go",
+      "old": "f.unread = up.unread || lastMatch(up.own, domain) == gitignore.Exclude",
+      "new": "f.unread = false"
+    },
+    {
+      "name": "an untracked file is looked at for a tracked answer",
+      "file": "statusview.go",
+      "old": "if !v.named[strings.TrimPrefix(viewPath(p)+\"/\"+e.Name(), \"/\")] {",
+      "new": "if false {"
+    },
+    {
+      "name": "a path only HEAD has is not looked for on disk",
+      "file": "statusview.go",
+      "old": "\t\t\tnamed.add(e.Path)\n",
+      "new": "\t\t\t_ = e\n"
+    },
+    {
+      "name": "a part of HEAD is compared with the index",
+      "file": "statusview.go",
+      "old": "\tif err := r.headTreeComplete(); err != nil { // Status would compare with a part of HEAD\n\t\treturn nil, err\n\t}\n",
+      "new": ""
+    },
+    {
+      "name": "a folder go-git refuses by name is read for a tracked answer",
+      "file": "statusview.go",
+      "old": "if _, err := v.Lstat(p); err != nil {",
+      "new": "if _, err := v.Lstat(p); false && err != nil {"
+    },
+    {
+      "name": "an ignored folder that cannot be opened counts as empty",
+      "file": "statusview.go",
+      "old": "\t\treturn v.Filesystem.ReadDir(p)\n\t}\n\treturn nil, d.Close()",
+      "new": "\t\treturn nil, nil\n\t}\n\treturn nil, d.Close()"
+    }
+  ]
+}
