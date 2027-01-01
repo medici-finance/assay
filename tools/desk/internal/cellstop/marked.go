@@ -63,6 +63,11 @@ type Marked struct {
 	// listed so that its role's record can never be classed dead while it runs, and it is
 	// never a signal target.
 	Shielded bool
+	// TopPID and TopCommand name the top-level process (parent pid 1) a marked process that is
+	// neither orphan nor shielded runs under: on macOS a detached shell loop carries no readable
+	// marker, and ending it is what ends its marked children. Zero otherwise.
+	TopPID     int
+	TopCommand string
 }
 
 // Unattributed is a live process in a dead role child's process group that does not carry a
@@ -184,18 +189,12 @@ func markedIn(all map[int]process, m Marker, excluded map[int]bool, protect []in
 			roots = append(roots, pid)
 		}
 	}
-	for _, pid := range roots {
-		for seen := 0; pid > 1 && seen <= len(all); seen++ {
-			if shielded[pid] {
-				break // the rest of this chain was walked from another root
-			}
-			shielded[pid] = true
-			p, ok := all[pid]
-			if !ok {
-				return nil, fmt.Errorf("could-not-check: pid %d is not in the process listing, so what it hosts cannot be shielded", pid)
-			}
-			pid = p.parent
-		}
+	up, err := withAncestors(all, roots)
+	if err != nil {
+		return nil, err
+	}
+	for pid := range up {
+		shielded[pid] = true
 	}
 	for changed := true; changed; {
 		changed = false
@@ -226,10 +225,55 @@ func markedIn(all map[int]process, m Marker, excluded map[int]bool, protect []in
 		if p.foreign || !m.carries(p) {
 			continue
 		}
-		out = append(out, Marked{PID: pid, Parent: p.parent, Identity: p.identity, Role: p.env[EnvCellRole], Orphan: orphan[pid], Shielded: shielded[pid]})
+		x := Marked{PID: pid, Parent: p.parent, Identity: p.identity, Role: p.env[EnvCellRole], Orphan: orphan[pid], Shielded: shielded[pid]}
+		if !x.Orphan && !x.Shielded {
+			x.TopPID, x.TopCommand = topLevel(all, pid)
+		}
+		out = append(out, x)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
 	return out, nil
+}
+
+// withAncestors is the upward half of the shield, shared by every path that signals: each of
+// roots and every process above it, mapped to a root it is or hosts. Pid 1 is never in it. A
+// parent missing from the listing is could-not-check: what is above it cannot be told.
+func withAncestors(all map[int]process, roots []int) (map[int]int, error) {
+	up := map[int]int{}
+	for _, root := range roots {
+		for pid := root; pid > 1; {
+			if up[pid] != 0 {
+				break // the rest of this chain was walked from another root
+			}
+			up[pid] = root
+			p, ok := all[pid]
+			if !ok {
+				return nil, fmt.Errorf("could-not-check: pid %d is not in the process listing, so what it hosts cannot be shielded", pid)
+			}
+			pid = p.parent
+		}
+	}
+	return up, nil
+}
+
+// topLevel is the ancestor of pid whose parent is pid 1, or zero when pid is that itself or
+// the chain does not reach pid 1. It is only asked of an unshielded process, whose ancestors
+// are unshielded too: shielding runs down the tree.
+func topLevel(all map[int]process, pid int) (int, string) {
+	for top, seen := pid, 0; seen <= len(all); seen++ {
+		p, ok := all[top]
+		switch {
+		case !ok || p.parent < 1:
+			return 0, ""
+		case p.parent > 1:
+			top = p.parent
+		case top == pid:
+			return 0, ""
+		default:
+			return top, p.comm
+		}
+	}
+	return 0, ""
 }
 
 // StopMarked ends the given marked processes: SIGTERM to each, a bounded

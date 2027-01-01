@@ -196,10 +196,14 @@ type lifecycleProbes struct {
 	// close signals (#6116); nil skips the wait.
 	interactiveOwner func(role string) (interactiveOwner, bool, error)
 	settle           func(o interactiveOwner, deadline time.Time) error
-	procs            procTable
-	cockpit          surfaceCockpit
-	now              func() time.Time
-	sleep            func(time.Duration)
+	// recordSession lists what role's running session has started, before the stop signals
+	// anything. The function it returns ends what is left once that session is over, waiting for
+	// that until deadline, and returns one line per failure (#7095); nil skips both.
+	recordSession func(role string) func(deadline time.Time) []string
+	procs         procTable
+	cockpit       surfaceCockpit
+	now           func() time.Time
+	sleep         func(time.Duration)
 }
 
 // cadenceReading is what the role's cadence directory says.
@@ -249,10 +253,18 @@ func (c *Cell) liveLifecycleProbes() lifecycleProbes {
 		stopCadence:      func(role string) error { return c.stopRoleCadence(role, cadenceStopWait) },
 		interactiveOwner: c.interactiveOwner,
 		settle:           c.settleInteractiveOwner,
-		procs:            psTable{},
-		cockpit:          liveCockpit{},
-		now:              time.Now,
-		sleep:            time.Sleep,
+		recordSession: func(role string) func(time.Time) []string {
+			s := c.recordRoleSessions([]string{role})
+			return func(deadline time.Time) []string {
+				left := s.end(deadline)
+				c.reportLeftRunning([]string{role})
+				return left
+			}
+		},
+		procs:   psTable{},
+		cockpit: liveCockpit{},
+		now:     time.Now,
+		sleep:   time.Sleep,
 	}
 }
 
@@ -606,6 +618,10 @@ func (l *interimLifecycle) Stop(role string, confirmed, force bool) (string, err
 		return "", refuseWith(cellop.ReasonPerRoleCloseUnsupported, "%s: surface receipt unreadable: %v", role, err)
 	}
 	if !cr.Held && rec == nil {
+		if l.probes.recordSession != nil {
+			// Nothing to record; this names what an earlier session left running.
+			l.probes.recordSession(role)(time.Time{})
+		}
 		return role + ": not running; nothing to close", nil
 	}
 	if rec == nil {
@@ -629,6 +645,19 @@ func (l *interimLifecycle) Stop(role string, confirmed, force bool) (string, err
 		if ok {
 			owner = &o
 		}
+	}
+	// What the session started is listed before anything is signalled. A return that leaves the
+	// session live ends none of it.
+	var endSession func(time.Time) []string
+	if l.probes.recordSession != nil {
+		endSession = l.probes.recordSession(role)
+		defer func() {
+			if endSession != nil {
+				for _, line := range endSession(time.Time{}) {
+					fmt.Fprintf(os.Stderr, "[cell] %s\n", line)
+				}
+			}
+		}()
 	}
 	// 1. that role's cadence alone.
 	if err := l.probes.stopCadence(role); err != nil {
@@ -657,12 +686,25 @@ func (l *interimLifecycle) Stop(role string, confirmed, force bool) (string, err
 	if err := removeSurfaceReceipt(l.c.cadenceDir(role)); err != nil {
 		return "", fmt.Errorf("%s: closed, but removing its receipt: %w", role, err)
 	}
-	// 6. the interactive owner the close signalled, so the role's next launch finds its
+	// 6. what the session left running, once it is over.
+	deadline := time.Now().Add(downOwnerWait)
+	var left []string
+	if endSession != nil {
+		left = endSession(deadline)
+		endSession = nil
+	}
+	// 7. the interactive owner the close signalled, so the role's next launch finds its
 	// checkpoint finished.
 	if owner != nil {
-		if err := l.probes.settle(*owner, time.Now().Add(downOwnerWait)); err != nil {
+		if floor := time.Now().Add(settleFloor); deadline.Before(floor) {
+			deadline = floor
+		}
+		if err := l.probes.settle(*owner, deadline); err != nil {
 			return "", fmt.Errorf("closed %s %s %s, but %w", rec.Cockpit, surfaceKind(rec.Cockpit), rec.Surface, err)
 		}
+	}
+	if len(left) > 0 {
+		return "", fmt.Errorf("closed %s %s %s, but %s", rec.Cockpit, surfaceKind(rec.Cockpit), rec.Surface, strings.Join(left, "; "))
 	}
 	return fmt.Sprintf("%s: closed %s %s %s", role, rec.Cockpit, surfaceKind(rec.Cockpit), rec.Surface), nil
 }

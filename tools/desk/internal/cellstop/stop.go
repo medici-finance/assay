@@ -125,3 +125,16 @@ func Stop(ctx context.Context, scope Scope) error {
 		}
 	}
 }
+
+// Descendant is one process started, directly or through others, by a role session's
+// supervisor. Descent is what ties it to the session, so it is read while the supervisor
+// still runs: a process whose parents have exited is re-parented to pid 1 and reads as
+// anyone's. It does not rest on the cell marker, which macOS withholds for its platform
+// binaries (a background shell loop is one), nor on paths or command lines.
+type Descendant struct {
+	PID      int
+	Command  string // the process table's command name
+	Identity string // start time and command, as the process table reports them
+	Start    string // the kernel's start time, re-checked immediately before any signal
+	Hosts    int    // a live process below this one that is not the session's to end; if set, this one is never signalled
+}

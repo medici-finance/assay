@@ -33,6 +33,7 @@ func TestDownRoundTripFixture(t *testing.T) {
 	}
 	dir, cfg := os.Getenv("CELL_ROUNDTRIP_DIR"), os.Getenv("CELL_ROUNDTRIP_CONFIG")
 	if mode == "child" {
+		fixtureSessionLoop(dir)
 		_ = os.WriteFile(filepath.Join(dir, "child.pid"), []byte(strconv.Itoa(os.Getpid())), 0600)
 		for {
 			time.Sleep(time.Hour)
@@ -84,6 +85,7 @@ func TestDownRoundTripFixture(t *testing.T) {
 		config.Heartbeat = 50 * time.Millisecond
 		config.BetweenPasses = nil
 		_ = lease.Run(context.Background(), config, func(context.Context) cellcadence.Result {
+			fixtureSessionLoop(dir)
 			f, err := os.OpenFile(filepath.Join(dir, "passes"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 			if err == nil {
 				_, _ = f.WriteString("pass\n")
@@ -93,6 +95,19 @@ func TestDownRoundTripFixture(t *testing.T) {
 		})
 		_ = lease.Close()
 		os.Exit(0)
+	}
+}
+
+// fixtureSessionLoop starts, once, the detached loop a test asked the role session to leave
+// behind (down_sessions_unix_test.go), and records its pid.
+func fixtureSessionLoop(dir string) {
+	p := filepath.Join(dir, "loop.pid")
+	if _, err := os.Stat(p); os.Getenv("CELL_ROUNDTRIP_LOOP") == "" || err == nil {
+		return
+	}
+	cmd, err := startDetachedLoop(os.Environ())
+	if err == nil {
+		_ = os.WriteFile(p, []byte(strconv.Itoa(cmd.Process.Pid)), 0600)
 	}
 }
 

@@ -1190,13 +1190,32 @@ bound, and its checkpoint is left finished; when that cannot be proved, `down` e
 `cellctl up <cell> --plan`. [Host desk cadence](cellctl-cadence.md#stop-and-recovery) has the evidence
 rule.
 
+A role session can leave processes behind, such as a background loop its harness started in a
+process group of its own. On a house cell, `down` lists what each role session has started (the
+process tree under the supervisor that holds the role lease) before it signals anything, and once
+that session is over it ends what is left, with the same SIGTERM, 5-second grace and SIGKILL the
+reconcile preflight uses, re-checking each process by pid and start time. It prints each process it
+ends. Everything else still descended from a stopped session is ended, a helper it started to serve
+others included, but never another `cellctl` and everything under it, a process of another cell or
+another user and everything under that, or the process running `down` and what it runs under. Nor
+does it end a process that hosts one of those, such as a tmux server the session started that now
+holds another role's window: `down` names that process and the one under it, and leaves both
+running for you to stop by hand. A loop an interactive session detaches while `down` is already
+running can be missed. A session `down` did not stop (a surface left for you to close by hand) keeps its
+processes. A process `down` cannot tie to a session it stopped is left running; one that carries
+the cell's marker for a role no window owns is named with its pid and, where one is known, its
+top-level parent. That includes a loop already detached before `down` ran, and on macOS a shell
+loop is named only while one of the commands under it carries a readable marker
+([Reconcile preflight](cellctl-cadence.md#reconcile-preflight)). Scrubbed and container cells
+have no per-role lease and are not covered.
+
 `cellctl down <cell> <role>` closes **one** role. It applies only to a role that is already paused
 or drained: a role that is not is refused `role-busy` before any plan is shown, and `down` never
 pauses it for you, so declining the confirm leaves the cell exactly as it was. Run
 `cellctl pause <cell> <role>` (or `drain`) first. It stops that role's cadence alone, re-measures the role idle, re-verifies the role's
 surface identity against the live cockpit, and issues exactly one single-surface close
 (`tmux kill-window -t <id>`, `herdr tab close <tab>`, `orca terminal close --terminal <h>`), then waits
-for an interactive role's owner as the cell-wide `down` does. It never
+for an interactive role's owner and ends that session's leftovers as the cell-wide `down` does. It never
 closes a session, a workspace, a sibling's window or another cell's. A role with no surface receipt,
 or a cockpit build without the close verb, is refused `per-role-close-unsupported`, and only the
 cell-wide `down` can close it.
