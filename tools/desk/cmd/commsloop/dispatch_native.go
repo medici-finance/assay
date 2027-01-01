@@ -29,8 +29,8 @@ import (
 // The FOUR standing guards this brief's Task 3 requires are all on THIS path, not
 // documented beside it:
 //   - kill switch: l.guard() before every spawn (dispatchNative), re-checked on every
-//     permission callback (roleprofile.go's rolePermissionPolicy) — not just once per
-//     drain cycle;
+//     permission callback and file write (roleprofile.go's rolePermissionPolicy and
+//     roleFileAccessPolicy) — not just once per drain cycle;
 //   - per-hour firing budget: deskkit.AllowWrite, scoped per dispatch target, before any
 //     runner is resolved or worktree created — exhaustion refuses synchronously (zero
 //     sessions spawned) and the engine's own retry/backoff on a RateLimited error is what
@@ -38,8 +38,8 @@ import (
 //     hold path;
 //   - role fence: an unknown role refuses before spawn; a known role's profile is the
 //     ONLY permission surface an executor session gets;
-//   - daily sweep: every spawn decision and every permission decision is one audit line
-//     (auditNative), the same journal brief 09's sweep reads.
+//   - daily sweep: every spawn decision, permission decision and file-write decision is
+//     one audit line (auditNative), the same journal brief 09's sweep reads.
 
 // defaultExecutorTimeout bounds one executor dispatch (spawn->initialize->session->
 // prompt->parse) when NativeTimeout is unset.
@@ -186,9 +186,9 @@ func (l *Loop) runNativeDispatch(it loopengine.Item, role, dir, prompt string, r
 		Dir:              dir,
 		Env:              l.NativeEnv,
 		Stderr:           &stderr,
-		FSRoot:           dir, // fs fence: reads/writes refused outside the worktree
+		FSRoot:           dir, // fs fence: reads refused outside the worktree
 		PermissionPolicy: l.rolePermissionPolicy(role, it, dir),
-		FileAccessPolicy: rootScopedFileAccessComms(dir),
+		FileAccessPolicy: l.roleFileAccessPolicy(role, it, dir),
 		ClientName:       "commsloop",
 		ClientVersion:    "native",
 	})

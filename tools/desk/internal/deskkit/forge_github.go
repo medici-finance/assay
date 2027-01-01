@@ -316,6 +316,7 @@ func (g *GitHubForge) doJSON(method, path string, in, out any) error {
 func (g *GitHubForge) doJSONHeader(method, path string, in, out any) (http.Header, error) {
 	resp, capture, err := g.requestJSON(method, path, in)
 	if err != nil {
+		g.dropRefused(method, path, err)
 		return nil, err
 	}
 	defer resp.Body.Close()
@@ -641,8 +642,9 @@ type ghTimelineWire struct {
 		Name string `json:"name"`
 	} `json:"label"`
 	Actor struct {
-		Login string `json:"login"`
-		ID    int64  `json:"id"`
+		Login  string `json:"login"`
+		ID     int64  `json:"id"`
+		NodeID string `json:"node_id"`
 	} `json:"actor"`
 	App json.RawMessage `json:"performed_via_github_app"` // null = no App acted; absent = not said
 }
@@ -1400,6 +1402,12 @@ type ghListChangeNode struct {
 // could-not-check with NO changes: a partial page set is never handed back as a shorter list,
 // which the represented-PR reconciliation would read as "no PR exists" (#6475).
 func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeList, error) {
+	return g.listChanges(repo, states, 0)
+}
+
+// listChanges is ListChanges with pages that are halved so often already, because the forge did not
+// finish as many wider ones a moment ago.
+func (g *GitHubForge) listChanges(repo ForgeRepo, states ChangeStates, halved int) (*ChangeList, error) {
 	if !states.Any() {
 		return nil, Unverifiable("ListChanges was asked for no states — the state set must be stated "+
 			"(open/merged/closed), never defaulted to a whole-repo scan", nil)
@@ -1460,37 +1468,47 @@ func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		policy.MaxItems, policy.MaxRequests = 0, forgeBranchChangesRequests
 		pageCap = forgeBranchChangesRequests
 	}
+	policy.PageSize = max(policy.PageSize>>halved, policy.MinPageSize)
 	res, err := pager.Walk(context.Background(), policy,
 		func(n ghListChangeNode) string { return strconv.Itoa(n.Number) }, fetch)
 	if err != nil {
+		var stalled *pager.ExhaustedError
+		if errors.As(err, &stalled) { // the wider pages count too
+			stalled.Stats.Requests, stalled.Stats.Retries = stalled.Stats.Requests+halved, stalled.Stats.Retries+halved
+		}
 		return nil, ghPagedReadErr("list-changes", err)
 	}
 	out := &ChangeList{PageCap: pageCap, Incomplete: res.Truncated}
 	for _, n := range res.Items {
-		ref := ChangeRef{
-			Number: n.Number, State: strings.ToUpper(n.State), HeadSHA: n.HeadRefOid,
-			HeadRef: n.HeadRefName, Title: n.Title, Body: n.Body, MergedAt: n.MergedAt,
-			UpdatedAt: n.UpdatedAt, Author: gqlActorAccount(n.Author), BaseRef: n.BaseRefName,
-		}
-		// A null isCrossRepository leaves CrossRepo EMPTY (could-not-check), never
-		// CrossRepoSame; a null headRepository (a deleted fork) leaves HeadRepo EMPTY,
-		// never the base repository (forge-neutral brief 33 Task 2.4).
-		if n.IsCrossRepository != nil {
-			if *n.IsCrossRepository {
-				ref.CrossRepo = CrossRepoFork
-			} else {
-				ref.CrossRepo = CrossRepoSame
-			}
-		}
-		if n.HeadRepository != nil {
-			ref.HeadRepo = n.HeadRepository.NameWithOwner
-		}
-		if n.MergeCommit != nil && ref.State == "MERGED" {
-			ref.MergeCommitSHA = n.MergeCommit.Oid
-		}
-		out.Changes = append(out.Changes, ref)
+		out.Changes = append(out.Changes, ghChangeRef(n))
 	}
 	return out, nil
+}
+
+// ghChangeRef maps one node of a change list to the seam's ChangeRef.
+func ghChangeRef(n ghListChangeNode) ChangeRef {
+	ref := ChangeRef{
+		Number: n.Number, State: strings.ToUpper(n.State), HeadSHA: n.HeadRefOid,
+		HeadRef: n.HeadRefName, Title: n.Title, Body: n.Body, MergedAt: n.MergedAt,
+		UpdatedAt: n.UpdatedAt, Author: gqlActorAccount(n.Author), BaseRef: n.BaseRefName,
+	}
+	// A null isCrossRepository leaves CrossRepo EMPTY (could-not-check), never
+	// CrossRepoSame; a null headRepository (a deleted fork) leaves HeadRepo EMPTY,
+	// never the base repository (forge-neutral brief 33 Task 2.4).
+	if n.IsCrossRepository != nil {
+		if *n.IsCrossRepository {
+			ref.CrossRepo = CrossRepoFork
+		} else {
+			ref.CrossRepo = CrossRepoSame
+		}
+	}
+	if n.HeadRepository != nil {
+		ref.HeadRepo = n.HeadRepository.NameWithOwner
+	}
+	if n.MergeCommit != nil && ref.State == "MERGED" {
+		ref.MergeCommitSHA = n.MergeCommit.Oid
+	}
+	return ref
 }
 
 // ListOpenIssues walks a repo's OPEN issues to exhaustion (per_page=100), PRs dropped.
@@ -2292,7 +2310,7 @@ func (g *GitHubForge) labelTimeline(repo ForgeRepo, number int) ([]LabelEvent, b
 			if e.Event != "labeled" && e.Event != "unlabeled" {
 				continue
 			}
-			out = append(out, LabelEvent{Name: e.Label.Name, AppliedBy: e.Actor.Login, AppliedByID: e.Actor.ID, CreatedAt: e.CreatedAt, Removed: e.Event == "unlabeled", Via: labelVia(e.App)})
+			out = append(out, LabelEvent{Name: e.Label.Name, AppliedBy: e.Actor.Login, AppliedByID: e.Actor.ID, AppliedByNode: e.Actor.NodeID, CreatedAt: e.CreatedAt, Removed: e.Event == "unlabeled", Via: labelVia(e.App)})
 		}
 		if !goesOn(hdr, len(chunk), forgeFilePerPage) {
 			return out, true, nil
