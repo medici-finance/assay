@@ -1,0 +1,83 @@
+{
+  "test": "go test ./internal/deskkit/ ./cmd/deskread -count=1 -timeout 120s -run '^(TestLabelDoubt|TestLabelsAlone|TestLabelEventsCut|TestVerifierBatchAsksAgainForLabelEventsThatWereCut|TestRecordsHoldNoHistoryThatWasCutShort|TestRecordsSayWhichHistoriesTheyLeaveOut|TestARecordNamesTheKindItDidNotGet)$'",
+  "control": {
+    "name": "CONTROL: no answer is asked for again and no history is doubted",
+    "file": "internal/deskkit/labelscut.go",
+    "old": "return n >= labelEventsSafe",
+    "new": "return n < 0"
+  },
+  "mutations": [
+    {
+      "name": "the cap counts for nothing",
+      "file": "internal/deskkit/labelscut.go",
+      "old": "return n >= labelEventsSafe",
+      "new": "return false"
+    },
+    {
+      "name": "an answer one below the limit is asked for again",
+      "file": "internal/deskkit/labelscut.go",
+      "old": "return n >= labelEventsSafe",
+      "new": "return n >= labelEventsSafe-1"
+    },
+    {
+      "name": "an answer at the cap is believed",
+      "file": "internal/deskkit/labelscut.go",
+      "old": "const labelEventsSafe = 250",
+      "new": "const labelEventsSafe = 311"
+    },
+    {
+      "name": "a record believes an answer at the cap",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "labelEventsCut(wire.Data.Repository, \"marks\") {",
+      "new": "false {"
+    },
+    {
+      "name": "a cut answer loses the second half",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "\t\tcase errors.As(err, &cut):\n\t\t\tanswered = true\n\t\t\tqueue = append(queue, group[:len(group)/2], group[len(group)/2:])",
+      "new": "\t\tcase errors.As(err, &cut):\n\t\t\tanswered = true\n\t\t\tqueue = append(queue, group[:len(group)/2])"
+    },
+    {
+      "name": "the attestation batch believes an answer at the cap",
+      "file": "internal/deskkit/verifierbatch.go",
+      "old": "read = g.githubReadLabelBatch",
+      "new": "read = g.githubReadBatch"
+    },
+    {
+      "name": "the attestation batch forgets one half",
+      "file": "internal/deskkit/verifierbatch.go",
+      "old": "maps.Copy(raw, some)",
+      "new": "raw = some"
+    },
+    {
+      "name": "a history that leads to other labels is believed",
+      "file": "internal/deskkit/labelscut.go",
+      "old": "if !maps.Equal(on, has) {",
+      "new": "if false && !maps.Equal(on, has) {"
+    },
+    {
+      "name": "no events of an issue without labels are believed",
+      "file": "internal/deskkit/labelscut.go",
+      "old": "if len(h.Events) == 0 {",
+      "new": "if false {"
+    },
+    {
+      "name": "a record gives a history that did not prove itself",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "read.Labels, why = read.proved(read.Issue.Labels)",
+      "new": "read.Labels = read.marks"
+    },
+    {
+      "name": "a hundred records in one query",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "\tcase ItemChangeRecord, ItemIssueRecord:\n\t\treturn 50\n",
+      "new": "\tcase ItemChangeRecord:\n\t\treturn 50\n"
+    },
+    {
+      "name": "deskread does not say what it leaves out",
+      "file": "cmd/deskread/main.go",
+      "old": "alone := deskkit.LabelsAlone(); alone != \"\"",
+      "new": "alone := deskkit.LabelsAlone(); false && alone != \"\""
+    }
+  ]
+}

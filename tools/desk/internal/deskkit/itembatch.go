@@ -20,10 +20,14 @@ import (
 const ItemBatchSize = 100
 
 // BatchSize is how many items one query of a kind asks for. A change record holds the whole text of
-// a change and of all that was said on it, and the forge cuts large answers off.
+// a change and of all that was said on it, and the forge cuts large answers off. Of issues
+// with their label histories it asks for so few that the forge rarely cuts the answer (labelscut.go).
 func BatchSize(kind ItemKind) int {
-	if kind == ItemChangeRecord {
+	switch kind {
+	case ItemChangeRecord, ItemIssueRecord:
 		return 50
+	case ItemLabelMarks:
+		return 25
 	}
 	return ItemBatchSize
 }
@@ -83,12 +87,13 @@ type ItemRead struct {
 	States   *IssueStateHistory
 	Change   *PullRequest
 	Reviews  []Review
-	Labels   *LabelHistory // without Via; nil where only IssueLabelHistory can tell
+	Labels   *LabelHistory // of a record, without Via; nil where only IssueLabelHistory can tell
 	Commits  *ChangeCommits
 	Failed   map[ItemKind]error
 	Err      error
 
-	unnamed []gqlCommit // of Commits, whose accounts are still to be found
+	unnamed []gqlCommit   // of Commits, whose accounts are still to be found
+	marks   *LabelHistory // of ItemLabelMarks, and not in Labels before it is proved (labelscut.go)
 }
 
 // take puts the answer of one part into a record.
@@ -102,7 +107,7 @@ func (r *ItemRead) take(part ItemKind, p ItemRead) {
 	}
 	r.Issue, r.Comments, r.Trust = cmp.Or(r.Issue, p.Issue), append(r.Comments, p.Comments...), cmp.Or(r.Trust, p.Trust)
 	r.States, r.Change, r.Reviews = cmp.Or(r.States, p.States), cmp.Or(r.Change, p.Change), append(r.Reviews, p.Reviews...)
-	r.Labels = cmp.Or(r.Labels, p.Labels)
+	r.marks = cmp.Or(r.marks, p.marks)
 }
 
 // spent is the error that says that the forge's limit is used up, or nil.
@@ -371,10 +376,14 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 		maps.Copy(out, got)
 		var again errAsk
 		var refused errAlone
+		var cut errCut
 		switch {
 		case errors.As(err, &refused) && kind != ItemIssueThread:
 			alone(slices.Concat(append([][]int{group}, queue...)...))
 			queue = nil
+		case errors.As(err, &cut):
+			answered = true
+			queue = append(queue, group[:len(group)/2], group[len(group)/2:])
 		case errors.As(err, &again) && len(group) == 1 && kind == ItemIssueThread:
 			maps.Copy(out, itemFailures(group, err))
 		case errors.As(err, &again) && len(group) == 1:
@@ -524,6 +533,9 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 	}
 
 	home := string(wire.Data.Repository["nameWithOwner"]) // not repo itself: a renamed one says its new name
+	if len(numbers) > 1 && slices.Contains(kind.Parts(), ItemLabelMarks) && labelEventsCut(wire.Data.Repository, "marks") {
+		return nil, errCut{fail("the answer may lack label events", nil)}
+	}
 	out := map[int]ItemRead{}
 	for slot, n := range at {
 		lost := func(why string) {
@@ -557,6 +569,12 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		}
 		if kind.record() {
 			g.proveText(repo, n, raw, &read)
+			if read.Issue != nil && slices.Contains(kind.Parts(), ItemLabelMarks) {
+				var why string
+				if read.Labels, why = read.proved(read.Issue.Labels); why != "" {
+					NoteLabelsAlone(why, 1)
+				}
+			}
 		}
 		out[n] = read
 	}
@@ -821,7 +839,7 @@ func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 		}
 		out.Events = append(out.Events, LabelEvent{Name: e.Label.Name, AppliedBy: by.Login, AppliedByID: by.ID, CreatedAt: e.CreatedAt, Removed: e.Typename == "UnlabeledEvent"})
 	}
-	return ItemRead{Labels: out}, true
+	return ItemRead{marks: out}, true
 }
 
 func itemReadCommits(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
