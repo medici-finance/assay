@@ -9128,7 +9128,8 @@ digest of either is stored.
 **When a list goes.** Every command that resolves a repository's backend removes the files that nobody
 has used for 7 days, of every repository, whatever it reads itself. When the forge answers a read of
 the repository or of its lists with 403 or 404, all that this caller keeps of it is removed at once. A
-404 about one issue says nothing of the repository and removes nothing.
+404 about one issue that the caller asked for removes nothing. One that a list needed to name
+the author of an item removes that caller's lists too; they are read again.
 
 **What it costs.** A repeat is one request, up to 5,000 different names of accounts, labels and forks
 in a list; with more, the list is not kept, which is tried once in 12 hours. Where more was updated in the last 20 minutes than one

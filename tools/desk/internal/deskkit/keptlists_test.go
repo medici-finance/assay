@@ -651,8 +651,9 @@ func TestKeptListOfManyNames(t *testing.T) {
 func TestKeptListsAreOfOneCaller(t *testing.T) {
 	grant := func(token, app, install, perms string) string {
 		path := filepath.Join(t.TempDir(), app+"-token-"+install)
-		for name, text := range map[string]string{path: token, path + ".owner": app + " o\n", path + ".perms": perms} {
-			if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+		// In the order of a mint: permissions older than the token are not taken for its own.
+		for _, file := range [][2]string{{path, token}, {path + ".perms", perms}, {path + ".owner", app + " o\n"}} {
+			if err := os.WriteFile(file[0], []byte(file[1]), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
