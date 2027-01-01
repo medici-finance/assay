@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
-	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -118,20 +116,9 @@ func judgeStranded(rt string) strandedVerdict {
 	return v
 }
 
-// shellSafe is the set of characters a path can carry unquoted in the printed commands.
-var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./@%+=:,-]+$`)
-
-// shellQuote renders p for a POSIX shell: bare when it is plain, else single-quoted.
-func shellQuote(p string) string {
-	if shellSafe.MatchString(p) {
-		return p
-	}
-	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
-}
-
 // clearCommands are the two git commands a person runs to clear a stranded tree.
 func clearCommands(shared, rt string) []string {
-	sh, q := shellQuote(shared), shellQuote(rt)
+	sh, q := deskkit.ShellQuote(shared), deskkit.ShellQuote(rt)
 	return []string{
 		fmt.Sprintf("git -C %s worktree unlock %s", sh, q),
 		fmt.Sprintf("git -C %s worktree remove %s", sh, q),

@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+
+	"github.com/medici-finance/assay/loopadmin/procstate"
 )
 
 type unixTree struct{}
@@ -25,9 +27,5 @@ func (unixTree) kill(p *os.Process) error {
 	return nil
 }
 func (unixTree) empty(p *os.Process) (bool, error) {
-	err := syscall.Kill(-p.Pid, 0)
-	if errors.Is(err, syscall.ESRCH) {
-		return true, nil
-	}
-	return false, err
+	return procstate.GroupEmpty(p.Pid)
 }

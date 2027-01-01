@@ -1,2 +1,0 @@
-### Changed
-- `deskreply` posts as the verifier App when it runs in a `verify-desk` window on a PR the verifier App opened, so the verifier's replies and workpad on its own Evidence PRs no longer read as the worker's. In that window it refuses (exit 6) when the PR's author or the verifier's roster binding cannot be read. Every other window and PR still posts as the worker App, and no path posts as the reviewer App.

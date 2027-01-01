@@ -15,7 +15,7 @@ import (
 // Real Git and a local TLS server prove which identity reaches the transport.
 // All credentials here are placeholders; no external endpoint is contacted.
 func TestRoleFetchCredentialIsolation(t *testing.T) {
-	lanes := []string{"netrc", "header", "header-global", "header-env", "header-include", "cookie"}
+	lanes := []string{"netrc", "header", "header-global", "header-env", "header-include", "cookie", "gateway"}
 	for _, option := range []string{"sslCert", "sslKey", "sslCAPath", "sslCAInfo", "pinnedPubkey"} {
 		for _, scope := range []string{"host", "path", "port", "scheme", "user"} {
 			lanes = append(lanes, "unused-"+option+"-"+scope)
@@ -31,6 +31,10 @@ func TestRoleFetchCredentialIsolation(t *testing.T) {
 			requests, bad := 0, false
 			files := http.FileServer(http.Dir(bare))
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if lane == "gateway" && r.Header.Get("X-Key") != "k" {
+					http.NotFound(w, r)
+					return
+				}
 				user, pass, _ := r.BasicAuth()
 				mu.Lock()
 				requests++
@@ -77,6 +81,10 @@ func TestRoleFetchCredentialIsolation(t *testing.T) {
 				mustGit(t, work, "config", "http."+srv.URL+".extraHeader", "Authorization: Basic YW1iaWVudDpwdWJsaWM=")
 			case "header-global":
 				mustGit(t, work, "config", "--global", "http."+srv.URL+".extraHeader", "Authorization: Basic YW1iaWVudDpwdWJsaWM=")
+			case "gateway":
+				mustGit(t, work, "config", "--global", "http."+srv.URL+"/.extraHeader", "X-Key: k")
+				mustGit(t, work, "config", "--global", "--add", "http."+srv.URL+"/.extraHeader", "Authorization: Basic YW1iaWVudDpwdWJsaWM=")
+				mustGit(t, work, "config", "--global", "--add", "http."+srv.URL+"/.extraHeader", "X-Two: 2\nAuthorization: Basic YW1iaWVudDpwdWJsaWM=")
 			case "header-env":
 				t.Setenv("GIT_CONFIG_COUNT", "1")
 				t.Setenv("GIT_CONFIG_KEY_0", "http."+srv.URL+".extraHeader")

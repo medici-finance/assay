@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -357,7 +360,7 @@ func composeSkillBugBody(rec deskkit.AckRecord, loop, correction, section, readi
 // METRIC annotation, not a safety gate, and the labels do not exist in any repo yet — 0 of
 // 421 issues on the home repo carry one at the time this shipped. A hard gate against an
 // already-drifted corpus reds everything on day one and teaches the fleet to route around
-// the verb; the fleet precedent is statusgen/mergedstatus.go, which shipped its
+// the verb; the fleet precedent is statusgen's merged-status rule, which shipped its
 // reconciliation at NOTICE severity for exactly this reason and recorded promotion as a
 // later ruling. So an unstampable filing is filed UNSTAMPED with a loud NOTICE, and the
 // issue reads as UNKNOWN provenance — which is a true statement about it.
@@ -1260,6 +1263,16 @@ func cmdNew(args []string) (err error) {
 		ac.actGate = actGateBypassNote
 	}
 
+	// The dedupe searches and the repo's label names do not need each other, so they are asked for
+	// together. Each gate still takes its answer in its own place, in the same order. The exact
+	// identity comes before them, alone: when it is found nothing else is needed, and the forge
+	// allows few searches a minute, so a repeated filing must cost one.
+	reads := deskkit.NewReadAhead(fg)
+	defer reads.Stop()
+	fg = reads.Forge()
+	var repoLabels labelNames
+	askLabels := func() { repoLabels = startLabels(reads, fr, append([]string{stampLabel, toLabel}, labels...)) }
+
 	// Dedupe gate. --force-new bypasses the search entirely (the operator vouches the
 	// title is unique; the reason is audit-logged). Otherwise a search API failure fails
 	// CLOSED (exit 6): minting a possibly-duplicate issue is the expensive direction, and
@@ -1278,7 +1291,9 @@ func cmdNew(args []string) (err error) {
 				return filedCaseRefusal(*repo, filingKey, found)
 			}
 		}
-		cands, serr := dedupeSearch(fg, fr, *title)
+		dedupe := startDedupe(reads, fr, *title)
+		askLabels()
+		cands, serr := dedupe()
 		if errors.Is(serr, errNoScorableTokens) {
 			// Not an outage: this title can never match anything, so the gate cannot run
 			// on it at all. Refuse (exit 5) with the fix in hand rather than pass a
@@ -1305,6 +1320,7 @@ func cmdNew(args []string) (err error) {
 				*repo, top.Number, matchThreshold, formatCandidates(m)))
 		}
 	} else {
+		askLabels()
 		ac.forceNewReason = *reason
 	}
 
@@ -1378,7 +1394,7 @@ func cmdNew(args []string) (err error) {
 	// Resolve the provenance stamp. This NEVER returns an error: every way it can fail
 	// yields an unstamped filing plus a NOTICE, because the stamp is a metric annotation
 	// and a metric must not be able to stop a filing. See the raised-by block above.
-	stampApply, stampNote, stampNotice := resolveRaisedByStamp(fg, fr, kind, stampLabel)
+	stampApply, stampNote, stampNotice := resolveRaisedByStamp(repoLabels, fr, kind, stampLabel)
 	ac.raisedBy = stampNote
 	if stampNotice != "" {
 		fmt.Fprintln(os.Stderr, stampNotice)
@@ -1387,7 +1403,7 @@ func cmdNew(args []string) (err error) {
 	// Resolve the addressee stamp the same way. Like resolveRaisedByStamp it NEVER errors:
 	// an unappliable `to:` label degrades to UNADDRESSED + a NOTICE rather than blocking
 	// the filing.
-	toApply, toNote, toNotice := resolveAddressedToStamp(fg, fr, kind, toLabel)
+	toApply, toNote, toNotice := resolveAddressedToStamp(repoLabels, fr, kind, toLabel)
 	ac.addressedTo = toNote
 	if toNotice != "" {
 		fmt.Fprintln(os.Stderr, toNotice)
@@ -1400,7 +1416,7 @@ func cmdNew(args []string) (err error) {
 	// not a silent mint — and the refusal comes before FileIssue so no orphan issue is left.
 	applyLabels := make([]deskkit.LabelSpec, 0, len(labels)+2)
 	for _, l := range labels {
-		present, perr := labelExists(fg, fr, l)
+		present, perr := labelExists(repoLabels, l)
 		if perr != nil {
 			return deskkit.Unverifiable("cannot check whether label "+l+" exists on "+*repo, perr)
 		}
@@ -1527,10 +1543,15 @@ func cmdNew(args []string) (err error) {
 	return nil
 }
 
+// runConfirmation is the comment with which the account that ran a brief's checks says so. On GitLab
+// nothing else proves who ran them. A brief without an open decision issue or sign-off card can only be
+// confirmed on the change that delivered the work, which has merged by then.
+var runConfirmation = regexp.MustCompile(`^approve [0-9A-Za-z._-]+/[0-9A-Za-z._-]+ run [0-9a-f]{40}$`)
+
 // cmdAttach implements `deskfile attach -R <repo> --to <N> --body-file <f> [--kind issue|mr]`.
 // Posts the observation as a comment on issue N (a class issue or a duplicate target). Never
 // budgeted (attach is the motion the gate encourages). Refuses (exit 5) if N is CLOSED
-// with the reopen-or-new guidance. Flow: repo allowed → body scan → verify target
+// with the reopen-or-new guidance, except for a runConfirmation on a change. Flow: repo allowed → body scan → verify target
 // OPEN (fail closed exit 6 on an API error; refuse exit 5 if closed) → outward-write
 // budget → `gh issue comment` → audit.
 //
@@ -1599,6 +1620,9 @@ func cmdAttach(args []string) (err error) {
 	if berr != nil {
 		return berr
 	}
+	if line := bytes.TrimSpace(body); runConfirmation.Match(line) {
+		body = line // an indented one is code to the forge, and statusgen does not count it
+	}
 	// Pre-flight of the outbound-write check (see cmdNew); PostComment re-runs it at the seam.
 	if serr := deskkit.OutboundCheck(deskkit.OutboundWrite{Repo: *repo, Kind: deskkit.OutboundKindComment, NumberHint: *to,
 		Fields: []deskkit.OutboundField{{Name: "body", Text: string(body)}}}); serr != nil {
@@ -1612,7 +1636,8 @@ func cmdAttach(args []string) (err error) {
 	if verr != nil {
 		return deskkit.Unverifiable("cannot read issue state — refuse rather than guess", verr)
 	}
-	if !strings.EqualFold(view.State, "OPEN") {
+	confirms := kind == deskkit.TargetChange && runConfirmation.Match(body)
+	if !strings.EqualFold(view.State, "OPEN") && !confirms {
 		return deskkit.Refused(fmt.Sprintf(
 			"refused: issue #%d is %s, not OPEN — reopen it first (a human action) or file a new issue via "+
 				"`deskfile new -R %s --title ... --body-file ...`. Target: %s",
@@ -1772,14 +1797,14 @@ func cmdCheck(args []string) (err error) {
 // is NOT treated as "absent" in the message even though both drop the stamp, because the
 // remedies differ and a caller told "create the label" during an API outage will create a
 // label that already exists and still not be stamped.
-func resolveRaisedByStamp(fg deskkit.Forge, fr deskkit.ForgeRepo, kind deskkit.ForgeKind, stampLabel string) (apply, note, notice string) {
+func resolveRaisedByStamp(repoLabels labelNames, fr deskkit.ForgeRepo, kind deskkit.ForgeKind, stampLabel string) (apply, note, notice string) {
 	repo := fr.Slug()
 	if stampLabel == "" {
 		return "", stampOutcomeOmitted, "NOTICE: no --" + raisedByFlag + " given — this issue is filed with " +
 			"UNKNOWN provenance and no by-desk metric can attribute it. Unknown is NOT 'human-raised'; " +
 			"it is the absence of an answer. Pass --" + raisedByFlag + " <role> to record which desk raised it."
 	}
-	present, perr := labelExists(fg, fr, stampLabel)
+	present, perr := labelExists(repoLabels, stampLabel)
 	switch {
 	case perr != nil:
 		return "", stampOutcomeUnchecked, "NOTICE: could not check whether label " + stampLabel +
@@ -1811,12 +1836,12 @@ func resolveRaisedByStamp(fg deskkit.Forge, fr deskkit.ForgeRepo, kind deskkit.F
 // unlike the raised-by metric where an omission is a gap worth flagging. The other three
 // outcomes (label present / label missing / probe outage) mirror the raised-by resolver
 // exactly, because an unverified label could fail the whole filing the same way.
-func resolveAddressedToStamp(fg deskkit.Forge, fr deskkit.ForgeRepo, kind deskkit.ForgeKind, toLabel string) (apply, note, notice string) {
+func resolveAddressedToStamp(repoLabels labelNames, fr deskkit.ForgeRepo, kind deskkit.ForgeKind, toLabel string) (apply, note, notice string) {
 	repo := fr.Slug()
 	if toLabel == "" {
 		return "", toOutcomeOmitted, ""
 	}
-	present, perr := labelExists(fg, fr, toLabel)
+	present, perr := labelExists(repoLabels, toLabel)
 	switch {
 	case perr != nil:
 		return "", toOutcomeUnchecked, "NOTICE: could not check whether label " + toLabel +
@@ -1854,18 +1879,30 @@ func labelCreateHint(kind deskkit.ForgeKind, label, repo, description string) st
 	}
 }
 
+// labelNames answers the repo's label names. One filing reads them once, whichever of its labels
+// ask.
+type labelNames func() ([]string, error)
+
+// startLabels asks for repo's label names when any of wanted is a label the filing will probe.
+func startLabels(reads *deskkit.ReadAhead, fr deskkit.ForgeRepo, wanted []string) labelNames {
+	if !slices.ContainsFunc(wanted, func(l string) bool { return l != "" }) {
+		return func() ([]string, error) { return reads.Forge().ListLabels(fr) }
+	}
+	return deskkit.Ahead(reads, func() ([]string, error) { return reads.Forge().ListLabels(fr) })
+}
+
 // labelExists reports whether label is defined on repo. An error return is the
 // could-not-check third state — the caller must not read it as "absent".
 //
 // ListLabels reads the repo's labels; a paging bound in the backend can in principle page a
 // label out (reporting absent and costing a stamp), which is the safe direction — it can never
 // invent one, the direction that matters for a provenance claim.
-func labelExists(fg deskkit.Forge, fr deskkit.ForgeRepo, label string) (bool, error) {
+func labelExists(repoLabels labelNames, label string) (bool, error) {
 	// ListLabels READS the repo's label names and never creates one — the deliberate opposite of
 	// ApplyLabels' ensure step, which is what preserves the "file UNSTAMPED, never mint the
 	// label" behaviour. A backend error is the could-not-check THIRD state (the caller must not
 	// read it as "absent"); a successful read that does not carry the name is a definite absence.
-	names, err := fg.ListLabels(fr)
+	names, err := repoLabels()
 	if err != nil {
 		return false, err
 	}
@@ -1908,6 +1945,9 @@ func viewIssue(fg deskkit.Forge, fr deskkit.ForgeRepo, number int, kind deskkit.
 }
 
 func readBody(bodyFile string) ([]byte, error) {
+	if err := deskkit.CheckClaimScratchFile("--body-file", bodyFile); err != nil {
+		return nil, err
+	}
 	b, err := os.ReadFile(bodyFile)
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot read --body-file", err)

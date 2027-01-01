@@ -212,6 +212,12 @@ unported:
       Homed in this bundle: it shipped in the public bundle and the in-repo
       shadow copy is retired, so the installed skill is the only one and there
       is no upstream to port from or drift against. Declared here for coverage.
+  - path: skills/adversarial-review/SKILL.md
+    reason: >-
+      Homed in this repo as the corpus-scoped review skill — it challenges a
+      body of work and records findings. It carries no upstream source block,
+      so there is no drift baseline to hold — declared here so coverage
+      accounts for it rather than reporting it unaccounted.
   - path: skills/session-coach/SKILL.md
     reason: >-
       Authored in this repo (desk-skills/07) as the session-review utility
@@ -247,7 +253,7 @@ unported:
 #
 #   plugins/assay/hooks/resident-rules.payload.txt   (GENERATED — do not edit)
 #     The Claude Code SessionStart payload; inject-resident-rules.sh wraps it as
-#     the {systemMessage: …} JSON. Byte-identical to the pre-refactor heredoc.
+#     the hook's JSON output. Byte-identical to the pre-refactor heredoc.
 #
 #   plugins/assay/codex/AGENTS-assay.md              (GENERATED — do not edit)
 #     The Codex AGENTS.md fragment (HP/03 ruling A1: Codex CLI for v1), framed

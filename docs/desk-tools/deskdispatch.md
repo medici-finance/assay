@@ -127,6 +127,7 @@ deskdispatch <item> --kit verifier ... --target-change N --target-head SHA
   is could-not-check (exit 6), never admitted. A pre-merge run never lands Evidence and is
   never credited or scheduled; the merged-main run stays owed. Cross-repository briefs
   and --cross-repo are refused.
+deskdispatch --run-checks --root HOME --brief PATH [--rows IDS] [--sandbox NAME] [--image DIGEST] [--answers FILE] [--delivering-commit SHA] [--input-root DIR] [--timeout DURATION] [--dry-run]
 deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--brief PATH]
   The admitted npm staging step (#7572), the npm counterpart of the container bracket's
   Go module cache. The home must first pass local pre-work admission. It then runs
@@ -143,6 +144,56 @@ deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--br
   directories, and only while they still hash to that digest; any other unattested file,
   and any staged change, still refuses with exit 5. statusgen verifyrun writes the digest
   on the host-lane witness as an Npm-Staging: sha256:<hex> line. Same-repository runs only.
+  Before npm runs (#9193), the step refuses (exit 5) when: the package's package-lock.json
+  is not the attested blob; the lock is not lockfileVersion 2 or 3, or has no packages map
+  holding its root entry (the screen reads installed entries only there), or has an entry
+  key that is not a node_modules path; the screen cannot read the lock's keys exactly as
+  npm does (a key that matches a screened key only by case folding, a repeated key, or a
+  key that does not decode cleanly); any entry other than the root is a link, resolves to
+  anything but a plain https registry tarball (git, file:, http:, no resolved URL, a host
+  that is not a lowercase ASCII name, a hosted-git address, credentials, a #fragment or a
+  non-ASCII byte in the URL, or a path not ending in .tgz), lacks a sha512 integrity (npm
+  checks only entries that carry one), or sets hasShrinkwrap; no entry is passed over, so
+  a lock with bundled dependencies refuses; any lock entry (the root included) or the
+  attested package.json carries, in dependencies, devDependencies, optionalDependencies,
+  peerDependencies or overrides, a spec that is not a registry version range, a tag or an
+  npm: alias of one (a URL, git or hosted-git address, file:, link: or path spec), or that
+  is a valid range or tag outside the plain spellings the screen accepts (a spec in an
+  overrides selector is screened the same way, every dependency and selector name must be
+  a plain package name, a null spec refuses, and so does a packageExtensions
+  member, or a workspaces member of the root or package.json, whose dependencies the screen does not read), since
+  npm re-resolves an edge the locked entry does not satisfy and npm ci checks only
+  versions against the lock; a package.json in a directory above DIR, up to and including
+  HOME, sets workspaces or cannot be read as npm reads it (the npm project root is fixed to
+  the package: both npm commands name DIR as --prefix); CACHE holds anything but regular
+  files and directories; the
+  node on the scrubbed PATH is older than Node 22; or the npm on it is older than npm 10
+  or prints no readable version. Directly before npm ci it refuses when the package
+  directory holds an npm-shrinkwrap.json, which npm ci would read in place of
+  package-lock.json, and stops (exit 6) if it cannot tell. Directly after npm ci, and before any build script, it refuses unless
+  npm's record of the tree it installed (node_modules/.package-lock.json) exists and every
+  entry in it is an entry of the attested lock with the lock's own resolved URL and
+  integrity (a lock entry npm skipped, such as another platform's optional dependency, is
+  not an error); this reads npm's own record and does not recompute installed bytes. The
+  screen judges the lock's and package.json's text only: it does not check what a
+  registry tarball contains or settings in a project .npmrc, and an all-numeric host may
+  be read by npm as an IPv4 address (npm fetches nothing offline, and the integrity still
+  binds the bytes). It digests CACHE's files before npm runs and again after; a cache that
+  changed refuses and nothing is admitted (an offline npm that finds a cached tarball
+  whose bytes miss the lock's integrity drops the entry and fails, never fetching). npm
+  logs go beside the step's HOME and TMPDIR, never into CACHE. The cache digest is bound
+  to the run record with the staging digest, and verifyrun writes it as an
+  Npm-Cache: sha256:<hex> line directly above Npm-Staging.
+  Filling CACHE is host provisioning outside the home, before the run, and is the one
+  networked step: from a scratch directory holding only copies of the package's
+  package.json and package-lock.json (as attested), run, under the same kind of scrubbed
+  environment (env -i with PATH, a fresh HOME, npm_config_userconfig and
+  npm_config_globalconfig pointing at two different absent files (npm refuses to start
+  when both name the same path), npm_config_update_notifier=false):
+      npm ci --ignore-scripts --no-audit --no-fund --cache CACHE --logs-dir SCRATCH/logs
+  then delete the scratch directory. npm checks each tarball it writes against the
+  lock's sha512 integrity. The digest the record binds is the sha256 over the sorted
+  "path NUL mode NUL sha256-of-bytes NUL" entries of CACHE's regular files.
 
 WORKER PRE-WORK (--attest-worker, opt-in). A fresh worker dispatch (no --pr) otherwise
 reports its stamp PENDING until the change opens. With --attest-worker (worker kits only;
@@ -258,9 +309,12 @@ STEPS, in order. Each prints one line; the first red one stops the dispatch and 
                       `**Ruling (<YYYY-MM-DD>): option <N>.**` line linking one record
                       under docs/streams/decisions/ (by path in the brief's own
                       checkout, never by URL). Then the gate runs `statusgen --corroborate
-                      --ruling-record <record> --ruling-brief <brief>` INSTEAD of the
-                      script: exit 0 passes ("ruling recorded"), exit 1 refuses, anything
-                      else is a could-not-check (exit 6). The record must carry a ruling:
+                      --ruling-record <record> --ruling-brief <stream>/<NN>` INSTEAD of
+                      the script, with the id that the brief's folder and file
+                      name give: exit 0 passes ("ruling recorded"), exit 1 refuses,
+                      anything else is a could-not-check (exit 6). A refusal here
+                      also removes the worktree this run made, a verifier's too
+                      (#9820). The record must carry a ruling:
                       link to the human's ruling comment (spec/registers-v1.md §7.5) —
                       outside a PR nothing else can corroborate it — and that ruling must
                       be one on THIS brief: the comment's decision issue carries the
@@ -270,8 +324,16 @@ STEPS, in order. Each prints one line; the first red one stops the dispatch and 
                       line names is not compared with what the human chose. A Ruling
                       line that links a record but is malformed (shape, date, missing
                       record, two records, two rulings) refuses pre-claim, naming the
-                      line; statusgen absent from PATH is a pre-claim exit 6. A Ruling
-                      line that links no record leaves the script path unchanged (#2079).
+                      line; so does one in a brief whose id is not its own (#9820).
+                      The brief must be a regular file in a stream folder (small
+                      letters, digits, dashes) of --root or of another checkout's
+                      root, its frontmatter `brief:` must name the id that its place
+                      gives, as `<stream>/<NN>` or `[[<cell>:]<repo>:]<stream>:<NN>`,
+                      and no other file of the stream, in docs/streams or
+                      docs/archive, may have its number in any spelling.
+                      statusgen absent from PATH
+                      is a pre-claim exit 6. A Ruling line that links no record leaves
+                      the script path unchanged (#2079).
   5 model-stamp       computes and validates the dispatcher's attestation labels
                       and applies them when --pr is known: a --kit review dispatch
                       writes dispatched-model:<slug> + dispatched-tier:<tier> (the
@@ -343,18 +405,9 @@ base moved, the checks at its head and the ones the base requires, every review 
 findings it records, the newest comments, and the diff. It holds no job log and no review
 comment anchored to a file and line — the forge surface reads neither — and says so.
 
-CONTEXT PICKUP. An implementer dispatch (--kit worker, --kit worker-objective) may carry
---context-snapshot DIR and --context-receipt FILE, together or not at all: the snapshot
-`statusgen context` reads and the context-handoff receipt the brief was authored against.
-Before the claim and before any child process, deskdispatch rechecks the receipt against the
-snapshot with the same resolver package `statusgen context recheck` uses. A current receipt,
-an unrelated edit, an ignored draft rival or a product change to assess is admitted, and the
-prompt gains a "## Context pickup receipt" section with the receipt and merged digests,
-coverage, scope and every finding. A finding to reconcile, an unavailable input or partial
-coverage stops the dispatch with exit 5 and "dispatch HELD on context pickup": nothing is
-claimed and no worktree exists. A receipt whose schema this build does not validate is
-refused and names the manual bootstrap; it is never admitted unchecked. Without the flags the
-dispatch is unchanged and the kit's Architecture pickup section is the manual bootstrap
+CONTEXT PICKUP. deskdispatch makes and checks no context receipts any more: a dispatch with
+--context-snapshot or --context-receipt is refused with exit 5 before the claim. The worker
+reads the brief and what its sources name, as the kit's Architecture pickup section says
 (plugins/assay/references/implementation-pickup.md).
 
 --claim-root separates "where the consumer scripts live" from "which repo the worker's

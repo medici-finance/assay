@@ -1,0 +1,27 @@
+# Example to copy, for a cluster where a GitOps tool applies manifests, another tool makes the Secrets, and a database
+# already exists. It starts stopped: no controller, no room for a worker, and images that cannot be pulled.
+# The base has no database of its own. install.sh is not used with this. What to change is in the README, under "With your own database and secrets".
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+# With MODEL_LOGIN=codex. It mounts a service account token for OpenBao, whose audience is "openbao" unless you patch it, and the CA from
+# ca.crt in a ConfigMap fleet-openbao-ca, which you make. Set the CODEX_POOL_ names of base/fleet.env in fleet.env here.
+# components:
+#   - ../../components/openbao
+configMapGenerator:
+  - name: fleet-config
+    namespace: fleet
+    behavior: merge
+    envs: [fleet.env]
+images:
+  # No image has this digest. Put the real one here and in WORKER_IMAGE.
+  - name: fleet
+    newName: registry.example.com/fleet
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+patches:
+  - path: controller.yaml
+  # No worker can start. For the first job set 1 here, and `fleet set max_workers=1` before that: the database starts at 60.
+  - target: {kind: ResourceQuota, name: workers}
+    patch: |-
+      - {op: replace, path: /spec/hard/pods, value: "0"}

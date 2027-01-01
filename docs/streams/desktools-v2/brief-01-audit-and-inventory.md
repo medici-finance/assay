@@ -13,6 +13,7 @@ depends: []
 unblocks: ["desktools-v2/02", "desktools-v2/03", "desktools-v2/04", "desktools-v2/05", "desktools-v2/06", "desktools-v2/08", "desktools-v2/09", "desktools-v2/10"]
 effort: M
 gate: model
+decision-issue: 10207
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
@@ -26,8 +27,92 @@ sources:
   - "freshness-checked 2026-09-17 @ 57509073 — `forge_github.go` runs on go-gh with a minted token (not a shelled gh); `forgeban` ceiling is 5 (down from 24); the desk verbs are ~mostly migrated; `grep -rn 'exec.Command(\"gh\"' statusgen --include='*.go'` excluding tests finds 26 sites in 15 files, and statusgen is NOT under forgeban"
 exec-tier: any
 domain: complicated
-version: 1
+version: 3
 id: 4041a2e5-62b9-47de-9d42-82e530c571b9
+files:
+    - docs/streams/desktools-v2/inventory.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/streams/desktools-v2/inventory.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0` (the deliverable exists)'
+  - id: "2"
+    class: host
+    run: grep -cE -e 'file:line' -e 'reach-around shape' docs/streams/desktools-v2/inventory.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (the table declares its shape columns)
+  - id: "3"
+    class: host
+    run: sh -c 'for p in "#1145" "#1146" "#628" "#1019" "#1201" "#884" "#1223"; do grep -qF -- "$p" docs/streams/desktools-v2/inventory.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: all-present}
+    text: exit 0; prints `all-present` (each §1 issue is checked SEPARATELY, so one issue repeated on seven lines cannot stand in for the other six; a missing one prints `MISSING <issue>` and exits 1)
+  - id: "4"
+    class: host
+    run: grep -c 'Reconciled:' docs/streams/desktools-v2/inventory.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (the forgeban reconciliation note is present)
+  - id: "5"
+    class: host
+    run: |-
+      C=fabe4926eb07253a2dda6d52f88c1a377793f5d4
+      I=docs/streams/desktools-v2/inventory.md
+      git cat-file -e "$C^{commit}" 2>/dev/null || { echo "could-not-check: $C is not in this clone"; exit 3; }
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git archive "$C" statusgen | tar -x -C "$T" || exit 3
+      n=0; bad=0
+      for f in $(cd "$T" && grep -rl 'exec.Command("gh"' statusgen --include='*.go'); do
+        case "$f" in *_test.go) continue;; esac
+        n=$((n+1))
+        grep -qF -- "$f" "$I" || { bad=$((bad+1)); echo "MISSING $f"; }
+      done
+      echo "files=$n missing=$bad"
+      test "$n" -ge 1 && test "$bad" -eq 0
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: stdout, op: regex, value: '(?m)^files=[1-9][0-9]* missing=0$'}
+    text: exit 0; prints `files=<n> missing=0` with n at least 1 — every non-test statusgen file that shells `gh` in the tree at `fabe4926e`, the commit that the inventory names as its tree state, appears in the inventory. The set is derived from that tree, not from a list written here, so no file can be silently omitted. The inventory is frozen, and the code has moved on since then. A file that the inventory leaves out is printed as `MISSING` and fails, and so does a tree without a launch site. A clone without that commit is could-not-check (exit 3)
+  - id: "6"
+    class: host
+    run: |-
+      C=fabe4926eb07253a2dda6d52f88c1a377793f5d4
+      I=docs/streams/desktools-v2/inventory.md
+      git cat-file -e "$C^{commit}" 2>/dev/null || { echo "could-not-check: $C is not in this clone"; exit 3; }
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git archive "$C" tools/desk statusgen | tar -x -C "$T" || exit 3
+      grep -oE -e 'tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+' -e 'statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+' "$I" | awk -F: -v T="$T" '
+        !($1 in lines) { f = T "/" $1; k = 0; while ((getline x < f) > 0) k++; close(f); lines[$1] = k }
+        { n++; if ($1 ~ /[.][.]/ || $2 < 1 || $2 > lines[$1]) { bad++; print "unresolved: " $0 } }
+        END { print "cited=" n+0 " unresolved=" bad+0; exit !(n > 0 && bad == 0) }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: stdout, op: regex, value: '(?m)^cited=[1-9][0-9]* unresolved=0$'}
+    text: exit 0; prints `cited=<n> unresolved=0` with n at least 1 — every desk/statusgen file:line that the inventory cites is a real line of the tree at `fabe4926e`, the commit that the inventory names as its tree state. The inventory is frozen, and the code has moved on since then. An invented citation is printed as `unresolved` and fails, and so do a path with `..` and an inventory without citations. A clone without that commit is could-not-check (exit 3)
+  - id: "7"
+    class: host
+    run: grep -c 'forge-neutral/18' docs/streams/desktools-v2/inventory.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (the statusgen rows are routed to the sibling brief that owns them, not to a v2 migration)
+  - id: "8"
+    class: host
+    run: grep -c '^## Outward writes' docs/streams/desktools-v2/inventory.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (the outward-write table `desktools-v2/10` ticks against is present)
 ---
 
 # Brief 01 — audit & inventory
@@ -108,16 +193,6 @@ facts:
    not asserted here), broken out desk vs statusgen.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/streams/desktools-v2/inventory.md; echo rc=$?` | `rc=0` (the deliverable exists) |
-| 2 | `grep -cE -e 'file:line' -e 'reach-around shape' docs/streams/desktools-v2/inventory.md` | exit 0; count >= 1 (the table declares its shape columns) |
-| 3 | `sh -c 'for p in "#1145" "#1146" "#628" "#1019" "#1201" "#884" "#1223"; do grep -qF -- "$p" docs/streams/desktools-v2/inventory.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | exit 0; prints `all-present` (each §1 issue is checked SEPARATELY, so one issue repeated on seven lines cannot stand in for the other six; a missing one prints `MISSING <issue>` and exits 1) |
-| 4 | `grep -c 'Reconciled:' docs/streams/desktools-v2/inventory.md` | exit 0; count >= 1 (the forgeban reconciliation note is present) |
-| 5 | `sh -c 'for f in $(grep -rl "exec.Command(\"gh\"" statusgen --include="*.go"); do case "$f" in *_test.go) continue;; esac; grep -qF -- "$f" docs/streams/desktools-v2/inventory.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $f"; exit 1; fi; done; echo all-present'` | exit 0; prints `all-present` (every non-test statusgen file that shells `gh` IN THE TREE AT VERIFY TIME appears in the inventory — the set is derived from the tree, not from a list written here, so no file can be silently omitted) |
-| 6 | `bash -c 'for r in $(grep -oE -e "tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+" -e "statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+" docs/streams/desktools-v2/inventory.md); do f=${r%%:*}; n=${r##*:}; if [ ! -f "$f" ]; then exit 1; fi; if [ "$(wc -l < "$f")" -lt "$n" ]; then exit 1; fi; done; echo ok'` | exit 0; prints `ok` (every cited desk/statusgen file:line resolves to a real line in the tree — the dereferencing check; fails on an invented citation) |
-| 7 | `grep -c 'forge-neutral/18' docs/streams/desktools-v2/inventory.md` | exit 0; count >= 1 (the statusgen rows are routed to the sibling brief that owns them, not to a v2 migration) |
-| 8 | `grep -c '^## Outward writes' docs/streams/desktools-v2/inventory.md` | exit 0; count >= 1 (the outward-write table `desktools-v2/10` ticks against is present) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -130,16 +205,6 @@ Run against merged origin/main SHA 50989dbc58f2cd95276dc8fe27314d3a2e15e3f8, fro
 worktree cut detached at that head. Confirmed by both a manual run of each row and by
 statusgen verifyrun (v1.0.26; all 8 rows pass).
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|-------------|---|
-| 1 | test -f docs/streams/desktools-v2/inventory.md; echo rc=$? | rc=0 (deliverable exists) | exit 0; printed rc=0 | 2026-09-23 | opus-5.5-verifier |
-| 2 | grep -cE -e 'file:line' -e 'reach-around shape' inventory.md | exit 0; count >= 1 | exit 0; count 11 | 2026-09-23 | opus-5.5-verifier |
-| 3 | loop grep -qF each of #1145 #1146 #628 #1019 #1201 #884 #1223 | exit 0; prints all-present | exit 0; printed all-present (no MISSING) | 2026-09-23 | opus-5.5-verifier |
-| 4 | grep -c 'Reconciled:' inventory.md | exit 0; count >= 1 | exit 0; count 1 | 2026-09-23 | opus-5.5-verifier |
-| 5 | tree-derived: each non-test statusgen gh-shelling file appears in inventory | exit 0; prints all-present | exit 0; printed all-present (15 files, none MISSING) | 2026-09-23 | opus-5.5-verifier |
-| 6 | dereference every cited desk/statusgen file:line to a real line | exit 0; prints ok | exit 0; printed ok (no NOFILE/SHORT) | 2026-09-23 | opus-5.5-verifier |
-| 7 | grep -c 'forge-neutral/18' inventory.md | exit 0; count >= 1 | exit 0; count 29 | 2026-09-23 | opus-5.5-verifier |
-| 8 | grep -c '^## Outward writes' inventory.md | exit 0; count >= 1 | exit 0; count 1 | 2026-09-23 | opus-5.5-verifier |
 
 RISK-VALUE: N/A — enumeration over the diff scope (the inventory commit c128b3e00: a new
 markdown inventory doc, a one-line stream-README status flip, and a changelog fragment; no code)
@@ -157,16 +222,6 @@ sensitive-data: no}, gate model, consistent with N/A.
 Fresh non-implementer run at merged main 9a557a4c48d1 (statusgen v1.0.27, non-dry witness),
 detached worktree, offline. Every row was also run by hand; the hand results match the witness.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/streams/desktools-v2/inventory.md; echo rc=$?` | pass exit=0 | sha256:93ff7811a209 | 2026-09-27 | assay-verifier-app[bot] @ 9a557a4c48d1 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -cE -e 'file:line' -e 'reach-around shape' docs/streams/desktools-v2/inventory.md` | pass exit=0 | sha256:25d4f2a86deb | 2026-09-27 | assay-verifier-app[bot] @ 9a557a4c48d1 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `sh -c 'for p in "#1145" "#1146" "#628" "#1019" "#1201" "#884" "#1223"; do grep -qF -- "$p" docs/streams/desktools-v2/inventory.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-09-27 | assay-verifier-app[bot] @ 9a557a4c48d1 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -c 'Reconciled:' docs/streams/desktools-v2/inventory.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-27 | assay-verifier-app[bot] @ 9a557a4c48d1 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh -c 'for f in $(grep -rl "exec.Command(\"gh\"" statusgen --include="*.go"); do case "$f" in *_test.go) continue;; esac; grep -qF -- "$f" docs/streams/desktools-v2/inventory.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $f"; exit 1; fi; done; echo all-present'` | fail exit=1 | sha256:c8cff280cd6c | 2026-09-27 | assay-verifier-app[bot] @ 9a557a4c48d1 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `bash -c 'for r in $(grep -oE -e "tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+" -e "statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+" docs/streams/desktools-v2/inventory.md); do f=${r%%:*}; n=${r##*:}; if [ ! -f "$f" ]; then exit 1; fi; if [ "$(wc -l < "$f")" -lt "$n" ]; then exit 1; fi; done; echo ok'` | pass exit=0 | sha256:dc51b8c96c2d | 2026-09-27 | assay-verifier-app[bot] @ 9a557a4c48d1 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -c 'forge-neutral/18' docs/streams/desktools-v2/inventory.md` | pass exit=0 | sha256:3840bc236ee0 | 2026-09-27 | assay-verifier-app[bot] @ 9a557a4c48d1 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -c '^## Outward writes' docs/streams/desktools-v2/inventory.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-27 | assay-verifier-app[bot] @ 9a557a4c48d1 (on-behalf-of human:ian) (forge-identity) |
 
 Key observed output per row (hand run, same head):
 
@@ -215,27 +270,7 @@ ambientLoginProbe, ceiling 5 to 6) landed after the freeze. Status stays impleme
 
 Non-implementer re-verify on merged main 35496323b8fc591651e44537baf51206cc22bbdd after the row 5 FAIL of 2026-09-27. The rework is #1818 (6702a972f), which re-derived the inventory at its declared anchor fabe4926e. First table: the `statusgen verifyrun` execution witness, landed verbatim. It ran on Linux (golang:1.25-bookworm, `--network none`, statusgen built from main's own source) and passed 8/8. Second table: the hand run on the host.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/streams/desktools-v2/inventory.md; echo rc=$?` | pass exit=0 | sha256:93ff7811a209 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 2 | `grep -cE -e 'file:line' -e 'reach-around shape' docs/streams/desktools-v2/inventory.md` | pass exit=0 | sha256:a1fb50e6c86f | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 3 | `sh -c 'for p in "#1145" "#1146" "#628" "#1019" "#1201" "#884" "#1223"; do grep -qF -- "$p" docs/streams/desktools-v2/inventory.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 4 | `grep -c 'Reconciled:' docs/streams/desktools-v2/inventory.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 5 | `sh -c 'for f in $(grep -rl "exec.Command(\"gh\"" statusgen --include="*.go"); do case "$f" in *_test.go) continue;; esac; grep -qF -- "$f" docs/streams/desktools-v2/inventory.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $f"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 6 | `bash -c 'for r in $(grep -oE -e "tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+" -e "statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+" docs/streams/desktools-v2/inventory.md); do f=${r%%:*}; n=${r##*:}; if [ ! -f "$f" ]; then exit 1; fi; if [ "$(wc -l < "$f")" -lt "$n" ]; then exit 1; fi; done; echo ok'` | pass exit=0 | sha256:dc51b8c96c2d | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 7 | `grep -c 'forge-neutral/18' docs/streams/desktools-v2/inventory.md` | pass exit=0 | sha256:19b8d5c59e42 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 8 | `grep -c '^## Outward writes' docs/streams/desktools-v2/inventory.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
 
-| # | Verify row | Expected | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | row 1 as written (exact command in the witness table above) | rc=0 | exit 0; printed rc=0 | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 2 | row 2 as written (exact command in the witness table above) | exit 0; count >= 1 | exit 0; printed 12 | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 3 | row 3 as written (exact command in the witness table above) | exit 0; all-present | exit 0; printed all-present | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 4 | row 4 as written (exact command in the witness table above) | exit 0; count >= 1 | exit 0; printed 1 | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 5 | row 5 as written (exact command in the witness table above) | exit 0; all-present | exit 0; printed all-present (16 files, none MISSING; decisionruling.go now covered) | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 6 | row 6 as written (exact command in the witness table above) | exit 0; ok | exit 0; printed ok | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 7 | row 7 as written (exact command in the witness table above) | exit 0; count >= 1 | exit 0; printed 33 | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 8 | row 8 as written (exact command in the witness table above) | exit 0; count >= 1 | exit 0; printed 1 | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
 
 Execution witness: `statusgen verifyrun` on linux, network-off, 8/8 pass at 35496323b8fc; from-source lint exit 0 with no PROBLEM naming this brief.
 

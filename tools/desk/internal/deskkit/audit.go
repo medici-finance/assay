@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -111,7 +110,7 @@ func auditPath() (string, error) {
 // `audit.lock`, `audit.jsonl.corrupt-<ts>`, the kill-switch flags and anything a future
 // change adds are all outside it, so rotation and segment enumeration can never sweep one
 // in. A prefix match here would be exactly that defect.
-var segmentPattern = regexp.MustCompile(`^audit\.jsonl\.\d{4}-\d{2}-\d{2}(\.\d+)?$`)
+var segmentPattern = lazyRegexp(`^audit\.jsonl\.\d{4}-\d{2}-\d{2}(\.\d+)?$`)
 
 // auditNow is the clock rotation reads. A test hook in the dirOverride mould: production
 // uses time.Now, white-box tests drive a day boundary without waiting for one. Like

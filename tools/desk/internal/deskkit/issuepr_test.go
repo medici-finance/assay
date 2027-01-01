@@ -136,3 +136,88 @@ func TestPlaceholderCarriesUnadmitted(t *testing.T) {
 		t.Fatal("unreadable placeholder read as carrying nothing")
 	}
 }
+
+// The change that puts an issue on the board names it as its delivery does. Only the file list tells
+// them apart, and the issue stays on offer until something delivers it.
+func TestDispatchIssueAfterIntake(t *testing.T) {
+	const at = "docs/streams/issue-loop/"
+	intake := []ChangedFile{cfAdded(at + "app-issue-1.md"), cfAdded(at + "app-issue-1.handoff.json"), cfAdded(at + "README.md"), cfAdded(at + "records/.gitkeep")}
+	with := func(more ...ChangedFile) []ChangedFile { return append(append([]ChangedFile{}, intake...), more...) }
+	for name, tt := range map[string]struct {
+		state string
+		files []ChangedFile
+		err   error
+		held  bool
+	}{
+		"intake, merged":      {"MERGED", intake, nil, false},
+		"with a second issue": {"MERGED", with(cfAdded(at + "app-issue-2.md")), nil, false},
+		"intake, still open":  {"OPEN", intake, nil, true},
+		"with a release note": {"MERGED", with(cfAdded("changelog/feat-app--issue-1.md")), nil, false},
+		// A delivery that changes only briefs, as the note named for the issue shows (#8615, #8837).
+		"a note named for it":      {"MERGED", []ChangedFile{cfAdded("changelog/feat-app--issue-1.md"), cfModified("docs/streams/statusgen/brief-29-run-checks.md")}, nil, true},
+		"only a note named for it": {"MERGED", []ChangedFile{cfAdded("changelog/app-issue-1.md")}, nil, true},
+		"outside the streams":      {"MERGED", with(cfAdded("docs/app-issue-1.md")), nil, true},
+		"with code":                {"MERGED", with(cfAdded("app.py")), nil, true},
+		"with a document":          {"MERGED", with(cfAdded(at + "audit.md")), nil, true},
+		"with a script in records": {"MERGED", with(cfAdded(at + "records/run.sh")), nil, true},
+		"with a deeper file":       {"MERGED", with(cfAdded(at + "records/x/y.py")), nil, true},
+		"code moved into the lane": {"MERGED", with(ChangedFile{Filename: at + "app-issue-3.md", PreviousFilename: "app.py", Status: "renamed"}), nil, true},
+		"another issue's intake":   {"MERGED", []ChangedFile{cfAdded(at + "app-issue-2.md")}, nil, true},
+		"only edits it":            {"MERGED", []ChangedFile{cfModified(at + "app-issue-1.md")}, nil, true},
+		"no files":                 {"MERGED", nil, nil, true},
+		"files not readable":       {"MERGED", nil, errors.New("forge down"), true},
+	} {
+		idx := IssuePRIndex{
+			List:  func(string) ([]PRRef, bool, error) { return []PRRef{{7, tt.state, "Issue: #1"}}, false, nil },
+			Files: func(string, int) ([]ChangedFile, error) { return tt.files, tt.err },
+		}
+		got, err := idx.Match(DispatchIssue{Repo: "example-org/app", Number: 1})
+		if held := got.Number == 7 || err != nil; held != tt.held || (err != nil) != (tt.err != nil) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+}
+
+// TestDispatchIssueAfterIntakePastTheWindow: a cut list that shows only the intake change says nothing
+// about a delivery, so the full search decides, and an issue is held while that cannot be read.
+func TestDispatchIssueAfterIntakePastTheWindow(t *testing.T) {
+	intake, code := []ChangedFile{cfAdded("docs/streams/issue-loop/app-issue-1.md")}, []ChangedFile{cfAdded("app.py")}
+	first := PRRef{7, "MERGED", "Issue: #1"}
+	for name, tt := range map[string]struct {
+		found []PRRef
+		err   error // of the search
+		files error // of the read of a found change
+		want  int
+	}{
+		"delivery merged":       {[]PRRef{first, {5, "MERGED", "Issue: #1"}}, nil, nil, 5},
+		"delivery open":         {[]PRRef{first, {5, "OPEN", "Issue: #1"}}, nil, nil, 5},
+		"no delivery":           {[]PRRef{first}, nil, nil, 0},
+		"delivery not readable": {[]PRRef{{5, "MERGED", "Issue: #1"}, first}, nil, errors.New("forge down"), 0},
+		"search failed":         {nil, errors.New("forge down"), nil, 0},
+	} {
+		searches, reads := 0, map[int]int{}
+		idx := IssuePRIndex{
+			List:   func(string) ([]PRRef, bool, error) { return []PRRef{first}, true, nil },
+			Lookup: func(string, string) ([]PRRef, error) { searches++; return tt.found, tt.err },
+			Files: func(_ string, n int) ([]ChangedFile, error) {
+				reads[n]++
+				if n == 7 {
+					return intake, nil
+				}
+				return code, tt.files
+			},
+		}
+		for range 2 { // the second answer comes from the first search, unless that failed
+			got, err := idx.Match(DispatchIssue{Repo: "example-org/app", Number: 1})
+			if got.Number != tt.want || (err != nil) != (tt.err != nil || tt.files != nil) {
+				t.Errorf("%s: %+v, %v", name, got, err)
+			}
+		}
+		if tt.err == nil && searches != 1 {
+			t.Errorf("%s: %d searches", name, searches)
+		}
+		if reads[7] > 1 {
+			t.Errorf("%s: the files of one change were read %d times", name, reads[7])
+		}
+	}
+}

@@ -19,10 +19,11 @@ package deskkit
 //
 //   - OFF BY DEFAULT. PerfEnabled is ASSAY_TELEMETRY == "1" exactly. Off, PerfRun calls the
 //     verb and returns, and nothing is created: no directory, no day file, no install id.
-//   - NO FREE TEXT. Every PerfRecord string field is a constant, a compiled-in roster member,
-//     a build stamp or random hex. tool, verb, role and result each pass through a mapper
-//     whose return is one of its own constants, never any part of its input (and perfrec's
-//     Label gate behind it for perf-v2).
+//   - NO FREE TEXT. With no profile selected, every PerfRecord string field is a constant, a
+//     compiled-in roster member, a timestamp, a build or release stamp or random hex; the
+//     workflow profile also records work references, ids and a role set for the invocation. tool,
+//     verb, role and result each pass through a mapper whose return is one of its own
+//     constants, never any part of its input (and perfrec's Label gate behind it for perf-v2).
 //   - LOCAL ONLY. Nothing here opens a socket; there is no sender and no endpoint. The forge
 //     round-trip COUNTER lives beside the transport seam (forgetransport.go) so this file
 //     needs no network import at all.
@@ -53,7 +54,7 @@ const PerfSchemaV2 = perfrec.SchemaV2
 // (perfrec's perf-v5): the perf-v2 record plus that tag, read as one perf-v2 group.
 const PerfSchemaV5 = perfrec.SchemaV5
 
-// perfEnvVar is the one opt-in. It is the SAME variable statusgen/telemetry.go reads.
+// perfEnvVar is the one opt-in. It is the SAME variable statusgen reads.
 const perfEnvVar = perfrec.EnvVar
 
 // perfRetentionDays is the history window: today plus the six prior UTC days.
@@ -108,7 +109,7 @@ func perfCountForgeCall() { perfForgeCalls.Add(1) }
 func perfResetCounters() {
 	perfChildProcs.Store(0)
 	perfChildWallNs.Store(0)
-	perfForgeCalls.Store(0)
+	ResetForgeUse()
 }
 
 // PerfCounters returns the current child count, summed child wall time and forge round-trips.

@@ -3,13 +3,12 @@ package deskkit
 import (
 	"errors"
 	"net/http"
-	"regexp"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/credential"
 )
 
-var standaloneID = regexp.MustCompile(`^[1-9][0-9]*$`)
+var standaloneID = lazyRegexp(`^[1-9][0-9]*$`)
 
 // MintStandaloneGitHubToken uses an explicit App identity and repository from
 // the standalone library. Desk role credential lookup uses its own custody path.

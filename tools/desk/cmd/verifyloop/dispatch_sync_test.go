@@ -394,7 +394,7 @@ func TestDispatchPrompt_NoSharedCheckoutMarker(t *testing.T) {
 // regression: #3461
 func TestLoopCarriesAcceptanceClauses(t *testing.T) {
 	prompt := strings.Join(strings.Fields(renderDispatchPrompt(loopengine.Item{}, loopengine.TierLocal)), " ")
-	for _, anchor := range []string{"Preflight the exact acceptance commands", "Account for the original row inventory", "Route rule 51 lint before opening the bracket", "runs in the container lane"} {
+	for _, anchor := range []string{"Preflight the exact acceptance commands", "Account for the original row inventory", "A clean repo-wide lint may need an approval", "runs in the container lane"} {
 		matched := false
 		for _, clause := range kitPromptClauses(t) {
 			if strings.Contains(clause, anchor) {
@@ -406,6 +406,35 @@ func TestLoopCarriesAcceptanceClauses(t *testing.T) {
 		}
 		if !matched {
 			t.Fatalf("kit clause %q missing", anchor)
+		}
+	}
+}
+
+// Both producers of the verifier prompt state that a recorded grade is not regraded in
+// prose, for a stream that keeps records and for one that does not.
+//
+// regression: #9230
+func TestWitnessGradeBinds(t *testing.T) {
+	const rule = "A witness fail stays fail, with the suspected cause as context. A suspected bad check definition is reported as a Verify-row amendment request to the driver."
+	var clauses []string
+	for _, clause := range kitPromptClauses(t) {
+		if strings.Contains(clause, rule) {
+			clauses = append(clauses, clause)
+		}
+	}
+	if len(clauses) != 1 {
+		t.Fatalf("%s: %d clauses quote the witness rule, want exactly 1", kitRel, len(clauses))
+	}
+	for _, records := range []string{"", "yes"} {
+		it := loopengine.Item{Payload: map[string]string{recordsKey: records}}
+		var got []string
+		for _, line := range strings.Split(renderDispatchPrompt(it, loopengine.TierLocal), "\n") {
+			if strings.Contains(line, rule) {
+				got = append(got, strings.TrimPrefix(line, "- "))
+			}
+		}
+		if len(got) != 1 || got[0] != clauses[0] {
+			t.Errorf("keeps records %q: the loop prompt must carry the kit's witness clause once and unchanged, got %q", records, got)
 		}
 	}
 }

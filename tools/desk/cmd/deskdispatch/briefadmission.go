@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -147,10 +148,10 @@ func (p *dispatchPlan) checkBriefAdmission(o dispatchOpts, b deskkit.BriefAdmiss
 		// evidence the brief demands more than --tier, so it is noted and the dispatch proceeds.
 		fmt.Fprintf(os.Stderr, "deskdispatch: tier check: %v (brief %s) — not compared; dispatching at --tier %s.\n",
 			err, briefLabel(o), o.tier)
-		return nil
+		return p.checkVerifierModel(o, b)
 	}
 	if covers {
-		return nil
+		return p.checkVerifierModel(o, b)
 	}
 	return deskkit.Refused(fmt.Sprintf(
 		"step %s: brief %s declares `exec-tier: %s`, which is stricter than this dispatch's --tier %s. "+
@@ -158,6 +159,34 @@ func (p *dispatchPlan) checkBriefAdmission(o dispatchOpts, b deskkit.BriefAdmiss
 			"can launch that tier, or leave it for one.",
 		stepClaimAcquire, briefLabel(o), b.ExecTier, o.tier, b.ExecTier))
 }
+
+// checkVerifierModel: only a stream that keeps records can take a verifier's answer, and there only a
+// listed model is called strong. The gate asks the same of the record; here it costs no run. A
+// cheaper run first is wanted, so it starts with a word on what it leaves open.
+func (p *dispatchPlan) checkVerifierModel(o dispatchOpts, b deskkit.BriefAdmission) error {
+	if !verifierKit(o.kit) {
+		return nil
+	}
+	if g := p.gateOpts(o); !keepsRecordsFn(g) {
+		return deskkit.Unverifiable(briefstore.NotConverted(briefArg(g))+". Nothing was claimed", nil)
+	}
+	tier, _ := deskkit.CanonicalDispatchTier(o.tier)
+	if tier != deskkit.ModelFloorTier {
+		if b.Guarded {
+			fmt.Fprintf(os.Stderr, "deskdispatch: %s needs a run with --tier %s before a person can sign it off; this one does not count for that, so the strong run is still owed.\n",
+				briefLabel(o), deskkit.ModelFloorTier)
+		}
+		return nil
+	}
+	if err := deskkit.CheckStrongModel(o.model); err != nil {
+		return deskkit.Refused(fmt.Sprintf("%s: %v. Nothing was claimed.", briefLabel(o), err))
+	}
+	return nil
+}
+
+var keepsRecordsFn = keepsRecords
+
+func keepsRecords(o dispatchOpts) bool { return briefstore.Converted(o.root, o.brief) }
 
 // decisionRepo is the tracking repository the decision gate resolved for this plan, or repo when
 // the plan carries none (a same-repository item, where tracking and deliverable are one).

@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ -count=1 -timeout 600s -run 'TestOutboundConformance|TestOutboundForgeWrapsEveryWriteMethod|TestOverrideAuditRowHoldsDigestNotText|TestOutboundNumberHint|TestOutboundWriteFileChecksBranch|TestOutboundWritesCarryNumber|TestBackendReadsThroughLanding|TestReadTreeListing'",
+  "test": "go test ./internal/deskkit/ ./cmd/deskdigest/ ./cmd/deskdisposition/ -count=1 -timeout 600s -run 'TestOutboundConformance|TestOutboundForgeWrapsEveryWriteMethod|TestOverrideAuditRowHoldsDigestNotText|TestOutboundNumberHint|TestOutboundWriteFileChecksBranch|TestOutboundWritesCarryNumber|TestBackendReadsThroughLanding|TestReadTreeListing|TestFalseGitRemoteIsAnEmail|TestUsualCloneAddressPasses|TestGitRemotePinnedRef|TestPhoneAreaCodeParens|TestOutboundCheckGatesDigest|TestOutboundCheckGatesSet|TestSetDefaultRecorder|TestDigestCredentialNoOverride'",
   "control": {
     "name": "CONTROL — the outbound check passes every write (a refusal is computed and then dropped)",
     "file": "internal/deskkit/outbound.go",
@@ -59,13 +59,43 @@
       "name": "the push path stops reading commit messages",
       "file": "internal/deskkit/outboundpush.go",
       "old": "\t\t\tFields: []OutboundField{{Name: \"commit \" + shortHash(h), Text: msg}}}); err != nil {",
-      "new": "\t\t\tFields: []OutboundField{{Name: \"commit \" + shortHash(h), Text: \"\"}}}); err != nil {"
+      "new": "\t\t\tFields: []OutboundField{{Name: \"commit \" + shortHash(h), Text: msg[:0]}}}); err != nil {"
     },
     {
       "name": "the push path stops reading added lines",
       "file": "internal/deskkit/outboundpush.go",
       "old": "\t\tfields = append(fields, OutboundField{Name: fa.Path, Text: fa.Text})",
       "new": "\t\tfields = append(fields, OutboundField{Name: fa.Path, Text: \"\"})"
+    },
+    {
+      "name": "the push path reads only the net diff of a public push",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "\tif outboundPublicLayers(p.Repo) {",
+      "new": "\tif outboundPublicLayers(p.Repo) && false {"
+    },
+    {
+      "name": "the push path reads each commit of a private push too",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "\tif outboundPublicLayers(p.Repo) {",
+      "new": "\tif outboundPublicLayers(p.Repo) || true {"
+    },
+    {
+      "name": "a merge commit is read against its first parent only",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "sides[0], sides[1:]...)",
+      "new": "sides[0])"
+    },
+    {
+      "name": "what a merge commit itself writes is not read",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "\t\t\t\tif !o.added[ln] {",
+      "new": "\t\t\t\tif true || !o.added[ln] {"
+    },
+    {
+      "name": "a commit that cannot be read passes",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "\t\t\tif ferr != nil {",
+      "new": "\t\t\tif ferr != nil && false {"
     },
     {
       "name": "the item number dropped before the self-containment scan (a bare #N above the item is no longer named)",
@@ -102,6 +132,60 @@
       "file": "internal/deskkit/treelisting.go",
       "old": "if w.Truncated == nil || *w.Truncated || w.Tree == nil {",
       "new": "if w.Tree == nil {"
+    },
+    {
+      "name": "a remote in scp position needs no repository shape (user@host:hello is a git remote) — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "\t\t\t\tlooksLikeGitRemote(user, host, remotePath(s[end+1:]))",
+      "new": "\t\t\t\t(true || looksLikeGitRemote(user, host, remotePath(s[end+1:])))"
+    },
+    {
+      "name": "a remote in URL position needs no repository shape (https://user@host is a git remote) — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "\t\tlooksLikeGitRemote(user, host, remotePath(s[authorityEnd:]))",
+      "new": "\t\t(true || looksLikeGitRemote(user, host, remotePath(s[authorityEnd:])))"
+    },
+    {
+      "name": "any URL scheme is a git transport — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "\tif !reGitScheme.MatchString(prefix[:scheme]) {",
+      "new": "\tif false && !reGitScheme.MatchString(prefix[:scheme]) {"
+    },
+    {
+      "name": "a second address in the path is part of the remote — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "if pinned && (ref == \"\" || strings.Contains(ref, \"@\") || reHostStart.MatchString(ref)) {",
+      "new": "if false && pinned && (ref == \"\" || strings.Contains(ref, \"@\") || reHostStart.MatchString(ref)) {"
+    },
+    {
+      "name": "a parenthesised area code is not a telephone number — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "\t\tif countDigits(span) < 8 {",
+      "new": "\t\tif true || countDigits(span) < 8 {"
+    },
+    {
+      "name": "the weekly digest is written without the outbound check — #1989",
+      "file": "cmd/deskdigest/post.go",
+      "old": "\tif oerr := outboundCheck(write); oerr != nil {",
+      "new": "\tif oerr := outboundCheck(write); false && oerr != nil {"
+    },
+    {
+      "name": "the digest's credential scan can be overridden — #1989",
+      "file": "cmd/deskdigest/post.go",
+      "old": "\tif err := bodyCheck([]byte(body)); err != nil {",
+      "new": "\tif err := bodyCheck([]byte(body)); err != nil && !deskkit.IsRefused(err) {"
+    },
+    {
+      "name": "a public disposition record names the harness session by default — #1989",
+      "file": "cmd/deskdisposition/verbs.go",
+      "old": "\tif !deskkit.SelfContainApplies(repo) || !deskkit.NamesSession(who) {",
+      "new": "\tif true || !deskkit.SelfContainApplies(repo) || !deskkit.NamesSession(who) {"
+    },
+    {
+      "name": "a disposition record is written without the outbound check — #1989",
+      "file": "cmd/deskdisposition/verbs.go",
+      "old": "\t\tif err := deskkit.OutboundCheck(w); err != nil {",
+      "new": "\t\tif err := deskkit.OutboundCheck(w); false && err != nil {"
     }
   ]
 }

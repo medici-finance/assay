@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-gitlab/12",
+  "at": "2026-12-28T08:48:51Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "6",
+        "hash": "b06c8e593756843fdf3824e9a82cf769c89f51cc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:abf679cca02e02313ee8b7044648270fcd422ec63e0c6c6d893364fd6af59ff5",
+        "sandbox": "none",
+        "base": "fail"
+      }
+    ],
+    "started": "2026-12-28T08:48:29Z",
+    "verdict": "pass",
+    "base_commit": "39a637693e6257df64ba0a126550d1a0ff070458",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

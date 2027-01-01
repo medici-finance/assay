@@ -26,13 +26,17 @@ activity is not progress.
 
 ## 1. Resolve the objective
 
-An objective arrives in one of three forms. Each resolves to target briefs:
+An objective arrives in one of four forms. Each resolves to target briefs:
 
 - **A brief id.** The board form is `<stream>/<NN>`, with a two-digit `NN` (`cell-api/05`,
   not `cell-api/5`). A qualified frontmatter id `<cell>:<alias>:<stream>:<NN>` reduces to the
   same `<stream>/<NN>`.
 - **A drive slug.** `statusgen --drive-snapshot <slug>` prints the drive's section. The briefs it
   names are the targets.
+- **A milestone version.** `<cell>:<repo>:<stream>:m-<NN>@<version>`, always with the version.
+  Follow [Milestone report](references/milestone.md) in place of steps 3 to 5: the canonical
+  readers supply its graph, history and critical path. A goal that a milestone record names
+  resolves to that milestone.
 - **Plain language.** Search the stream READMEs of every root (step 2) for the briefs that
   deliver the goal. A wildcard such as `<stream>/*` means every brief in that stream.
 
@@ -141,6 +145,8 @@ and retain `verified` work awaiting final approval.
 Default to the compact comparison layout: keep related periods aligned in numeric tables,
 with restrained row shading and inspectable evidence, rather than a chart card per metric.
 Write the self-contained report outside repositories and never commit it.
+A selected milestone uses the page that `deskboard milestones --html` renders. Put ranked moves
+from step 6 beside it, not inside its counts.
 
 ## Boundaries
 

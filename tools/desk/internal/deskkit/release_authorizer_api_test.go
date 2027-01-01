@@ -2,9 +2,11 @@ package deskkit
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -137,5 +139,32 @@ print(status, end="")
 				})
 			}
 		})
+	}
+}
+
+// A release starts from a pushed tag or a dispatch and from nothing else, so a new
+// trigger must change this test too.
+//
+// regression: #9646
+func TestReleaseTriggers(t *testing.T) {
+	path := filepath.Join("..", "..", "..", "..", ".github", "workflows", "release.yml")
+	skipIfFixtureAbsent(t, path, "release workflow is not published")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		On map[string]any `yaml:"on"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	events := slices.Sorted(maps.Keys(doc.On))
+	if !slices.Equal(events, []string{"push", "workflow_dispatch"}) {
+		t.Errorf("release.yml runs on %v, want only push and workflow_dispatch", events)
+	}
+	push, _ := doc.On["push"].(map[string]any)
+	if tags, _ := push["tags"].([]any); len(push) != 1 || len(tags) == 0 {
+		t.Errorf("release.yml push filter is %v, want tags and nothing else", push)
 	}
 }

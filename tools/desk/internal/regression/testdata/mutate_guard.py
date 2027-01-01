@@ -29,7 +29,7 @@ controls["directories"] = (
 )
 controls["deadline"] = (
     "tools/desk/internal/regression/shell_test.go",
-    'exec.CommandContext(ctx, "bash", path)',
+    "exec.CommandContext(ctx, bash, path)",
     "^TestShellDeadline$",
     "./internal/regression",
 )
@@ -58,7 +58,7 @@ controls["execenv"] = (
     "./internal/regression",
 )
 replacements = {
-    "deadline": 'exec.Command("bash", path)',
+    "deadline": "exec.Command(bash, path)",
     "gitenv": "func FixtureEnv(extra ...string) []string {\nreturn append(os.Environ(), extra...)",
     "execenv": "func execEnvFaults(name string, src []byte) (int, []string) {\nreturn 0, nil",
     "runnerenv": "\nexec ",

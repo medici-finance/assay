@@ -14,7 +14,7 @@ func parseQualified(ref string) (Reference, error) {
 	case issueRe.MatchString(ref):
 		return Reference{}, fmt.Errorf("%q: an issue reference is not a brief identity; use <cell>:<repo>:<stream>:<NN>", ref)
 	case strings.Contains(ref, "/") && !strings.Contains(ref, ":"):
-		if strings.Count(ref, "/") == 1 && numberRe.MatchString(ref[strings.Index(ref, "/")+1:]) {
+		if strings.Count(ref, "/") == 1 && BriefNumber(ref[strings.Index(ref, "/")+1:]) {
 			return Reference{}, fmt.Errorf("%q: the brief-v1 <stream>/<NN> form is refused; use <cell>:<repo>:<stream>:<NN>", ref)
 		}
 		return Reference{}, fmt.Errorf("%q: a path is not a brief identity; use <cell>:<repo>:<stream>:<NN>", ref)
@@ -26,7 +26,7 @@ func parseQualified(ref string) (Reference, error) {
 		return Reference{}, fmt.Errorf("%q: not a qualified brief reference; use <cell>:<repo>:<stream>:<NN>", ref)
 	}
 	nn := segs[len(segs)-1]
-	if !numberRe.MatchString(nn) {
+	if !BriefNumber(nn) {
 		return Reference{}, fmt.Errorf("%q: brief number %q is not two to four digits", ref, nn)
 	}
 	for _, s := range segs[:len(segs)-1] {

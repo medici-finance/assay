@@ -14,6 +14,8 @@ unblocks:
 - iso-9001/10
 effort: M
 gate: human
+decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068478579"
 risk:
   regulatory: 'yes'
   customer: 'no'
@@ -22,7 +24,10 @@ risk:
 gate-why: The accountable owner reviews applicability, evidence boundaries and permitted source use; an automated preparation result must not become a conformity or authorization claim.
 decision-trigger: spec
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It prepares project reviews from the audit pack, and the rebuilt statusgen (medici-finance/assay#9769) has no audit pack."
 authored: 2026-10-03 by Codex (author-brief)
 sources:
 - docs/streams/iso-9001/project-assurance-spec.md
@@ -36,9 +41,55 @@ consumers:
 - 'docs/evidence-bundle.md: follow-up iso-9001/09'
 version: 2
 id: 8e2dce79-e393-4c6c-88fb-f31aaa6b4cbe
+files:
+    - spec/project-assurance-review-v1.md
+    - spec/workflow-patterns/project-assurance-v1.yaml
+    - statusgen/projectreview.go
+    - statusgen/projectreview_test.go
+    - statusgen/testdata/projectreview/
+    - statusgen/main.go
+    - docs/evidence-bundle.md
+    - spec/control-assurance-v1.md
+    - changelog/iso-9001-09-project-review-packet.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, dereference]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssurancePacketFlow$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named TestAssurancePacketFlow executes, with no [no tests to run]; A4: request → canonical exports → independently read packet; missing population and wrong revision remain incomplete'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssurancePermissionBoundary$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named TestAssurancePermissionBoundary executes, with no [no tests to run]; A5: denied payload and embedded instructions cannot cross the export/decision boundary, including direct reader bypass'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceEffectNoModel$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named TestAssuranceEffectNoModel executes, with no [no tests to run]; A8–A9: correction remains open without effectiveness; no-model factual packet works'
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAuditPackCoverageAgreementCatchesDroppedBacking$" .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing independent audit-pack omission detection still executes
 ---
 
 # Brief 09 — Prepare project assurance reviews from canonical evidence
+
+> **Withdrawn 2026-12-25.** It prepares project reviews from the audit pack, and the rebuilt
+> statusgen (medici-finance/assay#9769) has no audit pack. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 
@@ -97,12 +148,6 @@ Versioned request + accepted mappings + canonical exports → independently read
 
 These commands are future implementation obligations. No execution evidence is asserted by authoring. The named test must exist and execute; a zero-test exit is not evidence.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +dereference | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssurancePacketFlow$" .` | exit 0; named TestAssurancePacketFlow executes, with no [no tests to run]; A4: request → canonical exports → independently read packet; missing population and wrong revision remain incomplete |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssurancePermissionBoundary$" .` | exit 0; named TestAssurancePermissionBoundary executes, with no [no tests to run]; A5: denied payload and embedded instructions cannot cross the export/decision boundary, including direct reader bypass |
-| 3 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAssuranceEffectNoModel$" .` | exit 0; named TestAssuranceEffectNoModel executes, with no [no tests to run]; A8–A9: correction remains open without effectiveness; no-model factual packet works |
-| 4 | check:ci +neighbour | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestAuditPackCoverageAgreementCatchesDroppedBacking$" .` | exit 0; existing independent audit-pack omission detection still executes |
 
 ## Pre-mortem and detection
 

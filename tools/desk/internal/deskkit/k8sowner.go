@@ -2,7 +2,6 @@ package deskkit
 
 import (
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -125,13 +124,13 @@ type k8sKeyRec struct {
 }
 
 var (
-	reK8sHunkRange = regexp.MustCompile(`^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@`)
-	reK8sKindName  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
+	reK8sHunkRange = lazyRegexp(`^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@`)
+	reK8sKindName  = lazyRegexp(`^[A-Za-z][A-Za-z0-9]*$`)
 	// reK8sSecretDecl is looser than reK8sSecretKind on purpose: any spelling that
 	// declares a Secret kind on a line (flow style, a doubled marker) must be accounted
 	// for by a parse before any mapping is narrowed.
-	reK8sSecretDecl = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])"?kind"?\s*:\s*["']?Secret(?:[^A-Za-z0-9_]|$)`)
-	reK8sFenceOpen  = regexp.MustCompile("^( {0,3})(`{3,}|~{3,})(.*)$")
+	reK8sSecretDecl = lazyRegexp(`(?:^|[^A-Za-z0-9_])"?kind"?\s*:\s*["']?Secret(?:[^A-Za-z0-9_]|$)`)
+	reK8sFenceOpen  = lazyRegexp("^( {0,3})(`{3,}|~{3,})(.*)$")
 )
 
 func newK8sOwnerIndex(lines []string) *k8sOwnerIndex {

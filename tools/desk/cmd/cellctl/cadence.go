@@ -75,6 +75,8 @@ func (c *Cell) runInteractiveHarness(role string, argv, env []string, wt string)
 		childArgs := scratchArgv(harness, argv, childEnv)
 		// The terminal is the child's: maintenance logs to its file only.
 		stopMaintenance := c.startScratchMaintenance(child, role, nil)
+		defer c.startInstallNotice(child)()
+		c.recordBundle(child, role, harness, env, wt)
 		code, uncertain, err = cellrunner.RunInteractiveObserved(child, childArgs, childEnv, wt, os.Stdin, interactiveOutput(os.Stdout, scratch.tail), interactiveOutput(os.Stderr, scratch.tail), c.childStarted(scratch))
 		stopMaintenance()
 		c.recordRoleChild(0)
@@ -111,6 +113,7 @@ func (c *Cell) runCadencedHarness(role, harness string, argv, env []string, wt s
 	defer stop()
 	fmt.Printf("[cadence] cell=%s role=%s interval=%s budget=%s state=%s; Go supervisor owns subsequent passes\n", c.Name, role, c.Cadence.Interval, c.Cadence.Budget, c.cadenceDir(role))
 	stopMaintenance := c.startScratchMaintenance(ctx, role, os.Stderr)
+	defer c.startInstallNotice(ctx)()
 	err = c.cadenceLease.Run(ctx, c.cadenceConfig(role), func(pass context.Context) cellcadence.Result {
 		return c.executeCadencePass(pass, role, harness, args, env, wt)
 	})
@@ -150,6 +153,7 @@ func (c *Cell) childStarted(scratch *scratchLaunch) func(int) error {
 // recordRoleChild is diagnostic evidence only: a failed write leaves the holder
 // reading as current or unknown, never as stale, so it is safe to ignore.
 func (c *Cell) recordRoleChild(pid int) {
+	c.roleChildStarted = c.roleChildStarted || pid > 0
 	if c.cadenceLease != nil {
 		_ = c.cadenceLease.RecordChild(pid)
 	}
@@ -223,6 +227,7 @@ func (c *Cell) executeCadencePass(ctx context.Context, role, harness string, arg
 		f.Close()
 		runArgs = append(runArgs[:len(runArgs)-1], "--output-last-message", resultFile, runArgs[len(runArgs)-1])
 	}
+	c.recordBundle(ctx, role, harness, env, wt)
 	exit, uncertain, err := cellrunner.RunObserved(ctx, runArgs, env, wt, io.MultiWriter(os.Stdout, out, scratch.tail), io.MultiWriter(os.Stderr, scratch.tail), c.childStarted(scratch))
 	c.recordRoleChild(0)
 	result = cellcadence.Result{Outcome: "could-not-check", ExitCode: exit, Uncertain: uncertain, Err: err}

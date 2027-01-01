@@ -70,6 +70,9 @@ type Report struct {
 	// that did not end clean can name the clean that must follow it. Absent
 	// on every other pass, which serializes exactly as before.
 	Wipe bool `json:"wipe,omitempty"`
+	// Omitted counts, by JSON name, the list entries the recorded report left
+	// out (see bounded). Absent when it left out none.
+	Omitted map[string]int `json:"omitted,omitempty"`
 	// reclaimable marks a bounded launch refusal that one explicit clean can
 	// clear: the recorded size or free-space margin, or a measurement that is
 	// aged, unstamped, future-dated, missing or overtaken by a top-level
@@ -79,6 +82,9 @@ type Report struct {
 	// recorded measurement cannot be leaned on: aged, unstamped, future-dated
 	// or missing. A stale refusal is also reclaimable. It is not serialized.
 	stale bool
+	// overtaken marks a refusal of the pre-check whose reason is a top-level
+	// change since the recorded measurement. It is not serialized.
+	overtaken bool
 }
 
 // Stale reports whether this bounded launch refusal is only that the recorded
@@ -217,6 +223,14 @@ func (m *manager) close() {
 		m.lock.Release()
 	}
 	m.r.Close()
+}
+
+// dropCustody lets the lock go; takeCustody takes it again.
+func (m *manager) dropCustody() {
+	if m.lock != nil {
+		_ = m.lock.Release()
+		m.lock = nil
+	}
 }
 
 func (m *manager) takeCustody() error {
@@ -368,7 +382,7 @@ func (m *manager) check(dry bool) Report {
 func (m *manager) checkMode(dry, wipe bool) Report {
 	r := Report{Schema: schema, Policy: m.p, Filesystem: filesystemName(m.dev), DryRun: dry, Outcome: "checked-clean", Wipe: wipe}
 	if m.scanLimit == 0 {
-		limit, err := deskkit.MaintenanceEntryLimit()
+		limit, err := entryLimit()
 		if err != nil {
 			r.Outcome = "could-not-check"
 			r.Reason = err.Error()
@@ -378,10 +392,21 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 		m.scanLimit = limit
 		defer func() { m.scanLimit = 0 }()
 	}
+	// Leftover build work directories go first, because the sweep gives up
+	// custody and every decision below needs it unbroken from measure's return.
+	// They are outside the byte budget. Stale records go before them, so that a
+	// released consumer holds nothing; an unreadable one fails the pass below.
+	// The sweep goes by the policy as it was read under this same lock; one that a
+	// launch records while the sweep runs is applied below, and by the next sweep.
+	live, stale, recordsErr := m.liveRecords(dry)
+	r.Tmp = m.sweepTmp(time.Now(), dry, wipe && recordsErr == nil && len(live) == 0, stale...)
+	if dry {
+		stale = nil // still there: the probe below reports it
+	}
 	r.Before, r.Failures = m.measure()
 	if m.lock == nil {
 		r.Outcome = "could-not-check"
-		r.Reason = "cache custody unavailable after inventory"
+		r.Reason = m.partial("cache custody unavailable after inventory", r)
 		return r
 	}
 	if m.refreshPolicy {
@@ -403,12 +428,10 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	}
 	var err error
 	r.SkippedActive, r.SweptStale, err = m.liveRecords(dry)
+	r.SweptStale = append(stale, r.SweptStale...)
 	if err != nil {
 		r.Failures = append(r.Failures, "active custody: "+err.Error())
 	}
-	// Leftover build work directories, under the same custody; outside the
-	// byte budget, so the sweep never changes the measurement below.
-	r.Tmp = m.sweepTmp(time.Now(), dry)
 	removed := false
 	// acted is set the moment any trim or removal is attempted, even one that
 	// fails part way: a partial removal changes what a second measurement sees.
@@ -520,7 +543,7 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	// cache until a second, identical measurement replaces the record.
 	if len(r.Failures) > 0 {
 		r.Outcome = "could-not-check"
-		r.Reason = "partial cache measurement or cleanup; inspect failures"
+		r.Reason = m.partial("partial cache measurement or cleanup", r)
 	} else if pressure(r.After, m.p) {
 		r.Outcome = "storage-deferred"
 		r.Reason = fmt.Sprintf("cache uses %d logical bytes (budget %d); filesystem has %d available bytes (floor %d); active consumers %d", *r.After.LogicalBytes, m.p.Budget, *r.After.AvailableBytes, m.p.Floor, len(r.SkippedActive))
@@ -621,7 +644,7 @@ func (m *manager) trimBuild(now time.Time, est, target int64, aged bool) trimRes
 				continue
 			}
 			if len(cands) >= m.inventoryLimit() {
-				return trimResult{err: deskkit.ErrScanLimit}
+				return trimResult{err: fmt.Errorf("%w: more than %d entries", deskkit.ErrScanLimit, m.inventoryLimit())}
 			}
 			cands = append(cands, trimCandidate{path: sub + "/" + name, mtime: fi.ModTime()})
 		}
@@ -690,14 +713,19 @@ func highWater(v Measurement, p Policy) bool {
 // margin precheck refuses on), or zero when it does not, when free space or
 // size is unknown, or when the configured floor makes the margin unsatisfiable.
 func (p Policy) marginShort(v Measurement) uint64 {
-	if v.LogicalBytes == nil || v.AvailableBytes == nil {
+	if v.LogicalBytes == nil {
 		return 0
 	}
+	return p.freeShort(v.AvailableBytes)
+}
+
+// freeShort is marginShort for free space alone, whatever is known of the size.
+func (p Policy) freeShort(free *uint64) uint64 {
 	need := p.freeNeed()
-	if need < p.Floor || *v.AvailableBytes >= need {
+	if free == nil || need < p.Floor || *free >= need {
 		return 0
 	}
-	return need - *v.AvailableBytes
+	return need - *free
 }
 
 // marginTarget is the logical size a trim must reach to take short bytes off
@@ -781,10 +809,16 @@ func (m *manager) trimEntry(path string, cutoff time.Time) (int64, bool, error) 
 	}
 	if st.IsDir() {
 		size, _, err := m.verifiedTreeSize(path)
+		if m.vanished(path, err) {
+			return 0, false, nil
+		}
 		if err != nil {
 			return 0, false, fmt.Errorf("refused compiler cache directory %s: %w", path, err)
 		}
 		if err = m.removeTree(path); err != nil {
+			if m.vanished(path, err) {
+				return 0, false, nil
+			}
 			return 0, false, err
 		}
 		return size, true, nil
@@ -798,11 +832,29 @@ func (m *manager) trimEntry(path string, cutoff time.Time) (int64, bool, error) 
 	return st.Size(), true, nil
 }
 
+// vanished reports whether err means that path, a directory this pass listed,
+// was removed by its owner while the pass handled it: err is "no such file" and
+// path itself is gone now. A member missing from a directory still there, and
+// every other error, stays a refusal.
+func (m *manager) vanished(path string, err error) bool {
+	if !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	_, err = m.r.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// beforeTreeWalk is the test seam between a listed directory's own stat and the
+// walk of its members: the window in which its owner can remove it. Production
+// code never sets it.
+var beforeTreeWalk = func(string) {}
+
 // verifiedTreeSize walks a directory entry through the verified root, applying
 // checkEntry to every member, and sums its regular files. It also returns the
 // latest modification time of the entry or any member. Any violation refuses
 // the whole directory before a byte of it is removed.
 func (m *manager) verifiedTreeSize(name string) (int64, time.Time, error) {
+	beforeTreeWalk(name)
 	var total int64
 	var newest time.Time
 	err := deskkit.BoundedWalkDir(m.r.FS(), name, m.inventoryLimit(), func(path string, d fs.DirEntry, err error) error {
@@ -864,9 +916,13 @@ func (m *manager) removeTree(name string) error {
 func (m *manager) record(r Report) error {
 	// Reports are bounded to the most recent two passes: disk control must not
 	// introduce an unbounded measurement log. Rename makes each JSON complete.
-	b, err := json.MarshalIndent(r, "", "  ")
+	// Each report is bounded in size too, to what its readers accept.
+	b, err := json.MarshalIndent(r.bounded(), "", "  ")
 	if err != nil {
 		return err
+	}
+	if size := len(b) + 1; size > reportLimit {
+		return fmt.Errorf("cache report is %d bytes, over the %d its readers accept; the previous report is kept", size, reportLimit)
 	}
 	if err = m.r.Rename("report.json", "previous.json"); err != nil && !os.IsNotExist(err) {
 		return err
@@ -933,7 +989,7 @@ func Check(p Policy, dry bool) (Report, error) {
 // root, under the root's lock, bound to the marker's trust domain and to this
 // root's path. It is the under-lock half of CheckRecorded.
 func (m *manager) recordedPolicy() (*Policy, error) {
-	b, err := readMetaBounded(m.r, m.dev, "report.json", 64<<10)
+	b, err := readMetaBounded(m.r, m.dev, "report.json", reportLimit)
 	if err != nil {
 		return nil, fmt.Errorf("no recorded policy readable under the root's lock: %v", err)
 	}
@@ -1472,5 +1528,5 @@ func (m *manager) inventoryLimit() int {
 	if m.scanLimit > 0 {
 		return m.scanLimit
 	}
-	return deskkit.MaintenanceEntries
+	return deskkit.MaintenanceEntriesMax
 }

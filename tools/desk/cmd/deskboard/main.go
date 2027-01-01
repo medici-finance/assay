@@ -37,6 +37,7 @@ import (
 	"github.com/medici-finance/assay/perfrec"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 	"github.com/spf13/cobra"
 )
 
@@ -45,7 +46,7 @@ import (
 // release, where the namespaced ReleaseTag stamp supplies the version instead.
 var version string
 
-var perfVerbs = []string{"prs", "actions", "review-queue", "queue", "health", "awaiting", "nextup", "scope", "dispatch", "throughput", "policydrift", "stalled", "milestones", "change", "reviews", "diff", "files"}
+var perfVerbs = []string{"prs", "actions", "review-queue", "queue", "health", "awaiting", "nextup", "scope", "dispatch", "throughput", "policydrift", "stalled", "milestones", "change", "reviews", "diff", "files", "orders"}
 
 func main() {
 	args := os.Args[1:]
@@ -61,6 +62,7 @@ func main() {
 // startup retains the execution-only authority checks. Help and version never enter it.
 func startup(stderr io.Writer) int {
 	deskkit.SetToolClass(deskkit.ClassForTool(false))
+	standingOrders = orders.ForSession
 	deskkit.EchoEffectiveConfig(stderr)
 	if !deskkit.CheckVerbActivation(stderr) {
 		return deskkit.ExitUnverifiable
@@ -91,10 +93,13 @@ func boardCode(n int) error {
 }
 
 type boardOptions struct {
-	table, delta, quiet, json                 bool
+	table, delta, quiet, json, html           bool
 	out, tier, reviewObservation, feedbackOut string
 	minAge, floor                             int
-	merge, unreviewed                         time.Duration
+	merge, unreviewed, deadline               time.Duration
+	deadlineSet                               bool
+	ordersDesk                                string
+	ordersCheck                               []string
 }
 
 func versionLine() string {
@@ -109,6 +114,7 @@ func boardBindings() []cli.Binding {
 		{Key: "delta", Kind: cli.Bool, Flag: "delta", Persistent: true, Default: false, Usage: "only changed rows (prs/actions/queue/nextup)"},
 		{Key: "quiet", Kind: cli.Bool, Flag: "quiet", Persistent: true, Default: false, Usage: "summary line (prs/actions/queue/nextup)"},
 		{Key: "review-observation", Kind: cli.String, Flag: "review-observation", Persistent: true, Usage: "throughput only: reuse a complete fresh review observation; no review recollection on hold"},
+		{Key: "deadline", Kind: cli.String, Flag: "deadline", Persistent: true, Default: defaultThroughputDeadline, Usage: "throughput only: print what was read after this long and name what was not; 0 waits for every read"},
 		{Key: "out", Kind: cli.String, Flag: "out", Persistent: true, Default: "", Usage: "write a fresh file in the directory returned by deskboard scratch"},
 		{Key: "min-age-hours", Kind: cli.String, Flag: "min-age-hours", Persistent: true, Default: "48", Usage: "stalled draft window in positive hours"},
 		{Key: "merge-now-threshold", Kind: cli.String, Flag: "merge-now-threshold", Persistent: true, Default: "20m", Usage: "MERGE-NOW approved-age decay duration"},
@@ -178,8 +184,21 @@ func executeRecorded(args []string, stdout, stderr io.Writer, pre func(io.Writer
 						}
 					}
 				}
+				if sub == "orders" {
+					o.ordersDesk, _ = command.Flags().GetString("desk")
+					o.ordersCheck, _ = command.Flags().GetStringArray("check")
+				}
+				if sub == "milestones" {
+					o.html, _ = command.Flags().GetBool("html")
+					if o.html && (o.table || o.json) {
+						return deskkit.Refused("deskboard milestones: --html, --table and --json are contradictory; pass one")
+					}
+				}
 				if o.reviewObservation != "" && sub != "throughput" {
 					return deskkit.Refused("deskboard: --review-observation is supported only by throughput")
+				}
+				if o.deadlineSet && sub != "throughput" {
+					return deskkit.Refused("deskboard: --deadline is supported only by throughput")
 				}
 				if o.out != "" && (o.delta || o.quiet) {
 					fmt.Fprintln(stderr, "deskboard: --out is not supported together with --delta/--quiet")
@@ -237,6 +256,7 @@ func executeRecorded(args []string, stdout, stderr io.Writer, pre func(io.Writer
 			{"health", "default-branch health per watched repo", nil},
 			{"dispatch", "eligible unclaimed work to start", []string{"todo", "next", "next-up"}},
 			{"awaiting", "awaiting-verification queue", nil}, {"nextup", "deprecated alias for awaiting", nil},
+			{"orders", "the driver's standing orders, or those for one desk", nil},
 			{"scope", "reconcile watched repos against open PRs", nil}, {"policydrift", "repo visibility drift", nil},
 			{"stalled", "stalled drafts and shepherd candidates", nil},
 			{"milestones", "milestone state from stream-view documents", nil},
@@ -248,8 +268,14 @@ func executeRecorded(args []string, stdout, stderr io.Writer, pre func(io.Writer
 			if name == "review-queue" {
 				cmd.Flags().String("feedback-out", "", "write the same collection's advisory monitor fingerprints to a separate private file")
 			}
+			if name == "orders" {
+				cmd.Flags().String("desk", "", "only what this desk has to follow, e.g. worker-desk")
+				cmd.Flags().StringArray("check", nil, "exit 5 when an order holds this item, 6 when that could not be checked; "+
+					"owner/repo:stream/NN, owner/repo#N or owner/repo:release (repeatable)")
+			}
 			if name == "milestones" {
-				cmd.Use += " <stream-view.json>..."
+				cmd.Use += " <stream-view.json>... | <milestone-report.json>"
+				cmd.Flags().Bool("html", false, "one milestone report as a self-contained page; pair with --out")
 				cmd.Args = cobra.MinimumNArgs(1)
 			}
 			if name == "change" || name == "reviews" || name == "diff" || name == "files" {
@@ -305,6 +331,11 @@ func resolveBoard(set *cli.Set) (boardOptions, error) {
 	if err != nil {
 		return o, deskkit.Refused("deskboard: --unreviewed-threshold: invalid duration")
 	}
+	o.deadline, err = time.ParseDuration(v.String("deadline"))
+	if err != nil || o.deadline < 0 {
+		return o, deskkit.Refused("deskboard: --deadline: must be a duration, 0 or more")
+	}
+	o.deadlineSet = v.Source("deadline") == cli.Flag
 	raw, source := v.String("rate-floor"), "--rate-floor"
 	if !v.IsSet("rate-floor") {
 		raw, source = strings.TrimSpace(v.String("rate-floor-env")), rateFloorEnv
@@ -337,6 +368,7 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 	table, delta, quiet, jsonOut := o.table, o.delta, o.quiet, o.json
 	minAgeHours, mergeNowThreshold, unreviewedThreshold, outPath := o.minAge, o.merge, o.unreviewed, o.out
 	rateFloor = o.floor
+	throughputDeadline = o.deadline
 	lastSweepCost = nil
 	hdr := boardHeader()
 
@@ -346,6 +378,8 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 		rep, err = collectReviewQueue(o.feedbackOut)
 	} else if sub == "throughput" && o.reviewObservation != "" {
 		rep, err = cmdThroughput(hdr, mergeNowThreshold, unreviewedThreshold, o.reviewObservation)
+	} else if sub == "orders" {
+		rep, err = cmdOrders(o.ordersDesk, o.ordersCheck)
 	} else {
 		rep, err = boardDispatch(sub, rest, hdr, mergeNowThreshold, unreviewedThreshold, minAgeHours, o.tier)
 	}
@@ -397,6 +431,10 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 	// paths still carry the STALE/audit banners — in-band on JSON, on stderr
 	// for tables — so neither mode can read as a clean board it did not verify.
 	wantTable := table
+	if o.html && rep.html == nil {
+		_, _ = fmt.Fprintln(stderr, "deskboard milestones: --html needs one milestone-report/v1 document, not a stream view")
+		return deskkit.ExitRefused
+	}
 	if sub == "stalled" {
 		if table && jsonOut {
 			// Contradictory output flags. Picking one silently gives the operator a shape
@@ -404,6 +442,9 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 			fmt.Fprintln(stderr, "deskboard: stalled: --table and --json are contradictory; pass one")
 			return deskkit.ExitRefused
 		}
+		wantTable = !jsonOut
+	}
+	if sub == "orders" {
 		wantTable = !jsonOut
 	}
 	if sub == "review-queue" && outPath != "" {
@@ -422,7 +463,14 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 	if outPath != "" {
 		out = &rendered
 	}
-	if wantTable {
+	if o.html {
+		printBanners(stderr, hdr)
+		if err := rep.html(out); err != nil {
+			logRun(sub, deskkit.ResultUnverifiable, "html: "+err.Error())
+			_, _ = fmt.Fprintln(stderr, "deskboard: page write failed:", err)
+			return deskkit.ExitUnverifiable
+		}
+	} else if wantTable {
 		printBanners(stderr, hdr)
 		if err := rep.table(out); err != nil {
 			logRun(sub, deskkit.ResultUnverifiable, "table: "+err.Error())
@@ -447,6 +495,11 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 		}
 	}
 
+	if rep.unread {
+		logRun(sub, deskkit.ResultUnverifiable, "the forge could not be read")
+		_, _ = fmt.Fprintf(stderr, "deskboard %s: could not read the forge for at least one root; the report names it\n", sub)
+		return deskkit.ExitUnverifiable
+	}
 	logRun(sub, deskkit.ResultOK, rep.detail)
 	return deskkit.ExitOK
 }
@@ -509,6 +562,8 @@ func dispatch(sub string, rest []string, hdr Header, mergeNowThreshold, unreview
 		return cmdAwaiting(hdr, sub)
 	case "scope":
 		return cmdScope(hdr)
+	case "orders":
+		return cmdOrders("", nil) // runBoard passes --desk and --check
 	case "dispatch", "todo", "next", "next-up":
 		// #321: the DISPATCH queue (todo/in-progress + unclaimed) is a different
 		// population from `awaiting` (implemented/verified). It is served by the
@@ -783,34 +838,54 @@ type driftSides struct {
 // and the old message answered both with `sudo make desk-install` — which, in the live
 // case, told the operator to reinstall the CURRENT side while the stale side (the
 // worktree) stayed stale and the loop refused every flip for a day. So the message names
-// all three, and the shim reinstall is recommended ONLY when the installed release is the
-// one behind main's pin. A worktree behind main gets the merge line; a three-way
-// disagreement gets the merge FIRST, then the reinstall; an unreadable origin/main is
-// reported as could-not-check with no reinstall recommended, because a recommendation
-// with no evidence for which side it repairs is the message this replaces.
+// all three, and the shim reinstall is recommended ONLY when the installed release is
+// provably behind main's pin (deskkit.PinRemedy): an install ahead of it is told to move
+// the pin, and two values with no release order get no side picked. A worktree behind
+// main gets the merge line; a three-way disagreement gets the merge FIRST, then the
+// remedy; an unreadable origin/main is reported as could-not-check with no reinstall
+// recommended, because a recommendation with no evidence for which side it repairs is
+// the message this replaces.
 func driftDetail(d driftSides) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "installed desk-tools %s %s; this worktree's %s pin %s (%s); origin/main's %s pin ",
 		d.kind, d.installed, d.artifact, d.worktree, d.pinFile, d.artifact)
-	merge := "git -C " + d.top + " merge refs/remotes/origin/main"
+	merge := "git -C " + deskkit.ShellQuote(d.top) + " merge refs/remotes/origin/main"
 	if d.top == "" {
 		merge = "git merge refs/remotes/origin/main"
 	}
+	root := filepath.Dir(d.pinFile)
 	switch {
 	case !d.originFound:
 		fmt.Fprintf(&b, "could-not-check (no readable refs/remotes/origin/main:%s) — which side is stale cannot "+
 			"be established from two sides: `git fetch origin` and re-run; if this worktree is then behind, "+
 			"`%s` (merge, never rebase)", deskkit.AssayVersionsFile, merge)
 	case d.same(d.installed, d.origin):
-		fmt.Fprintf(&b, "%s — the installed release IS main's pin, so this WORKTREE is the stale side (behind "+
-			"origin/main). Bring it current: `%s` (merge, never rebase). Do not reinstall.", d.origin, merge)
+		switch order, ok := deskkit.CompareReleaseTags(d.worktree, d.origin); {
+		case ok && order < 0:
+			fmt.Fprintf(&b, "%s — the installed release IS main's pin, so this WORKTREE is the stale side (behind "+
+				"origin/main). Bring it current: `%s` (merge, never rebase). Do not reinstall.", d.origin, merge)
+		case ok && order > 0:
+			fmt.Fprintf(&b, "%s — the installed release IS main's pin, and this worktree pins a newer release "+
+				"than origin/main (a pin move not yet on main). Do not reinstall.", d.origin)
+		default:
+			fmt.Fprintf(&b, "%s — the installed release IS main's pin; this worktree's pin differs, and neither "+
+				"is established as the newer one. Compare them after `%s` (merge, never rebase). Do not reinstall.",
+				d.origin, merge)
+		}
 	case normalizeTag(d.worktree) == normalizeTag(d.origin):
-		fmt.Fprintf(&b, "%s — this worktree carries main's pin, so the INSTALLED release is the stale side: "+
-			"reinstall the pinned release (sudo make desk-install)", d.origin)
+		fmt.Fprintf(&b, "%s — this worktree carries main's pin; %s", d.origin, deskkit.PinRemedy(d.installed,
+			d.origin, root, "the INSTALLED release is the stale side: reinstall the pinned release (sudo make desk-install)"))
 	default:
-		fmt.Fprintf(&b, "%s — all three differ: the installed release matches neither pin. Bring this worktree "+
-			"current first, `%s` (merge, never rebase), then reinstall to main's pin (sudo make desk-install)",
-			d.origin, merge)
+		fmt.Fprintf(&b, "%s — all three differ: the installed release matches neither pin. ", d.origin)
+		toMain, _ := deskkit.CompareReleaseTags(d.installed, d.origin)
+		if held, ok := deskkit.CompareReleaseTags(d.worktree, d.installed); toMain > 0 && ok && held > 0 {
+			// A pin move in flight here: merging main and installing its pin would downgrade.
+			b.WriteString("This worktree already pins a newer release than the install: " +
+				"do not reinstall main's older pin")
+			break
+		}
+		fmt.Fprintf(&b, "Bring this worktree current first, `%s` (merge, never rebase). Then: %s",
+			merge, deskkit.PinRemedy(d.installed, d.origin, root, "reinstall to main's pin (sudo make desk-install)"))
 	}
 	return b.String()
 }

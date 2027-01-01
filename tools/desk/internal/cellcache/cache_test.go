@@ -19,7 +19,11 @@ import (
 
 func fixture(t *testing.T) Policy {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	return fixtureAt(t, t.TempDir())
+}
+func fixtureAt(t *testing.T, dir string) Policy {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,6 +349,11 @@ func TestCacheRecovery(t *testing.T) {
 	}
 }
 func TestCacheConcurrent(t *testing.T) {
+	// This test is about who holds the lock, not how long a launch waits for
+	// it: on a busy machine eight turns can take longer than admissionWait.
+	old := admissionWait
+	admissionWait = LockWait
+	t.Cleanup(func() { admissionWait = old })
 	p := fixture(t)
 	p.Budget = 1
 	l, err := Acquire(p.Env())

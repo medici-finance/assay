@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "statusgen/20",
+  "at": "2026-12-28T03:18:26Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3a3763fa0e0062c4a1e2b35037698b6c9eecafaf",
+  "basis": "recorded",
+  "run": {
+    "tree": "47bd294cc5e74f856c69bd52385f535f02fd3fe7",
+    "main": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+    "checks": [
+      {
+        "id": "9",
+        "hash": "43c30c77a7d400595aca83b4e0d0696a8855e514",
+        "result": "unknown",
+        "exit": 1,
+        "output": "sha256:3caa111dd57620cb75e8b794d1016d98399af2c13343dc7a2b56fca0852bf26c",
+        "sandbox": "none",
+        "blocker": {
+          "kind": "environment",
+          "ref": "Go modules could not be downloaded: verifyctl: nothing was asked for: mvdan.cc/sh/v3 may be private: its host is not known to be public"
+        }
+      },
+      {
+        "id": "Q1",
+        "hash": "b01879bc21fcd1d5c447ba6364f58016ca95e02d",
+        "result": "fail",
+        "answer": {
+          "asked": "6935ba195b172ff24f5e2a499fbc14d0fd839044",
+          "path": "docs/streams/statusgen/brief-20-offline-context-resolver.md",
+          "lines": "53-55",
+          "reason": "No. Code gone from this main; tried at delivery b9263b40 and last commit with it, c5f448a8. Switched off alone, these stay green in all contexthandoff and CLI context tests: check.go:183 patch bound to another base; :190 patch for another file; :141 candidate differs from manifest; receipt declared by another brief (recheck.go:70). My probes show each then lets the wrong input pass. Rival conflict (:144) is caught by TestContextCompetingProposals. Not all refusals tried."
+        }
+      }
+    ],
+    "started": "2026-12-28T03:18:05Z",
+    "verdict": "fail",
+    "blocker": {
+      "kind": "environment",
+      "ref": "9: Go modules could not be downloaded: verifyctl: nothing was asked for: mvdan.cc/sh/v3 may be private: its host is not known to be public"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

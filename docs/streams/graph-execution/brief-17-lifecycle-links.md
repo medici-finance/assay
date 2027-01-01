@@ -29,6 +29,35 @@ consumers:
 - 'operator clients: out-of-scope (render this projection without granting actions)'
 version: 1
 id: 56e6e98b-65fb-4418-bd8e-6775da5177c5
+files:
+    - spec/lifecycle-links-v1.md
+    - schemas/lifecycle-links-v1.json
+    - statusgen/lifecyclelinks.go
+    - statusgen/lifecyclelinks_test.go
+    - statusgen/testdata/lifecyclelinks/
+    - docs/lifecycle.md
+    - changelog/graph-execution-17-lifecycle-links.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestLifecycleLinks" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestLifecycleLinks, with no [no tests to run] for its owning package
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestLifecycleLinksWrongArtifactDenied" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestLifecycleLinksWrongArtifactDenied, with no [no tests to run] for its owning package
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd statusgen && GOWORK=off go test -count=1 -v -run "^TestLifecycleLinksRunToOutcome" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestLifecycleLinksRunToOutcome, with no [no tests to run] for its owning package
 ---
 
 # Brief 17 — Graph-linked release and outcome records without new authority
@@ -67,11 +96,6 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestLifecycleLinks" ./...` | exit 0; output includes PASS for TestLifecycleLinks, with no [no tests to run] for its owning package |
-| 2 | check:ci +mutation | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestLifecycleLinksWrongArtifactDenied" ./...` | exit 0; output includes PASS for TestLifecycleLinksWrongArtifactDenied, with no [no tests to run] for its owning package |
-| 3 | check:ci +flow | `cd statusgen && GOWORK=off go test -count=1 -v -run "^TestLifecycleLinksRunToOutcome" ./...` | exit 0; output includes PASS for TestLifecycleLinksRunToOutcome, with no [no tests to run] for its owning package |
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.
 

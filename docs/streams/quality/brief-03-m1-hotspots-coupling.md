@@ -24,6 +24,59 @@ sources:
   - "docs/streams/quality/spec.md §4 — M1 aggregation grains (per file / package) and honest-claims discipline"
 version: 1
 id: 2cd138e3-e94b-41aa-90df-c1feffbd0cc4
+files:
+    - qualgen/hotspot.go
+    - qualgen/hotspot_test.go
+    - qualgen/ownership.go
+    - qualgen/ownership_test.go
+    - qualgen/coupling.go
+    - qualgen/coupling_test.go
+    - qualgen/measure.go
+    - qualgen/commit.go
+    - qualgen/diff.go
+    - qualgen/store.go
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./... -run TestHotspotIsProductNotFactor
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a file high in BOTH decayed change-frequency and complexity outranks a file high in only one — the product drives the score, not either factor alone
+  - id: "3"
+    class: host
+    run: cd qualgen && go test ./... -run TestIndentationComplexityProxy
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: deeper indentation nesting yields a strictly higher proxy on the same line count (language-agnostic)
+  - id: "4"
+    class: host
+    run: cd qualgen && go test ./... -run TestBusFactorConcentration
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a file owned `> K%` by one identity/role yields bus factor 1, an evenly-shared file yields a higher bus factor; a single role over threshold surfaces a role-SPOF
+  - id: "5"
+    class: host
+    run: cd qualgen && go test ./... -run TestMissingCouplingPartner
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a co-changing pair (A,B) is flagged coupled, and a change touching A but not B raises the missing-partner signal; independent files raise neither
+  - id: "6"
+    class: host
+    run: cd qualgen && go test ./... -run TestComplexityUnmeasurableIsThreeState
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a binary/unreadable file emits `could-not-measure` complexity (with a reason), an unchanged text file emits `measured-zero` change-frequency — never conflated
+  - id: "7"
+    class: host
+    run: TMP=$(mktemp -d); cd qualgen && go run . mine --repo .. --out "$TMP" && test -f "$TMP/docs/quality/metrics.jsonl" && grep -q '"hotspot"' "$TMP/docs/quality/metrics.jsonl" && TOP=$(grep '"hotspot"' "$TMP/docs/quality/metrics.jsonl" | head -1) && echo "$TOP" | grep -q '"path"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the mine pipeline emits per-file hotspot rows carrying a real `path` — DEREFERENCES an emitted hotspot record against the artifact rather than only counting rows
 ---
 
 # Brief 03 — M1 hotspots + knowledge distribution (SPOF) + change coupling
@@ -95,15 +148,6 @@ defense-in-depth obligation does not apply.
    `could-not-measure` complexity).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd qualgen && go test ./... -run TestHotspotIsProductNotFactor` | exit 0; a file high in BOTH decayed change-frequency and complexity outranks a file high in only one — the product drives the score, not either factor alone |
-| 3 | `cd qualgen && go test ./... -run TestIndentationComplexityProxy` | exit 0; deeper indentation nesting yields a strictly higher proxy on the same line count (language-agnostic) |
-| 4 | `cd qualgen && go test ./... -run TestBusFactorConcentration` | exit 0; a file owned `> K%` by one identity/role yields bus factor 1, an evenly-shared file yields a higher bus factor; a single role over threshold surfaces a role-SPOF |
-| 5 | `cd qualgen && go test ./... -run TestMissingCouplingPartner` | exit 0; a co-changing pair (A,B) is flagged coupled, and a change touching A but not B raises the missing-partner signal; independent files raise neither |
-| 6 | `cd qualgen && go test ./... -run TestComplexityUnmeasurableIsThreeState` | exit 0; a binary/unreadable file emits `could-not-measure` complexity (with a reason), an unchanged text file emits `measured-zero` change-frequency — never conflated |
-| 7 | `TMP=$(mktemp -d); cd qualgen && go run . mine --repo .. --out "$TMP" && test -f "$TMP/docs/quality/metrics.jsonl" && grep -q '"hotspot"' "$TMP/docs/quality/metrics.jsonl" && TOP=$(grep '"hotspot"' "$TMP/docs/quality/metrics.jsonl" \| head -1) && echo "$TOP" \| grep -q '"path"'` | exit 0; the mine pipeline emits per-file hotspot rows carrying a real `path` — DEREFERENCES an emitted hotspot record against the artifact rather than only counting rows |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -112,15 +156,6 @@ defense-in-depth obligation does not apply.
 
 Independently verified 2026-08-30 by opus-4.8[1m]-verifier (verify-desk, non-implementer) against merged head b506390d (Merge PR #240). Offline envelope (KUBECONFIG=/dev/null). VERIFY: PASS 7/7 as-written (no re-baseline needed); zero could-not-check. Deliverables present: qualgen/hotspot.go, ownership.go, coupling.go (+ each _test.go).
 
-| # | Command | Exit | Output | Date · Runner |
-|---|---------|------|--------|---------------|
-| 1 | cd qualgen && go build ./... && go vet ./... | 0 | clean | 2026-08-30 · opus-4.8[1m]-verifier |
-| 2 | go test -run TestHotspotIsProductNotFactor | 0 | PASS — product outranks single-factor file | 2026-08-30 · opus-4.8[1m]-verifier |
-| 3 | go test -run TestIndentationComplexityProxy | 0 | PASS — deeper nesting → strictly higher proxy at equal line count | 2026-08-30 · opus-4.8[1m]-verifier |
-| 4 | go test -run TestBusFactorConcentration | 0 | PASS +4 subtests — single-owner→bf 1, even-share→higher, role-SPOF surfaces, deletions reduce surviving-line ownership, package grain | 2026-08-30 · opus-4.8[1m]-verifier |
-| 5 | go test -run TestMissingCouplingPartner | 0 | PASS — co-pair flagged coupled; A-not-B raises missing-partner; independent raises neither | 2026-08-30 · opus-4.8[1m]-verifier |
-| 6 | go test -run TestComplexityUnmeasurableIsThreeState | 0 | PASS — binary→could-not-measure+reason; unchanged→measured-zero; not conflated | 2026-08-30 · opus-4.8[1m]-verifier |
-| 7 | go run . mine --repo .. --out TMP; grep hotspot row for "path" | 0 | 607 commits, 1499 hotspot rows; sample carries real path + change_frequency/complexity_proxy/hotspot all state:measured | 2026-08-30 · opus-4.8[1m]-verifier |
 
 RISK-VALUE: DERIVED — DefaultBusFactorThresholdPct = 50.0 @ qualgen/ownership.go:12 — K=50% is the canonical majority/truck-factor threshold (bus factor = min identity/role set owning a strict majority of surviving lines; spec §4.4 "> K%"). Correct; configurable per call.
 RISK-VALUE: DERIVED — DefaultCouplingMinRatio = 0.5 (guard DefaultCouplingMinCoChanges = 2) @ qualgen/coupling.go:13-14 — pair coupled when co-changes >= 50% of the rarer file's change count, >=2 co-changes to reject single-coincidence; code-maat/Tornhill strong-coupling region. Defensible; configurable.

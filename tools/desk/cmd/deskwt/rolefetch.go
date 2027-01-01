@@ -4,8 +4,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -142,6 +144,13 @@ func fetchRoleHTTPS(dir, role, origin, username, path string, tr roleTransport) 
 		"-c", "credential.username=" + username, "-c", "http.extraHeader=", "-c", "http.cookieFile=", "-c", "http.saveCookies=false", "-c", "http.followRedirects=false"}
 	args = append(args, tr.reset...)
 	args = append(args, "-c", "http."+origin+".sslVerify=true")
+	// Every extra header was cleared above, because one can carry another identity. A gateway's
+	// header does not, and the forge cannot be reached without it. Its value stays off argv.
+	for i, h := range gitcore.GatewayHeaders(u) {
+		name := "DESKWT_GATEWAY_HEADER_" + strconv.Itoa(i)
+		env = append(env, name+"="+h.Line())
+		args = append(args, "--config-env=http."+origin+".extraHeader="+name)
+	}
 	// Prove the explicit endpoint is not rewritten to a different transport/host.
 	resolved := deskkit.Run(deskkit.ToolCall{Name: tr.git, Args: append(append([]string{}, args...), "ls-remote", "--get-url", origin), Dir: dir, Env: env, Start: execCommand})
 	if resolved.Failed() {

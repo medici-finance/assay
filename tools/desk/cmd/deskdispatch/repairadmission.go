@@ -47,8 +47,6 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -64,11 +62,6 @@ const admissionLoop = "worker-desk"
 // obligation assignable again. The gate reads runnable demand through the same Assignable rule the
 // rework source uses, so a repair under a live lease is (correctly) NOT counted as unmet demand.
 const repairObligationLeaseTTL = 45 * time.Minute
-
-// repairSidecarRel is the append-only repair-obligation projection example-stream/17 writes,
-// relative to a configured root. It is the authoritative RUNNABLE-DEMAND source for the rework
-// class — the same file fanoutloop's repair source reads.
-var repairSidecarRel = filepath.Join("docs", "streams", "repair-obligations.jsonl")
 
 // admissionBackend is the seam the gate reads its authoritative inputs and its serialization lease
 // through. Production binds it to claimToolAdmissionBackend (below); tests inject a fake with
@@ -245,12 +238,8 @@ type claimToolAdmissionBackend struct {
 	now  time.Time
 }
 
-// leaseKey is the admission lease's claim key: the scheduling scope (repo alias + loop) plus a fixed
-// `--admission` leaf, so it lives in the same refs/dispatch namespace as the item claims, collides
-// across dispatchers (the CAS the serialization rests on), and is excluded from the occupancy
-// count by this exact key — never by its suffix, which a worker item key could also end in.
 func (b *claimToolAdmissionBackend) leaseKey() string {
-	return shortRepo(b.repo) + "--" + admissionLoop + "--admission"
+	return deskkit.AdmissionLeaseKey(b.repo, admissionLoop)
 }
 
 func (b *claimToolAdmissionBackend) acquireLease() (bool, error) {
@@ -288,31 +277,7 @@ func (b *claimToolAdmissionBackend) occupancy() (int, error) {
 	if r.err != nil {
 		return 0, fmt.Errorf("list dispatch claims in %s: %s", b.repo, r.run.Said())
 	}
-	return countLiveClaims(r.stdout, b.leaseKey()), nil
-}
-
-// countLiveClaims parses the claim tool's `list` output (one `HELD <id> — <msg> at=<date> age=<Nm>`
-// line per present claim) and counts the LIVE worker slots: every HELD line whose id is neither the
-// admission lease nor a stale (past-TTL) claim. Stale claims are a dead worker's ref the tool
-// reclaims on its next acquire, so they are effectively free and excluded — over-counting occupancy
-// is the safe direction (it holds fresh), so nothing else present is dropped.
-func countLiveClaims(listOut, leaseKey string) int {
-	n := 0
-	for _, line := range strings.Split(listOut, "\n") {
-		line = strings.TrimSpace(line)
-		id, ok := deskkit.HeldClaimID(line)
-		if !ok {
-			continue
-		}
-		if id == leaseKey {
-			continue // the serialization lease is not a worker slot; any other id is counted
-		}
-		if stale, _, _ := holderIsStale(line); stale {
-			continue // a dead worker's reclaimable claim is not an occupied slot
-		}
-		n++
-	}
-	return n
+	return deskkit.CountLiveClaims(r.stdout, b.leaseKey()), nil
 }
 
 func (b *claimToolAdmissionBackend) reservation() (int, map[string]int, error) {
@@ -324,6 +289,9 @@ func (b *claimToolAdmissionBackend) reservation() (int, map[string]int, error) {
 	if rerr != nil {
 		return 0, nil, rerr
 	}
+	if standingOrders != nil {
+		width, _, _ = standingOrders(toolName).Width(admissionLoop, width) // unread orders stopped the dispatch before this
+	}
 	return width, reserve, nil
 }
 
@@ -334,21 +302,12 @@ func (b *claimToolAdmissionBackend) reservation() (int, map[string]int, error) {
 // slot. The resume class's demand is an orphan-PR forge read outside this gate's offline envelope,
 // so it is deliberately absent from the map (advisory-only, see the file header), never fabricated.
 func (b *claimToolAdmissionBackend) reservedDemand() (map[string]int, string, error) {
-	obligs, err := b.reconciledObligations()
+	obligs, err := deskkit.AdmissionObligations(b.o.root)
 	if err != nil {
 		return nil, "", err
 	}
-	demand := map[string]int{}
-	waiting := ""
-	for _, o := range obligs {
-		if o.Assignable(b.now, repairObligationLeaseTTL) {
-			demand[string(deskkit.AdmissionRework)]++
-			if waiting == "" {
-				waiting = obligationLabel(o)
-			}
-		}
-	}
-	return demand, waiting, nil
+	n, waiting := deskkit.RunnableRepairs(obligs, b.now, repairObligationLeaseTTL)
+	return map[string]int{string(deskkit.AdmissionRework): n}, waiting, nil
 }
 
 // candidateClass resolves the item's class from the authoritative repair source: the item is a
@@ -357,7 +316,7 @@ func (b *claimToolAdmissionBackend) reservedDemand() (map[string]int, string, er
 // it is a repair — resolves to FRESH and is subject to the floor. That is the "forged repair class
 // is refused" property: the class is read from the obligation store, never from the invocation.
 func (b *claimToolAdmissionBackend) candidateClass() (deskkit.AdmissionClass, error) {
-	obligs, err := b.reconciledObligations()
+	obligs, err := deskkit.AdmissionObligations(b.o.root)
 	if err != nil {
 		return "", err
 	}
@@ -372,71 +331,6 @@ func (b *claimToolAdmissionBackend) candidateClass() (deskkit.AdmissionClass, er
 	return deskkit.AdmissionFresh, nil
 }
 
-// reconciledObligations reads every configured root's repair sidecar and folds the whole
-// append-only log to the current obligation per immutable key. A genuine read error on a configured
-// root is could-not-check (never a silently dropped root); a missing sidecar is simply no
-// obligations. It mirrors fanoutloop's collectRepairObligations, reimplemented here because that
-// reader lives in the fanoutloop command package.
-func (b *claimToolAdmissionBackend) reconciledObligations() ([]deskkit.RepairObligation, error) {
-	roots, rerr := admissionRoots(b.o.root)
-	if rerr != nil {
-		return nil, rerr
-	}
-	var log []deskkit.RepairObligation
-	for _, r := range roots {
-		rows, err := readRepairSidecar(filepath.Join(r.Path, repairSidecarRel))
-		if err != nil {
-			return nil, err
-		}
-		log = append(log, rows...)
-	}
-	return deskkit.ReconcileObligations(log), nil
-}
-
-// admissionRoots resolves the roots to sweep for repair obligations: the configured DESK_ROOTS map
-// when it is EXPLICITLY set (the cross-repo source, the same map fanoutloop's repair source uses),
-// else the item's own root as a single-root fallback. Keying the fallback on whether DESK_ROOTS is
-// set — not on ConfiguredRoots returning empty (it never does; unset yields the compiled default
-// paths) — is what makes a single-repo dispatch read the item's OWN sidecar rather than a compiled
-// default path that is not this checkout. A malformed DESK_ROOTS is a caller error surfaced as
-// could-not-check, never a partial sweep.
-func admissionRoots(itemRoot string) ([]deskkit.RootConfig, error) {
-	if strings.TrimSpace(os.Getenv(deskkit.RootsEnv)) == "" {
-		return []deskkit.RootConfig{{Path: itemRoot}}, nil
-	}
-	roots, err := deskkit.ConfiguredRoots()
-	if err != nil {
-		return nil, err
-	}
-	if len(roots) == 0 {
-		return []deskkit.RootConfig{{Path: itemRoot}}, nil
-	}
-	return roots, nil
-}
-
-// readRepairSidecar reads one append-only repair sidecar into its raw (un-reconciled) rows. A
-// malformed or non-obligation line is skipped (ParseRepairObligation reports ok=false); a missing
-// file is not an error (a root that never landed a failed verification simply has no obligations).
-func readRepairSidecar(path string) ([]deskkit.RepairObligation, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var out []deskkit.RepairObligation
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if o, ok := deskkit.ParseRepairObligation([]byte(line)); ok {
-			out = append(out, o)
-		}
-	}
-	return out, nil
-}
-
 // itemMatchesObligation reports whether the dispatched item key names this obligation — by its
 // immutable id or its brief. Both are the keys the rework source stamps onto the dispatched item
 // (repair.go: item.ID = obligation.ID, payload brief = obligation.Brief), so either identifies the
@@ -447,14 +341,4 @@ func itemMatchesObligation(item string, o deskkit.RepairObligation) bool {
 		return false
 	}
 	return item == strings.TrimSpace(o.ID) || item == strings.TrimSpace(o.Brief)
-}
-
-// obligationLabel names an obligation for a HOLD message: its brief when it has one, else its
-// immutable id. It never includes reproduction text or any private detail — only the public
-// identifier a reader needs to find the waiting repair.
-func obligationLabel(o deskkit.RepairObligation) string {
-	if b := strings.TrimSpace(o.Brief); b != "" {
-		return "repair " + b
-	}
-	return "repair obligation " + strings.TrimSpace(o.ID)
 }

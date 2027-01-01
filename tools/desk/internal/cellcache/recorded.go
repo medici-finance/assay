@@ -33,7 +33,7 @@ func RecordedReport(p Policy) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	b, err := readMetaBounded(r, dev, "report.json", 64<<10)
+	b, err := readMetaBounded(r, dev, "report.json", reportLimit)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return Report{}, err

@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 // stageRow is one pipeline stage's throughput reading.
@@ -261,7 +262,23 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	// the thing that failed, so a reader is never left thinking one stage's depth is real
 	// because the other's was. Neither is counted as a zero, and both are excluded from
 	// bottleneck selection by the existing Blind contract.
-	rs, rootsErr := resolveRootsOnce()
+	var stop time.Time // zero: wait for every read
+	if throughputDeadline > 0 {
+		stop = time.Now().Add(throughputDeadline)
+	}
+
+	// The standing orders are read first, while the deadline has the most time left: they lower
+	// the widths the advice may name.
+	var limits *orders.List
+	if standingOrders != nil {
+		var err error
+		limits, err = readBy(stop, func() (*orders.List, error) { return standingOrders("deskboard"), nil })
+		if err != nil {
+			limits = &orders.List{Stops: []string{err.Error()}}
+		}
+	}
+
+	rs, rootsErr := readBy(stop, func() (rootSet, error) { return resolveRootsOnce() })
 	rootsBlind := ""
 	if rootsErr != nil {
 		rootsBlind = "depth: the shared stream-root resolution failed, so this stage's queue " +
@@ -270,10 +287,29 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 		verifyStage.Blind = appendBlind(verifyStage.Blind, rootsBlind)
 	}
 
+	// The stages are read cheapest first, so the slow review sweep cannot use up the deadline
+	// before the other depths are read. The table's row order does not change.
+
+	// ---- verify depth ----
+	if rootsErr != nil {
+		// already blinded above; no read to attempt
+	} else if nv, err := readBy(stop, func() (*nextupReport, error) { return awaitingQueue(hdr, "awaiting", rs, true) }); err != nil {
+		verifyStage.Blind = appendBlind(verifyStage.Blind, "depth: "+err.Error())
+	} else if nv != nil {
+		n, partial := verifyDepth(nv)
+		verifyStage.Depth = intp(n)
+		verifyStage.Partial = partial
+		if len(rep.Roots) == 0 {
+			rep.Roots = nv.Roots
+		}
+	} else {
+		verifyStage.Blind = appendBlind(verifyStage.Blind, "depth: unexpected awaiting report shape")
+	}
+
 	// ---- dispatch depth ----
 	if rootsErr != nil {
 		// already blinded above; no read to attempt
-	} else if dv, err := dispatchFromRoots(hdr, "dispatch", rs, ""); err != nil {
+	} else if dv, err := readBy(stop, func() (*dispatchReport, error) { return dispatchFromRoots(hdr, "dispatch", rs, "") }); err != nil {
 		dispatchStage.Blind = appendBlind(dispatchStage.Blind, "depth: "+err.Error())
 	} else if dv != nil {
 		// Eligible, not Shown: the caps that hold a brief back are a throughput fact about
@@ -287,6 +323,10 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 			dispatchStage.Blind = appendBlind(dispatchStage.Blind, fmt.Sprintf("existing PRs could not be checked for %d issue rows; depth is a lower bound", dv.IssuePRUnknown))
 		}
 		rep.Roots = dv.Roots
+		if len(dv.MergesUnread) > 0 {
+			dispatchStage.Blind = appendBlind(dispatchStage.Blind,
+				fmt.Sprintf("depth is a lower bound: the merged pull requests were not read for %d root(s)", len(dv.MergesUnread)))
+		}
 		if len(dv.ClaimsDegraded) > 0 {
 			dispatchStage.Blind = appendBlind(dispatchStage.Blind,
 				fmt.Sprintf("depth is an UNFILTERED superset: the claim read did not run for %d root(s)",
@@ -297,43 +337,29 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	}
 
 	// ---- review depth ----
-	ahdr := hdr
 	if observationPath != "" {
-		depth, cutoff, err := frozenReviewDepth(observationPath, time.Now().UTC())
-		reviewStage.DepthNote = "complete review observation at " + cutoff + "; NEEDS-REVIEW plus RE-REVIEW; no additional review collection"
+		type frozen struct {
+			depth  int
+			cutoff string
+		}
+		f, err := readBy(stop, func() (frozen, error) {
+			depth, cutoff, err := frozenReviewDepth(observationPath, time.Now().UTC())
+			return frozen{depth, cutoff}, err
+		})
+		if f.cutoff == "" { // not read in time
+			f.cutoff = "unknown"
+		}
+		reviewStage.DepthNote = "complete review observation at " + f.cutoff + "; NEEDS-REVIEW plus RE-REVIEW; no additional review collection"
 		if err != nil {
 			reviewStage.Blind = appendBlind(reviewStage.Blind, "depth: "+err.Error())
 		} else {
-			reviewStage.Depth = intp(depth)
+			reviewStage.Depth = intp(f.depth)
 		}
-	} else if arep, err := cmdActions(&ahdr, mergeNowThreshold, unreviewedThreshold); err != nil {
+	} else if n, partial, err := reviewDepth(stop, hdr, mergeNowThreshold, unreviewedThreshold); err != nil {
 		reviewStage.Blind = appendBlind(reviewStage.Blind, "depth: "+err.Error())
-	} else if av, ok := arep.value.(actionsReport); ok {
-		n := 0
-		for _, row := range av.Rows {
-			if row.Action == actNeedsReview || row.Action == actReReview {
-				n++
-			}
-		}
+	} else {
 		reviewStage.Depth = intp(n)
-	} else {
-		reviewStage.Blind = appendBlind(reviewStage.Blind, "depth: unexpected actions report shape")
-	}
-
-	// ---- verify depth ----
-	if rootsErr != nil {
-		// already blinded above; no read to attempt
-	} else if nv, err := awaitingQueue(hdr, "awaiting", rs, true); err != nil {
-		verifyStage.Blind = appendBlind(verifyStage.Blind, "depth: "+err.Error())
-	} else if nv != nil {
-		n, partial := verifyDepth(nv)
-		verifyStage.Depth = intp(n)
-		verifyStage.Partial = partial
-		if len(rep.Roots) == 0 {
-			rep.Roots = nv.Roots
-		}
-	} else {
-		verifyStage.Blind = appendBlind(verifyStage.Blind, "depth: unexpected awaiting report shape")
+		reviewStage.Partial = partial
 	}
 
 	// ---- intake depth: could-not-check BY CONSTRUCTION ----
@@ -348,6 +374,18 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	landAt := time.Now().UTC()
 	for _, s := range []*stageRow{&dispatchStage, &reviewStage, &verifyStage, &intakeStage} {
 		slotsFor(s)
+		if limits != nil {
+			n, by, unread := limits.Width(s.Loop, s.MaxSlots)
+			if by != "" { // so that no advice goes above the limit
+				s.MaxSlots, s.BoundBy = n, by
+				if n < s.Slots {
+					s.Slots, s.SlotsSource = n, by
+				}
+			}
+			if unread != "" {
+				s.Blind = appendBlind(s.Blind, "slots: "+unread)
+			}
+		}
 		landingFor(s, landAt)
 		s.finish()
 		rep.Stages = append(rep.Stages, *s)

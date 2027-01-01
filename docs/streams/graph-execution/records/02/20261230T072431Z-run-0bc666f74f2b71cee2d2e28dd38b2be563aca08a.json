@@ -1,0 +1,99 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "graph-execution/02",
+  "at": "2026-12-30T07:24:31Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "f63a2811e2b5662f2f6049a659b442b7407c786f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f920987ad0cc9bf1dc4156e5d553b237571fffa7a2c41008d36936d03ee816a6",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "e9049508750a99bf508e0b580e12e7c69eee4e15",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:43965ebaa52e421de1e270982e95731f4ebbccdc1c565080ef5c761104d7d701",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "a6ff78e0d80c75082cca5ef9999930de5b3fa613",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:af89656b5e877e54243a8574eeca2ffd273d46c73564dfa5952d9881aed75406",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "83b3f251287f4f51d297ef201ccec06ae04fd043",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d8067569f7fea563e324e9d974330c8572f8587c6ce83b0a854e8ac7db94f942",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "15db23d9163e056d576130b2cd30c5857367cb8b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "4eb7e148cef88ac7ec4c057ffdac6c9a558f7b35",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "2e211d34feec0ba087e1e9b83a42ab156b9b2d72",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2af25261810b6ec13050dc4c0bc158f1392dab67fbe98a0ecdbee069945dfa5c",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "8",
+        "hash": "7e33809350b77a1d88b5d0e0f5caaa5f39a3f6da",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:21279f0499aa3cb9f333a8501f9092f32a99fe9450900806dfc14ebd3d5e68f3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "10",
+        "hash": "92efb35814dc6159d2b21c5f338dfdf2c171dc5e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:3e4017a8bb0639b59d46f63d223d17552c5ce81d9b83a1f8950779913e685001",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      }
+    ],
+    "started": "2026-12-30T07:21:40Z",
+    "verdict": "pass",
+    "base_commit": "060980aa0f1a34035b4ce47e9d4c932c0e829662",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

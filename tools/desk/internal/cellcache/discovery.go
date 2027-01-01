@@ -153,7 +153,7 @@ func LoadMarkedPolicy(root string) (*Policy, error) {
 	}
 	domain := lines[1]
 
-	rb, err := readMetaBounded(r, dev, "report.json", 64<<10)
+	rb, err := readMetaBounded(r, dev, "report.json", reportLimit)
 	if err != nil {
 		return nil, fmt.Errorf("marked cache root has no readable report of the policy it runs under: %v", err)
 	}

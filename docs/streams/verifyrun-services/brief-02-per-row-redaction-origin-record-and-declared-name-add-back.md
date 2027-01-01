@@ -34,6 +34,76 @@ consumers:
   - "statusgen/admittedrowcred-mutations.json: fixed-here"
   - "docs/verify-row-strength.md (\"What an admitted row can reach\", :307-324, the allow-list statement statusgen/verifieradmission.go:214-216 relies on): fixed-here"
   - "server start and DSN injection: follow-up verifyrun-services/03"
+files:
+    - statusgen/verifieradmission.go
+    - statusgen/verifyrun.go
+    - statusgen/rowclass.go
+    - statusgen/admittedrowcred-mutations.json
+    - docs/verify-row-strength.md
+    - statusgen/
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestDeclaredNameAddBack$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestDeclaredNameAddBack '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. An inherited value of a declared name reaches only the row whose tag declares it; an untagged row, and a tagged row for a name it does not declare, receive no `ASSAY_TEST_*` value; every other inherited `ASSAY_*` value is still stripped; mutations: add back an undeclared `ASSAY_TEST_*` name; add a declared name back on an untagged row; pass another `ASSAY_*` name through; each must fail the named test'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestDeclaredDockerNameScrubbed$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestDeclaredDockerNameScrubbed '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. An inherited `ASSAY_TEST_DOCKER_HOST` is scrubbed on a row whose tag declares it, and `--lint` reports the declaration as a PROBLEM; mutation: drop the `ASSAY_TEST_DOCKER_` exclusion from the add-back, or from the allow-list, and the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestDisposablePostgresDeclarationLint$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestDisposablePostgresDeclarationLint '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. A bare `service:disposable-postgres` cell receives nothing from the add-back, and a `disposable-postgres` cell that does not declare `ASSAY_TEST_POSTGRES_DSN` is a lint PROBLEM; mutation: accept the undeclared cell, and the named test must fail'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestDeclaredNameCouldNotRun$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestDeclaredNameCouldNotRun '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. An untagged row reading `$ASSAY_TEST_POSTGRES_DSN` is could-not-run with the scrub note, with and without an inherited value; a tagged row that declares the name with no value is could-not-run with the "declares NAME, but this run has no value" note; neither records the row''s own fail; mutations: stop counting `ASSAY_TEST_*` in `admittedRowScrubbedRefs`; pass the run-wide env instead of the row''s to that call; let a declared, unset name run; each must fail the named test'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test -run ''^TestRowRedactionAndOrigin$'' -count=1 -v . > "$out" 2>&1 && grep -q -- ''--- PASS: TestRowRedactionAndOrigin '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. Every declared value the row receives is absent from the captured output, the output-hash input, the witness and stderr, and the witness note records each one''s origin (`inherited` here); a row whose redaction set or origin record cannot be built is could-not-check; mutations: leave an inherited value out of the redaction set; record a value with the wrong origin; add a value back without the redaction and origin path; each must fail the named test'
+  - id: "6"
+    class: ci
+    run: '(cd statusgen && grep -q ''^func TestDeclaredNameAddBack('' declaredaddback_test.go && out=$(mktemp) && trap ''rm -f "$out"'' 0 && for t in TestAdmittedScrubbedInputCouldNotRun TestAdmittedRowScrubbedRefs TestAdmittedRowEnvShape TestAdmittedRowsDropForgeTokens TestAdmittedEnvDropsForgeTokens TestAdmittedEnvNarrowOnly; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each existing test is run alone and prints its own named PASS; the untagged-row scrub and the forge-credential stripping are unchanged
+  - id: "7"
+    class: host
+    run: git merge-base --is-ancestor 8e2d03dbace4d691813d3a0e17d819313f58937d HEAD && ! git diff --quiet 42ba97dfdee40e6f2d1aa5350c057d964f332d07 8e2d03dbace4d691813d3a0e17d819313f58937d -- statusgen/declaredaddback_test.go && git diff --exit-code 42ba97dfdee40e6f2d1aa5350c057d964f332d07 8e2d03dbace4d691813d3a0e17d819313f58937d -- statusgen/admittedrowcred_test.go statusgen/admittedrowenv_test.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the delivery did not edit the existing scrub tests, so row 6's tests held the rules already in force then; later edits on main are outside this row (a non-empty diff is a `Retires-test:` departure the PR must name)
+  - id: "8"
+    class: ci
+    run: '(grep -q ''^func TestDeclaredNameAddBack('' statusgen/declaredaddback_test.go && out=$(mktemp) && trap ''rm -f "$out"'' 0 && statusgen --root . --consumers --brief verifyrun-services/02 --delivery 8e2d03dbace4d691813d3a0e17d819313f58937d --base 42ba97dfdee40e6f2d1aa5350c057d964f332d07 > "$out" && grep -F ''summary: 6 corroborated, 0 disproved, 0 unchecked,'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the printed summary `6 corroborated, 0 disproved, 0 unchecked`; every declared site or follow-up reference corroborates; completeness is not proved
+  - id: "9"
+    class: host
+    run: '(grep -Fx ''ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427431967"'' docs/streams/verifyrun-services/brief-02-per-row-redaction-origin-record-and-declared-name-add-back.md && m=8e2d03dbace4d691813d3a0e17d819313f58937d && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) && trap ''rm -rf "$d"'' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && git -C "$d/src" update-ref refs/remotes/origin/main "$m^1" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E ''^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$'' "$d/log" && grep -F ''diff-lint: notice-ratchet: 0 new actionable notice(s)'' "$d/log")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4 and 5 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutations: add back an undeclared `ASSAY_TEST_*` name; add a declared name back on an untagged row; pass another `ASSAY_*` name through; each must fail the named test. Check 2: mutation: drop the `ASSAY_TEST_DOCKER_` exclusion from the add-back, or from the allow-list, and the named test must fail. Check 3: mutation: accept the undeclared cell, and the named test must fail. Check 4: mutations: stop counting `ASSAY_TEST_*` in `admittedRowScrubbedRefs`; pass the run-wide env instead of the row''s to that call; let a declared, unset name run; each must fail the named test. Check 5: mutations: leave an inherited value out of the redaction set; record a value with the wrong origin; add a value back without the redaction and origin path; each must fail the named test. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 02 — Per-row redaction, origin record and declared-name add-back for admitted rows
@@ -117,17 +187,6 @@ controls. No new option is open.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestDeclaredNameAddBack$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestDeclaredNameAddBack ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. An inherited value of a declared name reaches only the row whose tag declares it; an untagged row, and a tagged row for a name it does not declare, receive no `ASSAY_TEST_*` value; every other inherited `ASSAY_*` value is still stripped; mutations: add back an undeclared `ASSAY_TEST_*` name; add a declared name back on an untagged row; pass another `ASSAY_*` name through; each must fail the named test |
-| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestDeclaredDockerNameScrubbed$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestDeclaredDockerNameScrubbed ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. An inherited `ASSAY_TEST_DOCKER_HOST` is scrubbed on a row whose tag declares it, and `--lint` reports the declaration as a PROBLEM; mutation: drop the `ASSAY_TEST_DOCKER_` exclusion from the add-back, or from the allow-list, and the named test must fail |
-| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestDisposablePostgresDeclarationLint$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestDisposablePostgresDeclarationLint ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. A bare `service:disposable-postgres` cell receives nothing from the add-back, and a `disposable-postgres` cell that does not declare `ASSAY_TEST_POSTGRES_DSN` is a lint PROBLEM; mutation: accept the undeclared cell, and the named test must fail |
-| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestDeclaredNameCouldNotRun$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestDeclaredNameCouldNotRun ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. An untagged row reading `$ASSAY_TEST_POSTGRES_DSN` is could-not-run with the scrub note, with and without an inherited value; a tagged row that declares the name with no value is could-not-run with the "declares NAME, but this run has no value" note; neither records the row's own fail; mutations: stop counting `ASSAY_TEST_*` in `admittedRowScrubbedRefs`; pass the run-wide env instead of the row's to that call; let a declared, unset name run; each must fail the named test |
-| 5 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestRowRedactionAndOrigin$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestRowRedactionAndOrigin ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. Every declared value the row receives is absent from the captured output, the output-hash input, the witness and stderr, and the witness note records each one's origin (`inherited` here); a row whose redaction set or origin record cannot be built is could-not-check; mutations: leave an inherited value out of the redaction set; record a value with the wrong origin; add a value back without the redaction and origin path; each must fail the named test |
-| 6 | check:ci | `(cd statusgen && grep -q '^func TestDeclaredNameAddBack(' declaredaddback_test.go && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestAdmittedScrubbedInputCouldNotRun TestAdmittedRowScrubbedRefs TestAdmittedRowEnvShape TestAdmittedRowsDropForgeTokens TestAdmittedEnvDropsForgeTokens TestAdmittedEnvNarrowOnly; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)` | exit 0; each existing test is run alone and prints its own named PASS; the untagged-row scrub and the forge-credential stripping are unchanged |
-| 7 | check | `git merge-base --is-ancestor 8e2d03dbace4d691813d3a0e17d819313f58937d HEAD && git diff --exit-code 42ba97dfdee40e6f2d1aa5350c057d964f332d07 8e2d03dbace4d691813d3a0e17d819313f58937d -- statusgen/admittedrowcred_test.go statusgen/admittedrowenv_test.go` | exit 0; the delivery did not edit the existing scrub tests, so row 6's tests held the rules already in force then; later edits on main are outside this row (a non-empty diff is a `Retires-test:` departure the PR must name) |
-| 8 | check:ci | `(grep -q '^func TestDeclaredNameAddBack(' statusgen/declaredaddback_test.go && out=$(mktemp) && trap 'rm -f "$out"' 0 && statusgen --root . --consumers --brief verifyrun-services/02 --delivery 8e2d03dbace4d691813d3a0e17d819313f58937d --base 42ba97dfdee40e6f2d1aa5350c057d964f332d07 > "$out" && grep -F 'summary: 6 corroborated, 0 disproved, 0 unchecked,' "$out")` | exit 0 and the printed summary `6 corroborated, 0 disproved, 0 unchecked`; every declared site or follow-up reference corroborates; completeness is not proved |
-| 9 | check | `(grep -Fx 'ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427431967"' docs/streams/verifyrun-services/brief-02-per-row-redaction-origin-record-and-declared-name-add-back.md && m=8e2d03dbace4d691813d3a0e17d819313f58937d && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) && trap 'rm -rf "$d"' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && git -C "$d/src" update-ref refs/remotes/origin/main "$m^1" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E '^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$' "$d/log" && grep -F 'diff-lint: notice-ratchet: 0 new actionable notice(s)' "$d/log")` | exit 0 and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed |
 
 Pre-mortem (threat model):
 - The add-back lands before or without the controls, so a declared value is written in

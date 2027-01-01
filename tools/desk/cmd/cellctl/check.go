@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // checker accumulates `cellctl check`'s rows and its exit code. Three row kinds, and the
@@ -313,7 +315,7 @@ func cmdCheck(cell, cfgArg string) {
 				continue
 			}
 			if st.Behind != "0" {
-				k.warn("root %s: %s is %s commit(s) BEHIND %s — the desks read this tree (fix: git -C %s merge --ff-only %s, or CELL_FF_ROOTS=1 in cell.env)", name, st.Branch, st.Behind, st.Upstream, p, st.Upstream)
+				k.warn("root %s: %s is %s commit(s) BEHIND %s — the desks read this tree (fix: git -C %s merge --ff-only %s, or CELL_FF_ROOTS=1 in cell.env)", name, st.Branch, st.Behind, st.Upstream, deskkit.ShellQuote(p), deskkit.ShellQuote(st.Upstream))
 			} else {
 				k.chk(true, "root %s current with %s (branch %s)", name, st.Upstream, st.Branch)
 			}
@@ -376,6 +378,10 @@ func cmdCheck(cell, cfgArg string) {
 		k.na("orca — not installed (auto uses herdr if present, else tmux)")
 	}
 
+	for _, link := range c.oldOwnLinks() {
+		// Not a MISS: deskboot accepts a link that leads to a pinned tool, and check does not follow it.
+		k.cnc("desk shims: deskboot refuses the earlier launch's link %s unless it leads to a pinned desk tool; remove it once with: rm %s", link, bashQuote(link))
+	}
 	if c.Deskd == "1" {
 		k.chk(isExecFile(filepath.Join(c.Dir, "bin", "deskd")), "deskd binary: %s/bin/deskd", c.Dir)
 		k.chk(isExecFile(filepath.Join(c.Dir, "bin", "deskcli")), "deskcli binary: %s/bin/deskcli", c.Dir)
@@ -465,6 +471,9 @@ func (c *Cell) checkK8s(k *checker) {
 		k.chk(false, "known forge (github|gitlab): %s", c.Forge)
 	}
 	k.chk(isExecFile(filepath.Join(deskToolsBin(c.Env), "deskboot")), "desk-tools: %s/deskboot", deskToolsBin(c.Env))
+	if c.Kind == "k8s" {
+		hostToolRows(k, runtime.GOOS, deskkit.InstalledTool, systemGitVersion)
+	}
 }
 
 // checkHouse: the operator's own desks. What must hold is what a hand boot gets wrong — the

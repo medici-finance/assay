@@ -4,13 +4,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -22,7 +21,7 @@ import (
 
 type commsInitOptions struct {
 	ReaderCmd, Model, Effort, Pin, Repo string
-	ReaderContained                     bool
+	ReaderContained, RepinReader        bool
 }
 
 func writeCommsPrivate(path string, b []byte) error {
@@ -71,8 +70,14 @@ func (c *Cell) initComms(o commsInitOptions) error {
 			if cfg == nil {
 				return fmt.Errorf("existing comms configuration is disabled; select interim mode deliberately")
 			}
+			if o.RepinReader {
+				return c.repinReader(path, cfg)
+			}
 			if _, err = c.commsCommands(); err != nil {
 				return err
+			}
+			if err = checkReaderPin(cfg.Decider); err != nil {
+				return fmt.Errorf("existing configuration kept, but its reader refuses to start: %w", err)
 			}
 			if selected == "" && c.Env.Get("DRY_RUN") != "1" {
 				applyEnvKVs(c.Env, filepath.Join(c.Dir, "cell.env"), false, []string{"CELL_COMMS_CONFIG=" + path})
@@ -83,6 +88,9 @@ func (c *Cell) initComms(o commsInitOptions) error {
 		} else if !os.IsNotExist(err) {
 			return err
 		}
+	}
+	if o.RepinReader {
+		return fmt.Errorf("no comms configuration to re-pin; run init without --repin-reader first")
 	}
 	if _, err := c.commsCommands(); err != nil {
 		return err
@@ -140,20 +148,7 @@ func (c *Cell) initComms(o commsInitOptions) error {
 				effort = "low"
 			}
 		}
-		binary, err := exec.LookPath("codex")
-		if err != nil {
-			return fmt.Errorf("native reader requires codex on PATH: %w", err)
-		}
-		binary, err = filepath.EvalSymlinks(binary)
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(binary)
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(b)
-		version, err := exec.Command(binary, "--version").Output()
+		codex, err := probeCodex()
 		if err != nil {
 			return err
 		}
@@ -170,8 +165,8 @@ func (c *Cell) initComms(o commsInitOptions) error {
 			return fmt.Errorf("reader needs an existing private Codex auth.json login: %w", err)
 		}
 		readerHome = filepath.Join(root, "codex-home")
-		command = []string{self, "comms-reader", "--codex", binary, "--sha256", hex.EncodeToString(sum[:]), "--model", model, "--effort", effort, "--home", readerHome, "--workspace", workspace}
-		pin = "cellctl-contained-reader-v1+" + strings.TrimSpace(string(version))
+		command = []string{self, "comms-reader", "--codex", codex.binary, "--sha256", codex.sha256, "--model", model, "--effort", effort, "--home", readerHome, "--workspace", workspace}
+		pin = readerPinPrefix + codex.version
 	}
 	if effort != "" && !valueIn(effort, []string{"minimal", "low", "medium", "high", "xhigh", "max"}) {
 		return fmt.Errorf("invalid reader effort")
@@ -278,8 +273,16 @@ func (c *Cell) initComms(o commsInitOptions) error {
 }
 
 func cmdCommsInit(cell string, v *cli.Values) {
+	repin := v.Bool("repin-reader")
+	if repin {
+		for _, name := range []string{"reader-cmd", "model", "effort", "reader-pin", "repo", "reader-contained"} {
+			if v.IsSet(name) {
+				die("comms init: --repin-reader keeps every other setting; it cannot be combined with --%s", name)
+			}
+		}
+	}
 	c := loadCell(cell)
-	if err := c.initComms(commsInitOptions{v.String("reader-cmd"), v.String("model"), v.String("effort"), v.String("reader-pin"), v.String("repo"), v.Bool("reader-contained")}); err != nil {
+	if err := c.initComms(commsInitOptions{v.String("reader-cmd"), v.String("model"), v.String("effort"), v.String("reader-pin"), v.String("repo"), v.Bool("reader-contained"), repin}); err != nil {
 		die("comms init: %v", err)
 	}
 }
@@ -310,7 +313,13 @@ func cmdCommsReader(args []string) {
 		}
 	}
 	if err := cellreader.Serve(context.Background(), o, os.Stdin, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "contained reader unavailable")
+		// Only a pin refusal's fixed text is printed; any other error may carry a path.
+		var refusal cellreader.PinRefusal
+		if errors.As(err, &refusal) {
+			fmt.Fprintf(os.Stderr, "contained reader unavailable: %v; %s\n", refusal, repinHint)
+		} else {
+			fmt.Fprintln(os.Stderr, "contained reader unavailable")
+		}
 		exitWith(6)
 	}
 }

@@ -3,7 +3,6 @@ package deskkit
 import (
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
@@ -14,7 +13,7 @@ import (
 // It deliberately excludes '@' and ':' so a userinfo or host token that leaks into the
 // owner slot (the ambiguous half of a rewritten/hybrid remote) is REFUSED rather than
 // returned as a bogus owner.
-var slugSegmentRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+var slugSegmentRe = lazyRegexp(`^[A-Za-z0-9._-]+$`)
 
 // ValidRepoSlug reports whether s is exactly one owner segment, one slash and one repo segment,
 // each non-empty, each drawn from slugSegmentRe's charset, and neither a dot-segment ("." or
@@ -330,20 +329,22 @@ func samePinLocation(local, pinned string) bool {
 // remoteLocation splits a remote URL into its lower-cased scheme ("" for scp-like or a local
 // path), the host git connects to (ASCII lower-cased, without userinfo or port; "" for a local
 // path) and its path without surrounding slashes or a trailing ".git". ok is false for a
-// scheme URL net/url cannot parse, and for a host with any byte >= 0x80.
+// scheme URL net/url cannot parse, for a user, host or path that is not plain (gitcore.SCPHost,
+// gitcore.PlainSSHPath, plainRemoteURL), and for a host with any byte >= 0x80.
 func remoteLocation(raw string) (scheme, host, path string, ok bool) {
 	s := strings.Trim(raw, " \t\r\n")
 	switch slash := strings.IndexByte(s, '/'); {
 	case strings.Contains(s, "://"):
 		u, err := url.Parse(s)
-		if err != nil {
+		if err != nil || !plainRemoteURL(s) {
 			return "", "", "", false
 		}
 		scheme, host, path = u.Scheme, u.Hostname(), u.Path
 	case strings.IndexByte(s, ':') >= 0 && (slash < 0 || strings.IndexByte(s, ':') < slash):
-		host, path, _ = strings.Cut(s, ":")
-		if at := strings.LastIndexByte(host, '@'); at >= 0 {
-			host = host[at+1:]
+		var authority string
+		authority, path, _ = strings.Cut(s, ":")
+		if host, ok = gitcore.SCPHost(authority); !ok || !gitcore.PlainSSHPath(path) {
+			return "", "", "", false
 		}
 	default:
 		path = s

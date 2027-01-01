@@ -123,6 +123,37 @@ sessions must restart through `cellctl` to acquire the new context. When no
 manifest is configured, or its mode is `disabled`, no gateway is started and
 ambient comms identity is removed from child launches.
 
+## Re-pin the reader after a Codex update
+
+`cellctl comms <cell> init` pins the native reader to one Codex executable, by
+path and SHA-256. An update can remove that file or change it. The reader then
+refuses to start, because nobody has reviewed the new executable:
+
+```text
+contained reader unavailable: the pinned Codex executable is missing; review the installed Codex, then run `cellctl comms <cell> init --repin-reader`
+```
+
+The reason is `is missing`, `could not be read` or `hash changed`. It names no
+path and no setting value. The running service does not pass on the reader's
+error output, so if messages are held after a Codex update, run `init` again.
+On an existing manifest it makes the same check, reports the same reason and
+exits 3. `check`, `run` and `up` do not make this check.
+
+Review the installed Codex, preview the change, then re-pin:
+
+```text
+DRY_RUN=1 cellctl comms example init --repin-reader
+cellctl comms example init --repin-reader
+```
+
+Both lines show the pinned and the installed Codex version and SHA-256. The
+second changes three values in the manifest: the executable, its hash and the
+version pin. The signing key, trust store, role bindings, queue, model and every
+other setting stay as they are. Restart a running comms service to use the new
+pin. Nothing re-pins without `--repin-reader`; it cannot be combined with
+another `init` option, and it refuses an external reader (`--reader-cmd`), which
+you re-pin in the manifest yourself.
+
 ## Poll, acknowledge and recover
 
 Use `deskcomms send` with the existing lane ACL and payload contract. Receivers

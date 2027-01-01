@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "harness-portability/14",
+  "at": "2026-12-30T14:20:42.430249Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "10",
+    "old": "019fa528d1bb59652ea85f70f78300ade65e7a63",
+    "new": "127f9c4245ad684077b30d31fbf95f064fe97a44",
+    "why": "The paths came from the Verify tables of five briefs. The tables are now checks in the front matter, so the command found no path at all and passed. It reads the checks, and fails if one of the five briefs names no path."
+  }
+}

@@ -141,6 +141,21 @@ func unquietHome(root string) (missing []string, examined int, err error) {
 // here is a reading, not a waiver: a new test in the package that does run go under a
 // scratch home belongs on goquiet.Home or goquiet.Off instead.
 var noGoUnderHome = map[string]string{
+	// Its one go command gets the home directory of the account, which nobody removes.
+	"deskcore/ownprogram": "go never runs with a scratch HOME",
+	// A module that cannot import goquiet. The tool itself switches telemetry off in every home
+	// it makes (quiet, in modules.go), and its tests call the same function for theirs.
+	"statusgen/runner": "every scratch HOME is quieted by the package's own quiet",
+	// Its tests run git and themselves, never go: the "go" in declaredaddback_test.go is a folder
+	// in an expected GOPATH, and the "HOME=" entries there are a value the runner must drop and
+	// the one it must set for a check that runs only `true`.
+	"statusgen": "no test of the package runs go",
+	// A module that cannot import goquiet. The worker itself switches telemetry off in every home
+	// that it makes (emptyDirs, in dirs.go), and a test asks go whether it is off there.
+	"fleet/internal/worker": "every scratch HOME is quieted by the worker itself",
+	// Its one go command (windows_file_test.go) inherits this process's environment. The two tests
+	// that t.Setenv HOME read a roster there and run no go, and none of the tests runs in parallel.
+	"statusgen/tree": "go never runs with a moved HOME",
 	// A leaf module that cannot import goquiet. Its go commands (goCmd, depsOf) inherit
 	// this process's environment from tests that never move HOME; the two tests that
 	// t.Setenv HOME call the recorder directly, and every "HOME=" entry is the

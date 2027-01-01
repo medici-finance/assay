@@ -23,6 +23,37 @@ sources: ["docs/streams/brief-quality/spec.md", "freshness-checked 2026-09-26 @ 
 exec-tier: "strong"
 exec-tier-why: "Cross-contract design and attribution errors can survive happy-path tests."
 outcome: "none"
+files:
+    - qualgen/briefquality/reduce.go
+    - qualgen/briefquality/render.go
+    - qualgen/briefquality/reduce_test.go
+    - qualgen/main.go
+    - qualgen/README.md
+checks:
+  - id: "1"
+    class: host
+    run: 'cd qualgen && go test -run ''^TestQualityAnalysisDenominatorsMatchGolden$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq08a.out" 2>&1 && grep -q -F -- ''--- PASS: TestQualityAnalysisDenominatorsMatchGolden'' "${TMPDIR:-/tmp}/bq08a.out" && go test -run ''^TestQualityAnalysisMissingStatesMatchGolden$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq08b.out" 2>&1 && grep -q -F -- ''--- PASS: TestQualityAnalysisMissingStatesMatchGolden'' "${TMPDIR:-/tmp}/bq08b.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a missing test fails the row instead of passing vacuously
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: neighboring quality commands preserved
+  - id: "3"
+    class: host
+    run: 'cd qualgen && go test -run ''^TestQualityAnalysisAbandonedCohortMatchesGolden$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq08c.out" 2>&1 && grep -q -F -- ''--- PASS: TestQualityAnalysisAbandonedCohortMatchesGolden'' "${TMPDIR:-/tmp}/bq08c.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: abandoned and late-corrected cohorts stay in the denominator and fixed-cohort cost (Tasks 3–4); a missing test fails the row
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief brief-quality/08
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked
 ---
 
 # Brief 08 — Report brief-authoring quality and cost with coverage
@@ -59,12 +90,6 @@ layering: Extend existing tools; pure assessment/reduction rules in qualgen/brie
 
 Run from the repository root unless the command changes directory. Proposed test names are deliverables, not claims that tests exist today. Doc-only checks establish presence; review owns semantic adequacy.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check | `cd qualgen && go test -run '^TestQualityAnalysisDenominatorsMatchGolden$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq08a.out" 2>&1 && grep -q -F -- '--- PASS: TestQualityAnalysisDenominatorsMatchGolden' "${TMPDIR:-/tmp}/bq08a.out" && go test -run '^TestQualityAnalysisMissingStatesMatchGolden$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq08b.out" 2>&1 && grep -q -F -- '--- PASS: TestQualityAnalysisMissingStatesMatchGolden' "${TMPDIR:-/tmp}/bq08b.out"` | exit 0; a missing test fails the row instead of passing vacuously |
-| 2 | check | `cd qualgen && go test ./... -count=1` | exit 0; neighboring quality commands preserved |
-| 3 | check | `cd qualgen && go test -run '^TestQualityAnalysisAbandonedCohortMatchesGolden$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq08c.out" 2>&1 && grep -q -F -- '--- PASS: TestQualityAnalysisAbandonedCohortMatchesGolden' "${TMPDIR:-/tmp}/bq08c.out"` | exit 0; abandoned and late-corrected cohorts stay in the denominator and fixed-cohort cost (Tasks 3–4); a missing test fails the row |
-| 90 | check | `statusgen --root . --consumers --brief brief-quality/08` | exit 0 on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked |
 
 ## Pre-mortem
 

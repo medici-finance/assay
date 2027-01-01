@@ -19,6 +19,8 @@ import (
 type inboxAction struct {
 	State, Owner, Title, URL, Act, Evidence, Verify string
 	command                                         string // single verified runsheet line, displayed only by show
+	brief                                           string // the file of the brief whose reply the issue prints, "" when unread
+	head                                            string // the default-branch revision a ready sign-off card was judged at, while confirmHeads is still to look at it again
 	awaitsPacket                                    bool   // no ruling or fork to carry; a reviewed runsheet can supply the act
 }
 
@@ -80,6 +82,12 @@ func readInboxAction(repo string, number int, observers ...deskkit.RequestObserv
 	if err != nil {
 		return inboxAction{}, err
 	}
+	return inspectIssue(f, fr, number)
+}
+
+// inspectIssue judges one issue by what f says. The edit history must be read after the body, or
+// with it: it is what proves that the body is the one its author wrote.
+func inspectIssue(f deskkit.Forge, fr deskkit.ForgeRepo, number int) (inboxAction, error) {
 	iss, err := f.GetIssueTyped(fr, number, deskkit.TargetIssue)
 	if err != nil {
 		return inboxAction{}, deskkit.Unverifiable("read named issue", err)
@@ -125,6 +133,7 @@ func readInboxAction(repo string, number int, observers ...deskkit.RequestObserv
 	if err != nil {
 		return a.next("unknown", "desk", "Could not read the complete decision thread."), nil
 	}
+	a.brief = deskkit.ReadDecisionBrief(f, fr, iss.Body)
 	action := screenDecision(iss, a, cs)
 	if action.awaitsPacket && !hasInboxLabel(iss.Labels, "needs-decision") {
 		links := sheetLink.FindAllStringSubmatch(deskkit.VisibleDecisionText(iss.Body), -1)
@@ -168,7 +177,7 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 		if deskkit.TrustedAuthorID(c.Author.Login, c.Author.ID) {
 			trustedText.WriteString("\n" + c.Body)
 		}
-		// A forge that reports no actor type (the GitLab adapter) cannot say whether a
+		// A forge that reports no actor type (GitLab, where the account can't be read) cannot say whether a
 		// trusted identity is an App or a person: never skip it as if it were neither.
 		if c.Minimized || c.Author.ID == 0 || (c.Author.Type != "Bot" && c.Author.Type != "") || !deskkit.TrustedAuthorID(c.Author.Login, c.Author.ID) {
 			continue
@@ -270,5 +279,8 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 	}
 	a.Evidence = strings.Join(choices, " | ")
 	a.Verify = "The desk reads the authorized person's ruling on this issue, records it, and confirms the escalation label moved."
+	if shape := deskkit.DecisionReplyShape(iss.Body, a.brief); shape != "" {
+		return a.next("ready", "human", "Reply on "+a.URL+": "+shape)
+	}
 	return a.next("ready", "human", "Reply on "+a.URL+" with your chosen option ("+strings.Join(options.Letters, "/")+").")
 }

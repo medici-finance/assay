@@ -69,13 +69,26 @@ and building the address from the App id mis-attributes the commit.
 changed after you ran `git config` in yours; a noreply address the forge does not link back to
 the bot account.
 
-**Correct form.** Stamp every commit inline:
+Inline identity changes who the commit says wrote it, not what signs it. On a host whose git
+config sets `commit.gpgsign=true`, a bot-authored commit is signed with whatever key that
+config names, usually the operator's own. Pass `-c commit.gpgsign=false` on every commit,
+merge commits included, unless the role's App has a signing key of its own that this worktree
+is configured to use.
+
+**Correct form.** Stamp every commit, and every merge that can create one, inline:
 
 ```
 git -C /abs/worktree \
   -c user.name='<role-bot-name>' \
   -c user.email='<bot-user-id>+<slug>[bot]@users.noreply.github.com' \
+  -c commit.gpgsign=false \
   commit -m '<message>'
+
+git -C /abs/worktree \
+  -c user.name='<role-bot-name>' \
+  -c user.email='<bot-user-id>+<slug>[bot]@users.noreply.github.com' \
+  -c commit.gpgsign=false \
+  merge origin/main
 ```
 
 Never `git config user.*` in a linked worktree. The concrete bot name and user id are house
@@ -171,6 +184,15 @@ f, _ := os.CreateTemp("", "pr-body-*")                # Go
 
 A skill body names this mechanism as "a per-invocation scratch file (desk-shell.md §Scratch
 files)" rather than spelling `mktemp` as if every adopter's shell has it.
+
+**Dispatched runs.** A unique name stops an overwrite, not a wrong pick: every run of one desk
+session inherits the same `TMPDIR`. `deskdispatch` therefore gives each dispatch claim its own
+folder, `<TMPDIR>/assay-claim-<uid>/<claim key>/` (no `-<uid>` where the host has no user id),
+and names it in the prompt under **Your scratch folder**. A dispatched run writes every body,
+decision and workpad file there, passes it by full path, and never chooses a file by how recent
+it is. `deskpr`, `deskreply` and `deskfile`, run from a dispatched worktree, refuse a body or
+decision file outside it. The folder stays inside `TMPDIR`, so the scratch owner's clean-up
+covers it. A claim key byte outside `A-Za-z0-9._-` is written `=XX` in the folder name.
 
 ## Managed task scratch
 

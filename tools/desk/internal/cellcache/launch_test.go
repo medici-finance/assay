@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // regression: #3353
@@ -233,20 +235,59 @@ func TestCacheMaintenanceRecovery(t *testing.T) {
 	}
 }
 
+// wideFixture is the fixture for a test that writes a very large number of
+// files. It is not under t.TempDir, which go test puts under GOTMPDIR.
+func wideFixture(t *testing.T) Policy {
+	t.Helper()
+	dir, err := os.MkdirTemp(os.TempDir(), "cellcache-wide-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	return fixtureAt(t, dir)
+}
+
+// TestCacheWideOutsideGoTmp: the wide fixture is not under GOTMPDIR. In a
+// desk cell GOTMPDIR is the shared cache's tmp/, where a killed run would
+// leave its files for every later sweep to walk under the cache lock.
+//
+// regression: #9577
+func TestCacheWideOutsideGoTmp(t *testing.T) {
+	shared, err := os.MkdirTemp(os.TempDir(), "gotmp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(shared); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("GOTMPDIR", shared)
+	wideFixture(t)
+	if entries, err := os.ReadDir(shared); err != nil || len(entries) != 0 {
+		t.Fatalf("the wide fixture is under GOTMPDIR: %v %v", entries, err)
+	}
+}
+
 // regression: #3353
 func TestCacheMaintenanceRealWidth(t *testing.T) {
 	t.Setenv("ASSAY_MAINTENANCE_ENTRY_LIMIT", "")
-	p := fixture(t)
+	p := wideFixture(t)
 	if _, err := Prepare(p); err != nil {
 		t.Fatal(err)
 	}
-	// Fixed representative widths from review evidence, not a host-cache probe.
+	// The compiler cache is one entry wider than the budget other maintenance has
+	// by default: a cache within its byte budget can be, and has to be measured.
 	// Empty regular files isolate directory-width accounting without allocating
 	// a compiler cache's payload bytes; existing budget tests own byte pressure.
 	for _, row := range []struct {
 		tree string
 		n    int
-	}{{"build", 150000}, {"mod", 75000}} {
+	}{{"build", deskkit.MaintenanceEntries + 1}, {"mod", 75000}} {
 		for i := 0; i < row.n; i++ {
 			if err := os.WriteFile(filepath.Join(p.Root, row.tree, fmt.Sprintf("entry-%06d", i)), nil, 0600); err != nil {
 				t.Fatal(err)

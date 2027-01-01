@@ -62,6 +62,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/perfrec"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -81,7 +82,7 @@ func defaultEnv() *env {
 	return &env{
 		stdout:           os.Stdout,
 		stderr:           os.Stderr,
-		http:             &http.Client{Timeout: 60 * time.Second},
+		http:             &http.Client{Timeout: 60 * time.Second, Transport: gitcore.GatewayTransport(nil)},
 		lookupEnv:        os.LookupEnv,
 		now:              time.Now,
 		createRestricted: createRestricted,

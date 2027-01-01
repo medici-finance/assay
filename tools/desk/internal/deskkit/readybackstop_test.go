@@ -255,24 +255,95 @@ func TestBackstopBlockedReqUnread(t *testing.T) {
 	}
 }
 
-// With every requirement met, a non-draft BLOCKED is the viewer-relative case: the change
-// stays ready with one could-not-check comment, never a revert marker (#6508).
+// With every requirement met and the base branch's push restriction unread, a non-draft BLOCKED
+// leaves the change ready with one short comment a person can act on, never a revert marker. The
+// comment carries none of the check's own words; the notice keeps the detail (#6508).
 //
 // regression: #6508
 func TestBackstopBlockedAllMet(t *testing.T) {
-	for _, m := range []*MergeRequirements{metRequirements(),
+	refused := metRequirements()
+	refused.PushUnread = "Resource not accessible"
+	for _, m := range []*MergeRequirements{metRequirements(), refused,
 		{HeadSHA: "abc123", Mergeable: "MERGEABLE", Complete: true}} {
 		r := &backstopRig{states: []string{"blocked"}, req: m}
 		out := r.run()
 		if out.Verdict != BackstopUnchecked || out.Err != nil || r.converts != 0 || r.reads != 1 || r.reqReads != 1 {
 			t.Fatalf("%+v converts=%d reads=%d, want could-not-check, no revert", out, r.converts, r.reads)
 		}
-		if len(r.comments) != 1 || !strings.Contains(r.comments[0], "BLOCKED") ||
-			!strings.Contains(r.comments[0], "reading identity") || HasReadyBackstopRevert(r.comments[0], "abc123") {
-			t.Errorf("comments = %q, want ONE could-not-check comment, no revert marker", r.comments)
+		const want = "Ready to merge at head `abc123`: there is no merge conflict, and the required reviews and checks " +
+			"have passed. GitHub shows it as blocked to this app, most likely because the app itself may not merge " +
+			"here. If GitHub shows it as blocked to you too, the merge box says why."
+		if len(r.comments) != 1 || r.comments[0] != want {
+			t.Errorf("comments = %q, want ONE: %q", r.comments, want)
 		}
-		if !strings.Contains(out.Notice, "could-not-verify") {
-			t.Errorf("notice = %q, want could-not-verify", out.Notice)
+		if !strings.Contains(out.Notice, "could-not-verify") || !strings.Contains(out.Notice, "BLOCKED") ||
+			!strings.Contains(out.Notice, m.PushUnread) {
+			t.Errorf("notice = %q, want could-not-verify naming BLOCKED and %q", out.Notice, m.PushUnread)
+		}
+	}
+}
+
+// A base branch whose list of who may push does not name this App explains BLOCKED: nothing is
+// posted, and the outcome is otherwise the one of an unread list.
+func TestBackstopBlockedExplained(t *testing.T) {
+	m := metRequirements()
+	m.Push = ReaderPushClosed
+	r := &backstopRig{states: []string{"blocked"}, req: m}
+	out := r.run()
+	if out.Verdict != BackstopUnchecked || out.Err != nil || r.converts != 0 || r.reads != 1 || r.reqReads != 1 {
+		t.Fatalf("%+v converts=%d reads=%d, want could-not-check, no revert", out, r.converts, r.reads)
+	}
+	if len(r.comments) != 0 {
+		t.Errorf("comments = %q, want none: the App's own missing push right explains BLOCKED", r.comments)
+	}
+	if !strings.Contains(out.Notice, "o/r#7 stays ready") || !strings.Contains(out.Notice, "BLOCKED") ||
+		!strings.Contains(out.Notice, "not on the base branch's list") {
+		t.Errorf("notice = %q, want it to name the change, the state and the explanation", out.Notice)
+	}
+}
+
+// A base branch that lets this App push leaves BLOCKED unexplained: the comment says so and never
+// calls the change ready to merge.
+func TestBackstopBlockedUnexplained(t *testing.T) {
+	m := metRequirements()
+	m.Push = ReaderPushOpen
+	r := &backstopRig{states: []string{"blocked"}, req: m}
+	out := r.run()
+	if out.Verdict != BackstopUnchecked || out.Err != nil || r.converts != 0 {
+		t.Fatalf("%+v converts=%d, want could-not-check, no revert", out, r.converts)
+	}
+	if len(r.comments) != 1 || !strings.Contains(r.comments[0], "nothing the check reads explains it") ||
+		strings.Contains(r.comments[0], "Ready to merge") || HasReadyBackstopRevert(r.comments[0], "abc123") {
+		t.Errorf("comments = %q, want ONE saying that nothing explains BLOCKED", r.comments)
+	}
+}
+
+// Whatever the push restriction says, a requirement that is unmet, unknown or unread is named in
+// a comment, and no comment calls the change ready to merge.
+func TestBackstopNeverReadyOnUnmet(t *testing.T) {
+	cases := map[string]struct {
+		edit func(*MergeRequirements)
+		want string
+	}{
+		"conflict":        {func(m *MergeRequirements) { m.Mergeable = "CONFLICTING" }, "merge conflict"},
+		"conflict unread": {func(m *MergeRequirements) { m.Mergeable = "UNKNOWN" }, "merge conflict (mergeable UNKNOWN)"},
+		"no review":       {func(m *MergeRequirements) { m.ReviewDecision = "REVIEW_REQUIRED" }, "REVIEW_REQUIRED"},
+		"check red":       {func(m *MergeRequirements) { m.Required[0].State = "FAILURE" }, "build-test is FAILURE"},
+		"check pending":   {func(m *MergeRequirements) { m.Required[0].State = "QUEUED" }, "build-test is QUEUED"},
+		"check absent":    {func(m *MergeRequirements) { m.Required[0].State = "ABSENT" }, "build-test has not reported"},
+		"partial read":    {func(m *MergeRequirements) { m.Complete = false }, "may be missing"},
+		"unjudged rule":   {func(m *MergeRequirements) { m.Unevaluated = []string{"a ruleset rule of type MERGE_QUEUE"} }, "MERGE_QUEUE"},
+	}
+	for name, c := range cases {
+		for _, push := range []ReaderPush{ReaderPushUnread, ReaderPushClosed, ReaderPushOpen} {
+			m := metRequirements()
+			m.Push = push
+			c.edit(m)
+			r := &backstopRig{states: []string{"blocked"}, req: m}
+			r.run()
+			if len(r.comments) != 1 || !strings.Contains(r.comments[0], c.want) || strings.Contains(r.comments[0], "Ready to merge") {
+				t.Errorf("%s, push %q: comments = %q, want ONE naming %q and not calling it ready", name, push, r.comments, c.want)
+			}
 		}
 	}
 }

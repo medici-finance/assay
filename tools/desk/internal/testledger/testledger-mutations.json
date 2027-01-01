@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/testledger/ -count=1 -timeout 180s -run 'TestLedgerFixture|TestTrailerGrammar|TestTrailerCoverage|TestEveryDepartureIsShown|TestRangeProbes|TestResidueFixtures|TestResidueRows|TestDecisionBodyShape|TestResidueAskShape|TestReportUnderReadsTestdataModule|TestResidueReplyIgnoresNonDriver|TestResidueGrammar'",
+  "test": "go test ./internal/testledger/ -count=1 -timeout 180s -run 'TestLedgerFixture|TestTrailerGrammar|TestTrailerCoverage|TestEveryDepartureIsShown|TestRangeProbes|TestResidueFixtures|TestResidueRows|TestDecisionBodyShape|TestResidueAskShape|TestReportUnderReadsTestdataModule|TestResidueReplyIgnoresNonDriver|TestResidueGrammar|TestTagCheckUnparsedFile'",
   "control": {
     "name": "report a deletion under another label",
     "file": "internal/testledger/ledger.go",
@@ -23,7 +23,7 @@
       "name": "hash the raw body bytes (comments and layout count)",
       "file": "internal/testledger/ledger.go",
       "old": "return hex.EncodeToString(h.Sum(nil))[:16]",
-      "new": "return fmt.Sprintf(\"%x\", sha256.Sum256(body))[:16]"
+      "new": "raw := sha256.Sum256(body)\n\treturn hex.EncodeToString(raw[:])[:16]"
     },
     {
       "name": "count TestMain as a test",
@@ -41,7 +41,7 @@
       "name": "ignore go test's naming rule (Testhelper counts)",
       "file": "internal/testledger/ledger.go",
       "old": "return !unicode.IsLower(r)",
-      "new": "return true"
+      "new": "return true || !unicode.IsLower(r)"
     },
     {
       "name": "read no tag",
@@ -65,7 +65,7 @@
       "name": "match a test name inside a longer identifier",
       "file": "internal/testledger/ledger.go",
       "old": "if !identRune(before) && !identRune(after) {",
-      "new": "if true {"
+      "new": "if true || !identRune(before) && !identRune(after) {"
     },
     {
       "name": "read rows outside the Verify section",
@@ -282,6 +282,36 @@
       "file": "internal/testledger/ledger_test.go",
       "old": "tests[i].Pkg = path.Join(under, tests[i].Pkg)",
       "new": "tests[i].Pkg = path.Join(\".\", tests[i].Pkg)"
+    },
+    {
+      "name": "a file that does not parse ends the tag check",
+      "file": "internal/testledger/ledger_test.go",
+      "old": "if !errors.As(err, &syntax) || w.out[w.last] {",
+      "new": "if !errors.As(err, &syntax) || true {"
+    },
+    {
+      "name": "a file that does not parse is left out unnamed",
+      "file": "internal/testledger/ledger_test.go",
+      "old": "unparsed = append(unparsed, err.Error())",
+      "new": "_ = err.Error()"
+    },
+    {
+      "name": "a file that does not parse hides a misread tag elsewhere",
+      "file": "internal/testledger/ledger_test.go",
+      "old": "c.misread = append(c.misread, fmt.Sprintf(",
+      "new": "_ = append(c.misread, fmt.Sprintf("
+    },
+    {
+      "name": "a tree with no tests passes the tag check",
+      "file": "internal/testledger/ledger_test.go",
+      "old": "if len(fns) == 0 {\n\t\treturn c, fmt",
+      "new": "if false {\n\t\treturn c, fmt"
+    },
+    {
+      "name": "Tests skips a file that does not parse",
+      "file": "internal/testledger/ledger.go",
+      "old": "return nil, fmt.Errorf(\"parse %s: %w\", p, err)",
+      "new": "return nil, nil"
     }
   ]
 }

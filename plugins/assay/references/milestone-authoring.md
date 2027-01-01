@@ -42,7 +42,8 @@ Before operational declarations, establish both the contract's approval state an
 actual pinned readers' advertised support for milestone records, stream discovery,
 brief start requirements and affected dispatch/report consumers. Record what was checked;
 a successful legacy lint or tolerance of unknown YAML keys does not prove support.
-Do not guess capability commands, introduce a `brief-v4` declaration, or claim an
+The presence of the `statusgen milestone-report` verb is not support either: read the coverage it
+reports for the stream. Do not guess capability commands, introduce a `brief-v4` declaration, or claim an
 unshipped parser/gate exists. Follow milestone §10 for coordinated reader adoption.
 
 While approval or support is absent/unknown, still capture the requested planning work:
@@ -235,8 +236,9 @@ affected unfinished work and consumers through the existing context-handoff mech
    summarize their span per milestone rather than assign milestone waves. Validate cycles
    over completion and start relationships, including a brief requiring its own milestone.
 5. Check each outcome's actual blocking head and readiness, including parked-stream holds,
-   external evidence and unknown roots. A proposed dependency graph is a manual assessment
-   until implemented readers exist; do not report it as machine-validated. Deduplicate shared
+   external evidence and unknown roots. When the support check passes, take the graph, holds
+   and history from `statusgen milestone-report`. Otherwise a proposed dependency graph is a
+   manual assessment; do not report it as machine-validated. Deduplicate shared
    work in projections; unknown and blocked remain distinct. A required parked stream is a
    decision to surface, not permission to activate it.
 6. Review criterion coverage, contribution changes and affected consumers together. Splitting
@@ -246,7 +248,8 @@ affected unfinished work and consumers through the existing context-handoff mech
 7. Hand off the source/contract revisions, milestone IDs/versions, criterion coverage,
    remaining work, acceptance outstanding, blockers and unknowns. All contributors `done`
    does not establish milestone acceptance or current availability. Link the existing
-   acceptance/evidence mechanism; authoring does not execute it or grant approval.
+   acceptance/evidence mechanism; authoring does not execute it or grant approval. A
+   `milestone-report/v1` document is a reading of these facts, never an acceptance record.
 
 For example, `build:m-03@1` includes briefs `build:b-11` and `build:b-12` and requires
 `stream-y:m-01@1` and `stream-z:m-02@1` for acceptance. If only brief 12 needs Y to start,

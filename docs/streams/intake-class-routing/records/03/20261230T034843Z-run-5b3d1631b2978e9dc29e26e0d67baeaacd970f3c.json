@@ -1,0 +1,57 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "intake-class-routing/03",
+  "at": "2026-12-30T03:48:43Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "ab287ccfa4e11c411fd23ed3ea1cbfabc321067f",
+  "basis": "recorded",
+  "run": {
+    "tree": "ee1d9001c977e2c2dfaec32816f01b684bb99200",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "d4d6436430d56452747c1ff6c8730f9a235d9345",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "720b55ac6e6ac41bdec230a2a228c70165ddc944",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "a38fe59e15a8ec42a7a06649c22ee10b4c427804",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:eb6834d9235816edf965b946aad15aa647b8a7df829d929340a3045cecbbe698",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "2dc54a6c6e10bd9ac8a4a7bc9aa279c6cc4e136f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:3611c8910b93db35054129c30c60793128119a5bf1dd5a4ae1c78216f19733cc",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      }
+    ],
+    "started": "2026-12-30T03:44:34Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "any",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

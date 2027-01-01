@@ -19,6 +19,49 @@ sources:
 domain: complicated
 consumers:
   - "tools/desk/cmd/deskwt/prune-mutations.json: fixed-here"
+files:
+    - tools/desk/cmd/deskwt/prune-mutations.json
+    - tools/desk/cmd/deskwt/pruneperf_test.go
+    - tools/desk/cmd/deskwt/prune_test.go
+    - tools/desk/cmd/deskwt/prunesingleton_test.go
+    - changelog/muhar-prune-fixtures.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskwt -run ''^TestPruneWalksMainOnce$'' -count=1 -v > "${TMPDIR:-/tmp}/dt59-walk.log" 2>&1 && grep -F -- ''--- PASS: TestPruneWalksMainOnce '' "${TMPDIR:-/tmp}/dt59-walk.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; the test reports exactly one mainline walk
+  - id: "2"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/deskwt -run ''^TestPruneIntervalLockRelease$'' -count=1 -v > "${TMPDIR:-/tmp}/dt59-interval.log" 2>&1 && grep -F -- ''--- PASS: TestPruneIntervalLockRelease '' "${TMPDIR:-/tmp}/dt59-interval.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS with one tick and no interval sleep
+  - id: "3"
+    class: ci
+    run: 'cd tools/desk && go test ./cmd/muhar -run ''^TestSpecAnchorsLand$'' -count=1 -v > "${TMPDIR:-/tmp}/dt59-anchors.log" 2>&1 && grep -F -- ''--- PASS: TestSpecAnchorsLand '' "${TMPDIR:-/tmp}/dt59-anchors.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every manifest anchor still lands
+  - id: "4"
+    class: host
+    tags: [mutation, flow]
+    run: 'cd tools/desk && N=$(jq ''.mutations | length'' cmd/deskwt/prune-mutations.json) && test "$N" -gt 0 && report=$(go run ./cmd/muhar -spec cmd/deskwt/prune-mutations.json) && printf ''%s\n'' "$report" && case "$report" in *"Totals: $N caught, 0 NOT CAUGHT, 0 could-not-mutate."*) ;; *) exit 1;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every mutation in the manifest caught, the count read from the manifest, zero survivors and zero unapplied mutations
+  - id: "5"
+    class: host
+    tags: [flow, dereference]
+    run: git merge-base --is-ancestor ecee257bd06719468d82522013ff160272e85c3e HEAD && git cat-file -e "ecee257bd06719468d82522013ff160272e85c3e:docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md" && echo "follow-ups=$(git show "ecee257bd06719468d82522013ff160272e85c3e:docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/59 --delivery "ecee257bd06719468d82522013ff160272e85c3e" --base "8aedd1b42291da9429dd959545e4a167e79ff785"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 1 corroborated, 0 disproved, 0 unchecked\b'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: the implementation diff contains the manifest and its routing is corroborated
 ---
 
 # Brief 59 — Remove incidental prune mutation fixture work
@@ -52,13 +95,6 @@ design-fit:
 5. Change this brief's consumer entry from `follow-up desk-tools/59` to `fixed-here` in the implementation PR. Do not leave a deferred routing claim after the manifest edit lands.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneWalksMainOnce$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-walk.log" 2>&1 && grep -F -- '--- PASS: TestPruneWalksMainOnce ' "${TMPDIR:-/tmp}/dt59-walk.log"` | exit 0; named PASS; the test reports exactly one mainline walk | check:ci +mutation |
-| 2 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneIntervalLockRelease$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-interval.log" 2>&1 && grep -F -- '--- PASS: TestPruneIntervalLockRelease ' "${TMPDIR:-/tmp}/dt59-interval.log"` | exit 0; named PASS with one tick and no interval sleep | check:ci |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt59-anchors.log"` | exit 0; every manifest anchor still lands | check:ci |
-| 4 | `cd tools/desk && N=$(jq '.mutations \| length' cmd/deskwt/prune-mutations.json) && test "$N" -gt 0 && report=$(go run ./cmd/muhar -spec cmd/deskwt/prune-mutations.json) && printf '%s\n' "$report" && case "$report" in *"Totals: $N caught, 0 NOT CAUGHT, 0 could-not-mutate."*) ;; *) exit 1;; esac` | exit 0; every mutation in the manifest caught, the count read from the manifest, zero survivors and zero unapplied mutations | check +mutation +flow |
-| 5 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && git merge-base --is-ancestor "$DELIVERY_HEAD" HEAD && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/59 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; the implementation diff contains the manifest and its routing is corroborated | check +flow +dereference |
 
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no future implementation test executed. -->
@@ -75,11 +111,6 @@ Rows 1-3 are check:ci rows. This host has no unshare network sandbox, so they ra
 
 The container step admitted the home (its tree digest equalled the one recorded at the open step) and all three rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneWalksMainOnce$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-walk.log" 2>&1 && grep -F -- '--- PASS: TestPruneWalksMainOnce ' "${TMPDIR:-/tmp}/dt59-walk.log"` | pass exit=0 sandbox=container-netns | sha256:b0a261164dff | 2026-11-11 | assay-verifier-app[bot] @ 6a9501ba212d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneIntervalLockRelease$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-interval.log" 2>&1 && grep -F -- '--- PASS: TestPruneIntervalLockRelease ' "${TMPDIR:-/tmp}/dt59-interval.log"` | pass exit=0 sandbox=container-netns | sha256:b4d6cb8bb742 | 2026-11-11 | assay-verifier-app[bot] @ 6a9501ba212d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt59-anchors.log"` | pass exit=0 sandbox=container-netns | sha256:3f318e9ab86c | 2026-11-11 | assay-verifier-app[bot] @ 6a9501ba212d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:3f952f4f1a55e06e88c61d6940b5a5f23b8d0c74ed4043706c34a3d40e5673e9
 Container-Image: sha256:43db6da8cd159b2c822af62bb859f1a305637c066ea1a750df16dfd5d7b99563
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -88,10 +119,6 @@ Admission-Bracket: run=8dfabf65076ce3226ae6415f86d32f61c0aced8dccddd4edb956e613e
 
 Rows 4 and 5 are host rows (check, not check:ci). They ran on the unedited home after the bracket closed, with statusgen verifyrun --rows 4,5 --timeout 90m --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home, and git status on the home was empty afterwards). Row 4 runs the full prune mutation manifest, which edits and restores source files in the home one mutation at a time; it took about 51 minutes. Row 5 needs two inputs. DELIVERY_HEAD was set to 6a9501ba212d2c07c32a5e4fd5f5a2708c949f8d, the admitted source this pass verifies; the row's own guard requires it to equal the home's HEAD, so the delivery merge itself cannot be named there in a post-merge run. DELIVERY_BASE was set to 8aedd1b42291da9429dd959545e4a167e79ff785, the actual first parent of the delivering merge, which is an ancestor of the source. A supplemental hand capture (no acceptance credit) of the same statusgen command printed "CORROBORATED tools/desk/cmd/deskwt/prune-mutations.json: fixed-here" and "summary: 1 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing"; the same command with --delivery ecee257bd06719468d82522013ff160272e85c3e added reported the same entry and summary for the immutable delivered snapshot.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `cd tools/desk && report=$(go run ./cmd/muhar -spec cmd/deskwt/prune-mutations.json) && printf '%s\n' "$report" && case "$report" in *'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.'*) ;; *) exit 1;; esac` | pass exit=0 | sha256:dca8c9402524 | 2026-11-11 | assay-verifier-app[bot] @ 6a9501ba212d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/59 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 | sha256:6378c2f1c28a | 2026-11-11 | assay-verifier-app[bot] @ 6a9501ba212d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6209 run=8dfabf65076ce3226ae6415f86d32f61c0aced8dccddd4edb956e613eb522eac source=6a9501ba212d2c07c32a5e4fd5f5a2708c949f8d brief=docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -121,11 +148,6 @@ RISK-VALUE: DERIVED — walk count bound = walks != 1 @ tools/desk/cmd/deskwt/pr
 
 Independent verifier pass (claude-sonnet-5-5, tier any, not the implementer) at merged main 9c845402c8c00d7c14bda75cd5222fff907fd05d under desk tools v1.0.87, darwin/arm64, KUBECONFIG=/dev/null. Admission (deskdispatch --check-verifier) returned exit 0 before any row ran (attestation medici-finance/assay#6966). Delivery merge ecee257bd06719468d82522013ff160272e85c3e (#5919) is an ancestor of this source. Rows 1-3 ran in the closed container admission bracket (release image ghcr.io/medici-finance/verify-runner:v1.0.87, linux/arm64 manifest sha256:3cfd931fc8fb2277df25eafbc68eccfe84ce7d7b92379b927b8c1841d99854d1, network none, read-only module cache; bracket-digest verdict=match). An earlier container attempt with a missing HOME gave the same rows 1 and 2 result and was superseded by the run below. The block is the closed witness file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneWalksMainOnce$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-walk.log" 2>&1 && grep -F -- '--- PASS: TestPruneWalksMainOnce ' "${TMPDIR:-/tmp}/dt59-walk.log"` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneIntervalLockRelease$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-interval.log" 2>&1 && grep -F -- '--- PASS: TestPruneIntervalLockRelease ' "${TMPDIR:-/tmp}/dt59-interval.log"` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt59-anchors.log"` | pass exit=0 sandbox=container-netns | sha256:0dcc7103c5af | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:2ded1bc2b15c8ec9dd8a3fa08a545caa03889f4360b13d60c31e628b8a9b2715
 Container-Image: sha256:3cfd931fc8fb2277df25eafbc68eccfe84ce7d7b92379b927b8c1841d99854d1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -134,10 +156,6 @@ Admission-Bracket: run=68cffb3baa5deaf33f1d6743743abe0d725ba8ca6a6b6b28e24f9dac1
 
 Rows 4 and 5 ran on the host with statusgen verifyrun --rows 4,5 --timeout 90m --dry-run (DELIVERY_HEAD=9c845402c8c00d7c14bda75cd5222fff907fd05d, DELIVERY_BASE=8aedd1b42291da9429dd959545e4a167e79ff785, the first parent of the delivery merge); nothing was written by that run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `cd tools/desk && report=$(go run ./cmd/muhar -spec cmd/deskwt/prune-mutations.json) && printf '%s\n' "$report" && case "$report" in *'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.'*) ;; *) exit 1;; esac` | fail exit=1 | sha256:6b3b961ef6bd | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/59 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 | sha256:6378c2f1c28a | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6966 run=68cffb3baa5deaf33f1d6743743abe0d725ba8ca6a6b6b28e24f9dac19488b20 source=9c845402c8c00d7c14bda75cd5222fff907fd05d brief=docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md model=claude-sonnet-5-5 tier=any
 
 Diagnosis: environment fault, not an observed deliverable failure. verifyrun gives every admitted row GIT_CONFIG_COUNT=2 (grep.patternType, grep.extendedRegexp). At this source the deskwt worktree-add path refuses command-priority git config ("origin could be changed by worktree-scope or include config: gitcore: remote-urls origin: ... command-priority config (GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS or GIT_CONFIG) is set"), so the real-Git fixtures return rc=6 ("add walk-first rc = 6, want 0" at prune_test.go:44). Row 4 baseline was red on pristine source (TestPruneActivityGateHoldsRecentWorktree, "HARNESS BROKEN"), so no mutation ran. Rows 1, 2 and 4 are recorded as could-not-run: the admitted environment prevents their fixtures from running; the delivered work was not observed failing.
@@ -158,11 +176,6 @@ Fail-first: no row is risk-bearing. The brief-wide risk block answers no to all 
 
 Rows 1-3 are check:ci rows. This host has no unshare network sandbox, so they ran in the container admission bracket, selected with --rows 1,2,3: host open, container run, host close, with no edit to the home between the steps. The open step used --module-cache with a new empty directory outside the home (Module-Cache sha256:7f8fa9800956) and --roster-copy. The container ran the release-pinned runner image by digest only, ghcr.io/medici-finance/verify-runner@sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a (the v1.0.94 reference in the house image lock), with no platform override. Its native linux/arm64 entry carries go1.27.4, git 2.56.1 and statusgen v1.0.94. It was started with the flags the open step printed: --network none, --read-only, the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly. It ran as the host uid:gid with all capabilities dropped and no-new-privileges. The home and its git directory were mounted read-only, the receipt read-only, the only writable bind mount was a new directory for the witness file, and /tmp was a fresh tmpfs. The container step admitted the home (tree digest equal to the open step's) and all three rows passed. The close step appended the Admission-Bracket line, and statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneWalksMainOnce$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-walk.log" 2>&1 && grep -F -- '--- PASS: TestPruneWalksMainOnce ' "${TMPDIR:-/tmp}/dt59-walk.log"` | pass exit=0 sandbox=container-netns | sha256:da5e21fc94bf | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneIntervalLockRelease$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-interval.log" 2>&1 && grep -F -- '--- PASS: TestPruneIntervalLockRelease ' "${TMPDIR:-/tmp}/dt59-interval.log"` | pass exit=0 sandbox=container-netns | sha256:b4d6cb8bb742 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt59-anchors.log"` | pass exit=0 sandbox=container-netns | sha256:7c8de195f1ef | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9f9dc8e41b551f84bcb466458b62ba7a4d70436974ad0e17cc8ba433bcd1ccc6
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -171,10 +184,6 @@ Admission-Bracket: run=bce2d302dc5fb660a482703633f15dd1bdef556ab27d8d3f6bcee374b
 
 Rows 4 and 5 are host rows (check, not check:ci). They ran on the unedited home after the bracket closed, with statusgen verifyrun --rows 4,5 --timeout 90m --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home, and git status on the home was empty afterwards). Row 4 ran from 04:05:31Z to 05:13:20Z. Row 5 needs two inputs. DELIVERY_HEAD was set to 77ff0f2222a28df926c38ad30fea4a368173712e, the admitted source, because the row's own guard requires it to equal the home's HEAD. DELIVERY_BASE was set to 8aedd1b42291da9429dd959545e4a167e79ff785, the first parent of the delivering merge.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `cd tools/desk && report=$(go run ./cmd/muhar -spec cmd/deskwt/prune-mutations.json) && printf '%s\n' "$report" && case "$report" in *'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.'*) ;; *) exit 1;; esac` | fail exit=1 | sha256:a4e1c7b486ac | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/59 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 | sha256:6378c2f1c28a | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7681 run=bce2d302dc5fb660a482703633f15dd1bdef556ab27d8d3f6bcee374b133f8a4 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -211,11 +220,6 @@ Fail-first: no row is risk-bearing. The brief-wide risk block answers no to all 
 
 Rows 1-3 are check:ci rows. This host has no unshare network sandbox, so they ran in the container admission bracket: host open (with --module-cache on a new empty directory outside the home, Module-Cache sha256:7f8fa9800956, and --roster-copy), container run selected with --rows 1,2,3, host close, with no edit to the home between the steps. The container ran the release-pinned runner image by digest only, ghcr.io/medici-finance/verify-runner@sha256:5cc2c4576396265dd709999e3d87a8293a6b2192816ba53d5efc15b1d1092228 (the v1.0.96 reference in the house image lock), native linux/arm64, carrying go1.27.4, git 2.56.1 and statusgen v1.0.96. It was started with the flags the open step printed (--network none, --read-only, the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, the roster copy read-only), as the host uid:gid with all capabilities dropped and no-new-privileges. The home and its git directory were mounted read-only, the receipt read-only, the only writable bind mount was a new directory for the witness file, and /tmp was a fresh tmpfs. All three rows passed. The close step appended the Admission-Bracket line, and statusgen verifyrun --bracket-digest on the witness reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneWalksMainOnce$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-walk.log" 2>&1 && grep -F -- '--- PASS: TestPruneWalksMainOnce ' "${TMPDIR:-/tmp}/dt59-walk.log"` | pass exit=0 sandbox=container-netns | sha256:733d6c2e972f | 2026-12-01 | assay-verifier-app[bot] @ baea45615d12 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskwt -run '^TestPruneIntervalLockRelease$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-interval.log" 2>&1 && grep -F -- '--- PASS: TestPruneIntervalLockRelease ' "${TMPDIR:-/tmp}/dt59-interval.log"` | pass exit=0 sandbox=container-netns | sha256:206d707861ab | 2026-12-01 | assay-verifier-app[bot] @ baea45615d12 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt59-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt59-anchors.log"` | pass exit=0 sandbox=container-netns | sha256:ad66e15f6fa1 | 2026-12-01 | assay-verifier-app[bot] @ baea45615d12 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:c4af407f64b019285925d878eea0dfb0329b7f7483932b0bdcd5fc5d0b69ac2a
 Container-Image: sha256:5cc2c4576396265dd709999e3d87a8293a6b2192816ba53d5efc15b1d1092228
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -224,10 +228,6 @@ Admission-Bracket: run=f2338689603485c60a35f248cd1212534392075b6e7909f19a3168ce6
 
 Rows 4 and 5 are host rows (check, not check:ci). They ran on the unedited home after the bracket closed, with statusgen verifyrun --rows 4,5 --timeout 90m --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home, and git status on the home was empty afterwards). The run lasted from 03:58:05Z to 05:12:10Z. Row 5 needs two inputs. DELIVERY_HEAD was set to baea45615d12e589746ca286ee9538ef880f5c1f, the admitted source, because the row's own guard requires it to equal the home's HEAD. DELIVERY_BASE was set to 8aedd1b42291da9429dd959545e4a167e79ff785, the first parent of the delivering merge.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `cd tools/desk && report=$(go run ./cmd/muhar -spec cmd/deskwt/prune-mutations.json) && printf '%s\n' "$report" && case "$report" in *'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.'*) ;; *) exit 1;; esac` | pass exit=0 | sha256:ff49a83d9efb | 2026-12-01 | assay-verifier-app[bot] @ baea45615d12 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/59 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 | sha256:6378c2f1c28a | 2026-12-01 | assay-verifier-app[bot] @ baea45615d12 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7968 run=f2338689603485c60a35f248cd1212534392075b6e7909f19a3168ce6c785f04 source=baea45615d12e589746ca286ee9538ef880f5c1f brief=docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md model=claude-opus-5-5 tier=strong
 
 Observed result per row:
@@ -254,6 +254,44 @@ RISK-VALUE: DERIVED — mutation-lane skip = '^(TestPruneSweepScalesAtN|TestConc
 RISK-VALUE: DERIVED — walk count bound = walks != 1 @ tools/desk/cmd/deskwt/prune_test.go:68 — the sweep calls the logOriginMain walk seam once, from tools/desk/cmd/deskwt/prune.go:689. With three candidates (walk-first, walk-second, walk-side), the ancestor-walk mutation restores one walk per candidate and yields 3, so exactly 1 is the value that tells the two apart; row 4 shows that mutation caught.
 
 **VERIFY: PASS** — 5 of 5 rows pass with admitted witnesses at merged source baea45615d12. Rows 1-3 passed network-off inside a closed admission bracket (verdict=match), and rows 4 and 5 passed on the host as written. The medici-finance/assay#7752 survivor is now caught. No row is risk-bearing, so no fail-first witness is required. The gate is model, and all risk answers are no.
+
+Tree-Digest: sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d
+Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
+Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff
+Verification-Attestation: medici-finance/assay#9290 run=4d489eb63c341544dc3f8689e3a50eef07ab26f13d3c187acc644154e4386390 source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 brief=docs/streams/desk-tools/brief-59-remove-incidental-prune-mutation-fixture-work.md model=claude-sonnet-5-5 tier=any
+Admission-Bracket: run=4d489eb63c341544dc3f8689e3a50eef07ab26f13d3c187acc644154e4386390 source=5e66e739c4529dd7bf911333ccdf8ea378fd5810 tree=sha256:c86405f14682fddcec9ef84c4283ebf000140365719e30120c89b0d92e9f648d witness=sha256:ed3598a2689887cf35c5b060df7a696d2ea3bb8e6a7797a1df445964c6e26155 opened=2026-12-18T23:08:10Z closed=2026-12-18T23:11:17Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Independent verifier pass (claude-sonnet-5-5, tier any, not the implementer) at merged main 5e66e739c4529dd7bf911333ccdf8ea378fd5810 under desk tools v1.0.104, attestation medici-finance/assay#9290. Host: darwin/arm64, KUBECONFIG=/dev/null, declared verifier Git environment (GIT_* removed, GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0). Admission (deskdispatch --check-verifier) returned exit 0 before any row ran and again before this Evidence edit. This pass follows the 2026-12-01 PASS at merged source baea45615d12e589746ca286ee9538ef880f5c1f, in which row 4 passed.
+
+Rows 1-3 (check:ci) ran in one closed container admission bracket: host open with a new empty module cache outside the home, container run selected with --rows 1,2,3 from the release-pinned verify-runner image by digest sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5 (network none, read-only, module cache read-only, GOPROXY=off, GOTOOLCHAIN=local, /tmp a fresh tmpfs, host uid), then host close. The bracket opened 2026-12-18T23:08:10Z and closed 23:11:17Z; the bracket digest reported verdict=match. All three rows passed (witness above).
+
+Rows 4 and 5 are host rows (class check, not check:ci). They ran on the unedited home with statusgen verifyrun --rows ... --dry-run. For row 5, DELIVERY_HEAD was ecee257bd06719468d82522013ff160272e85c3e (the delivering merge, which is on HEAD's first-parent chain) and DELIVERY_BASE was 8aedd1b42291da9429dd959545e4a167e79ff785 (its first parent).
+
+
+Observed result per row:
+- Row 1: pass exit=0 in the container, output sha256:c41df48d0833. The named PASS line for TestPruneWalksMainOnce was present.
+- Row 2: pass exit=0 in the container, output sha256:f4dd137b7075. The named PASS line for TestPruneIntervalLockRelease was present.
+- Row 3: pass exit=0 in the container, output sha256:7297762f0e2a. The named PASS line for TestSpecAnchorsLand was present.
+- Row 4: fail exit=1, output sha256:f523362ae5d1. The command exits 1 unless the muhar report contains the exact line "Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.". The manifest at this source lists 56 mutations (tools/desk/cmd/deskwt/prune-mutations.json, read at 5e66e739c4529dd7bf911333ccdf8ea378fd5810; commit 70bc568501, medici-finance/assay#8628, is an ancestor), so the row's exact Expect line "Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate." cannot match even on a fully caught run. This is the known drift tracked in medici-finance/assay#8974, which covers desk-tools/55 row 3 and desk-tools/59 row 4; the fix is a Verify-row amendment, a driver act, and the witness grade stays a fail. The count drift alone does not explain this run. muhar exits 0 on a completed sweep even when mutants survive, and the row then prints the report before it compares the total. This run printed no Totals line, which points to muhar itself exiting non-zero (a harness or setup failure) before any total was reached. That is a reading of the command, not an observed cause: statusgen verifyrun records only the exit and a digest, not the report, and I did not capture the report. The witness grade binds, so the row stays a fail. A supplemental probe of the same sweep on an archive copy outside the home gives no acceptance credit and was inconclusive, because the copy's own baseline deskwt tests failed in this environment (medici-finance/assay#7322 is the known defect for deskwt tests under GIT_CONFIG_GLOBAL=/dev/null; I did not confirm it is the cause here). No mutant was observed surviving, and none was shown caught. A later run of the same sweep on 2026-12-19, at main 6f549ff8c23d with GIT_CONFIG_GLOBAL unset, reported 56 caught, 0 NOT CAUGHT, 0 could-not-mutate (posted on medici-finance/assay#8974); it is context and earns this row no credit. The rerun of the sweep at the 2026-12-01 source passed this row.
+- Row 4 history: the first attempt (90 minute limit, started 2026-12-18T23:11:43Z) produced no verdict (output sha256:5ea99bb9b992, timed out after 1h30m0s). The timeout killed only the wrapper; an orphaned muhar child kept a mutant in tools/desk/cmd/deskwt/prune.go in the home, and the admission check refused with "source files changed since verifier dispatch: tools/desk/cmd/deskwt/prune.go". I stopped the orphaned go test, restored that one file from the attested commit, and the admission check returned exit 0 again. I then re-ran row 4 once with a 4 hour limit (started 2026-12-19T00:43:15Z, finished 02:22:26Z); that rerun is the fail graded here. The orphaned-mutant behaviour after a muhar timeout is a separate defect, medici-finance/assay#9494.
+- Row 5: pass exit=0, output sha256:6378c2f1c28a. The brief carries no colon-prefixed follow-up marker, and the consumers check reported 1 corroborated, 0 disproved, 0 unchecked.
+
+Witness grades: 4 pass (rows 1, 2, 3, 5), 1 fail (row 4), 5 rows total. Rows 4 and 5 ran through `statusgen verifyrun --rows ... --dry-run`, which prints the witness table but does not write it back, so their host table above carries no `Verification-Attestation:` trailer, no `(forge-identity)` runner marker and no `Verification-Table:` descriptor: neither row has a recorded, attested witness for this run, and both are uncovered. Row 4 is also could-not-run on the check definition: its exact Expect line cannot match the 56-mutation manifest at this source (medici-finance/assay#8974), and the report was not captured, so no mutant was observed surviving. Verdict accounting: 3 pass (rows 1-3, admitted container witnesses), 0 fail, 2 could-not-run (row 4: check definition, medici-finance/assay#8974, and no recorded witness; row 5: no recorded witness). A recorded host `verifyrun --rows 4,5` under one admission, after the row 4 amendment, would cover both rows.
+
+statusgen verifyrun --check refused on this protected-table brief (medici-finance/assay#9248): the audit refused because the latest recorded verdict is not a pass. The counts above are taken from the witness rows. The bracket digest on the brief reports verdict=match for this entry's bracket (witness sha256:ed3598a2689887cf35c5b060df7a696d2ea3bb8e6a7797a1df445964c6e26155, span-lines=tree-digest:1,container-image:1,attestation:1).
+
+Fail-first: no row is risk-bearing. The brief-wide risk block answers no to all four questions, so no base-commit run was taken.
+
+Risk-bearing values. The enumeration covers the delivery diff and the brief's Task list; the values were re-read in the 2026-12-01 pass and the delivery has not changed:
+- the mutation-lane skip, -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' in tools/desk/cmd/deskwt/prune-mutations.json
+- the walk count bound, walks != 1 in tools/desk/cmd/deskwt/prune_test.go
+- the manifest gate, the exact Totals line of 55 caught in row 4
+
+RISK-VALUE: NAMED, NOT DERIVED — mutation-lane skip = '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' @ tools/desk/cmd/deskwt/prune-mutations.json:2 — the 2026-12-01 pass derived it; this pass did not re-derive it because row 4 failed with the report uncaptured, so I cannot say whether the skip played any part in it.
+
+**VERIFY: BLOCKED** — no acceptance obligation was checked and failed. Rows 1-3 pass with admitted container witnesses at merged source 5e66e739c452. Row 4 is uncovered: its witness grade stays fail exit=1, but its exact "Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate." Expect cannot match the 56-mutation manifest (check definition, medici-finance/assay#8974). This run also printed no Totals line, which points to a harness or setup failure whose cause was not captured. Rows 4 and 5 are uncovered because they ran as `--dry-run` host rows with no recorded, attested witness. The item does not advance. The gate is model, and all risk answers are no.
 
 ## Failure map
 - The small walk test misses the mutation: row 4 remains red with a surviving ancestor-walk mutation.

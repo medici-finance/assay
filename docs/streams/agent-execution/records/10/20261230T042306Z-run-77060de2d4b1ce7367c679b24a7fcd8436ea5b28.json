@@ -1,0 +1,141 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "agent-execution/10",
+  "at": "2026-12-30T04:23:06Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "50e4de9c29074405befcb846c90d37d0b457ae43",
+  "basis": "recorded",
+  "run": {
+    "tree": "dc5253c0a36991ccb0bc2657ca31fe9e6322b66d",
+    "main": "50fe06c839d816818d994c9a1d29ef746a48a4b2",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "2c8f279fb9db7569b4afed9bb1946ae60f9cdfd7",
+        "result": "unknown",
+        "exit": 127,
+        "output": "sha256:4e16061479bdb81b6c402cbcbfb8e79a7d2e72dc6dcacab72a5594a3bafe4b5c",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "blocker": {
+          "kind": "environment",
+          "ref": "the shell could not run the command (exit 127): sh: 1: tsc: not found"
+        }
+      },
+      {
+        "id": "2",
+        "hash": "8ad125c7bfb1c1d0e49f9937b586c90bca08e49c",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:b6277e921643c7d83ad5a15515c667c71f45dab22cb206a79a262cee24ee345c",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "b7685cb79bd807073efd27f21192f34fe89a0183",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:32b01e0c8b902a15671cadd7f7cacdbe9056f3598eab864455e4a004daa70da2",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "e569ccca4a8a7a2053bfb3614af3a16128f17b9e",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:6095f0ca0c090b97402fdb5e0d7910dd6c9d363866e641b67d13811d57d86bd2",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "8c66d46663c74d1d280a7c4f267193973d11363c",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:f4f5497a9effa6aca4ef75eb1269b94c6edd17109476ae870ecd5a3cd738eb84",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "f436d7c2636a73e0255ebc5f82c27f0b39ecf7c4",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:e7553494916767d9db0420bccc4c170b66a3195109768018a45ef8896b8bf172",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "baa5bfc83146065bc4576b2091060d5d0697799e",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:2f11d606b143002e7343347e075582bae1947f44edb0c6028da1fbfded9139c8",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "8",
+        "hash": "912bcdfccc846bb9bb18f762599de38146758db6",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:008c6a78ebe3603c76e1b17e93f5babd72d9611b224eb523f4ddb3dfb5e6e39e",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "9",
+        "hash": "fd5d1be407599e3e839123b784b6127bebbb6bb9",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:dcda9c3df82a8a71fb460446dbec28bcdbb341a6e7140c26bc46f3f240989322",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "10",
+        "hash": "4dbafb3c81a71348671ac3c9f89dcd2e1ee04182",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6a88157694702df43123cea74a4e67d0e06a8f23f8b16034e1e67f41c4ddc948",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "11",
+        "hash": "100d8dd3641698ffb5142e58c5fc3af9c3ae10c3",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:281f234bf955a25cae594f737f98d051aeaf91e5ebfc50f07040a219a25cfcfd",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "12",
+        "hash": "fa528f7b622ddad77d69410f69fabb2ac86a2835",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "ba7002c0133c4680b0f22b8e01558b014d53ec6c",
+        "result": "fail",
+        "answer": {
+          "asked": "bb59738f88a0c7bc4a5eddfa05ea5decc027b6f2",
+          "path": "docs/reports/agent-execution/pi-runner-pilot.md",
+          "lines": "53-100",
+          "reason": "Neither statement is repaired or marked unproven: line 53 still says that with the upper hook disabled the ledger alone refuses a stale owner, but LedgerAlone (loopadmin/experiments/pirunner/recovery_test.go:336-346) only calls Pause and asserts paused; line 100 still delegates compaction and the follow-up inbox to Pi Harness entries with no Pi file or API named."
+        }
+      }
+    ],
+    "started": "2026-12-30T04:18:05Z",
+    "verdict": "fail",
+    "blocker": {
+      "kind": "environment",
+      "ref": "1: the shell could not run the command (exit 127): sh: 1: tsc: not found"
+    },
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

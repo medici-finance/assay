@@ -1,0 +1,47 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-containers/08",
+  "at": "2026-12-28T08:40:55Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "f4987b9988e8bf59c682025c2633575cf1dd452c",
+        "result": "fail",
+        "answer": {
+          "asked": "288e6117b3e70409cecd211464d1d27bf40ac463",
+          "path": "plugins/assay/references/tick-contract.md",
+          "lines": "66-78",
+          "reason": "Wake, scheduled wake-up, cadence sleep and human prompt are in row 10. 'Never re-sweeps or refills' (line 72) and 'never claims idle or caught up' (line 75) are only written down: row 10 does not search for them, no test does, and the brief's two review-only entries (lines 526-527) are about a dropped check and an unpassed flag."
+        }
+      },
+      {
+        "id": "F2",
+        "hash": "8dc9c8736c8354556bbceae2397c4a31321feb51",
+        "result": "pass",
+        "answer": {
+          "asked": "9f81204b1aabdcf4036b419b88641fe370effb76",
+          "path": "docs/streams/desk-containers/brief-08-tick-contract-for-desk-skills.md",
+          "lines": "80-190",
+          "reason": "All 9 faults planted alone in a copy: check exit 1, then 0 once removed. 2: 'has drifted', 'GUARDRAILS: FAIL'; copy deleted: 'its anchor line is not present'. 3: 'banned harness token `Monitor`'. 4: 'tick-contract.md: capability ... does not resolve'. 5: grammar line at verify-desk:141; citation unresolved; cited file gone. 7: 'FAIL could-not-check with swept=0 is rejected'; 'FAIL an outcome outside the closed four is rejected'."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:40:55Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

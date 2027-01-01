@@ -18,6 +18,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/hotfixreaders"
+	"github.com/medici-finance/assay/tools/desk/internal/installtest"
 )
 
 const (
@@ -65,7 +66,7 @@ func newPinFixture(t *testing.T, pin string) *pinFixture {
 
 	oo, of, oc, os_ := binaryPinOwner, binaryPinForge, binaryPinClock, binaryPinOS
 	t.Cleanup(func() { binaryPinOwner, binaryPinForge, binaryPinClock, binaryPinOS = oo, of, oc, os_ })
-	binaryPinOwner = func() deskkit.HotfixOwnerCheck { return deskkit.HotfixOwnedBy(uint32(os.Getuid())) }
+	binaryPinOwner = func() deskkit.HotfixOwnerCheck { return installtest.OwnedBy(uint32(os.Getuid())) }
 	binaryPinForge = func() deskkit.HotfixForge {
 		return deskkit.HotfixForge{BaseURL: srv.URL, Repo: deskkit.HotfixRepoSlug, HTTP: srv.Client()}
 	}
@@ -189,14 +190,14 @@ func TestBinaryPinOutlived(t *testing.T) {
 	wantPinRefusal(t, err, deskkit.HotfixReasonOutlived, "deskboard")
 }
 
-// Row 21: the owner seam is NOT set — the real uid-0 check runs. A user-owned overlay with a
+// Row 21: the owner check asks for uid 0, as in production. A user-owned overlay with a
 // consistently rewritten manifest and binary is refused.
 func TestBinaryPinOverlayOwner(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("the test user is root, so a user-owned overlay cannot be built")
 	}
 	f := newPinFixture(t, pinBase)
-	binaryPinOwner = deskkit.HotfixRootOwned
+	binaryPinOwner = func() deskkit.HotfixOwnerCheck { return installtest.OwnedBy(0) }
 	f.hotfixShim(t, "deskboard", nil)
 	_, _, err := f.check()
 	wantPinRefusal(t, err, deskkit.HotfixReasonNotRootOwned)
@@ -573,4 +574,68 @@ func TestBinaryPinScrubbedBypass(t *testing.T) {
 			t.Errorf("a symlinked wrapper execing the overlay was not reported as a hotfix")
 		}
 	})
+}
+
+// regression: #9460
+// TestBinaryPinWarnDirection: the step's WARN says which side is behind. An install ahead of the
+// pin is told to re-pin this repo and never to install anything; one behind it is told to
+// install the pinned release; tags with no release order name both and no remedy. None blocks.
+func TestBinaryPinWarnDirection(t *testing.T) {
+	for _, c := range []struct {
+		name, own string
+		want      []string // empty: nothing is printed
+		not       []string
+	}{
+		{"ahead", "v1.0.43", []string{"ahead of this repo's pin v1.0.42", "--to v1.0.43 --fetch"}, []string{"install the pinned release", "lag the pin"}},
+		{"ahead by number", "v1.0.100", []string{"ahead of this repo's pin v1.0.42", "--to v1.0.100 --fetch"}, []string{"install the pinned release", "lag the pin"}},
+		{"ahead with a prefix", "desk-tools/v1.0.43", []string{"ahead of this repo's pin v1.0.42", "--to v1.0.43 --fetch"}, []string{"install the pinned release", "desk-tools/v"}},
+		{"behind", "v1.0.41", []string{"the installed deskboot is v1.0.41 but the pin is v1.0.42", "lag the pin; install the pinned release"}, []string{"ahead of", "upgrade-assay"}},
+		{"at the pin", pinNow, nil, nil},
+		{"unstamped", "", nil, nil},
+		{"malformed", "v1.0.43+build.7", []string{"v1.0.43+build.7", "v1.0.42", "could not be ordered"}, []string{"ahead of", "lag the pin", "install the pinned release", "upgrade-assay"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newPinFixture(t, pinNow)
+			f.pinnedShim(t, "deskboard")
+			old := deskkit.ReleaseTag
+			deskkit.ReleaseTag = c.own
+			defer func() { deskkit.ReleaseTag = old }()
+			// Boot from a subdirectory: the remedy names the root that holds the pin file.
+			sub := filepath.Join(f.root, "sub")
+			if err := os.Mkdir(sub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			stderr := captureStderr(t, func() int {
+				_, _, err = binaryPinCheck(bootOpts{role: "worker-desk", root: sub})
+				return 0
+			})
+			if err != nil {
+				t.Fatalf("a release tag that differs from the pin must never block boot: %v", err)
+			}
+			if len(c.want) == 0 {
+				if strings.Contains(stderr, "WARN") {
+					t.Fatalf("stderr = %q, want no WARN", stderr)
+				}
+				return
+			}
+			want := append([]string{"deskboot: WARN binary-pin: "}, c.want...)
+			if strings.HasPrefix(c.name, "ahead") {
+				want = append(want, "upgrade-assay --root "+f.root+" --to ")
+			}
+			for _, w := range want {
+				if !strings.Contains(stderr, w) {
+					t.Errorf("stderr does not contain %q:\n%s", w, stderr)
+				}
+			}
+			for _, n := range c.not {
+				if strings.Contains(stderr, n) {
+					t.Errorf("stderr contains %q:\n%s", n, stderr)
+				}
+			}
+			if n := strings.Count(stderr, "WARN"); n != 1 {
+				t.Errorf("%d WARN lines, want 1:\n%s", n, stderr)
+			}
+		})
+	}
 }

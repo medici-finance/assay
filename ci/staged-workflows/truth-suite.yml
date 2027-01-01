@@ -42,7 +42,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
 
 jobs:
   # ── The repo's own test corpus ──────────────────────────────────────────────
@@ -65,7 +65,7 @@ jobs:
           # here) — a GO_VERSION change without a matching digest fails this step CLOSED
           # rather than trusting the fetch. This suite is a trust-establishing baseline,
           # so it verifies the toolchain before unpacking, same as release.yml.
-          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+          GO_SHA256: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
@@ -141,10 +141,14 @@ jobs:
   # a change to the cellop source or its spec is re-mutated on the next nightly run,
   # instead of resting on a one-off hand run.
   #
+  # The release train's two specs ARE INCLUDED for the same reason: they guard what may start a
+  # release, leave its draft or be merged without a person (desktrain).
+  #
   # muhar's contract, unchanged from release.yml: exit 2 means the HARNESS is broken (a
-  # red baseline or an uncaught positive control) — that is COULD-NOT-CHECK and it
-  # reddens; a SURVIVING mutation still exits 0 with its verdict on stdout, so the totals
-  # line "N caught, 0 NOT CAUGHT, 0 could-not-mutate" is what each leg gates on.
+  # red baseline or an uncaught positive control) — that is COULD-NOT-CHECK. Every exit
+  # code but 0 reddens. Exit 0 alone is not taken as clean: each leg also requires the
+  # totals line "N caught, 0 NOT CAUGHT, 0 could-not-mutate", so a SURVIVING mutation
+  # reddens whether or not muhar's exit code reports it.
   mutation-gate:
     runs-on: medici-builder-public
     strategy:
@@ -152,6 +156,8 @@ jobs:
       matrix:
         spec:
           - internal/deskkit/mutations.json
+          - internal/deskkit/commithistory-mutations.json
+          - internal/deskkit/k8sdockind-mutations.json
           - cmd/desksourceguard/mutations.json
           - internal/loopengine/mutations.json
           - internal/loopengine/mutations-retry.json
@@ -159,6 +165,8 @@ jobs:
           - cmd/reviewloop/mutations.json
           - cmd/deskmerge/mutations.json
           - internal/cellop/mutations.json
+          - internal/train/mutations.json
+          - internal/repin/mutations.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -169,7 +177,7 @@ jobs:
           # here) — a GO_VERSION change without a matching digest fails this step CLOSED
           # rather than trusting the fetch. This suite is a trust-establishing baseline,
           # so it verifies the toolchain before unpacking, same as release.yml.
-          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+          GO_SHA256: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
@@ -199,8 +207,8 @@ jobs:
           report="$(go run ./cmd/muhar -j 0 -spec "$spec")"
           echo "$report"
           # muhar exits non-zero (2) when the harness itself is broken — that is
-          # could-not-check and `set -e` already reddens on it. A surviving mutation
-          # exits 0 with its verdict on stdout, so gate on the totals line too.
+          # could-not-check. `set -e` already reddens on every code but 0. A surviving
+          # mutation must redden also when muhar exits 0, so gate on the totals line too.
           if ! grep -qE 'Totals: [0-9]+ caught, 0 NOT CAUGHT, 0 could-not-mutate' <<<"$report"; then
             echo "::error::a refusal in $spec survived its mutation, or could not be applied — a baseline guard is not load-bearing as written"
             exit 1

@@ -41,6 +41,32 @@ consumers:
   - "docs/streams/milestone-support/brief-09-preserve-workflow-subjects-and-human-rulings-across-aliases.md: follow-up milestone-support/09 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-10-enforce-milestone-capabilities-at-dispatch-and-pickup.md: follow-up milestone-support/10 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-11-project-milestone-state-into-stream-views-and-deskboard.md: follow-up milestone-support/11 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - tools/desk/internal/deskkit/trailer.go
+    - tools/desk/internal/deskkit/briefauthoring.go
+    - tools/desk/internal/deskkit/claimstore.go
+    - gitcore/claimref.go
+    - tools/desk/cmd/deskpr/
+    - tools/desk/cmd/deskfile/
+    - tools/desk/cmd/deskclaim-ref/
+    - tools/desk/internal/loopengine/
+    - changelog/milestone-support-08.md
+    - statusgen/testdata/milestone-support/08-mutations.json
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPrefixedTrailerIdentityJoin$'' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestPrefixedTrailerIdentityJoin '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; old/new forms join the same work, Authors remains authoring, wrong root/kind/version refuses; stripping the prefix before validating kind fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPrefixedClaimAliases$'' ./cmd/deskclaim-ref/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestPrefixedClaimAliases '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; real claim adapter with fake transport treats aliases as one owner/key, refuses conflicting pinned subjects and preserves generation; a duplicate logical claim fails.
 ---
 
 # Brief 08 — Normalize PR trailers and claims through the shared resolver
@@ -342,10 +368,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedTrailerIdentityJoin$' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedTrailerIdentityJoin ' "$milestone_verify_out")` | exit 0 and named PASS; old/new forms join the same work, Authors remains authoring, wrong root/kind/version refuses; stripping the prefix before validating kind fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedClaimAliases$' ./cmd/deskclaim-ref/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedClaimAliases ' "$milestone_verify_out")` | exit 0 and named PASS; real claim adapter with fake transport treats aliases as one owner/key, refuses conflicting pinned subjects and preserves generation; a duplicate logical claim fails. |
 
 ## Pre-mortem and dispatch check
 
@@ -363,9 +385,6 @@ Fail-first. The brief's risk line answers sensitive-data: yes, so both rows are 
 
 Row S1 is supplemental and carries no acceptance credit. It ran the brief's declared mutation manifest (statusgen/testdata/milestone-support/08-mutations.json, 23 cases) in the same image with --network none against a tracked-file snapshot of this source outside the home. It covers the Expect cells' named mutations: prefix/kind erasure before validation (trailer-kind-erasure) for row 1, and a duplicate logical claim key (second-caller-selector, physical-key-selector) for row 2.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| S1 | python3 statusgen/testdata/milestone-support/08-mutate.py, against a snapshot of 1999f670d0be | every manifest plant turns its named test red | exit 0; 23 of 23 manifest cases printed CAUGHT (2 against TestPrefixedTrailerIdentityJoin, 3 against TestPrefixedClaimAliases, 18 against 12 further named tests); every named baseline printed BASELINE PASS first; no case missed | 2026-11-18 | assay-verifier-app[bot] @ 1999f670d0be (on-behalf-of human:ian) (forge-identity) |
 
 Risk-bearing values. The brief answers sensitive-data yes and irreversible no. Enumerated over every non-test Go file in the diff of b6f1c33ace09..7d119c295ffd, plus tools/desk/internal/deskkit/trailer.go, which that diff does not change but the resolver calls (tools/desk/internal/deskkit/workselection.go, worksource.go, trailer.go, briefauthoring.go, prrepr.go; tools/desk/cmd/deskclaim-ref/args.go, claim.go, workclaim.go; tools/desk/cmd/deskdispatch/dispatch.go, phantom.go; tools/desk/cmd/deskfile/bound.go; tools/desk/cmd/deskpr/deskpr.go; tools/desk/internal/loopengine/claim.go), read at this source. The files were read as they stand at this source, so the later merges named above are in what was read, but the enumeration targets the values the delivery introduced; values those later merges introduced are outside its scope. Literals found: the subject UUID pattern (workselection.go:26), the subject commit pattern (:27), the work label pattern (:28), the Version == 0 refusal and the path character set "\\ \t\r\n:" (:31, :34), the wire token "subject-v1=" (:153), the five-field header position (:175, :197, :276), the admitted states "state=claimed" and "state=dispatched" (:284), the decoded subject bound 2048 (:212), the brief path shape "docs/streams/" / "brief-" / ".md" at depth 1 (worksource.go:96) and the single-origin binding len(urls) != 1 (worksource.go:51). No value is irreversible; each is undone by an edit and a release, though a wire-format change would leave already-written claim payloads to be read under the old spelling. The label, path-shape and state literals are existing repository spellings and rank last. Ranked top entries:
 
@@ -377,10 +396,6 @@ Risk-bearing values. The brief answers sensitive-data yes and irreversible no. E
 
 This brief is gate: human with sensitive-data: yes. Its Evidence rows are recorded here and its status is left where it is; the human gate decides the transition.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedTrailerIdentityJoin$' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedTrailerIdentityJoin ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 1999f670d0be (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b6f1c33ace09 red rc=1 · head=1999f670d0be · delivering=7d119c295ffd output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
-| 2 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedClaimAliases$' ./cmd/deskclaim-ref/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedClaimAliases ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 1999f670d0be (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b6f1c33ace09 red rc=1 · head=1999f670d0be · delivering=7d119c295ffd output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000002.log |
 Tree-Digest: sha256:b2d44c3661389b9a0b99e04e45a2e67744bf46032cda9c6e0e588a8af75ed612
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

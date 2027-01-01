@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -203,6 +204,21 @@ func (a *auditCtx) enterPrep(root string) error {
 	return nil
 }
 
+// enterRoot takes the preparation lock and then runs the capability preflight on the PARSED root,
+// so every spelling of the flag checks the tree the landing uses. The preflight reads only the
+// local tree at that root and the tool version, before landing reads, credentials and effects,
+// and a refused attempt still leaves one row.
+func (a *auditCtx) enterRoot(root string) error {
+	if err := a.enterPrep(root); err != nil {
+		return err
+	}
+	var diagnostic strings.Builder
+	if code := deskkit.RefuseIfTreeV2BelowV1([]string{firstOf(root, ".")}, deskkit.EffectiveToolVersion(version), "deskevidence", &diagnostic); code != 0 {
+		return capabilityError(code, diagnostic.String())
+	}
+	return nil
+}
+
 // releasePrep drops every preparation lock this run took, newest first.
 func (a *auditCtx) releasePrep() {
 	for i := len(a.prep) - 1; i >= 0; i-- {
@@ -213,7 +229,7 @@ func (a *auditCtx) releasePrep() {
 
 // addRecheck registers a check that enterWriteWindow re-runs under the audit lock, immediately
 // before the write: preparation's reads that the write relies on (admission, the local input,
-// visibility, the board and the decision-gate verdict) are re-read there and the landing
+// visibility, the board and what the decision-gate verdict rests on) are re-read there and the landing
 // refuses when one changed. Preparation itself runs without the audit lock (#5023), so nothing
 // it read may be carried into the write unchecked.
 func (a *auditCtx) addRecheck(fn func() error) {
@@ -301,8 +317,8 @@ func acquirePrepLock(key, abs string, wait time.Duration) (*prepLock, error) {
 //
 // Because preparation runs without the audit lock, the write window does not trust what it
 // read: every input the write relies on (admission and its attestation, the local input
-// pinned by digest, visibility, the on-behalf-of principal, the board and the decision-gate
-// verdict; on the outcome path the record bytes, join facts and redaction) is re-read there
+// pinned by digest, visibility, the on-behalf-of principal, the board and what the decision-gate
+// verdict rests on; on the outcome path the record bytes, join facts and redaction) is re-read there
 // through the uncached forge, and a change refuses before the budget is spent (addRecheck).
 // Only the expensive staged gates stay in preparation, their inputs pinned by those re-reads.
 // The preparation lock is keyed on the parsed --root (and the root admission names), made
@@ -329,6 +345,10 @@ func runOutward(args []string, options childOptions) (err error) {
 	defer ac.releasePrep()
 	defer ac.releaseAuditLock()
 	defer func() { ac.lockForAppend(); ac.finalize(err) }()
+
+	if len(args) > 0 && args[0] == "batch" {
+		return cmdBatch(args[1:], ac)
+	}
 
 	// Capability preflight (RefuseIfTreeV2BelowV1) runs inside cmdEvidence, under the
 	// preparation lock on the parsed --root it reads.

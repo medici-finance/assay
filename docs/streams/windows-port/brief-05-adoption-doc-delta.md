@@ -34,6 +34,82 @@ consumers:
   - "plugins/assay/skills/install/SKILL.md: fixed-here (the §Scope 'Windows deferred' note is updated to point at the now-real path — the ONE cross-file edit this brief owns)"
 version: 1
 id: 3b8c1c71-09a2-42cb-8990-8acaf32ebeff
+files:
+    - docs/adopting-assay.md
+    - plugins/assay/skills/install/SKILL.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -qiE '^## .*Windows' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'A Windows section exists:'
+  - id: "2"
+    class: host
+    run: grep -qE -e 'statusgen-windows-amd64[.]exe' -e 'statusgen-windows-arm64[.]exe' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'It names the pinned windows asset (brief 01):'
+  - id: "3"
+    class: host
+    run: grep -qiE -e 'sha256' -e 'hash' docs/adopting-assay.md && grep -qiE -e 'refus' -e 'verif' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'It documents the verify-or-refuse install control (brief 03):'
+  - id: "4"
+    class: host
+    run: grep -qiF "Windows is a deferred fast-follow" plugins/assay/skills/install/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      The install SKILL's §Scope no longer flatly defers Windows — grep the file's OWN deferral sentence, verbatim:
+      the deferral sentence is gone (replaced by the real-path pointer). **This row is non-vacuous by construction: on pre-brief main the same grep returns `0`, because that exact sentence is present at `plugins/assay/skills/install/SKILL.md` §Scope today.**
+  - id: 4a
+    class: host
+    run: grep -qiF 'windows' plugins/assay/skills/install/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Positive control for row 4** — the SKILL now references the Windows path:
+      (Windows is still mentioned — now as a supported path, not a deferral)
+  - id: 4b
+    class: host
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    target: 'The doc''s own deferral sentence is retired too — grep `adopting-assay.md`''s verbatim wording. The sentence WRAPS across two source lines (`**Windows** is a named` / `fast-follow, not yet in scope`), so the pattern must be a fragment that sits wholly on one line, or a line-oriented grep can never match it: `grep -qiF "fast-follow, not yet in scope" docs/adopting-assay.md; echo $?`'
+    text: 'gone. Non-vacuous by construction: on pre-brief main this exact grep returns `0` (`grep -c` counts 1 hit, the wrapped continuation line in the Prerequisites list).'
+  - id: "5"
+    class: host
+    run: grep -q 'native Windows is not CI-proven' docs/adopting-assay.md && ! grep -rqE 'windows-(latest|[0-9]+|11-arm)|runs-on:.*windows' .github/workflows/ ci/staged-workflows/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Dereferencing — the doc's CI claim matches the tree** (a doc that claims CI proof without a Windows leg goes red here). Since #4106 (ruling A) native Windows execution is no longer CI-proven, so the doc must say so and no workflow may run on a Windows runner:
+      the doc states native Windows is not CI-proven AND no Windows runner exists in the workflows
+  - id: "6"
+    class: host
+    run: grep -qiE -e 'git.?bash' -e 'jq' -e 'SessionStart' -e 'hook' docs/adopting-assay.md && grep -qiF 'documented-workaround' docs/streams/windows-port/portability-audit.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Dereferencing — a documented-workaround the doc lists is a REAL triaged surface** (not invented):
+      the doc's known-gap references a surface the audit actually triaged as a workaround
+  - id: "7"
+    class: host
+    run: grep -qiF 'native' docs/adopting-assay.md && grep -qiF 'wsl' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Native-not-WSL is stated:
+      both the native claim and the WSL-fallback note are present
+  - id: "8"
+    class: host
+    run: statusgen --root . --consumers windows-port/05
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Consumers routing corroborated by the diff** (run on the implementer's branch):
+      both fixed-here edits (adopting-assay.md + the install SKILL §Scope) are proved by the branch diff
 ---
 
 # Brief 05 — Adoption-doc delta: the Windows adopter walkthrough
@@ -88,18 +164,6 @@ facts:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | A Windows section exists: `grep -qiE '^## .*Windows' docs/adopting-assay.md; echo $?` | `0` |
-| 2 | It names the pinned windows asset (brief 01): `grep -qE -e 'statusgen-windows-amd64[.]exe' -e 'statusgen-windows-arm64[.]exe' docs/adopting-assay.md; echo $?` | `0` |
-| 3 | It documents the verify-or-refuse install control (brief 03): `grep -qiE -e 'sha256' -e 'hash' docs/adopting-assay.md && grep -qiE -e 'refus' -e 'verif' docs/adopting-assay.md; echo $?` | `0` |
-| 4 | The install SKILL's §Scope no longer flatly defers Windows — grep the file's OWN deferral sentence, verbatim: `grep -qiF "Windows is a deferred fast-follow" plugins/assay/skills/install/SKILL.md; echo $?` | `1` — the deferral sentence is gone (replaced by the real-path pointer). **This row is non-vacuous by construction: on pre-brief main the same grep returns `0`, because that exact sentence is present at `plugins/assay/skills/install/SKILL.md` §Scope today.** |
-| 4a | **Positive control for row 4** — the SKILL now references the Windows path: `grep -qiF 'windows' plugins/assay/skills/install/SKILL.md; echo $?` | `0` (Windows is still mentioned — now as a supported path, not a deferral) |
-| 4b | The doc's own deferral sentence is retired too — grep `adopting-assay.md`'s verbatim wording. The sentence WRAPS across two source lines (`**Windows** is a named` / `fast-follow, not yet in scope`), so the pattern must be a fragment that sits wholly on one line, or a line-oriented grep can never match it: `grep -qiF "fast-follow, not yet in scope" docs/adopting-assay.md; echo $?` | `1` — gone. Non-vacuous by construction: on pre-brief main this exact grep returns `0` (`grep -c` counts 1 hit, the wrapped continuation line in the Prerequisites list). |
-| 5 | **Dereferencing — the doc's CI claim matches the tree** (a doc that claims CI proof without a Windows leg goes red here). Since #4106 (ruling A) native Windows execution is no longer CI-proven, so the doc must say so and no workflow may run on a Windows runner: `grep -q 'native Windows is not CI-proven' docs/adopting-assay.md && ! grep -rqE 'windows-(latest\|[0-9]+\|11-arm)\|runs-on:.*windows' .github/workflows/ ci/staged-workflows/; echo $?` | `0` — the doc states native Windows is not CI-proven AND no Windows runner exists in the workflows |
-| 6 | **Dereferencing — a documented-workaround the doc lists is a REAL triaged surface** (not invented): `grep -qiE -e 'git.?bash' -e 'jq' -e 'SessionStart' -e 'hook' docs/adopting-assay.md && grep -qiF 'documented-workaround' docs/streams/windows-port/portability-audit.md; echo $?` | `0` — the doc's known-gap references a surface the audit actually triaged as a workaround |
-| 7 | Native-not-WSL is stated: `grep -qiF 'native' docs/adopting-assay.md && grep -qiF 'wsl' docs/adopting-assay.md; echo $?` | `0` — both the native claim and the WSL-fallback note are present |
-| 8 | **Consumers routing corroborated by the diff** (run on the implementer's branch): `statusgen --root . --consumers windows-port/05; echo $?` | `0` — both fixed-here edits (adopting-assay.md + the install SKILL §Scope) are proved by the branch diff |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -108,18 +172,6 @@ facts:
      a triaged workaround the delivered surfaces do not carry. "verified" requires a
      non-implementer. -->
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `grep -qiE '^## .*Windows' docs/adopting-assay.md` | 0 | `## Windows adopters` section present | 2026-09-06 | opus-4.8[1m] worker (implementer) |
-| 2 | `grep -qE -e 'statusgen-windows-amd64[.]exe' -e 'statusgen-windows-arm64[.]exe' docs/adopting-assay.md` | 0 | both `.exe` asset names present (Install path + `.assay-versions` pin block) | 2026-09-06 | opus-4.8[1m] worker |
-| 3 | `grep -qiE -e 'sha256' -e 'hash' … && grep -qiE -e 'refus' -e 'verif' …` | 0 | sha256-verify-or-refuse control documented | 2026-09-06 | opus-4.8[1m] worker |
-| 4 | `grep -qiF "Windows is a deferred fast-follow" plugins/assay/skills/install/SKILL.md` | 1 | deferral sentence removed (replaced by the real-path pointer) | 2026-09-06 | opus-4.8[1m] worker |
-| 4a | `grep -qiF 'windows' plugins/assay/skills/install/SKILL.md` | 0 | Windows still referenced — now as a supported path | 2026-09-06 | opus-4.8[1m] worker |
-| 4b | `grep -qiF "fast-follow, not yet in scope" docs/adopting-assay.md` | 1 | doc's Prerequisites deferral retired | 2026-09-06 | opus-4.8[1m] worker |
-| 5 | `grep -qiE -e 'CI-proven' -e 'windows CI' -e 'windows-latest' docs/adopting-assay.md && grep -rqE 'runs-on: *windows-latest' .github/workflows/` | **1 — BLOCKED** | Doc's CI claim IS present and windows-latest is named, but the second grep is empty: **windows-port/04 is STAGED (PR #569), its `windows-ci-leg.yml` lives at `ci/staged-workflows/`, NOT `.github/workflows/`** — a workflow-file promotion needs a maintainer's workflow-scoped credential. The doc documents this HONESTLY as "staged, pending promotion — not yet a live check" and does NOT overclaim a green leg. Row goes green once #569 is merged AND promoted into `.github/workflows/`. Never greened from the staged file. | 2026-09-06 | opus-4.8[1m] worker |
-| 6 | `grep -qiE -e 'git.?bash' -e 'jq' -e 'SessionStart' -e 'hook' docs/adopting-assay.md && grep -qiF 'documented-workaround' docs/streams/windows-port/portability-audit.md` | 0 | Known-gap references the real triaged SessionStart-hooks `documented-workaround` surface | 2026-09-06 | opus-4.8[1m] worker |
-| 7 | `grep -qiF 'native' docs/adopting-assay.md && grep -qiF 'wsl' docs/adopting-assay.md` | 0 | native-Windows claim + WSL-fallback note both present | 2026-09-06 | opus-4.8[1m] worker |
-| 8 | `statusgen --root . --consumers windows-port/05` (statusgen built from this repo's own `statusgen/` source — the repo's CI oracle) | 0 | exit 0; the tool renders both prose consumers UNCHECKED = reviewer's-call per brief-rule 9 (a docs delta's fulfilment is a reading judgement, not a mechanical diff match). Presence is ground-truth: `git diff origin/main HEAD --stat` shows `docs/adopting-assay.md` +129 and `plugins/assay/skills/install/SKILL.md` +36/-21 — both fixed-here edits are in the branch diff | 2026-09-06 | opus-4.8[1m] worker |
 
 **Implementer note (honesty ledger).** Rows 1–4b, 6, 7, 8 pass. **Row 5 is BLOCKED, not failed and not greened:** brief 04's Windows CI leg is authored but STAGED in PR #569 — its workflow lives under `ci/staged-workflows/` (filename windows-ci-leg.yml), NOT yet in `.github/workflows/`; an agent credential cannot push a workflow file, so it awaits a maintainer's promotion. The doc reflects the delivered state exactly: it names the staged leg as the pending corroboration and does not claim a live green windows-latest check. The native `windows/arm64` smoke is likewise stated BLOCKED (no arm64 Windows runner), per brief 04. Every other claim maps to a merged artifact: brief 01 release matrix (PR #464), brief 02 portability audit (PR #413, verified), brief 03 install path (PR #513). Lint note: `statusgen --root . --lint` is `0` (PASS) when statusgen is built from this repo's own `statusgen/` source — the repo's CI oracle; the staged-leg filename is referenced un-backticked here so the link-check does not read a not-yet-landed file as a broken link. A stale PATH release binary is not the oracle for this repo (it builds statusgen from source).
 
@@ -127,18 +179,6 @@ facts:
 
 Runner ≠ implementer (fresh dispatched verifier). Home worktree offline (`KUBECONFIG=/dev/null`), assay checkout at merged main `9b1cf06`, brief commit `4d2b84c`. Frontmatter: `gate: model`, `risk {all no}`, `irreversible: no`. All eight rows are doc-grep / statusgen-consumer checks — none need a Windows runtime, so all ran for real on this desk.
 
-| # | Command | Exit | Observed | Date | Runner |
-|---|---------|------|----------|------|--------|
-| 1 | `grep -qiE '^## .*Windows' docs/adopting-assay.md` | 0 | `docs/adopting-assay.md:841: ## Windows adopters` | 2026-09-07 | assay-verifier |
-| 2 | `grep -qE -e 'statusgen-windows-amd64[.]exe' -e 'statusgen-windows-arm64[.]exe' docs/adopting-assay.md` | 0 | both `.exe` names present (install path L887 + pin block L911–912) | 2026-09-07 | assay-verifier |
-| 3 | `grep sha256/hash && grep refus/verif (adopting-assay.md)` | 0 | "sha256-verify-or-refuse" control documented (L872, L887 "REFUSES on mismatch") | 2026-09-07 | assay-verifier |
-| 4 | `grep -qiF "Windows is a deferred fast-follow" plugins/assay/skills/install/SKILL.md` | 1 | deferral sentence gone; replaced by "Windows is supported — the acquisition arm is real, not deferred" (SKILL.md L241) | 2026-09-07 | assay-verifier |
-| 4a | `grep -qiF 'windows' plugins/assay/skills/install/SKILL.md` | 0 | Windows referenced as a supported path (L236, L241–251) | 2026-09-07 | assay-verifier |
-| 4b | `grep -qiF "fast-follow, not yet in scope" docs/adopting-assay.md` | 1 | Prerequisites deferral retired | 2026-09-07 | assay-verifier |
-| 5 | `grep CI-proven/windows CI/windows-latest adopting-assay.md && grep -rE 'runs-on: *windows-latest' .github/workflows/` | 0 | **PASS (was BLOCKED at impl time)** — doc CI claim present (L862, L920–921) AND a live leg now exists: `.github/workflows/windows-ci-leg.yml:78: runs-on: windows-latest` (promoted in commit `2089b3c`, windows-port/04). The doc's "staged, pending promotion" wording is now conservative/stale but does NOT overclaim — within the brief's anti-overclaim ground rule | 2026-09-07 | assay-verifier |
-| 6 | `grep git-bash/jq/SessionStart/hook adopting-assay.md && grep -qiF 'documented-workaround' …/portability-audit.md` | 0 | known-gap references the real bash+jq/SessionStart-hook `documented-workaround` surface the audit triaged | 2026-09-07 | assay-verifier |
-| 7 | `grep -qiF native adopting-assay.md && grep -qiF wsl adopting-assay.md` | 0 | native-Windows claim + WSL-fallback note both present (L843 "native Windows … not WSL") | 2026-09-07 | assay-verifier |
-| 8 | `statusgen --root . --consumers windows-port/05` (statusgen built offline from this repo's `statusgen/` source) | 0 | "no brief files in the diff against 9b1cf06 — nothing to corroborate" (empty on merged main, expected post-merge); presence ground-truth: commit `4d2b84c` changed docs/adopting-assay.md (+129) and plugins/assay/skills/install/SKILL.md (+36/−21), both fixed-here consumers | 2026-09-07 | assay-verifier |
 
 **RISK-VALUE: DERIVED** — the two Windows statusgen pins the walkthrough transcribes are byte-for-byte equal to the in-repo authority: `statusgen-windows-amd64.exe = v0.26.0 / fa549fa1e19a0006ef109c61265aab397d528f7c69aa9181ee963a5f8d9b2f39` @ docs/adopting-assay.md:911 == plugins/assay/paired-versions.yaml:40; `statusgen-windows-arm64.exe = v0.26.0 / 9b01f839841742634377dd1b8c70e07503fe905ed32b14f3e19345c722f313c6` @ docs/adopting-assay.md:912 == paired-versions.yaml:41. A docs-delta's correct value is the pin file it mirrors, and it does not drift; both are reversible doc transcriptions (edit + redeploy), not the enforced install-time control. The upstream release `checksums.txt` is outside the offline envelope (could-not-check against the live release); the in-repo source of truth agrees exactly.
 

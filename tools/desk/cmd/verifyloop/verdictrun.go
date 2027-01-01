@@ -438,7 +438,7 @@ func deriveRepo(root string) string {
 	}
 	cmd := exec.Command(git, "-C", root, "config", "--get", "remote.origin.url")
 	cmd.Env = deskkit.VerifierGitEnv(confinement.OfflineEnv(root))
-	out, err := cmd.CombinedOutput()
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
@@ -467,7 +467,7 @@ func deriveHead(root string) string {
 	}
 	cmd := exec.Command(git, "-C", root, "rev-parse", "HEAD")
 	cmd.Env = deskkit.VerifierGitEnv(confinement.OfflineEnv(root))
-	out, err := cmd.CombinedOutput()
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}

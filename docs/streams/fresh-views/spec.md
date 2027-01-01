@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # fresh-views — scoping document
 
 **Status:** draft — proposed 2026-09-16; NOT yet approved. A stream is scaffolded only from a

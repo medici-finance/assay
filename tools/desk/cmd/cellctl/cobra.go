@@ -732,10 +732,11 @@ func upCmd() *cobra.Command {
 			"          dead record; cadence recover --confirm-stopped, then up --role, for any other whose lease is free);\n" +
 			"  absent  launched, in the resolved COCKPIT: a tmux session \"<cell>-cell\" (an existing session gets only\n" +
 			"          the missing windows), a labelled herdr tab per role, or an orca terminal per role.\n" +
+			"A k8s cell has no leases: a role is up when this cell's own desk process for it runs, and absent otherwise.\n" +
 			"A house cell opens no deskd window unless DESKD=1. --cockpit overrides cell.env CELL_COCKPIT for this run.\n" +
 			"--role <name> (repeatable) limits the run to those roles; --no-the-desk and --with-the-desk stay as aliases.\n\n" +
 			"Launches are serialized: role N+1 opens only after role N holds its lease and has passed the scratch\n" +
-			"sweep (or has failed); --lease-wait bounds that wait per role. The run ends with one row per targeted role\n" +
+			"sweep (or has failed), on a k8s cell after its desk process has started; --lease-wait bounds that wait per role. The run ends with one row per targeted role\n" +
 			"(up, already-up, reconciled+up, scheduled, failed with the first error line) and exits 0 when no row failed, else 1.\n\n" +
 			"--plan writes ONE cell-op plan clearing every stale role among the targeted roles (--role limits them; else the\n" +
 			"cell's ROLES) and stale comms state, and changes nothing else; --apply\n" +
@@ -762,7 +763,7 @@ func upCmd() *cobra.Command {
 		bBool("plan", "write one plan that reconciles every stale targeted role (and stale comms state) and change nothing else"),
 		bBool("json", "print the result as cell-op-v1 JSON, one entry per role, and nothing else on stdout"),
 		bStr("apply", "apply a stored reconcile plan on this terminal, then launch the targeted roles"),
-		cli.Binding{Key: "lease-wait", Kind: cli.Duration, Flag: "lease-wait", Default: upDefaultLeaseWait, Usage: "how long to wait for each launched role to take its lease and pass the scratch sweep"},
+		cli.Binding{Key: "lease-wait", Kind: cli.Duration, Flag: "lease-wait", Default: upDefaultLeaseWait, Usage: "how long to wait for each launched role to take its lease and pass the scratch sweep, or on a k8s cell for its desk process to start"},
 	)
 	set := declare(cmd, bs...)
 	markStateChangingFlag(cmd, "apply")
@@ -1039,6 +1040,8 @@ func commsCmd() *cobra.Command {
 		Long: "Initialize: cellctl comms <cell> init [--model <pin>] [--repo owner/repo]. Creates private keys and a contained\n" +
 			"Codex reader using an existing auth.json login. Both reset modes preserve configuration, keys and login stores;\n" +
 			"retained paths overlapping cleanup storage refuse preflight.\n\n" +
+			"After a Codex update: cellctl comms <cell> init --repin-reader. Shows the old and new Codex version and\n" +
+			"hash, then changes only the reader's executable, hash and version pin. Nothing re-pins without it.\n\n" +
 			"Set the manifest: cellctl set <cell> CELL_COMMS_CONFIG=<absolute-path>. `up` opens one configured interim\n" +
 			"service window; `down` stops it. `recover` needs --confirm-stopped. See docs/cellctl-comms.md.",
 		Annotations: map[string]string{leadingArgsKey: "2"},
@@ -1046,7 +1049,8 @@ func commsCmd() *cobra.Command {
 	}
 	set := declare(cmd, bBool("confirm-stopped", "recover only: confirm the prior gateway, drain and every owned child have stopped"),
 		bBool("reader-contained", "attest that an external ACP reader has enforced containment"),
-		bStr("reader-cmd", "optional external contained ACP reader as JSON argv"), bStr("reader-pin", "external reader version pin"), bStr("model", "reader model or configured tier (default Codex fast tier)"), bStr("effort", "reader reasoning effort"), bStr("repo", "quarantine issue destination owner/repo"))
+		bStr("reader-cmd", "optional external contained ACP reader as JSON argv"), bStr("reader-pin", "external reader version pin"), bStr("model", "reader model or configured tier (default Codex fast tier)"), bStr("effort", "reader reasoning effort"), bStr("repo", "quarantine issue destination owner/repo"),
+		bBool("repin-reader", "init only: pin an existing native reader to the Codex now on PATH; keeps every other setting"))
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) == 2 && args[1] == "init" {
 			cmdCommsInit(args[0], resolve(set, nil))

@@ -110,7 +110,7 @@ FAIL routed to harness-portability/12 (resident-rules delivery for the Cursor co
 #### Step 3 — Invoke each skill by name (headless) → body loads
 
 Action: On the headless surface, invoke **each** bundled skill by its namespaced name
-(`assay:adopt`, `assay:article-craft`, `assay:ask-decision`, `assay:author-brief`, `assay:author-spec`,
+(`assay:adopt`, `assay:adversarial-review`, `assay:article-craft`, `assay:ask-decision`, `assay:author-brief`, `assay:author-spec`,
 `assay:cut-release`, `assay:human-runsheet`, `assay:install`, `assay:intake-desk`,
 `assay:pdfingest`, `assay:review-desk`, `assay:pr-shepherd`, `assay:prose-cadence`, `assay:session-coach`,
 `assay:system-demo`, `assay:the-desk`, `assay:upgrade-assay`, `assay:verify-desk`,

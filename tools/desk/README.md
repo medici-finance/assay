@@ -67,7 +67,7 @@ changed or discarded.
 
 | Tool | Verb(s) | Class | Write budget + breaker |
 |------|---------|-------|------------------------|
-| `deskboard` | `change`, `review-queue`, `prs`, `actions`, `reviews`, `queue`, `health`, `awaiting` (alias `nextup`), `dispatch` (aliases `todo`, `next`, `next-up`), `throughput`, `scope`, `policydrift`, `stalled`, `milestones`, `diff`, `files` | read-only | no |
+| `deskboard` | `change`, `review-queue`, `prs`, `actions`, `reviews`, `queue`, `health`, `awaiting` (alias `nextup`), `dispatch` (aliases `todo`, `next`, `next-up`), `throughput`, `scope`, `policydrift`, `stalled`, `milestones`, `diff`, `files`, `orders` | read-only | no |
 | `issueboard` | `board`, `issues`, `intake` | read-only | no |
 | `verifyloop` | `plan` | read-only (spawns nothing, writes nothing) | no |
 | `scanloop` | `plan` (read-only queue print), `run` (one drain pass), `land` (record a judgment exit for a parked item) — the intake desk's drain consumer: it wraps the durable inbound poller, applies the trust gate BEFORE queueing, dispatches the whole-scope scan ONCE per pass (batching every mechanical item behind one branch and one PR), bounds the scan-PR coalesce window, regenerates the scan PR's title/body on every push, and records exactly ONE tracked exit per inbound item, each also appended as an `intake-exit-v1` record to `<state dir>/intake-exits.jsonl` (schema: `spec/intake-exit-v1.md`) | read-only (`plan`) / outward write (`run`, through `deskpr` and `deskfile`) / local state (`land`) | yes (`run`) |
@@ -81,14 +81,14 @@ changed or discarded.
 | `deskfile` | `new`, `attach`, `check` — the issue-filing gate (dedupe first) | outward write | yes |
 | `deskclose` | `duplicate`, `superseded` (two-role: a worker token proposes, a reviewer token confirms or disputes), `review-request`, `manifest` (the documented human-ruled BATCH lane) — the issue-CLOSING gate (a fetched human authorization or nothing); plus two identity+structure lanes that cite no artifact because they close nothing belonging to another party: `self-withdraw` (the authoring App's own draft, pinned by login AND bot id) and `verify-gate-refire` (the verifier session reopens + re-closes a closed `verify-gate` card) | outward write | yes |
 | `desklabel` | `add`, `rm` — set or clear ONE label on an issue or change as the session's own App role, against a closed role-keyed vocabulary (shared escalation set for any role — the topology decision-owed labels read from the topology loader, plus `help wanted`; `superseded?`/`disposition:*` worker-owned; `authorization-needed`/`approval-needed` reviewer-owned; `human-decided` refused for every role; anything else refused, exit 5). The check runs before any forge call; the target kind comes from the seam's own read (`--kind issue|mr` for a GitLab both-resolve); present/absent = no-op; `--dry-run` stops before the write. `vocabulary` prints the table | outward write | yes |
-| `deskdecision` | `ensure <brief-file> [--repo] [--at] [--held] [--dry-run] [--as <role>]` — the decision-issue gate: files ONE decision issue for a `gate: human` brief unless one exists (frontmatter `decision-issue:` or the `decision-gate:` / legacy `needs-decision:` body marker); the pure-Go PATH port of `tools/decision-issue.sh ensure`, which `deskdispatch` runs first | outward write (one issue) | yes |
+| `deskdecision` | `ensure <brief-file> [--repo] [--at] [--held] [--dry-run] [--as <role>]` — the decision-issue gate: files ONE decision issue for a `gate: human` brief unless one exists (frontmatter `decision-issue:` or the `decision-gate:` / legacy `needs-decision:` body marker); the pure-Go PATH port of `tools/decision-issue.sh ensure`, which `deskdispatch` runs first. `--dry-run` on a brief whose open issue prints no usable `Ruling-Subject:` line also prints the reply it lacks, on stderr, or says the issue's decision text differs from the brief and prints none | outward write (one issue) | yes |
 | `deskdigest` | (no verbs) `--dry-run` / `--post` — the weekly batched decision queue; reports only, and writes exactly one issue: its own | outward write | yes |
 | `deskdisposition` | `set`, `read`, `sweep` — machine-readable PR disposition records (#728/#827); records a verdict, never closes | outward write (`set`) / read-only (`read`, `sweep`) | yes |
 | `deskmerge` | `check` — merge-currency in three states, writes nothing; `merge` — merges main INTO a PR branch, gated on a fetched human sign-off of R-5 (unsigned today, so it merges nothing) | read-only (`check`) / outward write (`merge`) | yes (`merge`) |
 | `deskscanbody` | `emit`, `check` — derives the issue-loop scan PR title/body from the branch diff (#685) | local-only (git read) | no |
 | `deskevidence` | `commit` — conditional Evidence publication, as the verifier App | outward write | yes |
 | `deskrun` | `<owner/repo> <workflow> --ref <r> [-f k=v …]` (dispatch one run, print the run it created), `approve <owner/repo> <run-id> --gate <name>` (clear ONE named deployment gate), `status <owner/repo> <run-id>`, `retry <owner/repo> <run-id>` (re-run only the FAILED jobs of one run), `log <owner/repo> <run-id>` (print the run's per-job log, control sequences stripped, each job's tail capped) — `retry` and the verbs above run under the repo's roster-bound run credential (`ASSAY_RUN_CREDENTIALS`): the dedicated `release-runner` credential proceeds, a `human:<name>` binding is REFUSED (exit 5) before anything is minted, an unbound repo is could-not-check (exit 6); `log` is a read under the calling worker or reviewer role's own token and needs no run credential. On GitHub, `approve` is could-not-check under an App credential (required reviewers are users or teams). Never `repository_dispatch`; GitLab starts pipelines with the trigger token | outward write (`status`, `log`: read) | yes |
-| `deskreconcile` | (no verbs) `--worktree DIR [--issue N] [--dry-run]` — the desk-side board-reconcile writer: fetches origin/main into an isolated worktree, runs `statusgen reconcile --backfill --apply` (the command that flips a stream README Status cell `todo`/`in-progress` → `implemented`, real merged-PR witness only), and — only when a stream README changed — commits ONLY those README files as ONE commit on the fixed branch `board/reconcile` and opens/UPDATES exactly one draft PR titled `chore(board): reconcile`. Removes the scheduled-CI dependency #1175 is blocked on (no App may push the workflow change). `--dry-run` reports the rows it would flip and writes nothing | outward write (the commit + `deskpr` carry) | yes |
+| `deskreconcile` | (no verbs) `--worktree DIR [--issue N] [--dry-run]` — the desk-side board-reconcile writer: fetches origin/main into an isolated worktree, runs `statusgen reconcile --apply` (the command that flips a stream README Status cell `todo`/`in-progress` → `implemented`, real merged-PR witness only), and — only when a stream README changed — commits ONLY those README files as ONE commit on the fixed branch `board/reconcile` and opens/UPDATES exactly one draft PR titled `chore(board): reconcile`. Removes the scheduled-CI dependency #1175 is blocked on (no App may push the workflow change). `--dry-run` reports the rows it would flip and writes nothing | outward write (the commit + `deskpr` carry) | yes |
 | `deskrelease` | `cut <tag>` — create-only tag ref, as the desk App | outward write | yes |
 | `deskclaim` | `acquire`, `release`, `list`, `stale` — the flock-backed claimable-action lock | local-only (claims dir) | no |
 | `desksupervise` | `tick` (one classification sweep of every `state=dispatched` dispatch claim against `internal/loopengine`'s liveness taxonomy; `--claims-fixture`/`--observations-fixture` run it fully offline), `run --interval` (loop `tick` forever) — turns a wedged worker into a logged, minutes-scale reclaim (`RECLAIM-ELIGIBLE` / `BLOCKED-TIMEOUT`) instead of a silent hold on the 120-minute stale-claim backstop; fires the `after_run` [lifecycle hook](../../docs/desk-tools/hooks.md) (logged, non-fatal) when it releases or lands a claim | read-mostly (probes read the audit trail, a branch's SHA, and a PR's `updated_at`) / outward write on a non-dry-run reclaim or blocked-timeout filing | no |
@@ -108,6 +108,7 @@ changed or discarded.
 | `desksourceguard` | CI gate — refuses a materialised desk-tools source tree that is not the pinned commit | CI | n/a |
 | `clusterguard` | exec-boundary shim for cluster CLIs (`kubectl`, `flux`, `helm`, `talosctl`, `k9s`) — installed as a directory of symlinks on the FRONT of a session's PATH. Refuses every shimmed CLI unless an operator shell exported `ASSAY_ALLOW_CLUSTER`, logs both verdicts, and otherwise execs the real CLI further along PATH. See [clusterguard — the cluster-CLI exec boundary](#clusterguard--the-cluster-cli-exec-boundary) | PATH shim | n/a |
 | `deskkube` | `-- <kubectl args>`, `doctor`, `whoami` — the desk kubectl verb: checks one bearer-token kubeconfig, passes listed read verbs and (off by default) test-namespace writes on namespaced kinds to the real kubectl (as deskkube read them: each flag self-contained, a write's `-f` objects staged as checked), refuses identity, endpoint and TLS overrides, records each call; `doctor` asserts the service account's RBAC. Not a security control. See [deskkube — the desk kubectl verb](#deskkube--the-desk-kubectl-verb) | cluster read | n/a |
+| `desktrain` | `start`, `follow`, `check` — the release train: starts the release workflow when a release is due, opens the pull requests that pin a published release, and proves right before a merge that such a pull request is exactly what the release gives. Workflows run it, no desk does. See [desktrain — the release train](#desktrain--the-release-train) | workflow | n/a |
 
 Two `deskrun` verbs added by forge-neutral brief 17, spelled out because the table row is long:
 
@@ -567,11 +568,13 @@ deskperf report --tool deskpr --days 2 --top 5
 deskperf boot --role worker-desk --json
 ```
 
-**What is recorded** — and nothing else, enforced by the record's type: the schema tag, a
+**What is recorded** while no profile is selected (the default) — and nothing else, enforced
+by the record's type: the schema tag, a
 second-resolution UTC timestamp, the tool (canonical key, else `other`), the verb (the verb's
 own registered subcommand, else `other`; boot steps as `step:<name>`), the role (`$DESK_LOOP`
 canonical name, else `none`), the exit code and its fixed result word, the build stamp (hex,
-else `unpinned`), and a random per-install id. A `perf-v2` invocation record adds: the
+else `unpinned`), a random per-install id and, from a release build only (`perf-v5`), the
+release tag it was stamped with. A `perf-v2` invocation record adds: the
 measurement `boundary` (`process-init`: wall and CPU both start at a mark taken as the
 shared recorder initialises, so `main`'s configuration and activation checks are inside),
 wall ms and — only when `cpu` is `measured` — process CPU ms over that same interval, the
@@ -592,10 +595,19 @@ HTTP client is outside both seams and is not counted: `deskboot`'s boot-step chi
 `desktoken`'s token mint, `deskpost`'s posts, and the repository-visibility read when no
 client is injected. A `0` from those means "not counted", not "none made".
 
-**What is never recorded:** argv, flags or their values, repo, PR or issue numbers, branch,
-path, title, body, error text, session tag, any environment value, hostname, user name, or
-any token. Every string field passes through a mapper whose return is one of its OWN
-constants — an unknown input becomes `other` / `none`, never the input.
+**What is never recorded** while no profile is selected: argv, flags or their values, repo, PR
+or issue numbers, branch, path, title, body, error text, session tag, any environment value,
+hostname, user name, or any token. The tool, verb, role and result each pass through a mapper
+whose return is one of its OWN constants — an unknown input becomes `other` / `none`, never
+the input.
+
+**What the workflow profile adds:** with `ASSAY_TELEMETRY=1` and also
+`ASSAY_PERF_PROFILE=workflow` (or `--perf-profile workflow`), a record may carry the
+repository, the brief id or issue number, the forge's host name (such as `github.com`),
+session, agent and parent ids, and the assigned role. Such a file identifies the work
+and is not anonymous. The `tool` profile adds none of these. Both settings are off by default,
+and the files stay on the local machine either way. Details:
+[Local perf-v3 profiles](../../docs/telemetry.md#local-perf-v3-profiles--19-october-2026).
 
 **Where it lives:** `<state dir>/perf/<YYYY-MM-DD>.jsonl` (state dir: `~/.config/assay`), files
 0600 in a 0700 directory, plus `perf/install-id`. With the switch off, nothing is created —
@@ -698,6 +710,11 @@ At runtime the tools read/write, under `~/.config/assay/`:
   `perf/<YYYY-MM-DD>.jsonl` day files kept 7 UTC days and pruned on write, plus
   `perf/install-id`. Separate from the audit ledger by design — see
   [Local performance history](#local-performance-history--deskperf).
+- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`,
+  `deskpr`, `deskfile`, `deskclose` and `deskreply` commands may have in flight together
+  (8, half of `ASSAY_TOKEN_CONCURRENCY_TRIP`). A command that finds none free reads one
+  request at a time, and never waits for one. The locks end with their process, so the
+  files need no cleaning up.
 - `DISABLED` — kill switch. `touch ~/.config/assay/DISABLED` (or export
   `DESK_TOOLS_DISABLED=1`) halts the whole suite: every tool exits 3 after auditing
   `result=disabled`. Its first line is shown as the reason.
@@ -1129,6 +1146,13 @@ are scanned again. A flagged string that an earlier push cleared with
 create; each needs its own audited override. This breadth is deliberate: a value
 already on the destination is still in the history the PR publishes.
 
+For the same reason the outbound check, on a target that is not known-private, also reads
+the paths and lines that each commit of the branch adds, and not only the net diff. A line
+that one commit adds and a later one removes is refused, and the refusal names the commit.
+Another commit on top does not clear it: push a new branch without that commit. Commits
+merged in from the default branch are not read, and of a merge commit only what differs
+from all of its parents is.
+
 `--check-remote` is also the preflight for the public-repo write gate. Offline
 `--check` cannot read live visibility, so it reports that gate as not checked and
 names `--check-remote` as the mode that runs it. `--check-remote` runs the real gate
@@ -1368,10 +1392,13 @@ Boundaries mirror the push-transport gate's:
 
 ### The logged scan override (`--force-scan-override`)
 
-`deskpr create`, `deskpr update`, `deskpr edit` and `deskreply` accept
-`--force-scan-override "<why>"`, which proceeds past a **secret-scan refusal** and writes
+`deskpr create`, `deskpr update`, `deskpr edit`, `deskreply`, `deskdigest --post` and
+`deskdisposition set` accept `--force-scan-override "<why>"`, which proceeds past a **secret-scan refusal** and writes
 an audit row naming the tool, the verb, the surface digest, the stated reason and the
 identity that stated it. The reason is required and must be long enough to be one.
+`deskdigest --post` is narrower: its flag covers the personal-data and self-containment
+refusals only. The digest body is first scanned for credentials and ruling claims, and that
+scan has no override; the source text must be fixed.
 
 `git push` takes no flag of ours, so the `deskpushguard` pre-push hook takes the same
 audited override from its environment instead: `DESKPUSHGUARD_SCAN_OVERRIDE="<why>"`. A
@@ -1684,7 +1711,7 @@ merge onto it), and each row on an affected repo is flagged `baseBranchRed` with
 An **absent** `mainHealth` field means the verb did not probe — never that it found
 nothing wrong. `review-queue`, `prs`, `queue`, `awaiting`, `nextup`, `dispatch`, `todo`, `next`,
 `next-up`, `throughput`, `scope`, `policydrift`, `stalled`, `milestones`,
-`change`, `reviews`, `diff` and `files` do not probe. That list is not prose upkeep: `TestNonProbingVerbs_OmitMainHealth` asserts
+`orders`, `change`, `reviews`, `diff` and `files` do not probe. That list is not prose upkeep: `TestNonProbingVerbs_OmitMainHealth` asserts
 the absence for every verb on it (JSON **and** `--table`), `TestVerbInventory_Complete`
 fails if a verb is added without being classified, and `TestREADME_NamesEveryNonProbingVerb`
 fails if this sentence drifts from the guard.
@@ -1827,6 +1854,30 @@ consumer of the versioned projection (`docs/stream-view-contract.md`): it decode
   Views from, and evidence or source locators naming, a repository outside the board's
   allow-list are `[withheld]` and counted.
 
+### One milestone report: text or a self-contained page
+
+`deskboard milestones [--table | --html] <milestone-report.json>` renders one
+`milestone-report/v1` document written by `statusgen milestone-report`
+(`docs/stream-view-contract.md`, "Milestone report"). It accepts exactly one report and does not
+mix it with stream views.
+
+- `--html` writes one page with inline styles, no script and no external request. Pair it with
+  `--out` and a file in the directory `deskboard scratch` returns, so it lands outside
+  repositories. `--html` with `--table`, `--json`, `--quiet` or a stream view is refused (exit 5).
+- The six counts use one panel each on a shared scale. An unknown reading is a marked gap in the
+  line and `unknown` in the table, never zero.
+- Zero remaining briefs with acceptance outstanding says so in words. A path that rests on a
+  missing reading is labelled `PROVISIONAL` with its reasons.
+- The counts cover the milestone and its prerequisite milestones, each brief once. When the
+  latest complete history reading and the current records disagree on remaining work, both
+  numbers stay and a notice names the difference. Withdrawn briefs are left out of both. A document
+  that fails the contract's consistency checks is refused.
+- A report about a repository outside the allow-list is refused without naming it; evidence and
+  source locators for such a repository are withheld and counted. When an invalid report names one,
+  the refusal withholds its detail.
+- Text from the document is quoted on the terminal, and the page carries no control characters. A
+  dependency drawing of more than 400 nodes is left out; the lists still name every node.
+
 ## deskboard stalled — the stalled-draft detector
 
 A PR whose owning brief is `withdrawn` receives advisory disposition `reconcile`,
@@ -1905,8 +1956,8 @@ partial data is labelled, not fabricated. The granularity boundary is deliberate
 whole-repo PR-list failure is **fatal** (exit 6), because "no stalled drafts in that
 repo" would be a claim nothing verified.
 
-The same rule applies to the enumeration's own limits: a repo whose open-PR list comes
-back **at** the listing cap is named in a `truncated` array (and a `TRUNCATED` line in
+The same rule applies to the enumeration's own limits: a repo with **more** open PRs than
+one read takes is named in a `truncated` array (and a `TRUNCATED` line in
 the table), because some of its open PRs were never examined. The stderr WARN that
 already existed is invisible to a loop consuming `--json` — the array is empty, never
 absent, so "we enumerated everything" is a positive statement.
@@ -2009,9 +2060,10 @@ the whole enum, and a parity check fails if `board.go`'s own list of the values 
 can hold grows past the table.
 
 **The open-PR population states whether it is complete (#400 T2).** Every count the board
-prints — `mergeNowCount`, `unreviewedCount`, the row set itself — rides on `gh pr list`
-capped at `--limit 100`. A read *at* the cap may be short, and that was a **stderr warning
-and nothing else**: the machine consumer reads the JSON, where a truncated population was
+prints — `mergeNowCount`, `unreviewedCount`, the row set itself — rides on one read of the open
+PRs. That read walks to the end of the list, up to 1000 PRs per repo
+([#6041](https://github.com/medici-finance/assay/issues/6041)). A repo with more is cut, and that was
+a **stderr warning and nothing else**: the machine consumer reads the JSON, where a truncated population was
 indistinguishable from a complete one. Every verb that reads a PR list now carries
 `prPopulation` in its header — `complete`, the `cap`, and `truncatedRepos` — and the table
 path prints `POPULATION TRUNCATED` naming the repos, saying in words that the counts below
@@ -2098,6 +2150,99 @@ is narrow by construction: a 401, a rate limit, a timeout and a parse failure al
 the whole run closed, because each can be transient and could be hiding rows in a repo the
 desk CAN see.
 
+## deskboard orders — the driver's standing orders
+
+A standing order is one YAML file directly in `docs/orders/`, with a name of `a-z`, `0-9` and `-`, on the main branch of a configured
+repository. The driver gives it by merging it. A repository that never had that folder has no orders. Its
+work goes on as before, if its checkout can be read (see "What cannot be read").
+
+```yaml
+kind: hold                          # hold, first, job or limit
+for: [verify-desk]                  # which desks; a hold without it is for every desk
+items:                              # hold and first
+  - example-org/app:alpha/04        #   a brief; alpha/* is the whole stream
+  - example-org/app#120             #   a pull request or an issue
+  - example-org/app:release         #   the next release (hold only)
+until: {closed: "example-org/app#118"}
+why: The command that runs these checks is being repaired.
+```
+
+| Kind | Says | Has | Who follows it |
+|---|---|---|---|
+| `hold` | leave these out | `items` | `deskdispatch` refuses before the claim (exit 5); `fanoutloop plan`, `deskboard dispatch` and `verifyloop plan` do not offer them |
+| `first` | take these before anything else, in this order | `items`, `for` | the same three planners; the review desk reads it at boot and at every tick, and no tool sorts its queue |
+| `limit` | no more than this many at once | `at-once`, `for` | `deskroster width` and `capacity`, `fanoutloop plan`, `deskboard throughput` and the repair admission of `deskdispatch` use the lower number |
+| `job` | do this once | `text`, `for` | the desk, which reads it at boot and at every tick |
+
+Every order says `why`, and in `until` what ends it: `merged` (pull requests, each merged into the
+default branch of its repository), `closed` (issues),
+`installed` (these desk tools are that release or a later one) or `day` (the last day it holds, UTC).
+With several, all must have come. **It does not matter who brings that about:** whoever may merge that
+pull request or close that issue ends the order with it. A pull request that is closed without a merge,
+or merged into another branch, ends nothing. An
+order that has ended does nothing, also when its issue is opened again; `deskboard orders` names it, so that somebody can delete the file.
+
+`deskboard orders` prints what is in force, `--desk <name>` only what that desk has to follow, and
+`--check <item>` exits 5 when an order holds the item and 6 when that could not be checked. An item of
+a repository outside the roster is named with `CHECK`, because a misspelt one holds nothing.
+
+**Who can give one.** The orders count as they were in the newest change of the folder that the
+blessing authority (`ASSAY_BLESS_LOGIN`, by login and id) merged into main. From a later change by anybody
+else only holds and limits count, on top of his. Lifting a hold, raising a limit, a job and an
+order of work wait until he has merged a change of the folder, which then counts as a whole: with it he also puts into force what others changed there before. That
+goes for the folder itself too: his orders stay when somebody else deletes it, and when he deletes
+it, there are none. `deskboard orders` shows what waits: `NOT IN FORCE: waits for the driver's merge`,
+and at an order of his that somebody took away or changed, that it stays. The reason of an order that
+somebody else merged is not printed; the file has it. What is wrong in a file that does not read is not
+printed either, because it can quote the file: `statusgen --lint` says it.
+
+**What cannot be read frees nothing.** No new work starts, and the tools say why, when a file does not
+read, the forge does not say who merged, a checkout is behind or has only a part of the history
+(`git fetch --unshallow`), lacks folders or files of main (a clone with `--filter`), or a repository is there
+and cannot be read. The orders that can be read are still shown, and what they hold is still named as held;
+a job or an order of work beside one that cannot be read is shown as `NOT NOW`. That somebody took an order away or
+that the driver did not merge one is said only when the changes that show it could be read. A file on main whose name holds
+a control character, or that git would not check out, counts as one that cannot be read, wherever it lies, from the next change
+of the folder on. The message shows its path escaped. Somebody has to rename or remove that file, and then new work
+starts again when the driver has merged a change of the folder. A repository without any commit can hold no order:
+it counts as read, with none, when its checkout has no main and the forge says in two ways that it is empty (GitHub: its 409 with
+that message, and `isEmpty`; GitLab: no commits, and no branch). A root counts as absent only when
+its folder is missing or has no repository in it. When `DESK_ROOTS` names an absent root, no new work
+starts either. When it is one of the roots built into the tools, they print `ORDERS NOT READ` and start
+nothing of that repository; the same goes for work of a repository that is no configured root, whether or not the work has a name. While a hold on
+anything but a release is in force, work whose name no order could spell does not start. An end that cannot
+be asked: a hold and a limit stay, a job and an order of work wait. Work that runs is not touched.
+`statusgen --lint` (`order-reads`) finds a file that does not read before it is merged.
+
+A workflow of the repository can ask with `internal/orders/check`, which needs only the job's token, with the
+rights `contents: read`, `pull-requests: read` and, for the linked issues, `issues: read`. No
+live workflow does yet. Another repository takes it as `orders-check` from the linux-amd64 desk tools of a
+release. For a pull request it goes by the rules of `deskinbox merge` (see "Merging from one list"): it
+exits 5, with the reason, when the pull request is held, may be about something held, names an issue or a brief in a
+way that can't be read while an order holds one, or has linked issues that can't be read while an order holds an
+issue. A person can still merge that one. While only releases are held, it does not read the pull request.
+It sees the orders of its own repository, so an order about a pull request or a release that a
+workflow handles belongs into that repository. An `installed` end never comes there, because a workflow
+has no installed tools: such a hold stays in the check until the driver removes it.
+Exit 0 means that nothing holds the item, and then standard output is `free: <item>`. Ask for both, so that a
+program that did nothing lets nothing through.
+
+Limits: an order holds what it names on every machine that has the repository with the order. A machine
+without that repository does not know the hold, so put a hold into the repository whose work it names.
+Who changed the folder is known for changes that reach main through a pull request; main has to be
+protected against direct and forced pushes, and against merges by fast-forward. A dispatch on a pull request (`--pr`) is stopped by a hold on that pull request and on what it is linked to
+or names in a line such as `Issue:` or `Brief:`. If it only mentions something held, or such a line or the linked issues can't be read, `deskdispatch` prints that and goes on.
+GitLab leaves out linked issues that the account may not see and does not say so, so a hold on one of those stops nothing by the link.
+There the tools compare the addresses of linked issues with `GITLAB_API_BASE`. Set it to the address that the server gives in its own links (its external URL), or linked issues can't be read.
+If the pull request itself can't be read while such an order is in force, nothing is started. A limit lowers the numbers that a desk works from; no dispatch is refused because
+of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
+the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else
+merged stops new work until then too, also when it is mended. `order-reads` looks at
+briefs of its own repository only. A desk sees a change after its checkout was fetched; when the folder is there, a checkout
+that is behind is noticed, and when it is the first order, it is not. A dry run of `deskdispatch`
+does not read the orders. `reviewloop plan` reads no forge and so no orders; `deskdispatch` holds a
+review. The planners leave a held brief out after the queue was cut to size, so it still takes its place there.
+
 ## deskboard scope — what the board covers, and what it does not (#359)
 
 ### Throughput: which desk is the bottleneck, and how wide it may run
@@ -2111,6 +2256,14 @@ there was no way to say which stage that was — nor any value to move once you 
   nothing re-parses the board, so the ratio always describes the queue those desks really work.
   **SLOTS is capacity, not live occupancy**: nothing in the tree counts in-flight agents, and a
   guessed occupancy would look precise while being a guess.
+- **The bound on a run — `--deadline`.** A run waits at most this long for its reads (default
+  `2m`; `0` waits for every one), then prints what it has and exits 0. The reads go in the
+  order standing orders, stream roots, verify, dispatch, review. A stage not read in time is
+  `could-not-check` with no depth. A review sweep cut short reports the count from the
+  repositories that finished as a lower bound and names the others, so no widening is advised.
+  A read left behind is not cancelled: its result is dropped, and a `statusgen` already started
+  runs to its own end. Throughput does not read default-branch health or policy drift, which it
+  never printed.
 - **The knob — `deskroster set --role <loop> --width N`**, read back with
   `deskroster width --role <loop>`. Keyed by canonical LOOP name (`worker-desk`,
   `review-desk`, `verify-desk`, `intake-desk`, `the-desk`) through the same equivalence class
@@ -2146,7 +2299,10 @@ there was no way to say which stage that was — nor any value to move once you 
     reserve → item-claim → release: a crash before the item claim leaks no slot (the item claim is
     the durable occupancy; the lease is TTL-bounded) and the item-claim CAS makes a resume
     idempotent, so no worker is duplicated. Unreadable occupancy/demand is a visible
-    could-not-check (exit 6), never a fabricated free slot. **Limits:** it enforces the rework
+    could-not-check (exit 6), never a fabricated free slot; one unreadable line in a repair log is
+    enough, and the refusal names its file and line. `fanoutloop plan` prints the same evaluator's
+    answer as `admission preview`, with the gate on or off: HOLD or ADMIT for a fresh item and for a
+    repair, with the first waiting repair named. The preview holds nothing. **Limits:** it enforces the rework
     floor only (the resume floor's orphan-PR demand is a forge read outside the gate's offline
     envelope and stays the planner's advisory line); occupancy is the target repo's claim
     namespace (a multi-repo pool is counted per namespace, over-counting toward HOLD, the safe
@@ -2302,9 +2458,69 @@ to eliminate. A row with no `repo` field (pre-multi-root statusgen) takes the co
 repo.
 
 Version skew between the running statusgen and the `.assay-versions` pin is **reported,
-not fatal**: `statusgenSkew` in the JSON header and a `WARN` line on `--table`.
+not fatal**: `statusgenSkew` in the JSON header and a `WARN` line on `--table`. The line
+advises a reinstall only when the running statusgen is behind the pin.
 `--gate-scores` is per-root regardless of statusgen version, so refusing would cost
 availability for no correctness gain — but the skew stays visible so it cannot rot.
+
+## Merging from one list
+
+`deskinbox merge` is for the driver, in his own terminal and with his own `gh` login. It shows
+the open pull requests that the review desk released and that nothing holds, asks which ones to
+merge, asks once more, and merges them one by one:
+
+```
+deskinbox merge                 # the repositories of the roster
+deskinbox merge owner/repo ...  # only these of them
+```
+
+- Answer with `all`, `all except 3 7`, or numbers such as `1 4 6-9`. Enter alone merges nothing.
+- A risky one is marked with `!` and the reason. `all` and ranges never take it: type its own
+  number, for example `all 12 except 3`.
+- `everything`, also `everything except 3 7`, takes the marked ones, too, names each of them again with
+  its reason, and goes on only if you type how many it merges. One that only a person approved, or that
+  could not be read in full, still needs its own number.
+- In the list is only what the reviewer App has approved at its current commit, has passed its
+  security review where one is needed, has no open request for changes, has only finished and green
+  checks, has no conflict, and is not held by an order. A request for changes at the current commit
+  is answered by a new commit, or in one of the three ways that `deskflip` accepts. What only a
+  listed person other than the author has approved is shown, too, but marked.
+- Whatever could not be read is not ready. Below the list stands what waits and for what, with the
+  numbers. That includes a released one that GitHub itself would not merge, because it still counts a
+  request for changes by anybody until the same account approves. Drafts are only counted.
+- Each one is read again right before its merge, and the merge names the commit from the list. One
+  that changed is left out and named. If GitHub's answer is unclear, the run stops and says where.
+- It merges with a merge commit. It never approves, dismisses, marks ready or deletes a branch.
+- Marked is what touches a place that the repository's `.assay-surfaces` names, workflows, what
+  agents read as their instructions, or a brief that is there already. Marked is also what comes from
+  outside, belongs to a brief with a risk mark, has a risk label or is very large. A repository
+  without that file gets a mark on everything but the records of runs.
+- Of a text by somebody else, such as a title, it prints only characters that show something, and
+  cuts it so that it does not reach the end of the line. What goes on in the next line starts with a bar.
+- It follows the standing orders in `docs/orders` of every repository of the roster, whichever ones it
+  is started for. An order holds a pull request by its number, by an issue that GitHub links to it, and
+  by a line for its issue or brief in the description (`Issue:`, `Fixes:`, `Closes:`, `Resolves:`,
+  `Brief:`, `Cross-repo-brief:`). A brief in such a line is held whichever repository's order names it.
+- While an order holds an issue, a pull request is not ready if a line for an issue has a number but can't
+  be read, or if its linked issues can't; while one holds a brief, if a line for a brief can't be read.
+- One that only has the words for a held thing somewhere in its title, its description or the name of its
+  branch gets the mark "may be about": the number of the issue, the name of the stream and the number of
+  the brief, or the name of a held stream in the branch, in a line with "brief" or before a number. A
+  mention in other words or signs may not be seen, such as "the seventh brief", the 5 in a range 3-7 or an
+  address with %-codes. Commit messages and the names of files are not read.
+  So a pull request that names nothing looks free. A hold by its own number has no such limit.
+- A repository that ever had an order needs a freshly fetched clone with its whole history
+  here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered, and
+  one line for each cause names the repositories. Give your login access to them, fetch the clone, or take them
+  out of `ASSAY_ALLOWED_REPOS`: their orders no longer count then. An empty repository needs none of that.
+  Without a clone, only GitHub's list of changes says that a repository never had one, and that list
+  does not show a folder that a merge commit dropped.
+- It refuses sessions that show themselves as a desk, agent or workflow, a machine where `/bin/ps`
+  gives no list with this program in it, and every login but the roster's `ASSAY_BLESS_LOGIN`. It is not a barrier against a program that runs as the driver. If its
+  input or output is not a terminal, it only lists.
+
+It exits 0 when everything chosen was merged, or nothing was chosen; 5 when some were left out or
+the run was refused; and 6 when it stopped, or something for the list could not be read.
 
 ## Delivering human inbox changes
 
@@ -2338,6 +2554,26 @@ check the item again, its act is offered again as `changed` or its withdrawal
 is sent. The verified events are still delivered under the receipt. Only a poll in which no repository could be listed
 exits 6 and preserves the cursor. Acknowledgement uses local state and requires
 no new forge read.
+
+On GitHub a poll reads its issues together: one query answers for up to a hundred
+issues of a repository, with their comments and the time of the last edit, and the
+default branch, the briefs that the replies name and the sign-off cards are read once
+per repository. The queue itself is one list of the issues that carry any of the labels, a
+hundred to a request; where GitHub does not give that list, or it is not proven whole, all open
+issues are listed as before. A repository whose label names go on past a hundred pages is could-not-check. Every poll judges what the forge says at that time; nothing
+that a poll read is kept for the next one. Issues that the shared query does not give whole
+are asked for again in smaller queries, for as long as each round gives at least half of them, and
+then each on its own, however many they are. When the text of an issue is read again and has
+changed, so is the time of its last edit. When GitHub's limit for queries is used up, no more queries are sent;
+the issue itself is still read on its own, which GitHub counts against another limit, and an issue
+that cannot be judged without its history is could-not-check. A used-up limit for those reads ends
+them for that repository, even one that soon passes: its other lost issues are not read on their
+own again in that poll. On
+GitLab every issue is read on its own, and a refused read costs that issue alone.
+`deskinbox html` reads its issues together too, but goes on with its single reads after such a
+refusal. Its Flow section comes from `statusgen` and `deskboard`, whose own reads are not part of
+this.
+
 A corrupt cursor error names its file in the desk state directory under
 `inbox-changes/<scope>/cursor.json`. To recover, pause that consumer, move the
 named file aside for inspection and resume polling. The next complete poll
@@ -2378,7 +2614,7 @@ row changed.
 
 | Flag | Behaviour |
 |------|-----------|
-| `--delta` | Prints only rows that are **new (`+`), field-changed (`~`), or removed (`-`)** since the prior invocation. Nothing moved → one `no change (N items unchanged)` line. |
+| `--delta` | Prints only rows that are **new (`+`), field-changed (`~`), or removed (`-`)** since the prior invocation. Nothing moved → one `no change (N items unchanged)` line. A repo whose open PRs were not all read gets a `could-not-check` line: its rows that were not seen stay in the snapshot and are not reported as removed. |
 | `--quiet` | One line: the state-bucket summary, the `Δ` segment, and a labelled attention count. Prints **no rows** — by design. Composable with `--delta`. |
 
 Both select the **text** path; they are refused (exit 5) on a subcommand that does not
@@ -2495,6 +2731,17 @@ standalone `statusgen`, say) is reported as present but not listed by
 build that was no longer installed (#6604); `desk-manifest` now deletes it. Which file hashes which
 release artifact (`checksums.txt` versus the tarball manifest) is set out in
 [distribution.md](../../docs/distribution.md#the-umbrella-version).
+
+**The normal way to install a pinned release** on macOS and Linux is one command, from any folder, and
+it is a HUMAN act as well:
+
+```bash
+sudo /opt/desk-tools/bin/deskinstall --pinned <checkout>
+```
+
+It installs what the checkout's origin pins on main and checks the release workflow's attestation as
+well as the sha256 ([adopting-assay.md](../../docs/adopting-assay.md#one-command-for-the-operators-own-machine)).
+`make` targets run with `sudo` run the checkout's own Makefile as root; keep them for a first install.
 
 The install target builds as the invoking user (`$SUDO_USER`) and then installs the
 result as root, so the module cache is not written as root. Both `desk-build` and
@@ -3541,7 +3788,11 @@ wrote, with exactly the values it wrote for a checkout cut from this checkout ba
 `https://<host>:443/<repo>.git`, plus the single App helper under
 `credential.https://<host>.helper`. That helper's credential file is resolved at
 provisioning, so retirement checks only that the value is the fixed helper command for
-the role username and one absolute file path. Any other value, a second value, or a key
+the role username and one absolute file path. One inherited form is also accepted: the same
+key spelled with the default port, `credential.https://<host>:443.helper`, holding one empty
+value and then exactly the helper found under the port-less key. `git worktree add` copies the
+`config.worktree` of the worktree it is run in, so a home that carries that pair passes it to
+every checkout cut from it. Any other value, a second value, or a key
 such as `core.fsmonitor`, `core.sshCommand`, `core.attributesFile`, a `filter.<driver>`
 program or `include.path` keeps the checkout until the file is corrected. Just before
 the removal, retirement moves `config.worktree` aside in the administration directory,
@@ -3837,6 +4088,83 @@ Exit codes: `0` kubectl (or doctor) succeeded, `1` kubectl failed, `3` stop or d
 `5` refused shape, `6` unverifiable (config or credential missing, bad mode, expired, RBAC drift,
 could-not-check).
 
+## desktrain — the release train
+
+`desktrain` carries `main` of assay to a published release and that release into the repositories
+that pin it. A person does one thing in between: approve the release. Workflows run it, never a
+desk's session. It approves nothing and merges nothing.
+
+```
+desktrain start --orders-check <program> [--root <dir>] [--dry-run]
+desktrain follow --house <owner/name> --place <owner/name>=<dir>... --reviewer <login[bot]>:<id> [--tell <login>]
+desktrain check --repo <owner/name> --pr <n> --head <sha> [--root <dir>]
+```
+
+**`start`** (`release-train.yml`, every hour) starts `release.yml` with the version that main is
+stamped with, when a release is due. Only what ships counts: programs, skills, the installer. A
+change with a `### Fixed` entry goes out once nothing that ships has been merged for 2 hours, at
+most once a day. Everything else goes out 7 days after the oldest waiting change at the latest.
+The label `release-now` on a merged pull request skips that waiting. No release starts while one is under way, while the
+checks on main are not green, for a commit whose release failed, or while a standing order holds
+`medici-finance/assay:release` (see [deskboard orders](#deskboard-orders--the-drivers-standing-orders)).
+It asks that of the built program `internal/orders/check`, as every workflow does. When main has moved on
+since the clone was made, it starts nothing and leaves it to the next look. The workflow's own token starts
+the release: it holds `actions: write` for that, and can only read everything else.
+
+`release.yml` then builds and tests. While the repository variable `ASSAY_RELEASE_TRAIN` is `on`, its job `smoke-gate` waits for the smoke test of exactly
+that commit. Only after that does it ask for approval. There is one exception: a person who starts
+`release.yml` by hand can set `without_smoke_test`. Then it asks at once, and the approval page says whether
+the test passed, failed, still runs, did not run or could not be read. A run that was started by an account that ends in `[bot]` can't set it.
+
+The test runs by itself only for a release from main. A release from a tag or another branch goes on with a
+result that its commit has already, and stops at once without one.
+
+With the variable not `on` nobody runs the test. `smoke-gate` then waits for nothing, and a person approves the
+release as before the train. The approval page still names the result of an earlier test of that commit. A run that the train itself had started stops there. A run that is waiting already
+when the variable changes keeps the old value: it waits for 5 hours at most and then stops before the approval.
+Cancel it and start the release again.
+
+While the train is on, the run asks the standing orders once more after the approval, before anything is
+published. An order that holds the release then stops the run, also one that a person started. When that order has
+ended, start the release again. An order that is merged after this question does not stop it.
+
+When a program
+started the run, the one who approved is recorded as the one who authorized the release. That is then the only
+person who takes part: GitHub's rule that nobody approves the run that they started themselves
+no longer means two people.
+
+**`follow`** (a workflow of the house, every half hour) opens or renews one pull request in each
+place, from the branch `release-train/pins`. The content comes from the signed release and from
+`.assay-repin.yaml` on the place's main, and from nothing else. The pull request is a draft until its head is
+green and the account that `--reviewer` names has approved the code and passed the security review there.
+Nobody else's review counts, and changes requested at that head stand until there is a new one: it is the
+rule of `deskflip`, without its exceptions (`internal/deskkit/reviewergrant.go`). The reviews are read once
+more as the last thing before the draft ends. It becomes a draft again when it
+is made again or GitHub does not let it merge. It is made again only when it isn't right any more, never
+because something could not be read. When somebody else has pushed to that
+branch or opened the pull request, it leaves both alone. While no pull request is open, the branch
+is the train's and it overwrites what lies there. It keeps one issue in the house, "The release train
+needs you", with one sentence for each thing that needs a person, and closes it when nothing does. A release
+that waits for its approval and was started more than 4 hours ago is named there too, because no other starts before
+it. To refuse a pin, write `Hold-until: a person` on a line of its own in the text of the pull request. When the pull request is made
+again, its title and text are replaced, and only the `Hold-until:` lines stay. Write anything else that has to last
+in a comment. A closed one is opened again.
+Its tokens are those of an App; that of a person is refused. `DESKTRAIN_TOKEN` holds one line
+`<owner/name>=<token>` for assay, for the house and for each place, so that no token reaches further
+than its own repository. Each needs to write contents and pull requests where it is a place. Only the
+token of the house needs to write issues.
+
+**`check`** builds the same commit again from the release and the merge base. Exit 0: head is that commit, and
+main has not changed anything that it touches. Exit 5: it isn't, and standard output says why.
+Exit 6: that could not be found out. A job that merges has to ask right before it merges, and go on
+only after exit 0. In this repository no live job merges these pull requests yet. The staged
+`ci/staged-workflows/evidence-automerge.yml` will, once a maintainer has activated it and the operator allows
+`versions` (`docs/what-merges-without-you.md`). Build the program first: `go run` turns every other exit into 1.
+
+`.assay-repin.yaml` lists the files that carry a pin, with a pattern and the number of places for
+each. A file that has changed its shape stops the change, so nothing is pinned by half. No rule may
+change this file itself: a person does. The format is in `internal/repin/rules.go`.
+
 ## Operator reference
 
 Ported from #1169, re-verified against this tree. Where the original recorded a fact
@@ -3860,16 +4188,22 @@ sudo make desk-install   # HUMAN ONLY
    `BuiltAt` ldflags.
 2. Installs the already-built `dist/` binaries to `/opt/desk-tools/bin/<tool>`,
    root-owned 0755 — agents cannot overwrite them.
-3. Runs `desk-hook-install`: delegates to the built `deskpushguard hook-install`. Where
-   no hook exists it writes the PATH-resolving `.githooks/pre-push` shim (plus
-   `pre-push.cmd` on Windows). An exact copy of the shipped anchored hook
-   (`tools/desk/hooks/pre-push`, which runs `/opt/desk-tools/bin/deskpushguard` by
-   absolute path) is **kept** on Unix, so a routine install never trades that anchor for
-   PATH resolution; `FORCE=1` replaces it with the PATH shim. On Windows, where the
-   `/opt` path cannot exist, it is migrated to the current pair. Exact current hooks are
-   skipped, and foreign hooks are **refused** unless invoked with `FORCE=1` (`-Force` in
-   PowerShell). Standalone hook installation requires `desk-build` first; an absent
-   built guard refuses without changing hooks. No static-copy fallback remains.
+3. Runs `desk-hook-install`: delegates to the built `deskpushguard hook-install`. The hook
+   it writes (`.githooks/pre-push`, plus `pre-push.cmd` on Windows) names the guard by its
+   full path, so no other program called `deskpushguard` can take its place; if that file is
+   gone, the push is refused and the file is named. The path is the folder that this
+   `deskpushguard` is installed in. A build inside the repository itself, such as `dist/`, is
+   never named: then it is `/opt/desk-tools/bin`, or `%LOCALAPPDATA%\Assay\bin` on Windows,
+   and a guard that is missing there is an error. After an install into another folder, run
+   `hook-install` of the `deskpushguard` in that folder.
+   An exact copy of the shipped anchored hook (`tools/desk/hooks/pre-push`) is **kept** on
+   Unix unless `FORCE=1`, and migrated on Windows. A hook that an earlier version wrote,
+   which looked the guard up on `PATH`, is replaced. Any other hook is **refused** unless
+   invoked with `FORCE=1` (`-Force` in PowerShell).
+   The hook has to work from every worktree of the repository. `hook-install` asks git which
+   hook each worktree uses, and writes the shared `hooks` folder where git reads that one. If
+   a worktree would still push without the guard, it says which one and why, and exits 5.
+   Standalone hook installation requires `desk-build` first.
 4. Runs `desk-manifest`: writes `/opt/desk-tools/bin/MANIFEST.sha256` from the installed
    files (every regular file in the dir except the manifest), and deletes the obsolete
    `tools/desk/MANIFEST.sha256`.
@@ -4035,16 +4369,16 @@ agent's own shell, which is the CLI in that shell, not a child of `deskdispatch`
 | `cmd/deskpost/github.go` (`mintInstallationToken`, installed by `init` as the resolver's GitHub custody minter through `deskkit.SetGitHubCustodyMinter`) | separate, not moved onto the provider: `deskpost` reads the reviewer App key, signs its own JWT and exchanges it for an installation token in process, with no `desktoken` child. It mints fresh on every run and writes no token cache. Its tests are in `cmd/deskpost/token_test.go` (`TestMintTokenSuccess` and the refusal cases) |
 | `deskkit`'s own GitLab custody read (`gitlabCustody`) and `desktoken coverage` | separate: unchanged by this change |
 | `cmd/deskboot/boot.go` (`stepMint`), the `desktoken` lookup in `internal/deskkit/preflight.go` (`coldMintProbe`) | out of scope: each proves the installed binary mints from a shell, so the child is the thing under test |
-| `cmd/deskrelease/github.go` (`resolveDeskTokenPath`) | out of scope: pins the `desktoken` installed beside `deskrelease` |
+| `cmd/deskrelease/github.go` (`mintDeskToken`) | out of scope: pins the `desktoken` installed beside `deskrelease` |
 | `cmd/deskdispatch/dispatch.go` (`resolveClaimAuth`, `resolveClaimAuthGitLab`) | forwards; the child mints nothing: the role credential `deskdispatch` already holds goes to the claim tool, as `--token-file` for the Go binary and in the environment for the legacy script (`GH_TOKEN`, plus `GITLAB_TOKEN` on GitLab). The same resolution, in that environment form, also goes to two more children, whichever shape the claim tool takes it in, so that each runs as the dispatching role: the legacy decision-gate script (`ensure`; the Go port of the gate is handed no credential and resolves its own role), and the `statusgen --corroborate` recorded-ruling check (`checkRecordedRuling`, `recordedruling.go`). Where `GH_TOKEN` was exported explicitly, all three inherit it as-is |
-| `cmd/deskevidence/statusgen.go` (`statusgenAudit`) | forwards; the child mints nothing: for a host audit (`--acceptance-forge`) the verifier credential `deskevidence` already holds goes to the `statusgen` child as `GH_TOKEN`. Every other `statusgen` child has the forge credential variables stripped and a non-credential refusal marker in their place. `statusgen` mints nothing and has no credential authority of its own. It runs holding a handed credential here (the verifier's token), for the `deskdispatch` recorded-ruling check (the dispatching role's token) and for `deskreconcile` (an operator-given token file) |
+| `cmd/deskevidence/statusgen.go` (`statusgenAudit`) | forwards; the child mints nothing: for a host audit (`--acceptance-forge`) the verifier credential `deskevidence` already holds goes to the `statusgen` child as `GH_TOKEN` on GitHub, and stays with `deskevidence` on GitLab. Every other `statusgen` child has the forge credential variables stripped and a non-credential refusal marker in their place. `statusgen` mints nothing, has no credential authority of its own and does not use what it is handed: it reads the forge through `deskread`. It runs holding a handed credential here (the verifier's token), for the `deskdispatch` recorded-ruling check (the dispatching role's token) and for `deskreconcile` (an operator-given token file) |
 | `cmd/cellctl/deskd.go` (`deskdMintGitHub`) | forwards: on a GitHub cell, `cellctl` reads the `desk` role once per configured org through `RoleTokenForRepo` and passes each token to the `deskd` child in its environment as `DESKD_GITHUB_TOKEN_<ORG>`, for both the `--once` go/no-go run and the standing run. The GitLab arm (`deskdProvisionGitLab`) passes no token, only the API base |
 | `cmd/cellctl/git.go` (`gitlabCredArgs`) | forwards the path of a file: on a GitLab cell, the boot fetch and the check-time `ls-remote` give `git` an inline credential helper that reads the cell's hand-provisioned `deskd` read-token file, named by `DESKD_GITLAB_TOKEN_FILE`; it is never written to git config. Unlike the `deskgit` and `deskwt` helpers, it is set under the plain `credential.helper` key, not a host-scoped one, so it answers whatever host that `git` run asks |
 | `cmd/scanloop/monitor.go` (`monitorArgs`) | forwards the path of a file: the poller child gets one `--token-file OWNER=PATH` per GitHub owner in scope, naming the running role's installation token cache as resolved through `ResolveRoleCredential`. A GitLab owner's custody file is not handed to the poller |
 | `cmd/deskgit/exec.go` (`credentialSupply`) | forwards: on `deskgit push --as <role>` the role's installation token (from `GitHubRoleTokenForDestinations`) goes into the `git` child's environment as `DESKGIT_TOKEN`, answered by an ephemeral credential helper that responds only to an https request for `github.com` and is removed after the call. `deskgit`'s fetch runs in process and starts no `git` child |
 | `cmd/deskwt/roleinit.go`, `cmd/deskwt/rolefetch.go` | forwards the path of a file: each resolves the role credential through `ResolveRoleCredential` and gives `git` a host-scoped credential helper (`deskkit.AppTokenHelper`) that reads that token file. Role init writes the helper into the worktree's own git config, so every later `git` there authenticates with it; role fetch passes it with `-c` for one `git` run |
-| `cmd/deskreconcile/reconcile.go` | forwards the path of a file: an operator-given `--token-file` is passed on to `statusgen reconcile` as `--token-file`. With none, `statusgen` falls back to the `GITHUB_TOKEN` it inherits |
-| `statusgen/forgecredential.go` (`ghGuard`, outside `tools/desk`) | forwards, second hop: a token `statusgen` was handed goes on to the `gh` children it starts. Where `statusgen` resolved one for its GitHub reader, `ghGuard` sets it as `GH_TOKEN` and clears the alternate credential variables for that launch |
+| `cmd/deskreconcile/reconcile.go` | hands `statusgen` no credential it would use: an operator-given `--token-file` is still passed on, and `statusgen reconcile` says that it does not use it |
+| `statusgen/forge/forge.go` (outside `tools/desk`) | `statusgen` holds no token and starts no `gh`: it starts `deskread` and `deskgit` from its own folder, and each of them resolves its role's credential itself. In a CI job `deskread` reads with the job's own token, from the one variable `cmd/deskread/ci.go` names |
 
 `TestCredentialImportConfinement` (internal/credential) holds the boundary: only `deskkit` and
 `cmd/desktoken` may import the provider, only three named functions may run an operation, and
@@ -4144,7 +4478,7 @@ give. The header now carries `staleState` beside it:
 | `staleState` | `stale` | Meaning |
 |---|---|---|
 | `in-sync` | `false` | checked: the installed tree matches `origin/main` |
-| `drift` | `true` | checked: they differ — reinstall (banner `STALE:`) |
+| `drift` | `true` | checked: they differ (banner `STALE:`). `staleDetail` carries the remedy: reinstall only when the install is behind the pin, move the pin when it is ahead, and neither when the two have no release order |
 | `not-applicable` | `false` | unpinned `go run`: there is no installed binary that *could* drift. A statement about the world, not a failed measurement — and it stays quiet, because alarming on every developer run is how a signal gets ignored |
 | `unknown` | **`true`** | **COULD-NOT-CHECK** — git unavailable or refs missing. Reported as stale, with banner `STALE-UNKNOWN:`, because an unverifiable drift check is not evidence of freshness |
 
@@ -4577,7 +4911,7 @@ should have been a comment on a class issue never gets minted.
 
 ```bash
 deskfile new    -R <owner/repo> --title <t> --body-file <f> [--label ...] [--raised-by <role>] [--force-new --reason <r>]
-deskfile attach -R <owner/repo> --to <N> --body-file <f>
+deskfile attach -R <owner/repo> --to <N> --body-file <f> [--kind issue|mr]
 deskfile check  -R <owner/repo> --title <t>
 ```
 
@@ -4588,7 +4922,9 @@ deskfile check  -R <owner/repo> --title <t>
 - **`attach`** posts the observation as a comment on issue `N` — a class issue or a duplicate
   target. **Never charged to the new-issue budget**: attaching is the motion the gate exists
   to force, so it must never be the path the budget refuses. A CLOSED target refuses (exit 5)
-  with reopen-or-new guidance; deskfile has no reopen verb (C-7).
+  with reopen-or-new guidance; deskfile has no reopen verb (C-7). One comment
+  passes on a closed change: the line `approve <brief> run <digest>` alone, with `--kind mr`,
+  with which a verifier confirms its own run on GitLab.
 - **`check`** is the dry run: same dedupe, same 0/5 exit, writes nothing. This is the verb
   skills embed in an authoring loop before composing a `new`.
 
@@ -4616,8 +4952,8 @@ roster so a skill naming an unbound role fails in CI rather than at exit 5 mid-f
 **The stamp never blocks the filing.** `raised-by:` is a metric annotation, not a safety gate,
 and the labels do not exist in any repo yet — 0 of 421 issues on the home repo carried one when
 this shipped. A hard gate against an already-drifted corpus reds everything on day one and
-teaches the fleet to route around the verb; the precedent is `statusgen/mergedstatus.go`,
-which shipped its reconciliation at NOTICE severity for exactly that reason. So there are
+teaches the fleet to route around the verb; the precedent is `statusgen`,
+which shipped its reconciliation of status cells at NOTICE severity for exactly that reason. So there are
 **four outcomes**, three of which file the issue anyway and are distinguished on the audit
 line:
 
@@ -5432,7 +5768,10 @@ and is named rather than performed:
 `TestReportOnlyNeverMutates` enumerates every argv the read paths construct and fails on any
 mutating gh verb, which is what makes this a property of the binary rather than a claim in a
 comment. The write path itself is `gh issue create` **or** `gh issue edit`, on the tool's own
-weekly issue and nothing else.
+weekly issue and nothing else. Because that path is `gh` and not the checking forge library,
+`--post` calls the common outbound check itself, over the title and the body, before it writes.
+`--force-scan-override "<why>"` proceeds past that check, but not past the credential and
+ruling-claim scan of the body that runs before it.
 
 ### Weekly lifecycle
 
@@ -5680,6 +6019,13 @@ landing with no pre-commit check that the landed content was clean:
   absolute path or a `../` traversal escape is refused the same as a plain stray root file.
   Catches the "landed outside `docs/streams/`" shape: a stray file committed by
   `deskevidence` outside the tree the tool exists to write to.
+- **Outcome records.** A target under `docs/streams/verify-outcomes/` is refused before mint and
+  before any forge call: `--outcome-record` is the only route that writes a record, because it is
+  the one that checks it (#9565).
+- **Stale brief.** Without `--brief-path` the local file replaces the whole target. When the target
+  is a brief already on the branch, its text outside `## Evidence` must equal the branch's copy, or
+  the landing is refused before the write. A run admitted on an older version of the brief therefore
+  cannot put the old text back; land its rows with `--brief-path` (#9565).
 - **statusgen PROBLEM-diff.** Before the write, `deskevidence` runs the pinned
   `statusgen --root <dir> --lint` against the landing worktree (`--root` when given, the
   process cwd otherwise) as it stands, stages the pending write locally, runs `--lint`
@@ -5755,8 +6101,7 @@ A flag set on the command line that the selected shape does not read (for exampl
 `--append-only`, `--allow-shrink` or `--row` with `--outcome-record`) is refused (exit 5) before
 mint or any forge call. Before #4554 it was accepted and ignored.
 
-**Committed closure history.** A new `verified` outcome (including a direct per-file
-Evidence write) runs full lint, identity attribution, the pending-record lint diff
+**Committed closure history.** A new `verified` outcome runs full lint, identity attribution, the pending-record lint diff
 and closure acceptance in a disposable checkout of the exact target commit.
 The existing `statusgen brief --check-verified` call also requests
 `--check-attribution`, checking this closure through statusgen's canonical actor
@@ -5826,6 +6171,12 @@ claiming `verify-wake-v1` also carries the run's join keys. Details are in the s
   (else `{withheld: sha256("<repo>#<number>@<merge_sha>")}`) and drops `dispatch_ref`. An
   unreadable visibility is exit 6. The register's visibility is read at write time only, so a
   private register made public later still carries its earlier records in git history.
+- **References in any record.** Every other value that refers to a repository (`owner/repo#N`,
+  `owner/repo@commit`, a forge page, or `owner/repo` alone; at any depth, under any key) stays in
+  clear only when that repository is the register or exactly public. Private, internal, unknown
+  and unreadable ones become `withheld`. A private register keeps them all. The same check
+  (`deskkit.HideReferences`) covers run, state and delivery records of converted streams; a
+  rewritten record gets the file name of its new bytes. Keys are not rewritten.
 
 **Class guard.** `deskevidence` refuses (exit 5) ANY write to a file matching
 `docs/streams/*.jsonl` — not just `verify-outcomes.jsonl` — naming #882: a shared appended log is
@@ -5834,10 +6185,8 @@ concurrently, and the class must not reopen through a sibling log (the `repair-o
 projection included — its own real sink stays a dry-run, so arming it as a shared appended file
 would fail this guard red, forcing the same per-file layout at that time).
 
-**Migration.** `statusgen outcomes split --root <dir> [--check]` writes one record file per
-legacy log line (verbatim bytes plus a trailing newline), idempotent, leaving the log itself in
-place until every open PR that still touches it has landed (see
-`migrations/0004-*-per-file-verify-outcomes.md`).
+**Migration.** `statusgen migrate records-v1` turns a stream's results, the lines of this log
+included, into its records.
 
 **The `flock`** (the third of #1282's guards, ported in #227).
 `cmd/deskevidence/writeflow.go` now holds a `syscall.Flock(…, LOCK_EX|LOCK_NB)` over the
@@ -5876,11 +6225,25 @@ write does not trust its reads: in `enterWriteWindow`, after the audit lock and 
 budget, every input the write relies on is re-read through the uncached forge and a change
 refuses with nothing written. These are the admission (attestation, trust, labels, the home and
 tracking checkouts), the local evidence input (pinned by SHA-256 at preparation), visibility,
-the on-behalf-of principal, the board and the decision-gate verdict; on the outcome path, the
+the on-behalf-of principal, the board and what the decision-gate verdict rests on; on the outcome path, the
 record bytes, the join facts and their redaction, visibility, the principal and (for a
 branch-tip binding) the Evidence and observation bindings. The expensive staged gates (the
 statusgen PROBLEM-diff, verdict and sidecar checks) stay in preparation, their inputs pinned
-by those re-reads (`prepwindow_test.go`). A run that ends before its write window (refusal, noop, dry-run)
+by those re-reads (`prepwindow_test.go`).
+
+**The decision gate is judged once, in preparation** (#10475). It reads the whole board at two
+commits, which takes more than a minute on a large tree and a busy computer, so it has its own limit
+there of 5 minutes (`decisionGateLimit`), while nobody waits for the audit lock. A run that is still going
+then is killed and is could-not-check. A clean run leaves what it was judged on: every answer of the forge, the
+roster, origin, and the clones and boards beside the landing home. To that `deskevidence` adds a digest of the write, the file it
+replaces, the branch's board files, the records that land with it, and the home's commit. The write window compares
+all of it (`statusgen gate-inputs`) and does not judge again. Something that changed refuses, and something that
+cannot be compared is could-not-check: run the landing again, and preparation judges what is there then.
+On a repository where pull requests or the clones beside the home change all the time, a landing can
+be refused for a change that would not have altered the verdict. `deskevidence` needs the `statusgen` of its own release for this
+(`gateinputs_test.go`).
+
+A run that ends before its write window (refusal, noop, dry-run)
 takes the audit lock only for its one audit append. `TestBudgetOnlyInWriteWindow` fails any
 budget spend or audit-lock acquisition outside that window. The two locks share ONE 60s wait
 budget per run, so a refusal never waits twice: a run whose write-window lock (or preparation
@@ -5907,23 +6270,19 @@ Two limits, so the guarantee is not read as more than it is:
   do not serialise against each other. Each also writes its own `~/.config/assay/
   audit.jsonl`, so the rate-limit ledger they are protecting is per-host too — the lock is
   exactly as wide as the thing it guards, and no wider.
-- **The holder's in-process forge requests are bounded; the decision-gate child is bounded once #6747 lands.**
+- **The holder's in-process forge requests and its decision-gate child are bounded.**
   Every forge request in the write window runs inside the critical section: the window
   rechecks' re-reads through the uncached forge (the re-admission, the board re-read, the
   visibility read and, on the outcome path, the join-fact and delivery-PR re-reads and, for a
-  branch-tip binding, the Evidence and observation binding re-reads), the decision-gate
-  judge's re-run on the re-read board, then the forge write and the attribution read. Each
+  branch-tip binding, the Evidence and observation binding re-reads), the comparison
+  of what the decision gate was judged on, then the forge write and the attribution read. Each
   in-process request gives up after 30 seconds (`deskkit.ForgeRequestTimeout`): the GitHub
   backend's REST client and its diff read, the GitLab client, and the clients `deskpost` and
   `deskrelease` use for their own forge calls all carry that per-request bound, and a client a
-  caller injects with its own non-zero timeout keeps it. The judge re-run is not an
-  in-process request: it is a `statusgen --decision-gate` child process, run twice, that reads
-  from the forge who wrote each ruling. Until #6747 lands, that child is started with
-  `context.Background()` and nothing in this process bounds it, so a hung forge connection
-  inside it can pin the *shared* `audit.lock` until the child exits, and no other desk writer
-  that needs the lock, `deskpost` and `deskrelease` included, can take it meanwhile. #6747
-  runs the child under the write-window bound, `lockWait` (60s), kills it at that deadline and
-  reads the kill as could-not-check. `TestNoUnboundedForgeClient`
+  caller injects with its own non-zero timeout keeps it. The comparison is
+  not an in-process request: it is a `statusgen gate-inputs` child process that asks the forge
+  again. It is killed after 28 seconds, and with the drain of its output that is half of `lockWait`
+  (60s), the longest that another desk writer waits for the lock. The kill is could-not-check. `TestNoUnboundedForgeClient`
   (`internal/deskkit/forgetimeout_test.go`) is a source guard behind the shared helpers: a
   pattern scan of the forge library, the credential package and the lock-holding tools for
   the common deadline-free client shapes and for an `io.ReadAll` whose error is not checked,
@@ -6035,7 +6394,7 @@ render as an extra row). The region is located exactly as statusgen locates it �
 occurrence of each marker literal — and each marker must stand alone on its line; a stream
 `README.md` that carries either literal but does not parse that way is **refused**, not
 treated as table-less, so a drifted or mangled marker cannot silently disarm the guard.
-`TestRowScopeMarkersMatchStatusgen` pins the literals to `statusgen/readmetable.go`. A target
+`TestRowScopeMarkersMatchStatusgen` pins the literals to `statusgen/tree/brief.go`. A target
 whose remote content carries no marker at all — or a non-README file that merely quotes them —
 is unaffected by any of this: exactly today's whole-file behaviour, brief-path merges and
 `.jsonl` sidecars included.
@@ -6170,6 +6529,15 @@ so there is nothing for a pin to pin. It calls `gitcore`'s go-git fetch directly
   `TestEveryFetchLeavesUpdatesToGitcore` fails on any go-git
   `FetchOptions`/`PullOptions` literal under `tools/desk` that is not `Force: true` or that
   sets `Prune`, with a planted positive control (`TestFetchUpdateGuardFlagsPlant`).
+- **Refs are removed and written under git's own locks** (`gitcore/reflock.go`). go-git rewrites
+  `packed-refs` without `packed-refs.lock`, so a branch that a concurrent `git pack-refs` packed in
+  between was lost (#10457). `gitcore` takes `<ref>.lock` and `packed-refs.lock` as git does, removes
+  all refs of a fetch in one rewrite, and keeps a ref whose value changed. A lock that stays held is
+  never broken: the ref stays, and the fetch exits with an error that names the lock file. A process
+  stopped by a signal in the few milliseconds that it holds a lock leaves the file. Delete it by
+  hand once no git and no desk command runs in the repository; until then git refuses as well. A
+  fetch that has nothing to remove from `packed-refs` succeeds all the same, after 5 seconds, and
+  prints a warning that names the file.
 - **A local origin tolerates local-only commits.** A checkout routinely holds commits its
   origin has never seen; the client offers them as "haves", and the local in-process session
   drops any have the origin cannot resolve before the server walks them — as `git
@@ -6549,7 +6917,7 @@ the PR as untested). `muhar` makes that impossible by construction:
    baseline makes every "caught" meaningless).
 
 ```bash
-muhar -spec mutations.json               # exit 0 = healthy run (see stdout); exit 2 = HARNESS BROKEN, discard
+muhar -spec mutations.json               # exit 0 = every mutation caught; exit 3 = healthy run, but not all caught (see stdout); exit 2 = HARNESS BROKEN, discard
 muhar -spec mutations.json -j 0          # same verdicts, one worker per CPU
 muhar -spec mutations.json -shard 1/3    # this invocation's third of the spec (0-based i of n)
 ```
@@ -6736,7 +7104,7 @@ absolute-sounding claims about matchers are what produced #1538:
   defect described above for `git -C … push` against `^git push origin …`. Putting the bare
   name on `PATH` to make it match is worse: the grant would then authorise whatever
   `deskrelease` resolves to, including a `tools/desk/dist/deskrelease` built from any
-  branch — the same argument `deskTokenPath` already makes one level down.
+  branch — the same argument `deskkit.OwnProgram` makes one level down.
 
 **What it does, and nothing else (C-7):**
 
@@ -7113,9 +7481,8 @@ the clone's HTTPS origin into private `refs/deskevidence-fetch/*` refs under the
 token role, and uses that `main` as the landed baseline. No other ref moves. An origin
 that is not plain HTTPS, or a failed fetch, refuses the verified landing.
 The native/interim adapters carry the same two-repository binding through queue, launch
-and landing; native ACP's filesystem fence remains the deliverable home. Container
-execution retains its existing single-root mount boundary, so `--in-container` refuses
-a cross-repository run outright, with or without `--root`.
+and landing; native ACP's filesystem fence remains the deliverable home. `statusgen verifyrun`
+itself no longer runs a brief of another repository.
 
 A failed/blocked outcome's `sha` names its landed tracking Evidence commit. Its
 `file:` inputs describe tracking files, while `repo-source:<owner/name>` binds the full
@@ -7207,9 +7574,7 @@ binding, at its `--root`, before any outcome or Evidence write, and carries
 after the desk (never the verifier, whose `--check-verifier` refuses any stream-index
 change) edits this brief's own row in the home's tracked index file, and an outcome record
 names an absolute file outside the home. Before an outcome record, refresh only the brief in
-the home from the target branch; moving the home's HEAD refuses admission. With
-`statusgen --in-container`, admission runs on the host before the handoff, so the inner
-witness output carries no binding line. Edits to the brief's Evidence section preserve
+the home from the target branch; moving the home's HEAD refuses admission. Edits to the brief's Evidence section preserve
 admission. The stream index is a source file until Evidence landing, when it may carry only
 this brief's own row's lifecycle cells (Status, Verified, Reviewed); another row, prose or
 this row's authoring cells refuse, and if another row moved on the target branch after
@@ -7230,6 +7595,18 @@ only a real change refuses, never relax the check. Inherited `GIT_*` variables a
 admission read. Out of scope: config that changes how a Verify row presents or matches
 content (diff drivers, pagers, aliases, grep settings) and refs other than `HEAD`, which
 the refresh flow moves by design.
+
+**Several runs in one change.** `deskevidence batch <owner/repo> --manifest <file>` lands the run
+records of a round in one commit and one draft change on `verify-desk/batch-<window>`. The manifest is
+a JSON list of `{"run_record": "<absolute file>", "root": "<verifier home>"}`. Each entry passes every
+check of `--run-record`, then all are judged together; one that is refused, cannot be checked or has to
+wait is printed with its reason and left out. The commit and the change carry the
+`Verification-Attestation` of every entry. A branch or change that is already there is never written
+again. `--drop <stream>/<NN> --branch <branch>` takes one entry out while the change is a draft
+and its head is a commit of the verifier. GitLab cannot pin such a removal to the head, so there it is refused.
+The roster key `ASSAY_EVIDENCE_BATCH` (`~/.config/assay/roster.env`, file only) sets
+`<window>/<most entries>`; unset is `15m/10`, and a malformed value refuses the batch.
+
 Write logs, binaries and other
 outputs outside the admitted source worktree; additional files (including ignored files)
 refuse admission at execution and Evidence landing. Keep the worktree detached; changing
@@ -7470,10 +7847,39 @@ claim protocols, and two claim protocols dispatch the same item twice. The decis
 is `deskdecision ensure` whenever it is on PATH (installed with desk-tools, #6131), else the
 consumer script `tools/decision-issue.sh` when the resolved root carries it, else a refusal
 naming both (exit 6). `deskdecision` is the port of that script. It uses the same argv, exit
-codes and issue body, and the same `<!-- decision-gate: <id> -->` marker, with the legacy
+codes and title, and the same `<!-- decision-gate: <id> -->` marker, with the legacy
 `<!-- needs-decision: <id> -->` marker and the brief's `decision-issue: <N>` frontmatter also
 read for dedupe. So a repo that switches between the two never gets a second issue for one
-brief. On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
+brief. The bodies differ in the reply instructions: `deskdecision` prints the whole reply a
+driver pastes, the board id with the option and then the `Ruling-Subject:` line, built from the
+brief's identity, its explicit integer `version:` and any typed card the issue carries. Where
+no line would be accepted (no `version:`, a typed card that either ruling gate refuses or that
+the two gates read differently, a `brief:` value that is not a brief reference) the issue says
+why, offers no line to paste, and stderr carries a `NOTICE:`. `deskdecision` refuses a reply
+line in author text (exit 5, nothing filed), in the brief's id, title or decision text. A line that starts with `Ruling-Subject:` counts as one,
+formatting, list and quote marks ignored, so a mention of the prefix must sit inside a line:
+re-wrap a sentence that breaks just before it. The three are also judged together: the prefix, then
+an `@<number>`, then a `card=` value, in that order anywhere in them, count as a reply line even as
+plain mentions; leave out the prefix or the `card=` value. It also refuses there:
+
+- raw HTML, or a `<` that could open it: one followed by a letter, `/`, `!` or `?`. Writing it
+  without the angle brackets always works. A code span or a backslash does not exempt it. Outside
+  code, `&lt;` shows a literal `<`. In the decision text, a fenced block exempts it when it starts in
+  the first column, with no indented, listed or quoted fenced block anywhere in the text. A comment
+  is allowed only on its own lines, starting in the first column with `<!-- ` (the space included),
+  as the typed card does; beside an indented, listed or quoted fenced block it must also fit on one
+  line;
+- math commands: a `$` with a backslash and a letter anywhere in the same text, related or not, or a
+  `$` around a code span. Describing it without the `$` always works. A code span does not exempt
+  it; a fenced block does, under the same conditions as for HTML;
+- a fenced block in a language it does not know as plain code (`mermaid`, for one): mark it `text`,
+  and any block shown inside it too;
+- link reference definitions (`[name]: ...`), and any other `]:`, such as `a[0]: x`. Writing it
+  without the brackets always works. A code span or a backslash does not exempt it; a fenced block
+  does, under the same conditions as for HTML;
+- control characters, also written as entities, and a backtick, `<` or `>` in the id.
+
+On top of the worktree `deskwt add` returns, `deskdispatch` STAMPS the dispatched
 agent's OWN role commit identity (worker/reviewer/verifier, mapped from `--kit`) into it
 worktree-scoped, through the same shared resolver `role-init` uses, so a verifier dispatched
 from a desk checkout commits — and reports its runner — under the verifier App, never the
@@ -8271,7 +8677,9 @@ class, and the checkable condition that must change before re-running is worth a
 scan time in `briefscan.go` against an already-authorized, offline, probe-free reader): a complete
 unchanged receipt is a visible **`wait`** bucket (naming its blocker + next actor), excluded from
 dispatch; a changed relevant input / Verify definition / completed action wakes it (a tool-version
-change on its own holds, #2310 — the tool alone does not move a blocker); an
+change on its own holds, #2310 — the tool alone does not move a blocker; so does a source-only
+change behind an open, unanswered environment, check-definition or human-action blocker,
+`docs/verify-wake.md`); an
 unreadable declared input is **could-not-check**, never rounded up to unchanged; a legacy or
 incomplete receipt stays dispatchable for one classification pass. A partial hold dispatches the
 newly-runnable rows while recording the held rows as explicitly unrun, and no partial result flips
@@ -8286,7 +8694,7 @@ is the default, the real filing sink is the human-gated cutover), keyed by (repo
 receipt, failing rows) so a duplicate delivery or a lost acknowledgement reconciles to the SAME
 obligation via `deskkit.ReconcileObligations`. `fanoutloop` reads the reconciled obligations across
 the configured roots and surfaces the ASSIGNABLE ones (actionable, unresolved, awaiting-assignment or
-dead-lease) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
+dead-lease; a log line it cannot read is exit 6, never a skipped repair) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
 obligation id so a replacement worker resumes the SAME obligation after a dead lease. The
 load-bearing invariant (`deskkit.RepairObligation.Resolve`): worker completion, issue closure and a
 merge ALONE never resolve an implementation obligation — a merge WAKES independent reverification, and
@@ -8710,6 +9118,58 @@ The pace and cap in force are echoed on the `MONITOR-ARMED` line so a transcript
 was set. Each script's `.test.sh` runs hermetically against a stubbed `gh` on `PATH`; no test
 touches the network.
 
+### Lists kept on this machine
+
+On GitHub, `deskmonitor inbound` and `deskread` (`issues`, `changes`, `issue-list --label`) keep the
+lists they read, under `kept-lists/` in the desk state directory (files that only their owner can
+read). They hold titles, and for changes the text too. A read asks for what was updated since the last
+one. It uses the kept list only when the forge's answer to that same read confirms it: the same
+repository by its id, as many items as the forge counts, and the same names of labels, accounts and
+forks. Otherwise it reads the whole list again, and when that does not add up either, or anything
+fails, it makes the plain read and gives that answer or that error. The whole list is walked again
+every 12 hours in any case.
+
+**Who shares.** A list is kept per App, installation and granted permissions. Two callers that differ
+in any never see each other's; a token whose grant is not recorded beside it shares with nobody. Only a
+digest of either is stored.
+
+**When a list goes.** Every command that resolves a repository's backend removes the files that nobody
+has used for 7 days, of every repository, whatever it reads itself. When the forge answers a read of
+the repository or of its lists with 403 or 404, all that this caller keeps of it is removed at once. A
+404 about one issue that the caller asked for removes nothing. One that a list needed to name
+the author of an item removes that caller's lists too; they are read again.
+
+**What it costs.** A repeat is one request, up to 5,000 different names of accounts, labels and forks
+in a list; with more, the list is not kept, which is tried once in 12 hours. Where more was updated in the last 20 minutes than one
+request brings (100 issues or 25 changes), it is one for every such page and one more. The first read,
+and one after a name changed, takes one or two requests more than the plain read. When the forge says
+that a limit is used up, nothing more is sent, but for the open issues when only the points for GraphQL
+are used up: their plain read is REST, which has a quota of its own. In an outage of GraphQL a read of
+issues sends one request more than the plain read, and so does a first read of changes.
+
+`deskread label-events` for three or more issues keeps the histories in the same place. It reads an
+issue again when its update time or its last label event has moved, and when an account, an app or a
+label in the history is not certainly still called what it was. Comments, reviews, edits and trust
+data are never kept. Deleting `kept-lists/` is always safe: the next read takes longer. GitLab
+repositories, and jobs that read with a workflow token, keep nothing.
+
+**How stale an answer can be.** Each read goes back 20 minutes before the newest update that the last
+one saw, for updates that the forge serves late. An update that it serves later than that can be
+missing from a kept list if it leaves the count as it is (a label, a title), or if the list is one of
+changes with more than the 500 that are given out. It stays missing until the item is updated again or
+the list is walked whole, so for up to 12 hours. For the readers that decide something:
+
+| Reader | What it uses | How stale |
+|---|---|---|
+| `statusgen`: open issues with their labels, questions to a person (`needs-decision`), sign-off cards | `deskread ... --live` | nothing kept |
+| `statusgen`: who put a trust label on, and who took it off | kept histories, each confirmed up to its last label event by that read | nothing older than the forge's answer |
+| `statusgen`: lists of changes, and of bugs for its reports | kept lists | up to 12 hours, for a late update only |
+| `scanloop`: the trust gate (author and thread) | the forge, in every pass | nothing kept |
+| `scanloop` and `deskmonitor inbound`: which issues are new or updated | the kept list | a late update is reported up to 12 hours late; a late new issue changes the count, so the list is walked |
+
+`deskread --live` reads every list and history from the forge and leaves what is kept alone. A caller
+that decides by a label in a list what is dispatched or trusted must use it.
+
 ## Handoff coverage
 
 Every point where one desk role hands work to another is a place two racers can both act. The
@@ -8773,7 +9233,11 @@ complete current membership and every readable manifest byte, plus the stored
 payload checksum/revision. Reference enumeration and validation share the same
 membership traversal: `.git` is excluded, nested checkouts carrying a `.git` file
 or directory are excluded and diagnosed, and ignored/untracked paths are included.
-A hit still traverses the entire tree and reads/hashes every manifest. It saves
+That traversal (`internal/deskkit/activationwalk.go`) opens and lists every directory
+on every call and remembers nothing between calls. It lists several directories at once
+and looks a directory's `.git` up only where the listing shows an entry that could be one; any
+tree it cannot list completely is walked again by the plain serial form, whose errors
+are the ones reported. A hit still traverses the entire tree and reads/hashes every manifest. It saves
 YAML parsing, sorting and duplicate derivation only. HEAD, directory mtimes, TTLs
 and the previously read file list are insufficient evidence of membership.
 

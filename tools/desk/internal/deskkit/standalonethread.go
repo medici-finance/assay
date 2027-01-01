@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,8 +108,8 @@ const (
 )
 
 var (
-	standaloneThreadIDPattern = regexp.MustCompile(`^[A-Za-z0-9_=-]{1,128}$`)
-	threadReplyMarkerPattern  = regexp.MustCompile(`<!-- assay:thread-reply key=[a-f0-9]{24} head=[a-f0-9]{40,64} -->`)
+	standaloneThreadIDPattern = lazyRegexp(`^[A-Za-z0-9_=-]{1,128}$`)
+	threadReplyMarkerPattern  = lazyRegexp(`<!-- assay:thread-reply key=[a-f0-9]{24} head=[a-f0-9]{40,64} -->`)
 )
 
 // ThreadReplyKey is the receipt key for one reply in one thread at a head. The library
@@ -670,6 +669,7 @@ func (g *GitLabForge) listReviewThreads(repo ForgeRepo, number int) (StandaloneR
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/discussions", g.projectPath(repo), number)
 	out := StandaloneReviewThreads{Complete: true, Threads: []StandaloneReviewThread{}}
+	var read listRead
 	for page := 1; page <= gitlabMaxNotePage; page++ {
 		discs, resp, derr := cl.Discussions.ListMergeRequestDiscussions(repo.Slug(), int64(number),
 			&gitlab.ListMergeRequestDiscussionsOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}})
@@ -681,7 +681,8 @@ func (g *GitLabForge) listReviewThreads(repo ForgeRepo, number int) (StandaloneR
 				out.Threads = append(out.Threads, *t)
 			}
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(discs), gitlabPerPage); last || err != nil {
+			out.Complete = last
 			return out, nil
 		}
 	}
@@ -720,7 +721,7 @@ func (g *GitLabForge) replyToDiscussion(repo ForgeRepo, number int, id string, a
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/discussions/%s/notes", g.projectPath(repo), number, id)
 	note, _, nerr := cl.Discussions.AddMergeRequestDiscussionNote(repo.Slug(), int64(number), id,
-		&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(body)})
+		&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 	if nerr != nil {
 		return 0, g.mapErr(http.MethodPost, path, nerr)
 	}

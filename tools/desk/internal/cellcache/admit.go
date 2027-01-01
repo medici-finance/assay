@@ -196,7 +196,7 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 	if err != nil || string(owner) != schema+"\n"+p.Domain+"\n" {
 		return no("cache ownership not proven")
 	}
-	b, err := readMetaBounded(r, dev, "report.json", 64<<10)
+	b, err := readMetaBounded(r, dev, "report.json", reportLimit)
 	if errors.Is(err, fs.ErrNotExist) {
 		// An owned root with no report yet: nothing is wrong with it that a
 		// fresh measurement does not settle.
@@ -225,6 +225,9 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 			// Otherwise the wipe did not measure in full (could-not-check, or
 			// a dry run); a clean after it can, so say so (#8132).
 			return no("last recorded pass was a wipe that did not end in a clean full measurement (outcome %q), so a clean must follow the wipe", rep.Outcome)
+		}
+		if len(rep.Failures) > 0 {
+			return no("last recorded pass was not a clean full measurement (%s)", failureText(rep))
 		}
 		return no("last recorded pass was not a clean full measurement")
 	}
@@ -280,7 +283,8 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 		// margins below are for. The comparison leaves AdmitMtimeSlack of
 		// room because file timestamps and the report's clock can disagree.
 		if !st.ModTime().Before(rep.After.At.Add(-AdmitMtimeSlack)) {
-			return reclaim("%s changed after the recorded measurement", name)
+			_, why, kind := reclaim("%s changed after the recorded measurement", name)
+			return Report{overtaken: true}, why, kind
 		}
 	}
 	if *est > p.Budget/4*3 {

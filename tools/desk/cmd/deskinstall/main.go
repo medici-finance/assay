@@ -14,7 +14,7 @@
 //	  → download the asset's Sigstore attestation bundle (<asset>.sigstore.json)
 //	    and verify it attests THESE bytes as built by this repo's release
 //	    workflow, run by the push of the pinned tag or by workflow_dispatch
-//	    from main; any failure is a hard REFUSE (attest.go)
+//	    from main; any failure is a hard REFUSE (internal/releaseattest)
 //	  → place the verified binaries on a PATH-resolvable dir.
 //
 // The attestation check is a second control that fails for a different reason
@@ -74,6 +74,17 @@ var installFn = Install
 // resolved and runs the selected mode. Every refusal and exit code here is the one the
 // hand-rolled parser had; the command tree only parses.
 func dispatch(o options, stdout, stderr io.Writer) int {
+	if o.pinned != "" {
+		if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot}) {
+			_, _ = fmt.Fprintln(stderr, "deskinstall: --pinned takes only --allow-older, --claude-config-dirs and --cells-root beside it")
+			return deskkit.ExitRefused
+		}
+		return newPinnedInstall(stdout, stderr).exit(o)
+	}
+	if o.allowOlder || o.configDirs != "" || o.cellsRoot != "" {
+		_, _ = fmt.Fprintln(stderr, "deskinstall: --allow-older, --claude-config-dirs and --cells-root require --pinned")
+		return deskkit.ExitRefused
+	}
 	if o.harness != "" {
 		if o.manifest != "" || o.dest != "" {
 			fmt.Fprintln(stderr, "deskinstall: --harness cursor (harness-placement mode) cannot be combined with "+

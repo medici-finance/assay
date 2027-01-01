@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"github.com/medici-finance/assay/tools/desk/internal/custodytest"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -204,9 +206,16 @@ func (f *fakeForge) handle(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && api == "/groups/"+fakeGroupPath:
 		writeJSON(w, 200, map[string]any{"id": fakeGroupID, "plan": f.plan})
 	case r.Method == "GET" && api == gid+"/service_accounts":
-		var out []map[string]any
-		for u, id := range f.accounts {
-			out = append(out, map[string]any{"id": id, "username": u})
+		out := []map[string]any{} // two a page, whatever is asked for
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		names := slices.Sorted(maps.Keys(f.accounts))
+		names = names[min(2*max(page-1, 0), len(names)):]
+		if len(names) > 2 {
+			names = names[:2]
+			w.Header().Set("X-Next-Page", strconv.Itoa(page+1))
+		}
+		for _, u := range names {
+			out = append(out, map[string]any{"id": f.accounts[u], "username": u})
 		}
 		writeJSON(w, 200, out)
 	case r.Method == "POST" && api == gid+"/service_accounts":
@@ -389,7 +398,7 @@ func (f *fakeForge) handle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{})
 	case r.Method == "GET" && api == pid:
 		writeJSON(w, 200, map[string]any{"id": fakeProjectID, "only_allow_merge_if_pipeline_succeeds": true,
-			"only_allow_merge_if_all_discussions_are_resolved": true})
+			"only_allow_merge_if_all_discussions_are_resolved": true, "merge_commit_template": nil})
 	case r.Method == "GET" && strings.HasPrefix(api, "/projects/") && strings.HasSuffix(api, "/labels"):
 		var inherited map[string]bool
 		if r.URL.Query().Get("include_ancestor_groups") == "true" {

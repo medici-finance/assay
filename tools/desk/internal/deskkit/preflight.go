@@ -41,7 +41,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -709,9 +708,9 @@ func checkGitLabColdCustody(p PreflightProbes, role string) (string, Check) {
 // for a perfectly healthy envelope. Minting writes only the 0600 token cache —
 // it is the same call the desk makes at boot anyway, and no repo is touched.
 func coldMintProbe(role, repo string) (string, error) {
-	bin, err := exec.LookPath("desktoken")
+	bin, err := OwnProgram("desktoken")
 	if err != nil {
-		return "", Refused("desktoken is not on PATH: " + err.Error())
+		return "", err
 	}
 	args := []string{role}
 	if strings.TrimSpace(repo) != "" {
@@ -1240,7 +1239,7 @@ func listedDetail(refs []*plumbing.Reference) string {
 // Match through isRejection, never rejectionRe directly on raw transport text:
 // gitcore's errors name the request URL, and digits in a URL's port or path are
 // not a status the forge answered.
-var rejectionRe = regexp.MustCompile(`(?i)(permission denied|denied to |\b403\b|\b401\b|authentication failed|not authorized|resource not accessible|protected branch|pre-receive hook declined|refusing to allow|blocked by|permission to .* denied)`)
+var rejectionRe = lazyRegexp(`(?i)(permission denied|denied to |\b403\b|\b401\b|authentication failed|not authorized|resource not accessible|protected branch|pre-receive hook declined|refusing to allow|blocked by|permission to .* denied)`)
 
 // addressRe matches the places transport text carries an address rather than an
 // answer, and ONLY the address:
@@ -1260,7 +1259,7 @@ var rejectionRe = regexp.MustCompile(`(?i)(permission denied|denied to |\b403\b|
 // shapes it does not blank (a port with no host, a hostname label such as
 // "git-403.internal", a scheme-less path, a bare count) are still judged as text:
 // there a 401 or 403 can still read as a denial, as it did before.
-var addressRe = regexp.MustCompile(
+var addressRe = lazyRegexp(
 	`[A-Za-z][A-Za-z0-9+.-]*://(?:\[[0-9A-Fa-f:.]+(?:%[\w.-]+)?\]|[^\s"'<>,|;()\[\]:]|:\d)*` +
 		`|(?:[\w-]+(?:\.[\w-]+)+|localhost|\[[0-9A-Fa-f:.]+(?:%[\w.-]+)?\]):\d+\b`)
 
@@ -1276,7 +1275,7 @@ func isRejection(text string) bool {
 
 // noreplyRe splits an App noreply commit email into its numeric prefix and its
 // login half: "<bot-user-id>+<app-slug>[bot]@users.noreply.github.com".
-var noreplyRe = regexp.MustCompile(`^(\d+)\+(.+)@users\.noreply\.github\.com$`)
+var noreplyRe = lazyRegexp(`^(\d+)\+(.+)@users\.noreply\.github\.com$`)
 
 // checkCommitIdentity proves this worktree would commit under an email whose
 // numeric prefix is the role's BOT USER id — not its App id (#638).
@@ -1321,30 +1320,30 @@ func checkGitHubCommitIdentity(p PreflightProbes, ident BotIdentity, role, email
 	spec := ident.CommitEmailSpec()
 	if !spec.Derivable {
 		return unchecked(CheckCommitIdentity, "the roster pins no BOT USER id for "+ident.Slug,
-			"pin it: "+EnvTrustedBotSlugs+" entry "+role+"=github:"+ident.Slug+":<bot-user-id> (the bot USER id, from `gh api /users/"+ident.Slug+"[bot]`)", refs)
+			"pin it: "+EnvTrustedBotSlugs+" entry "+role+"=github:"+ident.Slug+":<bot-user-id> (the bot USER id, from `gh api "+ShellQuote("/users/"+ident.Slug+"[bot]")+"`)", refs)
 	}
-	want := spec.Exact
+	want, fix := spec.Exact, commitIdentityRemedy(ident, dir)
 	if strings.EqualFold(email, want) {
 		return clean(CheckCommitIdentity, "commit email carries the bot USER id ("+want+")", refs)
 	}
 	m := noreplyRe.FindStringSubmatch(email)
 	if m == nil {
 		return failed(CheckCommitIdentity, "commit email "+email+" is not the App noreply form",
-			"git -C "+orDot(dir)+" config user.email "+want, refs)
+			fix, refs)
 	}
 	prefix, login := m[1], m[2]
 	if appID, aerr := p.AppIDFor(role); aerr == nil && strings.TrimSpace(appID) == prefix {
 		return failed(CheckCommitIdentity,
 			"commit email prefix "+prefix+" is the APP id, not the bot USER id — commits land account-UNLINKED (author.login=null)",
-			"git -C "+orDot(dir)+" config user.email "+want, refs)
+			fix, refs)
 	}
 	if !strings.EqualFold(login, ident.Slug+"[bot]") {
 		return failed(CheckCommitIdentity, "commit email names "+login+", but role "+role+" is bound to "+ident.Slug+"[bot]",
-			"git -C "+orDot(dir)+" config user.email "+want, refs)
+			fix, refs)
 	}
 	return failed(CheckCommitIdentity, "commit email prefix "+prefix+" is neither the bot USER id ("+
 		strconv.FormatInt(ident.ID, 10)+") nor a recognised id",
-		"git -C "+orDot(dir)+" config user.email "+want, refs)
+		fix, refs)
 }
 
 // checkGitLabCommitIdentity validates a GitLab worktree's commit author. On GitLab the
@@ -1394,7 +1393,7 @@ func checkGitLabCommitIdentity(ident BotIdentity, email, dir, refs string) Check
 func commitIdentityRemedy(ident BotIdentity, dir string) string {
 	spec := ident.CommitEmailSpec()
 	if spec.Forge == ForgeGitHub && spec.Derivable {
-		return "git -C " + orDot(dir) + " config user.email " + spec.Exact
+		return "git -C " + ShellQuote(orDot(dir)) + " config user.email " + ShellQuote(spec.Exact)
 	}
 	if spec.Forge == ForgeGitLab {
 		return "commit as the session / implementer identity — set this worktree's user.email to a GitLab " +
@@ -1541,13 +1540,13 @@ func briefMatchesClaim(briefPath, claim string) bool {
 // siblingRe extracts a sibling checkout root from an out-of-repo declaration:
 // "../tracker/docs/x.md" → "../tracker". Only the ../<name> head is taken — the check is
 // "is the checkout there", not "is that one file there".
-var siblingRe = regexp.MustCompile(`\.\./([A-Za-z0-9][A-Za-z0-9._-]*)`)
+var siblingRe = lazyRegexp(`\.\./([A-Za-z0-9][A-Za-z0-9._-]*)`)
 
 // awaitingRe matches a stream-README brief row whose Status is in the Awaiting
 // queue. Rows outside the queue are NOT scanned: a sibling declared by a brief
 // nobody is about to claim is not an envelope failure, and treating it as one
 // would make preflight red for work that is not queued.
-var awaitingRe = regexp.MustCompile(`(?i)\|\s*(implemented|verified)\s*\|`)
+var awaitingRe = lazyRegexp(`(?i)\|\s*(implemented|verified)\s*\|`)
 
 // QueuedSiblings reads the sibling checkouts declared by the briefs currently in
 // the Awaiting queue under <root>/docs/streams/.
@@ -1806,8 +1805,8 @@ func checkAmbientTransport(p PreflightProbes, l Landing, tokenPath, identity, re
 	ok, detail, herr := p.CredHelperMatchesApp(l, tokenPath)
 	if herr != nil {
 		return unchecked(CheckAmbientID, "credential-helper resolution: "+oneLine(herr.Error()),
-			"list the helper chain by hand (`git -C "+orDot(l.Dir)+" config --show-origin --get-regexp "+
-				"'^credential\\.'` against every URL `git -C "+orDot(l.Dir)+" remote get-url --push --all "+l.Remote+
+			"list the helper chain by hand (`git -C "+ShellQuote(orDot(l.Dir))+" config --show-origin --get-regexp "+
+				"'^credential\\.'` against every URL `git -C "+ShellQuote(orDot(l.Dir))+" remote get-url --push --all "+ShellQuote(l.Remote)+
 				"` prints) and confirm every applicable helper is the App token helper and no netrc entry answers "+
 				"for the host", refs)
 	}
@@ -2374,7 +2373,7 @@ func admitTool(p PreflightProbes, pinRoot, host string) (string, Check) {
 	}
 	if strings.TrimPrefix(running, DeskToolsArtifact+"/") != strings.TrimPrefix(tag, DeskToolsArtifact+"/") {
 		return "", failed("", "pin drift: desk-tools "+running+" runs but "+artifact+" pins "+tag,
-			"install the pinned desk-tools release ("+tag+")", "")
+			PinRemedy(running, tag, pinRoot, "install the pinned desk-tools release ("+tag+")"), "")
 	}
 	return running, clean("", "desk-tools "+running+" matches "+artifact, "")
 }
@@ -2499,7 +2498,7 @@ func WorldInstruments(root string, commands []string) []string {
 	return dedupe(out)
 }
 
-var commandSegments = regexp.MustCompile(`&&|\|\||[;|]`)
+var commandSegments = lazyRegexp(`&&|\|\||[;|]`)
 
 // DeclaredSiblings returns the ../<name> checkouts a brief's `out-of-repo
 // files:` declaration names.

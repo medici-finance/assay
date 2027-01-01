@@ -171,7 +171,7 @@ func (f *fakeGitLab) answer(m, p, body string) (int, string) {
 	case "PUT /projects/7":
 		return 200, `{}`
 	case "GET /projects/7":
-		return 200, `{"only_allow_merge_if_pipeline_succeeds":true,"only_allow_merge_if_all_discussions_are_resolved":true}`
+		return 200, `{"only_allow_merge_if_pipeline_succeeds":true,"only_allow_merge_if_all_discussions_are_resolved":true,"merge_commit_template":null}`
 	case "GET /projects/7/protected_tags":
 		return 200, `[]`
 	case "POST /projects/7/protected_tags", "POST /projects/7/labels":

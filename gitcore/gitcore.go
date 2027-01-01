@@ -20,12 +20,14 @@
 package gitcore
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -163,6 +165,7 @@ func storageAt(gitDir string, objects ObjectCache) (storage.Storer, alternates) 
 		// the per-worktree admin dir.
 		objectsDir = filepath.Join(commonDir, "objects")
 	}
+	repoFS = refLocksHidden{repoFS}
 	// A `git clone --shared`/`--reference` checkout stores no objects of its own: it
 	// borrows them from the directory its objects/info/alternates names. go-git resolves
 	// that file only through the filesystem it is handed, and the chroot above cannot see
@@ -329,38 +332,63 @@ func (r *Repo) FileAt(rev, path string) (string, error) {
 	}
 	f, err := tree.File(path)
 	if err != nil {
-		return "", fmt.Errorf("gitcore: file %s at %s: %w", path, rev, err)
+		return "", fmt.Errorf("gitcore: file %s at %s: %w", ShownPath(path), rev, err)
 	}
 	content, err := f.Contents()
 	if err != nil {
-		return "", fmt.Errorf("gitcore: read %s at %s: %w", path, rev, err)
+		return "", fmt.Errorf("gitcore: read %s at %s: %w", ShownPath(path), rev, err)
 	}
 	return content, nil
 }
 
 // Files lists every regular file path in the tree rev resolves to, matching
-// `git ls-tree -r --name-only <rev>`.
+// `git ls-tree -r --name-only <rev>`. A folder that cannot be loaded is an error, never a shorter list; see
+// PartRead. So is a name that go-git does not let into a checkout; the part then has every name, that one too.
 func (r *Repo) Files(rev string) ([]string, error) {
 	tree, err := r.treeAt(rev)
 	if err != nil {
 		return nil, err
 	}
-	walker := object.NewTreeWalker(tree, true, nil)
-	defer walker.Close()
-	var out []string
-	for {
-		name, entry, err := walker.Next()
-		if err == io.EOF {
-			break
+	tree, loads, err := r.watched(tree)
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: walk tree at %s: %w", rev, err)
+	}
+	refused := ""
+	walk := func(any bool) (out []string, err error) {
+		walker := object.NewTreeWalker(tree, true, nil)
+		defer walker.Close()
+		if any {
+			walker.SkipPathValidation()
 		}
-		if err != nil {
-			return nil, fmt.Errorf("gitcore: walk tree at %s: %w", rev, err)
+		for {
+			name, entry, err := walker.Next()
+			if err == io.EOF {
+				return out, nil
+			}
+			if err != nil {
+				refused = entry.Name
+				return out, err
+			}
+			if entry.Mode.IsFile() {
+				out = append(out, name)
+			}
 		}
-		if entry.Mode.IsFile() {
-			out = append(out, name)
+	}
+	out, problem := walk(false)
+	if problem != nil {
+		name := refused
+		out, _ = walk(true)
+		for _, p := range out { // go-git's message has only the last part of the path
+			if slices.Contains(strings.Split(p, "/"), name) {
+				problem = fmt.Errorf("%s: %w", ShownPath(p), problem)
+				break
+			}
 		}
 	}
 	sort.Strings(out)
+	if err := cmp.Or(r.unread(loads), problem); err != nil {
+		return nil, &partialError[[]string]{fmt.Errorf("gitcore: walk tree at %s: %w", rev, err), out}
+	}
 	return out, nil
 }
 
@@ -383,7 +411,7 @@ var renameDetectOptions = &object.DiffTreeOptions{
 // DiffNames returns the sorted set of paths that differ between from and to (each a
 // revision expression), matching `git diff --name-only <from> <to>` — including its
 // rename detection: a detected rename contributes ONLY its new path, exactly as
-// git's own --name-only does for a detected rename pair.
+// git's own --name-only does for a detected rename pair. For an error see PartRead.
 func (r *Repo) DiffNames(from, to string) ([]string, error) {
 	fromTree, err := r.treeAt(from)
 	if err != nil {
@@ -393,10 +421,7 @@ func (r *Repo) DiffNames(from, to string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	changes, err := object.DiffTreeWithOptions(context.Background(), fromTree, toTree, renameDetectOptions)
-	if err != nil {
-		return nil, fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
-	}
+	changes, err := r.treeChanges(fromTree, toTree, renameDetectOptions)
 	seen := map[string]bool{}
 	var out []string
 	add := func(name string) {
@@ -420,6 +445,9 @@ func (r *Repo) DiffNames(from, to string) ([]string, error) {
 		add(c.To.Name)
 	}
 	sort.Strings(out)
+	if err != nil {
+		return nil, &partialError[[]string]{fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err), out}
+	}
 	return out, nil
 }
 
@@ -532,6 +560,18 @@ type FetchOpts struct {
 	Auth     transport.AuthMethod
 	Force    bool
 	Prune    bool
+	// Warn receives what the caller's user has to know about a fetch that succeeded: the fetch
+	// waited in vain for a lock that another process holds, or that a stopped one left. nil
+	// prints it to standard error.
+	Warn func(message string)
+}
+
+func (o FetchOpts) warn(message string) {
+	if o.Warn != nil {
+		o.Warn(message)
+		return
+	}
+	fmt.Fprintln(os.Stderr, "warning: "+message)
 }
 
 // Fetch fetches RefSpecs from URL into the repo, entirely in-process: no external git
@@ -567,7 +607,11 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 		return err
 	}
 	defer func() {
-		if derr := r.dropStage(stage); derr != nil && err == nil {
+		warn := opts.warn
+		if err != nil {
+			warn = func(string) {} // the fetch is not complete, and err says why
+		}
+		if derr := r.dropStage(stage, warn); derr != nil && err == nil {
 			err = derr
 		}
 	}()
@@ -590,7 +634,7 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 	if ferr != nil && ferr != git.NoErrAlreadyUpToDate {
 		return fmt.Errorf("gitcore: fetch: %w", ferr)
 	}
-	return r.applyStaged(staged, opts.Prune)
+	return r.applyStaged(stage, staged, opts.Prune)
 }
 
 // PushOpts configures an in-process Push. Same shape and same containment guarantee
@@ -1030,6 +1074,9 @@ func (r *Repo) HasStagedChanges() (bool, error) {
 // Entries are sorted by path (git's own porcelain output is already path-sorted; go-git's
 // Status is a map, so this sorts explicitly to match).
 func (r *Repo) DirtyTrackedPorcelain() (string, error) {
+	if err := r.headTreeComplete(); err != nil { // Status would compare with a part of HEAD
+		return "", fmt.Errorf("gitcore: status: %w", err)
+	}
 	wt, err := r.repo.Worktree()
 	if err != nil {
 		return "", fmt.Errorf("gitcore: status: %w", err)
@@ -1072,6 +1119,9 @@ func (r *Repo) DirtyTrackedPorcelain() (string, error) {
 // session is left to speak for: an untracked file is unreachable from any commit, so a
 // gate that ignored it could destroy the only copy of new source.
 func (r *Repo) DirtyPorcelain() (string, error) {
+	if err := r.headTreeComplete(); err != nil { // Status would compare with a part of HEAD
+		return "", fmt.Errorf("gitcore: status: %w", err)
+	}
 	wt, err := r.repo.Worktree()
 	if err != nil {
 		return "", fmt.Errorf("gitcore: status: %w", err)
@@ -1100,7 +1150,8 @@ func (r *Repo) DirtyPorcelain() (string, error) {
 
 // Diff returns the unified diff between the trees at from and to (each a revision
 // expression), matching `git diff <from> <to>` at the given context-line count —
-// full patch text, headers included, with the same rename detection DiffNames uses.
+// full patch text, headers included, with the same rename detection DiffNames uses. For an
+// error see PartRead.
 func (r *Repo) Diff(from, to string, contextLines int) (string, error) {
 	fromTree, err := r.treeAt(from)
 	if err != nil {
@@ -1110,22 +1161,25 @@ func (r *Repo) Diff(from, to string, contextLines int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return diffTrees(fromTree, toTree, contextLines, from, to)
+	return r.diffTrees(fromTree, toTree, contextLines, from, to)
 }
 
-func diffTrees(fromTree, toTree *object.Tree, contextLines int, from, to string) (string, error) {
-	changes, err := object.DiffTreeWithOptions(context.Background(), fromTree, toTree, renameDetectOptions)
-	if err != nil {
-		return "", fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
-	}
-	patch, err := changes.PatchContext(context.Background())
-	if err != nil {
-		return "", fmt.Errorf("gitcore: diff %s..%s: patch: %w", from, to, err)
-	}
+func (r *Repo) diffTrees(fromTree, toTree *object.Tree, contextLines int, from, to string) (string, error) {
+	changes, err := r.treeChanges(fromTree, toTree, renameDetectOptions)
 	var buf strings.Builder
 	enc := fdiff.NewUnifiedEncoder(&buf, contextLines)
-	if err := enc.Encode(patch); err != nil {
-		return "", fmt.Errorf("gitcore: diff %s..%s: encode: %w", from, to, err)
+	for _, c := range changes { // one by one, so that a file that does not load hides no other
+		patch, perr := c.PatchContext(context.Background())
+		if perr != nil {
+			err = cmp.Or(err, fmt.Errorf("patch: %w", perr))
+			continue
+		}
+		if perr := enc.Encode(patch); perr != nil {
+			err = cmp.Or(err, fmt.Errorf("encode: %w", perr))
+		}
+	}
+	if err != nil {
+		return "", &partialError[string]{fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err), buf.String()}
 	}
 	return buf.String(), nil
 }
@@ -1295,7 +1349,7 @@ type ChangeStatus struct {
 // at the same threshold DiffNames uses, so a detected rename is reported as a single "R"
 // entry naming the new path exactly as git's own --name-status does. This package runs no
 // copy detection, matching git diff's own default (`-C` is off unless requested), so a copy
-// surfaces as a plain "A" of the new path.
+// surfaces as a plain "A" of the new path. For an error see PartRead.
 func (r *Repo) DiffNameStatus(from, to string) ([]ChangeStatus, error) {
 	fromTree, err := r.treeAt(from)
 	if err != nil {
@@ -1305,23 +1359,26 @@ func (r *Repo) DiffNameStatus(from, to string) ([]ChangeStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	changes, err := object.DiffTreeWithOptions(context.Background(), fromTree, toTree, renameDetectOptions)
-	if err != nil {
-		return nil, fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err)
-	}
+	changes, err := r.treeChanges(fromTree, toTree, renameDetectOptions)
 	var out []ChangeStatus
 	for _, c := range changes {
-		switch {
-		case c.From.Name != "" && c.To.Name != "" && c.From.Name != c.To.Name:
-			out = append(out, ChangeStatus{Status: "R", Path: c.To.Name})
-		case c.From.Name == "":
-			out = append(out, ChangeStatus{Status: "A", Path: c.To.Name})
-		case c.To.Name == "":
-			out = append(out, ChangeStatus{Status: "D", Path: c.From.Name})
-		default:
-			out = append(out, ChangeStatus{Status: "M", Path: c.To.Name})
-		}
+		out = append(out, statusOf(c))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	if err != nil {
+		return nil, &partialError[[]ChangeStatus]{fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err), out}
+	}
 	return out, nil
+}
+
+func statusOf(c *object.Change) ChangeStatus {
+	switch {
+	case c.From.Name != "" && c.To.Name != "" && c.From.Name != c.To.Name:
+		return ChangeStatus{Status: "R", Path: c.To.Name}
+	case c.From.Name == "":
+		return ChangeStatus{Status: "A", Path: c.To.Name}
+	case c.To.Name == "":
+		return ChangeStatus{Status: "D", Path: c.From.Name}
+	}
+	return ChangeStatus{Status: "M", Path: c.To.Name}
 }

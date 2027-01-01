@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -141,6 +142,21 @@ func (r idleReading) String() string {
 // lifecycle is the one internal transition interface the verbs bind to. Its implementation today
 // is interimLifecycle; the runner lifecycle contract replaces it.
 type lifecycle interface {
+	// PauseAs marks only stops this invocation creates, so that a cycle can
+	// release them without lifting pauses set by the operator.
+	PauseAs(roles []string, owner string) ([]string, error)
+	// ReleaseOwned leaves all other pauses in place and reports roles still paused.
+	ReleaseOwned(roles []string, owner string) (kept []string, err error)
+	// ReleaseStopped clears matching pauses after a successful per-role stop.
+	ReleaseStopped(stopped []string) error
+	// cycleBlockingStop identifies any remaining barrier to restarting a role.
+	cycleBlockingStop(role, owner string) (flag, why, fix string, err error)
+	// Active reports whether the role is up, independently of work in flight.
+	Active(role string) (bool, error)
+	Claims() ([]roleClaim, error)
+	Restart(role string) error
+	Heartbeat(role string) (time.Time, error)
+
 	// Pause stops new work for roles (none: the whole cell) from their next iteration boundary.
 	// It only ever adds a stop, and is idempotent.
 	Pause(roles []string) (created []string, err error)
@@ -161,8 +177,11 @@ type lifecycle interface {
 	// listed what is abandoned.
 	Stop(role string, confirmed, force bool) (string, error)
 	// Handoff collects role's handoff record: the desk's own when it writes one by the deadline,
-	// else a fallback naming what cellctl measured.
-	Handoff(role string, since time.Time, wait time.Duration, claims []roleClaim, abandoned bool) (string, error)
+	// else a fallback naming what cellctl measured. own is false when the desk wrote none.
+	Handoff(role string, since time.Time, wait time.Duration, claims []roleClaim, abandoned bool) (where string, own bool, err error)
+	// HandoffWritten reports whether role's desk has written its own record since then. It never
+	// waits, so one drain can watch every desk at once.
+	HandoffWritten(role string, since time.Time) bool
 }
 
 // lifecycleProbes are the interim mechanism's outside readings and effects, injectable so tests
@@ -204,7 +223,20 @@ type interimLifecycle struct {
 
 var _ lifecycle = (*interimLifecycle)(nil)
 
-func (c *Cell) lifecycle() *interimLifecycle {
+// lifecycleVerbs owns the command policy and clock, but no Cell, probe or stop
+// path. Plan creation and application use the same transition contract.
+type lifecycleVerbs struct {
+	lifecycle
+	cell  string
+	now   func() time.Time
+	sleep func(time.Duration)
+}
+
+func (c *Cell) lifecycleVerbs() lifecycleVerbs {
+	return lifecycleVerbs{lifecycle: c.lifecycle(), cell: c.Name, now: time.Now, sleep: time.Sleep}
+}
+
+func (c *Cell) lifecycle() lifecycle {
 	return &interimLifecycle{c: c, probes: c.liveLifecycleProbes()}
 }
 
@@ -292,10 +324,10 @@ func (l *interimLifecycle) writePauseRecord(rec pauseRecord) error {
 }
 
 // Pause creates each flag only if it is absent, and records each one it created.
-func (l *interimLifecycle) Pause(roles []string) ([]string, error) { return l.pauseAs(roles, "") }
+func (l *interimLifecycle) Pause(roles []string) ([]string, error) { return l.PauseAs(roles, "") }
 
-// pauseAs is Pause with each created flag's record stamped with by, the creating invocation's id.
-func (l *interimLifecycle) pauseAs(roles []string, by string) ([]string, error) {
+// PauseAs is Pause with each created flag's record stamped with by, the creating invocation's id.
+func (l *interimLifecycle) PauseAs(roles []string, by string) ([]string, error) {
 	targets := []string{l.pauseFlag("")}
 	if len(roles) > 0 {
 		targets = targets[:0]
@@ -627,17 +659,22 @@ func (l *interimLifecycle) Stop(role string, confirmed, force bool) (string, err
 
 // --- the handoff record --------------------------------------------------------------------
 
+func (l *interimLifecycle) HandoffWritten(role string, since time.Time) bool {
+	st, err := os.Stat(l.handoffPath(role))
+	return err == nil && !st.ModTime().Before(since.Truncate(time.Second))
+}
+
 // Handoff waits (bounded) for the desk's own record, written after since, then falls back to
 // one naming what cellctl measured. Abandoned claims are named either way.
-func (l *interimLifecycle) Handoff(role string, since time.Time, wait time.Duration, claims []roleClaim, abandoned bool) (string, error) {
+func (l *interimLifecycle) Handoff(role string, since time.Time, wait time.Duration, claims []roleClaim, abandoned bool) (string, bool, error) {
 	p := l.handoffPath(role)
 	deadline := l.now().Add(wait)
 	for {
-		if st, err := os.Stat(p); err == nil && !st.ModTime().Before(since.Truncate(time.Second)) {
+		if l.HandoffWritten(role, since) {
 			if !abandoned || len(claims) == 0 {
-				return p + " (written by the desk)", nil
+				return p + " (written by the desk)", true, nil
 			}
-			return p + " (written by the desk)", appendAbandoned(p, claims)
+			return p + " (written by the desk)", true, appendAbandoned(p, claims)
 		}
 		if !l.now().Before(deadline) {
 			break
@@ -645,7 +682,7 @@ func (l *interimLifecycle) Handoff(role string, since time.Time, wait time.Durat
 		l.probes.sleep(drainPollCap(wait))
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return "", err
+		return "", false, err
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Handoff: %s in cell %s\n\n", role, l.c.Name)
@@ -655,9 +692,9 @@ func (l *interimLifecycle) Handoff(role string, since time.Time, wait time.Durat
 	b.WriteString("## Pending decision\n\nnot recorded (the desk wrote no record)\n\n")
 	b.WriteString("## Activity\n\nnot recorded: the desk did not write its handoff before it was stopped. Reconcile the claims above before new work.\n")
 	if err := writePrivateFile(p, []byte(b.String())); err != nil {
-		return "", err
+		return "", false, err
 	}
-	return p + " (fallback)", nil
+	return p + " (fallback: the desk wrote no record in time)", false, nil
 }
 
 func handoffClaims(claims []roleClaim, abandoned bool) string {
@@ -872,4 +909,149 @@ func writePrivateFile(p string, b []byte) error {
 		return err
 	}
 	return nil
+}
+
+func (l *interimLifecycle) Active(role string) (bool, error) {
+	reading, err := l.probes.cadence(role)
+	return reading.Held, err
+}
+
+func (l *interimLifecycle) Claims() ([]roleClaim, error) { return l.probes.claims() }
+
+// ReleaseStopped may lift the cell-wide pause only after all other roles are
+// known down. A just-closed role can still hold its lease while it exits.
+func (l *interimLifecycle) ReleaseStopped(stopped []string) error {
+	if len(stopped) == 0 {
+		return nil
+	}
+	allowed := map[string]bool{}
+	for _, role := range stopped {
+		allowed[l.pauseFlag(role)] = true
+	}
+	up := false
+	for _, role := range knownRoles {
+		if valueIn(role, stopped) {
+			continue
+		}
+		if active, err := l.Active(role); err != nil || active {
+			up = true
+		}
+	}
+	if !up {
+		allowed[l.pauseFlag("")] = true
+	}
+
+	_, _, err := l.resumeOnly(allowed)
+	return err
+}
+
+func (l *interimLifecycle) ReleaseOwned(roles []string, owner string) ([]string, error) {
+	paths := map[string]bool{}
+	for _, role := range roles {
+		paths[l.pauseFlag(role)] = true
+	}
+	if _, _, err := l.resumeWhere(func(f createdFlag) bool { return owner != "" && f.By == owner && paths[f.Path] }); err != nil {
+		return nil, err
+	}
+	var kept []string
+	for _, role := range roles {
+		if _, err := os.Lstat(l.pauseFlag(role)); !errors.Is(err, os.ErrNotExist) {
+			kept = append(kept, role) // present, or unreadable: either way not provably lifted
+		}
+	}
+
+	return kept, nil
+}
+
+// cycleBlockingStop finds the first stop flag the cadence guard would read for role
+// (cadenceStopPaths), and says what set it and the verb that clears it. The role's own
+// cadence-directory STOP whose body is downStopReason is skipped: the drain's `down` wrote it,
+// and the launch removes it under the role lease (clearDownStop) before the supervisor reads its
+// guard, by the one reading both use (readDownStop). Any other cadence STOP is an operator's,
+// cleared by `cadence resume`. A config-home flag the pause record holds is cleared by `resume`,
+// which lifts every pause recorded in the cell; one recorded with this cycle's own id is a stop
+// the cycle failed to lift. Any other flag is lifted only by name (`resume --foreign`). An empty
+// flag means no stop is found; err means one could not be read.
+func (l *interimLifecycle) cycleBlockingStop(role, owner string) (flag, why, fix string, err error) {
+	cell := l.c.Name
+	own := filepath.Join(l.c.cadenceDir(role), "STOP")
+	for _, p := range l.c.cadenceStopPaths(role) {
+		if p == own {
+			_, down, derr := readDownStop(p)
+			if derr != nil {
+				return p, "", "", fmt.Errorf("cannot check stop flag %s: %w", p, derr)
+			}
+			if down {
+				continue
+			}
+		}
+		if _, serr := os.Lstat(p); errors.Is(serr, os.ErrNotExist) {
+			continue
+		} else if serr != nil {
+			return p, "", "", fmt.Errorf("cannot check stop flag %s: %w", p, serr)
+		}
+		if p == own {
+			return p, "stopped by an operator's cadence STOP the cycle did not create", "cellctl cadence " + cell + " resume " + role, nil
+		}
+		rec, rerr := l.readPauseRecord()
+		if rerr != nil {
+			return p, "", "", rerr
+		}
+		for _, f := range rec.Flags {
+			if f.Path != p {
+				continue
+			}
+			if owner != "" && f.By == owner {
+				return p, "paused by the cycle's own stop, which it could not lift (cellctl resume lifts every pause recorded in the cell)", "cellctl resume " + cell, nil
+			}
+			return p, "paused by an operator stop the cycle did not create (cellctl resume lifts every pause recorded in the cell, not only this one)", "cellctl resume " + cell, nil
+		}
+		name := filepath.Base(p)
+		return p, "paused by " + name + ", a stop pause did not set", "cellctl resume " + cell + " --foreign " + name, nil
+	}
+	return "", "", "", nil
+}
+
+// Restart reopens role's window the way `up --role` does, and returns up's verdict. The child
+// `up` runs with no stdin, so unless CELL_ATTENDED=1 is already in the environment it runs as an
+// unattended `up` does even when cycle itself is on a terminal: the role window reopens, and a
+// deskd that is down is not stood (standing it needs the operator's own attended `cellctl up`).
+// cycle does not carry an affirmation it was not given into the child.
+func (l *interimLifecycle) Restart(role string) error {
+	c := l.c
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(self, "up", c.Name, "--role", role, "--no-attach", "--json")
+	cmd.Stderr = os.Stderr
+	out, runErr := cmd.Output()
+	var doc cellop.Result
+	if err := json.Unmarshal(bytes.TrimSpace(out), &doc); err != nil {
+		if runErr != nil {
+			return fmt.Errorf("up --role %s: %v", role, runErr)
+		}
+		return fmt.Errorf("up --role %s printed no result document: %v", role, err)
+	}
+	if doc.Outcome != cellop.OK {
+		d := string(doc.Outcome)
+		if doc.Detail != nil {
+			d += ": " + *doc.Detail
+		}
+		return fmt.Errorf("up --role %s: %s", role, d)
+	}
+	return nil
+}
+
+// Heartbeat is the heartbeat role's own cadence checkpoint records.
+func (l *interimLifecycle) Heartbeat(role string) (time.Time, error) {
+	c := l.c
+	st, err := cellcadence.Read(c.cadenceDir(role))
+	if err != nil {
+		return time.Time{}, err
+	}
+	if st.Cell != c.Name || st.Role != role {
+		return time.Time{}, errors.New("foreign cadence checkpoint scope")
+	}
+	return st.Heartbeat, nil
 }

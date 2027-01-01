@@ -283,6 +283,11 @@ func pushRemedy(dir, repo, fetchURL string) string {
 	if d == "" {
 		d = "."
 	}
+	d = deskkit.ShellQuote(d)
+	shown := target
+	if target != "https://"+forgeHostPlaceholder+"/"+repo+".git" { // the placeholder is not a value
+		shown = deskkit.ShellQuote(target)
+	}
 	enable := ""
 	if v, err := git(dir, "config", "--bool", "--get", "extensions.worktreeConfig"); err != nil || strings.TrimSpace(v) != "true" {
 		enable = fmt.Sprintf("git -C %s config extensions.worktreeConfig true && ", d)
@@ -290,7 +295,7 @@ func pushRemedy(dir, repo, fetchURL string) string {
 	var b strings.Builder
 	b.WriteString("  Remedy (one line; worktree-scoped — it never touches the shared checkout's remote config):\n")
 	fmt.Fprintf(&b, "    %sgit -C %s config --worktree --replace-all remote.origin.pushurl '' && "+
-		"git -C %s config --worktree --add remote.origin.pushurl %s\n", enable, d, d, target)
+		"git -C %s config --worktree --add remote.origin.pushurl %s\n", enable, d, d, shown)
 	b.WriteString("  deskpr then pushes in-process with the role App's minted token; no credential helper is needed.\n")
 	for _, p := range insteadOfPrefixes(dir) {
 		if strings.HasPrefix(target, p) {
@@ -301,6 +306,9 @@ func pushRemedy(dir, repo, fetchURL string) string {
 	}
 	return b.String()
 }
+
+// forgeHostPlaceholder stands for a host the fetch URL does not name.
+const forgeHostPlaceholder = "<forge-host>"
 
 // suggestHTTPSURL builds the https URL the remedy names: the fetch URL itself when it is
 // already https, else the https URL on the fetch URL's host, else a shaped placeholder (an ssh
@@ -322,7 +330,7 @@ func suggestHTTPSURL(repo, fetchURL string) string {
 		}
 	}
 	if host == "" || !strings.Contains(host, ".") {
-		host = "<forge-host>"
+		host = forgeHostPlaceholder
 	}
 	return "https://" + host + "/" + repo + ".git"
 }

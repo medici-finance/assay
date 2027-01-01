@@ -145,7 +145,7 @@ func TestBriefKeyRecordedRuling(t *testing.T) {
 	if rc != deskkit.ExitOK {
 		t.Fatalf("rc = %d, want 0:\n%s", rc, stderr)
 	}
-	if !s.ran("--ruling-record " + rrRecordRel + " --ruling-brief " + rrBriefRel) {
+	if !s.ran("--ruling-record " + rrRecordRel + " --ruling-brief " + rrBriefID) {
 		t.Fatalf("the key-named brief's recorded ruling was not corroborated: %v", s.calls)
 	}
 	if s.ran("decision-issue.sh") {

@@ -25,9 +25,9 @@ step, and do not treat the section order in this document as a sequence you must
 top to bottom. The non-negotiable clauses further down bind regardless of the order you
 reach them in.
 
-"Mergeable draft PR" means: the item's Verify table run and its evidence recorded, a
+"Mergeable draft PR" means: the item's checks run and passing, a
 fail-first run captured for every new or changed behaviour-asserting test, the item's own
-board row flipped to `implemented`, the branch current with `origin/main`, and the PR body
+board row flipped to `implemented` where the row is yours to flip, the branch current with `origin/main`, and the PR body
 self-contained and carrying its required trailer. Falling short of any one of those is not
 a different objective reached partway — it is the same objective, not yet met.
 
@@ -44,7 +44,8 @@ a different objective reached partway — it is the same objective, not yet met.
   Release it once your branch is pushed; branch-as-claim takes over from there.
 - The item's own build and test tooling, run BOUNDED — a targeted `go test -run
   '<TestName>' ./<pkg>/... -timeout <n>`, never a bare whole-module run inside yourself.
-- `mktemp` for every `--body-file` you mint — never a fixed path in shared scratch.
+- `mktemp` in your own scratch folder for every `--body-file` you mint — never a path
+  elsewhere in the shared `TMPDIR`.
 
 ## Status map
 
@@ -123,16 +124,22 @@ about what any of these clauses requires.
 ### Body files are minted per invocation
 
 Every `--body-file` argument the worker passes — the draft-PR body and every reply body —
-MUST be a per-invocation unique temp file the worker mints itself:
+and every decision and workpad file MUST be a per-invocation unique file the worker mints
+itself, in this run's own scratch folder, and passed by its full path. The assignment names
+that folder under **Your scratch folder**; write its path out:
 
 ```
-BODY=$(mktemp "${TMPDIR:-/tmp}/pr-body.XXXXXX")
+BODY=$(mktemp "<scratch folder>/pr-body.XXXXXX")
 ```
 
-Never a fixed name in a shared scratch directory. Parallel workers each get their own
-worktree but share a session scratch dir; two converging on the same body path race, and
-the loser opens its PR — or posts its reply — carrying the OTHER worker's body: wrong
-Closes/Refs, wrong diagnosis text, on a real PR. `mktemp` is collision-proof: it creates
+Never a file elsewhere in `TMPDIR`. Parallel workers each get their own worktree but share
+a session scratch dir; a fixed name there is overwritten by another run, and the newest
+file there can be another run's, so the worker opens its PR — or posts its reply —
+carrying the OTHER worker's body: wrong Closes/Refs, wrong diagnosis text, on a real PR.
+Never choose a file by how recent it is (no newest-file listing); use the path your own
+command printed. `deskpr`, `deskreply` and `deskfile` refuse a body or decision file
+outside the folder; the answer to that refusal is to write your own file in it, never to
+move another one in. `mktemp` is collision-proof: it creates
 the file with `O_EXCL` and echoes the name that won, so no `$$`/date/session suffix can
 alias it, and the explicit template argument is portable across BSD and GNU `mktemp`.
 
@@ -164,6 +171,9 @@ no expansion boundary to get wrong.
   cascade of problems that aborts the whole board regeneration. PR refs, dates and
   sign-offs belong in the Verified/Reviewed columns. A PR whose diff contains no board-row
   change is INCOMPLETE.
+  Where the brief's stream has a `records/` folder, or the brief has `checks:` in its frontmatter,
+  the row is not yours: change none and add no record. The `Brief:` trailer is enough, and
+  statusgen records the delivery after the merge.
 
 ### Lineage self-check before the PR
 
@@ -206,11 +216,15 @@ raw refusal.
 
 ### Keep the branch current — merge, never rebase
 
-`git fetch origin && git merge origin/main` periodically while the PR is open, and always
+`git fetch origin && git -c commit.gpgsign=false merge origin/main` periodically while the PR is open, and always
 immediately before signalling the work is ready for review, so the eventual merge is
 conflict-free. Never rebase: force-push is denied, and a rebase invalidates the reviewed
 lineage. A squash-merged sibling makes same-content conflicts likely — take main's side,
 then re-apply your own edits.
+
+Give every other commit the same flag (`git -c commit.gpgsign=false commit …`). The identity on
+your commit is the App's; without the flag a host that turns signing on signs it with the
+operator's key. Leave the flag off only where the role's App has its own signing key configured.
 
 ### Verify before you apply a correction
 
@@ -245,6 +259,15 @@ reliably caught an inverted or false desk claim.
   filesystem, credentials or scopes it reads), and persistence (hooks, background processes,
   auto-update, files written outside its own directory). The PR cites that issue; no issue,
   no install.
+- Before replying that a false-claim class is fixed, run the installed
+  bundle's `claim-sweep.sh` with the reviewer's patterns (plus any phrasing you found) against
+  your pushed tree, and paste its `rerun:` line in the finding reply, except that when any
+  pattern is withheld content (a credential, an internal identifier, or anything else the
+  target's public-surface rules withhold) the `rerun:` and `hit:` lines are never pasted on a
+  public surface: paste the `tree:`, `scanned:`, `helper-sha256:` and `trust:` lines and the
+  exit value, say that the patterns are withheld, and keep the full output in the project's
+  private record; exit 1 means the class is not fixed yet, exit 2 means you could not check, and
+  so does an installed bundle without the script, or a withheld pattern with no private record.
 - **Strike two — a second fix in one class is a design note, not a fix.** Before coding a defect
   fix, read the item's `error-class` issue (none linked: search for an open one naming the
   mechanism). If it records a merged fix, STOP — the one carve-out from "never re-litigated": post
@@ -654,6 +677,9 @@ explicit required inputs. Git worktree pruning remains with `deskwt`.
 The task's `TMPDIR` is the only scratch location: never a harness session scratchpad or
 another system temp path. Never create a private Go build or module cache; pass the
 inherited `GOCACHE` and `GOMODCACHE` values on every Go command.
+Every run of one desk session inherits the same `TMPDIR`, so write each body, decision and
+workpad file in the scratch folder your assignment names, which is inside it, and pass it
+by its full path. Never choose a file by how recent it is.
 
 Before the final completion message, persist required outcomes/evidence at their canonical
 destination and read them back. If this session owns `ASSAY_SCRATCH_ID`, and every task

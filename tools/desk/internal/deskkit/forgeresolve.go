@@ -51,6 +51,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // ForgeKind names one of the two forges this tree knows how to construct a backend for.
@@ -111,14 +113,32 @@ func hostOfRemote(raw string) (string, error) {
 		if err != nil || u.Hostname() == "" {
 			return "", fmt.Errorf("cannot parse remote URL host")
 		}
+		if !plainRemoteURL(raw) {
+			return "", fmt.Errorf("remote URL has an unsupported character")
+		}
 		return NormalizeForgeHost(u.Hostname())
 	}
-	at := strings.Index(raw, "@")
-	colon := strings.Index(raw, ":")
-	if at >= 0 && colon > at && !strings.ContainsAny(raw[:at], "/:") && IsBareGitHost(raw[at+1:colon]) {
-		return NormalizeForgeHost(raw[at+1 : colon])
+	authority, path, scp := strings.Cut(raw, ":")
+	if host, ok := gitcore.SCPHost(authority); ok && scp && strings.Contains(authority, "@") && gitcore.PlainSSHPath(path) {
+		return NormalizeForgeHost(host)
 	}
 	return "", fmt.Errorf("cannot determine a host from remote URL")
+}
+
+// urlPort is the optional port that ends a URL authority.
+var urlPort = lazyRegexp(`:[0-9]*$`)
+
+// plainRemoteURL reports whether the user, host and path of a scheme:// remote are plain by
+// gitcore.SCPHost's and gitcore.PlainSSHPath's rules. An http(s) remote is not checked: its
+// userinfo can hold an encoded credential. A URL with no authority passes.
+func plainRemoteURL(raw string) bool {
+	scheme, rest, _ := strings.Cut(raw, "://")
+	authority, path, _ := strings.Cut(rest, "/")
+	if s := strings.ToLower(scheme); s == "https" || s == "http" || authority == "" {
+		return true
+	}
+	_, ok := gitcore.SCPHost(urlPort.ReplaceAllString(authority, ""))
+	return ok && gitcore.PlainSSHPath(path)
 }
 
 // knownForgeHostsList renders wellKnownForgeHosts for a refusal message, sorted so the
@@ -765,6 +785,7 @@ func ResolveForge(repo ForgeRepo, role string, observers ...RequestObserver) (Fo
 	if aerr := assertEntryForgeAgrees(role, res.Kind); aerr != nil {
 		return nil, ForgeResolution{}, aerr
 	}
+	pruneKept() // before the credential: one that is not given any more leaves its lists too
 	tok, base, cerr := custody(res.Kind, role, repo)
 	if cerr != nil {
 		return nil, ForgeResolution{}, cerr
@@ -888,6 +909,19 @@ func ReadOnlyForgeForCIToken(repo ForgeRepo, jobRepo, token string) (Forge, Forg
 	}
 	base := GitHubBaseURLOrDefault(ciTokenAPIBase)
 	return ReadOnly(OutboundChecked(&GitHubForge{Token: token, BaseURL: base, onlyRepo: jobRepo}, "ci-workflow-token")), res, nil
+}
+
+// trainRole is the name under which the release train's writes are checked.
+const trainRole = "release-train"
+
+// ReleaseTrainForge is the release train's one constructor. The token is the one that its job was
+// given; that of a person is refused. It reads no roster, no custody and no environment.
+func ReleaseTrainForge(token string) (TrainForge, error) {
+	if !strings.HasPrefix(token, ciTokenPrefix) {
+		return TrainForge{}, Refused("the release train runs with the token of its job or its App, never with that of a person")
+	}
+	checked := OutboundChecked(&GitHubForge{Token: token, BaseURL: GitHubBaseURLOrDefault(ciTokenAPIBase)}, trainRole)
+	return TrainForge{Forge: checked, hub: backendOf(checked).(*GitHubForge)}, nil
 }
 
 // ForgeKindFor resolves WHICH forge serves repo — the kind and the provenance of the

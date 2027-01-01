@@ -91,7 +91,10 @@ type Allowance struct {
 // PR-state read onto GetPullRequest and the R-5 sign-off read onto ListCommentsTyped — through
 // a token minted for the repository's installation, and DELETED its runGH reach-around in the same change, so its
 // permit came off and the ceiling went down with it.
-const allowedInvocationCeiling = 6
+//
+// 7 = cmd/deskinbox/merge.go::driverLogin::gh, the driver's own login for `deskinbox merge`. No other
+// permit is authorized by that raise.
+const allowedInvocationCeiling = 7
 
 // AllowedInvocations permits a resolved forge-CLI invocation at a named call site. TARGET: 0.
 var AllowedInvocations = []Allowance{
@@ -134,6 +137,14 @@ var AllowedInvocations = []Allowance{
 			"token, so routing its writes through the seam is a token-custody decision.",
 	},
 	{
+		Key: "cmd/deskinbox/merge.go::driverLogin::gh",
+		Reason: "TODO(forge-surface): `gh auth token` READS the driver's own stored login, for the one program that merges under his " +
+			"name and only at his word. A minted App token is exactly what must not be able to do that, so there " +
+			"is no Forge method this could move to. The merge itself stays inside that command for the same " +
+			"reason: as an enumerated op it would hand every desk tool the ability to merge. Retires if this " +
+			"command is removed or gets the driver's login in another way.",
+	},
+	{
 		Key: "cmd/deskpushguard/main.go::fetchPR::gh",
 		Reason: "TODO(forge-surface): `pr view <branch> --json state,number` resolves a PR from a BRANCH NAME. " +
 			"No enumerated op does that — every read on the interface is keyed by number. Needs a typed " +
@@ -170,7 +181,12 @@ var UnresolvedArgv = []Allowance{
 		Key:    "internal/confinement/command.go::Scope.Command::<unresolved>",
 		Reason: "LookPath resolves a local payload before constructing the platform sandbox arguments. The lookup starts no process and does not certify the payload.",
 	},
-	{Key: "cmd/cellctl/comms_init.go::Cell.initComms::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
+	{
+		Key: "cmd/desktrain/hold.go::held::<unresolved>",
+		Reason: "the reader of the standing orders (internal/orders/check), which the workflow builds from the same checkout and names " +
+			"with --orders-check. It is no forge CLI: it reads this one repository through deskkit's read-only CI backend.",
+	},
+	{Key: "cmd/cellctl/comms_repin.go::probeCodex::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
 	{
 		Key: "cmd/cellctl/hotfix.go::hotfixRunTimeout::<unresolved>",
 		Reason: "the local hotfix overlay's build runner (cellctl hotfix install): git and the Go toolchain " +
@@ -180,10 +196,11 @@ var UnresolvedArgv = []Allowance{
 			"environment. It registers the blind spot and grants no forge permit.",
 	},
 	{
-		Key: "cmd/deskevidence/statusgen.go::statusgenAudit::<unresolved>",
-		Reason: "statusgenAudit runs a fixed set of closure audits through statusgen. InstalledTool " +
-			"verifies the installed statusgen path before launch. Only an explicitly permitted audit " +
-			"can receive a verifier credential. The executable is statusgen and needs no forge CLI permit.",
+		Key: "cmd/deskevidence/statusgen.go::installedCommand::<unresolved>",
+		Reason: "installedCommand starts statusgen, for a fixed set of closure audits (statusgenAudit), and " +
+			"deskread, for the reads right after one (forgeReads). InstalledTool verifies the installed path " +
+			"before launch. Only an explicitly permitted audit can receive a verifier credential. Neither is " +
+			"a forge CLI.",
 	},
 	{
 		Key: "cmd/deskrebaseline/facts.go::gitOutput::<unresolved>",
@@ -279,7 +296,7 @@ var UnresolvedArgv = []Allowance{
 			"compiled local fixture. It launches no model session and is not a forge CLI.",
 	},
 	{
-		Key: "cmd/cellctl/cycle.go::Cell.cycleRestart::<unresolved>",
+		Key: "cmd/cellctl/lifecycle.go::interimLifecycle.Restart::<unresolved>",
 		Reason: "`cellctl cycle` re-executes cellctl itself (os.Executable()) as `up <cell> --role <role> " +
 			"--no-attach --json` to reopen a role window the way up does. argv[0] is this binary's own " +
 			"path, not a forge CLI; the child inherits the caller's environment and mints nothing beyond " +
@@ -473,13 +490,19 @@ var UnresolvedArgv = []Allowance{
 			"interface — never a write.",
 	},
 	{
-		Key: "cmd/deskrelease/github.go::resolveDeskTokenPath::<unresolved>",
-		Reason: "exec.LookPath of the desktoken binary name (\"desktoken\"/\"desktoken.exe\") — the identity-mint " +
-			"layer, deliberately outside the interface (D2), the same binary coldMintProbe runs. argv[0] is a " +
-			"variable ONLY because of the .exe OS conditional and because this LookPath is the dev-workflow " +
-			"LAST resort: resolveDeskTokenPath prefers the desktoken co-located with the running deskrelease " +
-			"binary via os.Executable(), and falls back to PATH lookup then the bare name only when no " +
-			"co-located sibling exists (go run/go test). Never a forge CLI. Mirrors migrate.go::resolveStatusgenBinary.",
+		Key: "cmd/scanloop/lane.go::RealExec::<unresolved>",
+		Reason: "starts deskscanbody from this tool's own install folder (OwnProgram with that one name), which " +
+			"judges text before it is made public; never a forge CLI. Every other launch there is a literal.",
+	},
+	{
+		Key: "cmd/fanoutloop/admissionpreview.go::liveOccupancy::<unresolved>",
+		Reason: "starts `deskclaim-ref list` from this tool's own install folder (OwnProgram with that one name) " +
+			"to count live dispatch claims; never a forge CLI.",
+	},
+	{
+		Key: "cmd/deskrebaseline/native.go::recordCheckChange::<unresolved>",
+		Reason: "runs `statusgen check-change` at the path of the installed statusgen (InstalledTool with that " +
+			"one name); not a forge CLI.",
 	},
 	{
 		Key:    "internal/deskkit/riskcallout.go::runRiskCallout::<unresolved>",

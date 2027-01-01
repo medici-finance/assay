@@ -33,6 +33,7 @@ harness-portability/14 Verify table.
 
 <!-- assay:codex-packaging
 adopt
+adversarial-review
 article-craft
 ask-decision
 author-brief

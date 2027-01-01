@@ -38,8 +38,9 @@ const (
 	// runnerModeGate fails the build on any installed runner path that is a
 	// symlink, is set-id, is not root:root, or is writable by its group or
 	// others (#6784): a COPY with no --chmod keeps the build context's mode,
-	// group-writable under umask 002.
-	runnerModeGate = `if find /usr/local/bin /usr/local/lib/verify-runner /usr/local/share/verify-runner -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .`
+	// group-writable under umask 002. /usr/local/lib/nodejs holds the npm
+	// package the nodefetch stage installs (#9193).
+	runnerModeGate = `if find /usr/local/bin /usr/local/lib/verify-runner /usr/local/share/verify-runner /usr/local/lib/nodejs -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .`
 	// runnerCheckCopyMode is the mode the floor script is installed with,
 	// never the build context's.
 	runnerCheckCopyMode = "--chmod=0755"
@@ -52,6 +53,7 @@ const (
 var gateRoots = []string{
 	"/usr/libexec/git-core", "/usr/share/git-core",
 	"/usr/local/bin", "/usr/local/lib/verify-runner", "/usr/local/share/verify-runner",
+	"/usr/local/lib/nodejs",
 }
 
 // runnerCopyModes is the mode each build-context COPY into an installed path

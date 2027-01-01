@@ -29,8 +29,16 @@ var deskprStderr io.Writer = os.Stderr
 // shrink the sleep to a no-op and set a deterministic attempt count.
 var (
 	pollAttempts = 6
-	pollSleep    = func() { time.Sleep(700 * time.Millisecond) }
+	pollSleep    = time.Sleep
 )
+
+// pollWait is the pause after the attempt-th read (counted from 0) that still said UNKNOWN. The
+// waits start short because the forge has usually settled within a second, and add up to the 3.5s
+// that five waits of 700ms used to take, so a slow answer is waited for as long as before.
+func pollWait(attempt int) time.Duration {
+	waits := [...]time.Duration{200, 300, 500, 900, 1600}
+	return waits[min(attempt, len(waits)-1)] * time.Millisecond
+}
 
 // getwd is the seam for the tool's working directory (the worktree it runs in).
 // Production uses os.Getwd; tests point it at a scratch worktree fixture without
@@ -276,6 +284,7 @@ func cmdCreate(args []string) (err error) {
 		if ierr := publishIdentityGate(facts.dir, *base, "", "", facts.head); ierr != nil {
 			return ierr
 		}
+		noteSignedAppCommits(facts.dir, *base, "", facts.head)
 	}
 
 	// seatbelt: scan title, branch, and the diff-vs-default before any push.
@@ -345,9 +354,17 @@ func cmdCreate(args []string) (err error) {
 		return ferr
 	}
 
+	// The two reads the gates below judge do not need each other, so they are sent together
+	// (reads.go). Each is still judged in its own place, in the same order.
+	reads := startReads(fg)
+	defer reads.Stop()
+	fg = reads.Forge()
+	openChange := reads.openChange(fr, facts.branch)
+	fetcher := reads.Visibility(fr)
+
 	// idempotency (#140/#148 duplicate-PR class): an open PR already on this head
 	// branch → print its URL, noop, exit 0. Checked BEFORE any push or create.
-	if existing, lerr := fg.OpenChangeForBranch(fr, facts.branch); lerr != nil {
+	if existing, lerr := openChange(); lerr != nil {
 		return deskkit.Unverifiable("cannot check for an existing PR on the branch", lerr)
 	} else if existing != nil {
 		ac.pr = &existing.Number
@@ -370,10 +387,10 @@ func cmdCreate(args []string) (err error) {
 	// (forgeForFn's fg) — never a second, hardcoded GitHub-only client (assay#1054): a
 	// GitLab-resolved repo must have its visibility answered by GitLab's own API, not
 	// GitHub's, and fg is already whichever backend the resolver picked.
-	fetcher := deskkit.ForgeRepoInfoFetcher{Forge: fg}
 	if gerr := publicRepoGateFn(fetcher, owner, name); gerr != nil {
 		return gerr
 	}
+	reads.Stop() // nothing more to read ahead, and the push can take a while
 
 	// Plain push, in-process (push.go): the refspec is built here with no "+" and no Force,
 	// so a push that would need force is refused by the protocol; no caller flag reaches it.
@@ -493,7 +510,7 @@ func warnIfConflicting(fg deskkit.Forge, fr deskkit.ForgeRepo, prNum int) string
 		if mergeable != deskkit.MergeableUnknown || attempt >= pollAttempts-1 {
 			break
 		}
-		pollSleep()
+		pollSleep(pollWait(attempt))
 	}
 	if mergeable == deskkit.MergeableUnknown {
 		fmt.Fprintf(deskprStderr, "deskpr: WARNING mergeable status for %s#%d did not settle out of UNKNOWN after "+
@@ -634,6 +651,10 @@ func cmdUpdate(args []string) (err error) {
 			}
 			return ierr
 		}
+		// A real run notes this once, at the live stage below.
+		if *check {
+			noteSignedAppCommits(facts.dir, facts.defaultBranch, offlineTip, facts.head)
+		}
 	}
 
 	if scanErr := scanWrite(facts, "", "update", *scanOverride); scanErr != nil {
@@ -667,11 +688,18 @@ func cmdUpdate(args []string) (err error) {
 		return ferr
 	}
 
+	// Sent together, judged in the same places and order as before (reads.go).
+	reads := startReads(fg)
+	defer reads.Stop()
+	fg = reads.Forge()
+	target := reads.target(fr, facts.branch, *prNum)
+	fetcher := reads.Visibility(fr)
+
 	var pr *deskkit.PullRequest
 	if *prNum > 0 {
 		// --pr N (#2085): read the named PR directly. It must be OPEN; the lineage rule that
 		// replaces the branch-name compare is enforced below, once the head ref is known.
-		named, nerr := fg.GetPullRequest(fr, *prNum)
+		named, nerr := target()
 		if nerr != nil {
 			return deskkit.Unverifiable(fmt.Sprintf("cannot read PR #%d", *prNum), nerr)
 		}
@@ -681,7 +709,7 @@ func cmdUpdate(args []string) (err error) {
 		pr = named
 	} else {
 		var lerr error
-		pr, lerr = fg.OpenChangeForBranch(fr, facts.branch)
+		pr, lerr = target()
 		if lerr != nil {
 			return deskkit.Unverifiable("cannot check for an open PR on the branch", lerr)
 		}
@@ -699,12 +727,12 @@ func cmdUpdate(args []string) (err error) {
 	ac.pr = &pr.Number
 
 	// example-stream/02: an update pushes to a PR whose BODY lives on the forge, so the
-	// trailer check reads it from the PR — via the authoritative single-change read
-	// (GetPullRequest), the pairing the brief names for OpenChangeForBranch. A PR whose body
+	// trailer check reads it from the PR: from the read above when that carried the whole
+	// change, else from the single-change read (wholeChange, reads.go). A PR whose body
 	// lacks the link line refuses here (exit 5, message names the line to add) — the worker
 	// edits the body, then re-runs update. This is the migration-window behavior for
 	// pre-trailer PRs.
-	full, berr := fg.GetPullRequest(fr, pr.Number)
+	full, berr := wholeChange(fg, fr, pr, *prNum > 0)
 	if berr != nil {
 		return deskkit.Unverifiable("cannot read PR body for trailer check", berr)
 	}
@@ -762,6 +790,7 @@ func cmdUpdate(args []string) (err error) {
 	if ierr := publishIdentityGate(facts.dir, facts.defaultBranch, full.HeadSHA, "", facts.head); ierr != nil {
 		return ierr
 	}
+	noteSignedAppCommits(facts.dir, facts.defaultBranch, full.HeadSHA, facts.head)
 
 	// idempotency: this exact head already pushed to this PR → noop.
 	if deskkit.AlreadyDone(facts.repo, pr.Number, facts.head, "update") {
@@ -783,10 +812,10 @@ func cmdUpdate(args []string) (err error) {
 	// (forgeForFn's fg) — never a second, hardcoded GitHub-only client (assay#1054): a
 	// GitLab-resolved repo must have its visibility answered by GitLab's own API, not
 	// GitHub's, and fg is already whichever backend the resolver picked.
-	fetcher := deskkit.ForgeRepoInfoFetcher{Forge: fg}
 	if gerr := publicRepoGateFn(fetcher, owner, name); gerr != nil {
 		return gerr
 	}
+	reads.Stop() // nothing more to read ahead, and the push can take a while
 
 	spec := pushSpec{
 		dir: facts.dir, repo: facts.repo, originURL: facts.originURL,
@@ -1635,6 +1664,9 @@ func splitBriefTrailer(v string) (stream, nn string, ok bool) {
 
 func readBody(bodyFile, bodyMin string) ([]byte, error) {
 	if bodyFile != "" {
+		if err := deskkit.CheckClaimScratchFile("--body-file", bodyFile); err != nil {
+			return nil, err
+		}
 		b, err := os.ReadFile(bodyFile)
 		if err != nil {
 			return nil, deskkit.Unverifiable("cannot read --body-file", err)

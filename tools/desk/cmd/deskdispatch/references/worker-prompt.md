@@ -33,16 +33,22 @@ there is exactly one wording of each.
 ## 3. Body files are minted per invocation
 
 Every `--body-file` argument the worker passes — the draft-PR body and every reply body —
-MUST be a per-invocation unique temp file the worker mints itself:
+and every decision and workpad file MUST be a per-invocation unique file the worker mints
+itself, in this run's own scratch folder, and passed by its full path. The assignment names
+that folder under **Your scratch folder**; write its path out:
 
 ```
-BODY=$(mktemp "${TMPDIR:-/tmp}/pr-body.XXXXXX")
+BODY=$(mktemp "<scratch folder>/pr-body.XXXXXX")
 ```
 
-Never a fixed name in a shared scratch directory. Parallel workers each get their own
-worktree but share a session scratch dir; two converging on the same body path race, and
-the loser opens its PR — or posts its reply — carrying the OTHER worker's body: wrong
-Closes/Refs, wrong diagnosis text, on a real PR. `mktemp` is collision-proof: it creates
+Never a file elsewhere in `TMPDIR`. Parallel workers each get their own worktree but share
+a session scratch dir; a fixed name there is overwritten by another run, and the newest
+file there can be another run's, so the worker opens its PR — or posts its reply —
+carrying the OTHER worker's body: wrong Closes/Refs, wrong diagnosis text, on a real PR.
+Never choose a file by how recent it is (no newest-file listing); use the path your own
+command printed. `deskpr`, `deskreply` and `deskfile` refuse a body or decision file
+outside the folder; the answer to that refusal is to write your own file in it, never to
+move another one in. `mktemp` is collision-proof: it creates
 the file with `O_EXCL` and echoes the name that won, so no `$$`/date/session suffix can
 alias it, and the explicit template argument is portable across BSD and GNU `mktemp`.
 
@@ -74,6 +80,9 @@ no expansion boundary to get wrong.
   cascade of problems that aborts the whole board regeneration. PR refs, dates and
   sign-offs belong in the Verified/Reviewed columns. A PR whose diff contains no board-row
   change is INCOMPLETE.
+  Where the brief's stream has a `records/` folder, or the brief has `checks:` in its frontmatter,
+  the row is not yours: change none and add no record. The `Brief:` trailer is enough, and
+  statusgen records the delivery after the merge.
 
 ## 5. Lineage self-check before the PR
 
@@ -116,11 +125,15 @@ raw refusal.
 
 ## 6. Keep the branch current — merge, never rebase
 
-`git fetch origin && git merge origin/main` periodically while the PR is open, and always
+`git fetch origin && git -c commit.gpgsign=false merge origin/main` periodically while the PR is open, and always
 immediately before signalling the work is ready for review, so the eventual merge is
 conflict-free. Never rebase: force-push is denied, and a rebase invalidates the reviewed
 lineage. A squash-merged sibling makes same-content conflicts likely — take main's side,
 then re-apply your own edits.
+
+Give every other commit the same flag (`git -c commit.gpgsign=false commit …`). The identity on
+your commit is the App's; without the flag a host that turns signing on signs it with the
+operator's key. Leave the flag off only where the role's App has its own signing key configured.
 
 ## 7. Verify before you apply a correction
 
@@ -142,6 +155,15 @@ reliably caught an inverted or false desk claim.
   is ONE round on that class; a late-found sibling of a class you already touched stays in
   that class and does not open a fresh one. Route genuinely unrelated pre-existing prose to a
   linked follow-up rather than folding it into this change.
+  Before replying that a false-claim class is fixed, run the installed
+  bundle's `claim-sweep.sh` with the reviewer's patterns (plus any phrasing you found) against
+  your pushed tree, and paste its `rerun:` line in the finding reply, except that when any
+  pattern is withheld content (a credential, an internal identifier, or anything else the
+  target's public-surface rules withhold) the `rerun:` and `hit:` lines are never pasted on a
+  public surface: paste the `tree:`, `scanned:`, `helper-sha256:` and `trust:` lines and the
+  exit value, say that the patterns are withheld, and keep the full output in the project's
+  private record; exit 1 means the class is not fixed yet, exit 2 means you could not check, and
+  so does an installed bundle without the script, or a withheld pattern with no private record.
 - Climb the reuse ladder and stop at the first rung that satisfies the item: (1) does this
   need to exist at all — except that the item's own declared scope outranks this rung, a
   briefed deliverable is never re-litigated as YAGNI; (2) is it already in this repo;

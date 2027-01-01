@@ -55,6 +55,7 @@ initialize, check, run or recover a cell's interim comms service
   --reader-cmd               string   optional external contained ACP reader as JSON argv
   --reader-contained                  attest that an external ACP reader has enforced containment
   --reader-pin               string   external reader version pin
+  --repin-reader                      init only: pin an existing native reader to the Codex now on PATH; keeps every other setting
   --repo                     string   quarantine issue destination owner/repo
 ```
 
@@ -82,9 +83,9 @@ drain each role window, sync its plugin placement to the pin, check it, restart 
 
 ```
   --all-at-once                       drain every targeted role together instead of one at a time
-  --drain-timeout            duration how long to wait for each role's in-flight work (on timeout the role keeps running)
+  --drain-timeout            duration how long each drain may wait, handoff records included (a role still busy then keeps running)
   --force-after-timeout               on a drain timeout, plan the stop with every held claim abandoned (interactive confirm only)
-  --handoff-wait             duration how long to wait for each desk's own handoff record
+  --handoff-wait             duration how long an idle desk has to write its own handoff record, inside --drain-timeout
   --heartbeat-wait           duration how long to wait for a heartbeat newer than the restart
   --json                              print the cell-op-v1 document and nothing else on stdout
 ```
@@ -136,11 +137,11 @@ pause, wait for in-flight work to finish, hand off, then stop each targeted role
 
 ```
   --apply                    string   apply a stored plan of this verb on this terminal
-  --handoff-wait             duration how long to wait for each desk's own handoff record
+  --handoff-wait             duration how long an idle desk has to write its own handoff record, inside --timeout
   --json                              print the cell-op-v1 document and nothing else on stdout
   --now                               do not wait for idle: plan the stop, listing every abandoned claim (interactive confirm only)
   --plan                              write a cell-op plan for this transition and change nothing else (works anywhere)
-  --timeout                  duration how long to wait for in-flight work before giving up (the roles stay up)
+  --timeout                  duration how long the whole wait may take, handoff records included (a role still busy then stays up)
 ```
 
 ## `cellctl gc <cell> [--role <role>] [--plan [--json] | --run | --apply <plan-id>]`
@@ -317,7 +318,7 @@ converge the cell: open a window for every role that is not already up
   --harness                  string   harness for this run (claude|codex|cursor)
   --json                              print the result as cell-op-v1 JSON, one entry per role, and nothing else on stdout
   --kind                     string   cell kind for this run (k8s|house|container|scrubbed|peer)
-  --lease-wait               duration how long to wait for each launched role to take its lease and pass the scratch sweep
+  --lease-wait               duration how long to wait for each launched role to take its lease and pass the scratch sweep, or on a k8s cell for its desk process to start
   --model                    string   model for THIS run only, passed through verbatim to the harness
   --no-attach                         do not attach to the session after opening it
   --no-the-desk                       do not open the the-desk window

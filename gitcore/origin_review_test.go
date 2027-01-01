@@ -101,6 +101,28 @@ func TestOriginReviewBoundaries(t *testing.T) {
 	}
 }
 
+// regression: #9630
+func TestOriginPlainAuthority(t *testing.T) {
+	const at = "@"
+	const path = "github.com/example/project.git"
+	for origin, want := range map[string]string{
+		"ssh://" + "git" + at + path:                        "ssh://" + path,
+		"ssh://" + path:                                     "ssh://" + path,
+		"https://one%40two:***" + at + path:                 "https://" + path,
+		"https://" + path + "?a=b#c":                        "https://" + path,
+		"ssh://" + "other.example%2F" + at + path:           "",
+		"SSH://" + "other.example%2F" + at + path:           "",
+		"ssh://" + "one" + at + "other.example" + at + path: "",
+		"ssh://" + "other.example?" + at + path:             "",
+		"https://github.com?a/example/project":              "",
+		"https://github.com#a/example/project":              "",
+	} {
+		if got, ok := sanitizeOrigin(origin); got != want || ok != (want != "") {
+			t.Errorf("sanitizeOrigin(%q) = %q, %v; want %q", origin, got, ok, want)
+		}
+	}
+}
+
 // regression: #4823
 func TestOriginCaseVariantOracle(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)

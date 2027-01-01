@@ -30,12 +30,103 @@ exec-tier-why: >-
   every desk verb runs first.
 consumers:
   - "tools/desk/internal/deskkit/killswitch.go Guard() precedence: fixed-here (every desk verb runs Guard first, so the new layer reaches all of them with no per-verb edit)"
-  - "tools/desk/cmd/deskdispatch/main.go step 2 (worktree-create): fixed-here (records the run key worktree-locally so verbs resolve it from cwd)"
+  - "tools/desk/cmd/deskdispatch/dispatch.go step 2 (worktree-create): fixed-here (records the run key worktree-locally so verbs resolve it from cwd)"
   - "plugins/assay/skills/worker-desk/SKILL.md §Cadence and wake: fixed-here (the desk window's sweep reads `desksupervise status --stops` and issues the harness-side stop in capability vocabulary)"
   - "plugins/assay/skills/pr-review-desk/SKILL.md and verify-desk/SKILL.md cadence sections: follow-up desk-supervision/07 (the same sweep line lands with the snapshot verb for all three windows)"
   - "docs/streams/desk-containers (process-level kill in container mode): out-of-scope (a container desk's process kill is that stream's launch/control layer; this brief's two layers do not depend on it)"
 version: 1
 id: 70b635a0-b5ce-4b51-b968-e3b2a03bcfba
+files:
+    - tools/desk/internal/deskkit/killswitch.go
+    - tools/desk/internal/deskkit/killswitch_test.go
+    - tools/desk/cmd/deskdispatch/main.go
+    - tools/desk/cmd/desksupervise/main.go
+    - plugins/assay/skills/worker-desk/SKILL.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'RunStop|Killswitch|StopFlag' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise stop --help
+    expect:
+      - {kind: stdout, op: contains, value: --reason}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `--reason`
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestRunStopRefusesOnlyItsOwnKey -v -count=1
+    expect:
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunStopRefusesOnlyItsOwnKey \('}
+      - {kind: exit, op: ==, value: '0'}
+    text: 'exit 0; output contains `--- PASS: TestRunStopRefusesOnlyItsOwnKey`'
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestRunStopNeverMasksStopAll -v -count=1
+    expect:
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunStopNeverMasksStopAll \('}
+      - {kind: exit, op: ==, value: '0'}
+    text: 'exit 0; output contains `--- PASS: TestRunStopNeverMasksStopAll`'
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run TestDispatchRecordsRunKey -v -count=1
+    expect:
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDispatchRecordsRunKey \('}
+      - {kind: exit, op: ==, value: '0'}
+    text: 'exit 0; output contains `--- PASS: TestDispatchRecordsRunKey`'
+  - id: "6"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestTickArmsStopBeforeRelease -v -count=1
+    expect:
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTickArmsStopBeforeRelease \('}
+      - {kind: exit, op: ==, value: '0'}
+    text: 'exit 0; output contains `--- PASS: TestTickArmsStopBeforeRelease`'
+  - id: "7"
+    class: host
+    run: grep -c 'status --stops' plugins/assay/skills/worker-desk/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: output is `1` or more
+  - id: "8"
+    class: host
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      r() { n=$1; shift; "$@" > "$T/o" 2>&1; echo "$n rc=$?"; sed "s/^/$n: /" "$T/o"; }
+      GOWORK=off go build -C tools/harnesslint -o "$T/hl" . || exit 3
+      r bodies "$T/hl" bodies plugins/assay/skills
+      r bindings "$T/hl" bindings plugins/assay/references
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: lines, op: contains, value: bodies rc=0}
+      - {kind: output, op: contains, value: 'checked-clean: bodies'}
+      - {kind: lines, op: contains, value: bindings rc=0}
+      - {kind: output, op: contains, value: 'checked-clean: bindings'}
+      - {kind: output, op: excludes, value: FAIL}
+    text: exit 0; output does not contain `FAIL`
+  - id: "9"
+    class: host
+    run: |-
+      D=750191e05e8fc11051c715c29d644a98483c64d0
+      P=docs/streams/desk-supervision/brief-02-run-stop-signal.md
+      git cat-file -e "$D^{commit}" || exit 3
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git clone -q --shared --no-checkout . "$T/r" && git -C "$T/r" checkout -q --detach "$D" && cp "$P" "$T/r/$P" || exit 3
+      git -C "$T/r" -c user.name=check -c user.email=check@example.invalid -c commit.gpgsign=false commit -q --amend --no-edit "$P" || exit 3
+      statusgen --root "$T/r" --consumers --brief desk-supervision/02 --delivery "$(git -C "$T/r" rev-parse HEAD)"
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: exit, op: unknown, value: '3'}
+      - {kind: lines, op: contains, value: 'summary: 4 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: output, op: excludes, value: DISPROVED}
+    text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
+    unmatched: ['That the process kill of a container desk is rightly out of scope (reviewer).']
 ---
 
 # Brief 02 — Per-run stop signal
@@ -97,17 +188,6 @@ facts:
    the key.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'RunStop\|Killswitch\|StopFlag' -count=1` | exit 0; output contains `ok` |
-| 2 | `cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise stop --help` | exit 0; output contains `--reason` |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestRunStopRefusesOnlyItsOwnKey -v -count=1` | exit 0; output contains `--- PASS: TestRunStopRefusesOnlyItsOwnKey` |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestRunStopNeverMasksStopAll -v -count=1` | exit 0; output contains `--- PASS: TestRunStopNeverMasksStopAll` |
-| 5 | `cd tools/desk && GOWORK=off go test ./cmd/deskdispatch/ -run TestDispatchRecordsRunKey -v -count=1` | exit 0; output contains `--- PASS: TestDispatchRecordsRunKey` |
-| 6 | `cd tools/desk && GOWORK=off go test ./cmd/desksupervise/ -run TestTickArmsStopBeforeRelease -v -count=1` | exit 0; output contains `--- PASS: TestTickArmsStopBeforeRelease` |
-| 7 | `grep -c 'status --stops' plugins/assay/skills/worker-desk/SKILL.md` | output is `1` or more |
-| 8 | `cd tools/harnesslint 2>/dev/null && GOWORK=off go run . bodies ../../plugins/assay/skills && GOWORK=off go run . bindings ../../plugins/assay/references \|\| echo SKIP-no-harnesslint` | exit 0; output does not contain `FAIL` |
-| 9 | `statusgen --root . --consumers --brief desk-supervision/02` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
 
 Pre-mortem → detection: "a per-run flag masks the loop-wide STOP" → row 4; "the key
 derivation differs between dispatch and observer so the flag never matches" → rows 5, 6
@@ -120,17 +200,6 @@ harness smoke exists); "skill edit names a harness tool" → row 8.
 
 Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=/dev/null`); desk rows module-scoped from `tools/desk`. Frontmatter: `gate: model`, all risk `no`, `irreversible: no`. Implementation: commit `5c28224` (per-run stop signal) + `39e3c7c`.
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | go test ./internal/deskkit -run run-stop/killswitch/stop-flag | exit 0, ok | exit 0, ok (weak `-run` glob matched none; substantive cases covered by rows 3-4) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | go build ./cmd/desksupervise && desksupervise stop --help | exit 0; --reason | exit 0 — help shows "--reason is REQUIRED" | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | go test -run run-stop-refuses-only-its-own-key -v | exit 0 PASS | exit 0 — PASS (3 subtests) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | go test -run run-stop-never-masks-stop-all -v | exit 0 PASS | exit 0 — PASS (ordering: run-stop resolved AFTER loop-wide flags) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | go test ./cmd/deskdispatch -run dispatch-records-run-key -v | exit 0 PASS | exit 0 — PASS (records assay.runKey) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 6 | go test ./cmd/desksupervise -run tick-arms-stop-before-release -v | exit 0 PASS | exit 0 — PASS | 2026-09-06 | opus-4.8[1m]-verifier |
-| 7 | grep -c 'status --stops' worker-desk/SKILL.md | ≥1 | exit 0 — 2 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 8 | harnesslint (or SKIP-no-harnesslint) | exit 0, no FAIL | harnesslint absent tree-wide → designed fallback SKIP-no-harnesslint, exit 0 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 9 | statusgen --root . --consumers --brief desk-supervision/02 | exit 0; no DISPROVED | PASS — exit 0, no DISPROVED; consumers UNCHECKED by construction (this branch did not make those claims). Re-run with a statusgen built from current public main `5d20ff9`; the earlier exit-2 abort on docs/streams/decisions/README.md was a STALE-ORACLE (pinned v0.27.0 lacked the complete reservedRegisterNames skip that b730bd8 added; current source skips the decisions register — #557 closed stale-oracle) | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: DERIVED — ExitDisabled = 3 @ tools/desk/internal/deskkit/exitcodes.go:20 — the exit an armed STOP.run.<key> returns (killswitch.go:485); REUSED not introduced — a per-run stop must be indistinguishable from a loop-wide STOP to every desk verb, so existing exit-3 handling applies. Flag/dir modes 0o600/0o700 (the only new numeric literals) are owner-only least-privilege for control-plane flags. Reversible.`
 `RISK-VALUE: NAMED, NOT DERIVED — runStopPrefix = "STOP.run." @ tools/desk/internal/deskkit/killswitch.go:22 — a string, not a numeric bound; collision-safety with STOP / STOP.<loop> is enforced by the exact-match guard (n != runStopPrefix @ :282) and proven by row 4. The brief's safety property (a per-run flag can never mask a loop-wide DISABLED/STOP) is an ORDERING (runStopState resolved at guard() step 3, after loop-wide flags @ :476-486), not a literal — proven by row 4 PASS.`

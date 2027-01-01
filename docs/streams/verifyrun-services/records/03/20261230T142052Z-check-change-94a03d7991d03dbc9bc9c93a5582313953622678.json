@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2026-12-30T14:20:52.608401Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "966ab8257879df903f04c48581994e8e05b5fd3b",
+    "new": "9044255eb95046292ee9a2d88ce05246069c81d6",
+    "why": "The command ends with 3 and `COULD-NOT-CHECK` when the line that it wants to change isn't there once. The condition did not say so, so that exit counted as a failure. All three named tests have to pass before the command gets there, so a database that no longer runs in the pod is still a failure."
+  }
+}

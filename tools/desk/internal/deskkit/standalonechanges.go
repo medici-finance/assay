@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/forgeread/adapters"
@@ -49,9 +48,9 @@ type StandaloneChanges struct {
 }
 
 var (
-	standalonePathSegment = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
-	standaloneRepoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	standaloneSHAPattern  = regexp.MustCompile(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
+	standalonePathSegment = lazyRegexp(`^[A-Za-z0-9_.-]+$`)
+	standaloneRepoPattern = lazyRegexp(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	standaloneSHAPattern  = lazyRegexp(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
 )
 
 func standaloneHTTPSURL(raw string) (*url.URL, bool) {
@@ -124,13 +123,13 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 }
 
 type standaloneOriginTransport struct {
-	host string
-	next http.RoundTripper
+	scheme, host string
+	next         http.RoundTripper
 }
 
 func (t standaloneOriginTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.URL.Scheme != "https" || req.URL.Host != t.host {
-		return nil, errors.New("forge request left its configured HTTPS origin")
+	if req.URL.Scheme != t.scheme || req.URL.Host != t.host {
+		return nil, errors.New("forge request left its configured origin")
 	}
 	resp, err := t.next.RoundTrip(req)
 	if err == nil && resp != nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {
@@ -153,7 +152,7 @@ func standaloneBoundHTTP(client *http.Client, base string) *http.Client {
 		rt = http.DefaultTransport
 	}
 	u, _ := url.Parse(base)
-	c.Transport = standaloneOriginTransport{host: u.Host, next: rt}
+	c.Transport = standaloneOriginTransport{scheme: u.Scheme, host: u.Host, next: rt}
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return c
 }

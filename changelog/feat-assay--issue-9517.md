@@ -1,2 +1,0 @@
-### Fixed
-- `statusgen verifyrun` can now plan an approved Verify amendment for a brief that was delivered as brief-v1 and later migrated to brief-v2. Revisions without `version:` count as version 1 when the migration landed at exactly `version: 1` and left the Verify section byte-identical since delivery. This widens which histories the re-baseline and transition routes accept; each edit still needs its human approval and fresh witnesses (#9517).

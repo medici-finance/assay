@@ -23,6 +23,38 @@ sources: ["docs/streams/brief-quality/spec.md", "freshness-checked 2026-09-26 @ 
 exec-tier: "strong"
 exec-tier-why: "Cross-contract design and attribution errors can survive happy-path tests."
 outcome: "none"
+files:
+    - qualgen/briefquality/adapters.go
+    - qualgen/briefquality/adapters_test.go
+    - qualgen/telemetry/
+    - qualgen/attribution/
+    - statusgen/verifyoutcomes.go
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'cd qualgen && go test -run ''^TestOutcomeAdapterUnknownLineageDistinct$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq07a.out" 2>&1 && grep -q -F -- ''--- PASS: TestOutcomeAdapterUnknownLineageDistinct'' "${TMPDIR:-/tmp}/bq07a.out" && go test -run ''^TestOutcomeAdapterMissingCostDistinct$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq07b.out" 2>&1 && grep -q -F -- ''--- PASS: TestOutcomeAdapterMissingCostDistinct'' "${TMPDIR:-/tmp}/bq07b.out" && go test -run ''^TestOutcomeAdapterChangedRequirementsDistinct$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq07c.out" 2>&1 && grep -q -F -- ''--- PASS: TestOutcomeAdapterChangedRequirementsDistinct'' "${TMPDIR:-/tmp}/bq07c.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a missing test fails the row instead of passing vacuously
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./telemetry/... ./attribution/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing telemetry and stage attribution contracts preserved
+  - id: "3"
+    class: host
+    run: 'cd qualgen && go test -run ''^TestOutcomeAdapterAbandonedAttemptRetained$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq07d.out" 2>&1 && grep -q -F -- ''--- PASS: TestOutcomeAdapterAbandonedAttemptRetained'' "${TMPDIR:-/tmp}/bq07d.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: failed/abandoned attempts and amendments are captured as their own records, not dropped (Task 2); a missing test fails the row
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief brief-quality/07
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked
 ---
 
 # Brief 07 — Collect execution outcomes and adjudicated authoring discoveries
@@ -59,12 +91,6 @@ layering: Extend existing tools; pure assessment/reduction rules in qualgen/brie
 
 Run from the repository root unless the command changes directory. Proposed test names are deliverables, not claims that tests exist today. Doc-only checks establish presence; review owns semantic adequacy.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd qualgen && go test -run '^TestOutcomeAdapterUnknownLineageDistinct$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq07a.out" 2>&1 && grep -q -F -- '--- PASS: TestOutcomeAdapterUnknownLineageDistinct' "${TMPDIR:-/tmp}/bq07a.out" && go test -run '^TestOutcomeAdapterMissingCostDistinct$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq07b.out" 2>&1 && grep -q -F -- '--- PASS: TestOutcomeAdapterMissingCostDistinct' "${TMPDIR:-/tmp}/bq07b.out" && go test -run '^TestOutcomeAdapterChangedRequirementsDistinct$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq07c.out" 2>&1 && grep -q -F -- '--- PASS: TestOutcomeAdapterChangedRequirementsDistinct' "${TMPDIR:-/tmp}/bq07c.out"` | exit 0; a missing test fails the row instead of passing vacuously |
-| 2 | check | `cd qualgen && go test ./telemetry/... ./attribution/... -count=1` | exit 0; existing telemetry and stage attribution contracts preserved |
-| 3 | check | `cd qualgen && go test -run '^TestOutcomeAdapterAbandonedAttemptRetained$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq07d.out" 2>&1 && grep -q -F -- '--- PASS: TestOutcomeAdapterAbandonedAttemptRetained' "${TMPDIR:-/tmp}/bq07d.out"` | exit 0; failed/abandoned attempts and amendments are captured as their own records, not dropped (Task 2); a missing test fails the row |
-| 90 | check | `statusgen --root . --consumers --brief brief-quality/07` | exit 0 on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked |
 
 ## Pre-mortem
 

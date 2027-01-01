@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/scanner"
 	"io"
 	"io/fs"
 	"os"
@@ -592,28 +593,70 @@ func TestUnresolvableBaseIsCouldNotCheck(t *testing.T) {
 // check below does not share the parser it checks.
 var tagLine = regexp.MustCompile(`^// regression: \s*((?:#[1-9][0-9]*|F-[a-z0-9]+(?:-[a-z0-9]+)*|class #[1-9][0-9]*)(?:\s*,\s*(?:#[1-9][0-9]*|F-[a-z0-9]+(?:-[a-z0-9]+)*|class #[1-9][0-9]*))*)\s*$`)
 
-// TestRepoTagsReadAsWritten is the class guard for prose read as a tag: over every test in
-// this repository it checks that the tag Tests reads is exactly the refs of the tag lines in
-// the comment block above the func, so a doc comment anywhere whose wrapped prose starts a
-// line with `regression: ` adds nothing. Verify row 10 counts tag lines and cannot see a tag
-// read wrongly; this can. It checks the parser against the tree, never the tree itself: a
-// malformed tag line is untagged on both sides, so no test file can turn it red.
-func TestRepoTagsReadAsWritten(t *testing.T) {
-	root, err := repoRoot()
+// withoutFiles is a tree with some files left out. It notes the last file opened, which is the
+// file a parse error from Tests is about: the error's own position follows //line directives.
+type withoutFiles struct {
+	fs.FS
+	out  map[string]bool
+	last string
+}
+
+func (w *withoutFiles) Open(name string) (fs.File, error) {
+	w.last = name
+	return w.FS.Open(name)
+}
+
+func (w *withoutFiles) ReadDir(name string) ([]fs.DirEntry, error) {
+	all, err := fs.ReadDir(w.FS, name)
+	var kept []fs.DirEntry
+	for _, e := range all {
+		if !w.out[path.Join(name, e.Name())] {
+			kept = append(kept, e)
+		}
+	}
+	return kept, err
+}
+
+// parsedTests is Tests over the files that parse, plus one line naming each file that does not.
+// Any other error is returned as it is.
+func parsedTests(fsys fs.FS) (fns []testledger.TestFunc, unparsed []string, err error) {
+	w := &withoutFiles{FS: fsys, out: map[string]bool{}}
+	for {
+		fns, err := testledger.Tests(w)
+		var syntax scanner.ErrorList
+		if !errors.As(err, &syntax) || w.out[w.last] {
+			return fns, unparsed, err
+		}
+		w.out[w.last] = true
+		unparsed = append(unparsed, err.Error())
+	}
+}
+
+// tagCheck is what comparing one tree's tags with its tag lines found.
+type tagCheck struct {
+	read, tagged int
+	misread      []string // tags that differ from the tag lines above the func
+	unparsed     []string // could-not-check: files that do not parse, each named
+}
+
+// checkTags compares every tag Tests reads in fsys with the tag lines in the raw text. A tree
+// it cannot read, or one with no test in it, is an error.
+func checkTags(fsys fs.FS) (tagCheck, error) {
+	fns, unparsed, err := parsedTests(fsys)
+	c := tagCheck{read: len(fns), unparsed: unparsed}
 	if err != nil {
-		t.Skipf("could-not-check (%v)", err)
+		return c, err
 	}
-	fns, err := testledger.Tests(os.DirFS(root))
-	if err != nil || len(fns) == 0 {
-		t.Fatalf("Tests(%s): %d tests, %v", root, len(fns), err)
+	if len(fns) == 0 {
+		return c, fmt.Errorf("no tests read (files that do not parse: %q)", unparsed)
 	}
-	files, tagged := map[string][]string{}, 0
+	files := map[string][]string{}
 	for _, f := range fns {
 		lines, ok := files[f.File]
 		if !ok {
-			b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.File)))
+			b, err := fs.ReadFile(fsys, f.File)
 			if err != nil {
-				t.Fatal(err)
+				return c, err
 			}
 			lines = strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
 			files[f.File] = lines
@@ -642,16 +685,102 @@ func TestRepoTagsReadAsWritten(t *testing.T) {
 			}
 		}
 		if w := strings.Join(want, ", "); f.Tag != w {
-			t.Errorf("%s.%s (%s): tag read as %q, the tag lines say %q", f.Pkg, f.Name, f.File, f.Tag, w)
+			c.misread = append(c.misread, fmt.Sprintf("%s.%s (%s): tag read as %q, the tag lines say %q", f.Pkg, f.Name, f.File, f.Tag, w))
 		}
 		if f.Tag != "" {
-			tagged++
+			c.tagged++
 		}
 	}
-	if tagged == 0 {
-		t.Errorf("%d tests read, none tagged: the seeded tags were not seen, so this check saw nothing", len(fns))
+	return c, nil
+}
+
+// TestRepoTagsReadAsWritten is the class guard for prose read as a tag: over every test in
+// this repository it checks that the tag Tests reads is exactly the refs of the tag lines in
+// the comment block above the func, so a doc comment anywhere whose wrapped prose starts a
+// line with `regression: ` adds nothing. Verify row 10 counts tag lines and cannot see a tag
+// read wrongly; this can.
+//
+// It reads the live tree, so a test file there can change its result. A malformed tag line is
+// untagged on both sides and changes nothing. A tag the two reads disagree on fails it. A file
+// that does not parse is could-not-check: it is named and left out, and the tags in every other
+// file are still compared. Any other read error, or a tree with no test or no tag, fails it.
+func TestRepoTagsReadAsWritten(t *testing.T) {
+	root, err := repoRoot()
+	if err != nil {
+		t.Skipf("could-not-check (%v)", err)
 	}
-	t.Logf("%d tests read, %d tagged", len(fns), tagged)
+	c, err := checkTags(os.DirFS(root))
+	if err != nil {
+		t.Fatalf("checkTags(%s): %v", root, err)
+	}
+	for _, m := range c.misread {
+		t.Error(m)
+	}
+	if c.tagged == 0 {
+		t.Errorf("%d tests read, none tagged: the seeded tags were not seen, so this check saw nothing", c.read)
+	}
+	t.Logf("%d tests read, %d tagged", c.read, c.tagged)
+	if len(c.unparsed) > 0 {
+		// After an Error above, the test still reports FAIL, not SKIP.
+		t.Skipf("could-not-check (%d files do not parse):\n%s", len(c.unparsed), strings.Join(c.unparsed, "\n"))
+	}
+}
+
+// TestTagCheckUnparsedFile pins what checkTags does with a file that does not parse: the file
+// is named, and a tag read wrongly in another file is still reported. Tests itself keeps
+// refusing such a tree, or the report of removed tests would show the file's tests as removed.
+//
+// regression: #10207
+func TestTagCheckUnparsedFile(t *testing.T) {
+	const hdr = "package p\n\nimport \"testing\"\n\n"
+	file := func(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
+	good := file(hdr + "// regression: #7\nfunc TestGood(t *testing.T) {}\n")
+	// The tag line is inside a block comment: the parser reads no tag, the raw text shows one.
+	misread := file(hdr + "/*\n// regression: #8\n// */\nfunc TestMisread(t *testing.T) {}\n")
+	broken := file(hdr + "func TestBroken(t *testing.T) {\n")
+	// A //line directive renames the position in the parse error; the real file is named still.
+	moved := file(hdr + "//line other.go:1\nfunc TestMoved(t *testing.T) {\n")
+
+	tree := fstest.MapFS{"a/broken_test.go": broken, "b/misread_test.go": misread, "c/good_test.go": good, "d/moved_test.go": moved}
+	if fns, err := testledger.Tests(tree); err == nil || len(fns) != 0 {
+		t.Errorf("Tests on a tree with a file that does not parse: %d tests, %v; want an error", len(fns), err)
+	}
+	c, err := checkTags(tree)
+	if err != nil {
+		t.Fatalf("checkTags: %v", err)
+	}
+	if len(c.unparsed) != 2 || !strings.HasPrefix(c.unparsed[0], "parse a/broken_test.go: ") || !strings.HasPrefix(c.unparsed[1], "parse d/moved_test.go: ") {
+		t.Errorf("could-not-check files = %q, want a/broken_test.go and d/moved_test.go named", c.unparsed)
+	}
+	if len(c.misread) != 1 || !strings.HasPrefix(c.misread[0], "b.TestMisread (b/misread_test.go): ") {
+		t.Errorf("misread = %q, want b.TestMisread alone", c.misread)
+	}
+	if c.read != 2 || c.tagged != 1 {
+		t.Errorf("%d tests read, %d tagged; want 2 and 1", c.read, c.tagged)
+	}
+
+	for name, fsys := range map[string]fs.FS{
+		"empty tree":            fstest.MapFS{},
+		"no file parses":        fstest.MapFS{"a/broken_test.go": broken},
+		"file cannot be opened": unreadable{fstest.MapFS{"a/bad_test.go": good, "c/good_test.go": good}, "a/bad_test.go"},
+	} {
+		if c, err := checkTags(fsys); err == nil {
+			t.Errorf("%s: %+v and no error, want an error", name, c)
+		}
+	}
+}
+
+// unreadable is a tree in which one file cannot be opened.
+type unreadable struct {
+	fs.FS
+	name string
+}
+
+func (u unreadable) Open(name string) (fs.File, error) {
+	if name == u.name {
+		return nil, fs.ErrPermission
+	}
+	return u.FS.Open(name)
 }
 
 // report reads both sides of this repository and renders the lines. A non-nil error is a
@@ -1097,5 +1226,15 @@ func TestResidueGrammar(t *testing.T) {
 		if got != want {
 			t.Errorf("ParseResidue(%q) = %q, want %q", body, got, want)
 		}
+	}
+}
+
+func TestRowsNamingTypedChecks(t *testing.T) {
+	brief := "---\nbrief: a:b:made:01\nchecks:\n" +
+		"  - {id: \"1\", class: ci, run: go test -run TestOne ./..., expect: [{kind: exit, op: ==, value: \"0\"}]}\n" +
+		"  - {id: \"2\", class: ci, run: go test -run TestOneMore ./..., expect: [{kind: exit, op: ==, value: \"0\"}]}\n---\n# One\n\n## Verify\n"
+	rows, err := testledger.RowsNaming(fstest.MapFS{"docs/streams/made/brief-01-one.md": {Data: []byte(brief)}}, "TestOne")
+	if err != nil || len(rows) != 1 || rows[0].ID != "1" || rows[0].Line != 4 {
+		t.Fatalf("%v, %v", rows, err)
 	}
 }

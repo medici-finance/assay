@@ -2,11 +2,13 @@ package index_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,9 +32,6 @@ import (
 type fixtureAPI struct {
 	listCalls  atomic.Int32
 	graphCalls atomic.Int32
-	// serveNotModified makes every list page answer 304, to exercise the
-	// conditional-request path.
-	serveNotModified atomic.Bool
 	// issues is the corpus, keyed by number.
 	issues map[int]fixtureIssue
 }
@@ -78,22 +77,31 @@ func (f *fixtureAPI) handler() http.Handler {
 
 	mux.HandleFunc("/repos/", func(w http.ResponseWriter, r *http.Request) {
 		f.listCalls.Add(1)
-		w.Header().Set("ETag", `W/"fixture"`)
-		if f.serveNotModified.Load() {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
 		label := r.URL.Query().Get("labels")
 		var out []map[string]any
 		for _, iss := range f.issues {
 			for _, l := range iss.Labels {
 				if l == label {
-					out = append(out, map[string]any{"number": iss.Number})
+					out = append(out, map[string]any{"number": iss.Number, "title": iss.Title})
 				}
 			}
 		}
+		// The ETag is a hash of the body and If-None-Match is honoured, so a
+		// label answers 304 exactly while its own list is unchanged.
+		sort.Slice(out, func(i, j int) bool { return out[i]["number"].(int) < out[j]["number"].(int) })
+		body, err := json.Marshal(out)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		tag := fmt.Sprintf(`"%x"`, sha256.Sum256(body))
+		w.Header().Set("ETag", tag)
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(out)
+		_, _ = w.Write(body)
 	})
 
 	mux.HandleFunc("/graphql", func(w http.ResponseWriter, r *http.Request) {
@@ -243,7 +251,6 @@ func TestEndToEndThroughTheRealClient(t *testing.T) {
 
 	// --- the 304 path: a second cycle must cost no derivation ------------
 	graphBefore := api.graphCalls.Load()
-	api.serveNotModified.Store(true)
 	if res := p.PollOnce(context.Background()); res.Outcome != "ok" {
 		t.Fatalf("the 304 cycle was not clean: %s", res.Outcome)
 	}

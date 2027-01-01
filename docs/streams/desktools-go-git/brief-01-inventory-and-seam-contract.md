@@ -22,6 +22,57 @@ why: >-
   stands up the CI grep gate in advisory (counting) mode so its baseline is recorded.
 version: 1
 id: 55dfa3fd-24e3-43d1-bc1b-e28553431d86
+files:
+    - tools/desk/internal/gitexec/gitexec.go
+    - tools/desk/internal/gitexec/gitexec_test.go
+    - tools/desk/internal/gittest/golden.go
+    - docs/streams/desktools-go-git/inventory.md
+    - tools/desk/scripts/count-git-exec.sh
+    - tools/desk/cmd/deskgit/exec.go
+    - tools/desk/cmd/deskmerge/exec.go
+    - tools/desk/cmd/deskwt/exec.go
+    - tools/desk/cmd/deskpr/exec.go
+    - tools/desk/cmd/deskreply/exec.go
+    - tools/desk/cmd/deskadvisory/advisory.go
+    - tools/desk/cmd/deskpushguard/foreigncommit.go
+    - tools/desk/cmd/verifyloop/durable.go
+    - tools/desk/internal/deskkit/preflight.go
+    - tools/desk/cmd/writeguard/
+    - tools/desk/cmd/deskboard/
+    - tools/desk/cmd/desksourceguard/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./internal/gitexec/ ./internal/gittest/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./internal/gitexec/ ./internal/gittest/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: golden-harness + gitexec allowlist tests pass
+  - id: "3"
+    class: host
+    run: test -f docs/streams/desktools-go-git/inventory.md && grep -cE -e 'fetch' -e 'push' -e 'merge-base' docs/streams/desktools-go-git/inventory.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "3"}
+    text: count >= 3 (the op-family table names the transport + plumbing verbs)
+  - id: "4"
+    class: host
+    run: sh tools/desk/scripts/count-git-exec.sh
+    expect:
+      - {kind: stdout, op: contains, value: 'git-exec sites: <N>'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'prints `git-exec sites: <N>`; rc=0 (advisory/counting mode — does not fail the build yet)'
+  - id: "5"
+    class: host
+    run: grep -cE -e 'deskmerge' -e 'single sanctioned' -e 'allowlist' tools/desk/internal/gitexec/gitexec.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (the allowlist documents its intended shrink to the deskmerge exception)
 ---
 
 # Brief 01 — inventory freeze + gitexec seam contract + golden harness + counting CI gate
@@ -77,13 +128,6 @@ facts:
    `git-exec sites: N`, and exits 0. Record the baseline N in the PR body.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/gitexec/ ./internal/gittest/` | exit 0 |
-| 2 | `cd tools/desk && go test ./internal/gitexec/ ./internal/gittest/` | exit 0; golden-harness + gitexec allowlist tests pass |
-| 3 | `test -f docs/streams/desktools-go-git/inventory.md && grep -cE -e 'fetch' -e 'push' -e 'merge-base' docs/streams/desktools-go-git/inventory.md` | exit 0; count >= 3 (the op-family table names the transport + plumbing verbs) |
-| 4 | `sh tools/desk/scripts/count-git-exec.sh; echo rc=$?` | prints `git-exec sites: <N>`; rc=0 (advisory/counting mode — does not fail the build yet) |
-| 5 | `grep -cE -e 'deskmerge' -e 'single sanctioned' -e 'allowlist' tools/desk/internal/gitexec/gitexec.go` | exit 0; count >= 1 (the allowlist documents its intended shrink to the deskmerge exception) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
@@ -91,13 +135,6 @@ facts:
 ### Non-implementer verifier run — VERIFY: PASS — 2026-08-26 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `b734dab`
 Runner != implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECONFIG=/dev/null`). gate: model, all risk no. Deliverables present: tools/desk/internal/gitexec/, .../gittest/, tools/desk/scripts/count-git-exec.sh, docs/streams/desktools-go-git/inventory.md. `tools/desk` is its own module.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./internal/gitexec/ ./internal/gittest/` | exit 0 | rc=0 — clean build + vet | 2026-08-26 | opus-4.8[1m]-verifier |
-| 2 | `cd tools/desk && go test ./internal/gitexec/ ./internal/gittest/` | exit 0; harness + allowlist tests pass | rc=0 — ok gitexec 0.27s, ok gittest 0.70s | 2026-08-26 | opus-4.8[1m]-verifier |
-| 3 | `test -f inventory.md && grep -cE -e fetch -e push -e merge-base inventory.md` | exit 0; count >= 3 | rc=0 — count 14 | 2026-08-26 | opus-4.8[1m]-verifier |
-| 4 | `sh tools/desk/scripts/count-git-exec.sh; echo rc=$?` | prints 'git-exec sites: <N>'; rc=0 | git-exec sites: 122 (10 direct spawns, 112 seam call sites); rc=0 — the advisory baseline this brief freezes | 2026-08-26 | opus-4.8[1m]-verifier |
-| 5 | `grep -cE -e deskmerge -e 'single sanctioned' -e allowlist tools/desk/internal/gitexec/gitexec.go` | exit 0; count >= 1 | rc=0 — 29 | 2026-08-26 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: DERIVED** — the process-env allowlist (deny-by-default; admits only vars with no execution surface, drops every git env-injection vector, injects GIT_TERMINAL_PROMPT=0) @ tools/desk/internal/gitexec/gitexec.go:117,140, and the sanctioned (tool,verb) allowlist seeded as the union of today's per-tool seam verbs with the deskmerge trial-merge terminal exception @ :47 — both correct by construction and outcome-neutral (no seam swapped in this brief; scaffolding only). No numeric threshold/timeout; no irreversible literal.
 

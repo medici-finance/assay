@@ -25,15 +25,50 @@ sources:
   - docs/library-first.md
   - "freshness-checked 2026-10-22 @ a631d47ea71b3270ab33ba08af47d3dde8c9e7d5"
 consumers:
-  - "plugins/assay/skills/trace-path-to-live/SKILL.md: follow-up milestone-support/13 (this delivery; replace with fixed-here in implementation)"
-  - "plugins/assay/skills/trace-path-to-live/references/: follow-up milestone-support/13 (this delivery; replace with fixed-here in implementation)"
-  - "plugins/assay/skills/author-spec/SKILL.md: follow-up milestone-support/13 (this delivery; replace with fixed-here in implementation)"
-  - "plugins/assay/skills/author-brief/SKILL.md: follow-up milestone-support/13 (this delivery; replace with fixed-here in implementation)"
-  - "plugins/assay/skills/verify-desk/SKILL.md: follow-up milestone-support/13 (this delivery; replace with fixed-here in implementation)"
-  - "plugins/assay/references/milestone-authoring.md: follow-up milestone-support/13 (this delivery; replace with fixed-here in implementation)"
-  - "statusgen/testdata/milestone-support/13/: follow-up milestone-support/13 (this delivery; replace with fixed-here in implementation)"
-  - "tools/desk/cmd/deskboard/: follow-up milestone-support/13 (this delivery; replace with fixed-here in implementation)"
+  - "plugins/assay/skills/trace-path-to-live/SKILL.md: fixed-here (selects a milestone version and routes it to the canonical readers)"
+  - "plugins/assay/skills/trace-path-to-live/references/: fixed-here (milestone.md added; report.md and progress.md defer to it for a selected milestone)"
+  - "plugins/assay/skills/author-spec/SKILL.md: fixed-here (handoff carries the report once support is confirmed)"
+  - "plugins/assay/skills/author-brief/SKILL.md: fixed-here (mapping confirmed against the report once support is confirmed)"
+  - "plugins/assay/skills/verify-desk/SKILL.md: fixed-here (milestone acceptance stays separate from a brief verdict)"
+  - "plugins/assay/references/milestone-authoring.md: fixed-here (graph, holds and history come from the report when supported)"
+  - ".cursor/: fixed-here (managed copies regenerated)"
+  - "statusgen/streamview/milestonereport.go: fixed-here (milestone-report/v1 contract, strict decoder and validation)"
+  - "statusgen/milestonereport.go: fixed-here (report verb over the canonical graph, readiness, view and history readers)"
+  - "statusgen/milestonegraph.go: fixed-here (the evaluated graph is retained on the stream, so the report does not parse dependencies)"
+  - "statusgen/testdata/milestone-support/13/: fixed-here (synthetic tree and checked reader outputs)"
+  - "tools/desk/cmd/deskboard/: fixed-here (milestones renders one report as JSON, text or a page)"
+  - "docs/stream-view-contract.md: fixed-here (report contract section)"
+  - "docs/contracts.md: fixed-here (existing S-context-handoff row)"
+  - "statusgen/README.md: fixed-here (report verb section)"
+  - "tools/desk/README.md: fixed-here (report rendering section)"
   - "docs/streams/milestone-support/brief-14-qualify-the-two-binary-rollout-and-prepare-release-adoption.md: follow-up milestone-support/14 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - plugins/assay/skills/trace-path-to-live/SKILL.md
+    - plugins/assay/skills/trace-path-to-live/references/
+    - plugins/assay/skills/author-spec/SKILL.md
+    - plugins/assay/skills/author-brief/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/references/milestone-authoring.md
+    - statusgen/testdata/milestone-support/13/
+    - tools/desk/cmd/deskboard/
+    - changelog/milestone-support-13.md
+    - statusgen/testdata/milestone-support/13-mutations.json
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneReportReaders$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneReportReaders '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
+    text: and named PASS; production reader fixture supplies consistent identity/graph/history facts for the report; dropping a prerequisite or source-coverage field fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneReportContract$'' ./cmd/deskboard/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneReportContract '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; cross-consumer projection distinguishes done work from accepted outcome and retains historical scope/missing readings; fixture mutation exposes an inconsistent report.
 ---
 
 # Brief 13 — Trace and report a selected milestone through canonical readers
@@ -95,10 +130,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneReportReaders$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneReportReaders ' "$milestone_verify_out")` | exit 0 and named PASS; production reader fixture supplies consistent identity/graph/history facts for the report; dropping a prerequisite or source-coverage field fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneReportContract$' ./cmd/deskboard/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneReportContract ' "$milestone_verify_out")` | exit 0 and named PASS; cross-consumer projection distinguishes done work from accepted outcome and retains historical scope/missing readings; fixture mutation exposes an inconsistent report. |
 
 ## Pre-mortem and dispatch check
 

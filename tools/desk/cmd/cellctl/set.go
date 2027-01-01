@@ -52,6 +52,10 @@ func validateEnvKey(key, value string, force bool) {
 		if !valueIn(value, harnessValues) {
 			die("set: CELL_HARNESS must be one of %s, got '%s'", joinPipe(harnessValues), value)
 		}
+	case "TMUX_SESSION":
+		if !sessionNameOK(value) {
+			die("set: "+sessionNameRefused, value)
+		}
 	case "CELL_KIND":
 		if !valueIn(value, kindValues) {
 			die("set: CELL_KIND must be one of %s, got '%s'", joinPipe(kindValues), value)
@@ -150,7 +154,7 @@ func validateKindChange(envfile, kind string, kvs []string) {
 	}
 	if kind == "container" {
 		if err := cellPathCheck(runtime.GOOS, v); err != nil {
-			die("set: container launcher: %v; nothing written", err)
+			die("set: container launcher: %v — CELL_KIND=container needs an absolute executable CELL_CONTAINER_LAUNCHER, got '%s'; nothing written", err, v)
 		}
 	}
 	if kind == "container" && !isExecFile(v) {

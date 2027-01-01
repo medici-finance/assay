@@ -49,6 +49,63 @@ consumers:
   - "statusgen/evaluation/: out-of-scope (existing domain evaluation meaning preserved)"
   - "plugins/assay/skills/: out-of-scope (no caller wired to an unshipped service)"
   - "tools/desk/internal/forgesource/reviewcontext_test.go: follow-up forge-neutral/42"
+files:
+    - forgeread/source/
+    - forgeread/testdata/source/
+    - tools/desk/internal/forgesource/
+    - tools/desk/internal/forgeservice/server/
+    - tools/desk/internal/gitcore/
+    - tools/desk/cmd/deskread/
+    - docs/forge-service.md
+    - docs/library-first.md
+    - changelog/forge-source-query.md
+    - tools/desk/internal/forgesource/reviewcontext_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestExactSourceQueryFlow$'' ./internal/forgesource/... > "$r" && grep -F -- ''--- PASS: TestExactSourceQueryFlow '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real disposable bare Git -> served authenticated FileAt/Diff/MergeBase -> fixture client. Literal independently selected commits/content/merge bases match; no client checkout is created and unsupported shallow history is explicit.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestImmutableCacheAndMutableHeads$'' ./internal/forgesource/... > "$r" && grep -F -- ''--- PASS: TestImmutableCacheAndMutableHeads '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Concurrent fills preserve independent exact-source answers, key isolation, cancellation and bounded retries; corrupt objects fail. Repeat exact query warms cache; changing branch tip leaves old-SHA bytes stable, while mutable-head resolution refreshes. Query options and derivation versions change keys; corrupt cached bytes fail integrity and do not leak another repository. An actual cold query fills server-side; a failed fill is shared during bounded cooldown, then one fake-clock-qualified probe recovers and clears failure. Different typed query keys remain isolated.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPrivateSourceCacheRefusal$'' ./internal/forgesource/... > "$r" && grep -F -- ''--- PASS: TestPrivateSourceCacheRefusal '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Revocation during fill and denied/coalesced readers remain isolated, including quarantine/private alternate views and credentials. Warm private canary under reader A; denied/revoked reader B and another repository/host using the same SHA get no content/existence/counts. Bypassing the upper route still fails source admission/membership. Failure entries and in-flight joins cannot disclose or poison another admission, repository or changed epoch.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && r=$(mktemp) && trap ''rm -f "$r"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestSourceQueryBoundsAndParity$'' ./internal/forgesource/... > "$r" && grep -F -- ''--- PASS: TestSourceQueryBoundsAndParity '' "$r")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Count/byte/waiter and aggregate in-flight memory bounds hold under oversize and canceled/failed-fill cases; record access-check overhead. Native Git and go-git answer the same declared complete fixtures, multiple merge bases and alternate-store cases; missing objects, excessive bytes/cost and unsupported history fail visibly. Record cold/warm measurements without claiming a fleet latency target. One canceled waiter cannot cancel a useful fill for others; failure expiry, waiter count and aggregate memory remain bounded without client fallback. With global reader capacity available, many distinct cold keys from A hit its finite share while B completes a useful fill; queue and memory bounds remain, and a removed caller gate fails.
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/42
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes.
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewSourceContext$'' ./internal/forgesource/... > "$o" && grep -F -- ''--- PASS: TestReviewSourceContext '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Round and packet use assigned exact-source bytes including when allocated HEAD differs; base/head/options/access changes invalidate applicable results and planted wrong content fails.
+  - id: F1
+    class: model
+    target: 'Does check 4 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 4: a removed caller gate fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 42 — SHA-bound source queries and immutable result caching
@@ -199,14 +256,6 @@ the inherited graph-execution/19 explicitly disposable PostgreSQL harness and fa
 unavailable; no live context or silent skip. Faulty controls exercise the actual production
 boundary and independent expectation, not another implementation of the same checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestExactSourceQueryFlow$' ./internal/forgesource/... > "$r" && grep -F -- '--- PASS: TestExactSourceQueryFlow ' "$r")` | exit 0; named PASS. Real disposable bare Git -> served authenticated FileAt/Diff/MergeBase -> fixture client. Literal independently selected commits/content/merge bases match; no client checkout is created and unsupported shallow history is explicit. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestImmutableCacheAndMutableHeads$' ./internal/forgesource/... > "$r" && grep -F -- '--- PASS: TestImmutableCacheAndMutableHeads ' "$r")` | exit 0; named PASS. Concurrent fills preserve independent exact-source answers, key isolation, cancellation and bounded retries; corrupt objects fail. Repeat exact query warms cache; changing branch tip leaves old-SHA bytes stable, while mutable-head resolution refreshes. Query options and derivation versions change keys; corrupt cached bytes fail integrity and do not leak another repository. An actual cold query fills server-side; a failed fill is shared during bounded cooldown, then one fake-clock-qualified probe recovers and clears failure. Different typed query keys remain isolated. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrivateSourceCacheRefusal$' ./internal/forgesource/... > "$r" && grep -F -- '--- PASS: TestPrivateSourceCacheRefusal ' "$r")` | exit 0; named PASS. Revocation during fill and denied/coalesced readers remain isolated, including quarantine/private alternate views and credentials. Warm private canary under reader A; denied/revoked reader B and another repository/host using the same SHA get no content/existence/counts. Bypassing the upper route still fails source admission/membership. Failure entries and in-flight joins cannot disclose or poison another admission, repository or changed epoch. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && r=$(mktemp) && trap 'rm -f "$r"' 0 && GOWORK=off go test -count=1 -v -run '^TestSourceQueryBoundsAndParity$' ./internal/forgesource/... > "$r" && grep -F -- '--- PASS: TestSourceQueryBoundsAndParity ' "$r")` | exit 0; named PASS. Count/byte/waiter and aggregate in-flight memory bounds hold under oversize and canceled/failed-fill cases; record access-check overhead. Native Git and go-git answer the same declared complete fixtures, multiple merge bases and alternate-store cases; missing objects, excessive bytes/cost and unsupported history fail visibly. Record cold/warm measurements without claiming a fleet latency target. One canceled waiter cannot cancel a useful fill for others; failure expiry, waiter count and aggregate memory remain bounded without client fallback. With global reader capacity available, many distinct cold keys from A hit its finite share while B completes a useful fill; queue and memory bounds remain, and a removed caller gate fails. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/42` | exit 0; implementation diff corroborates routing claims. Out-of-scope claims remain reviewer judgments, not gate-certified passes. |
-| 6 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewSourceContext$' ./internal/forgesource/... > "$o" && grep -F -- '--- PASS: TestReviewSourceContext ' "$o")` | exit 0; named PASS. Round and packet use assigned exact-source bytes including when allocated HEAD differs; base/head/options/access changes invalidate applicable results and planted wrong content fails. |
 
 ## Pre-mortem and detection
 

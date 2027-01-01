@@ -55,6 +55,8 @@ unset CELL CELL_DIR CELL_HOME CELL_CONFIG CELL_KIND CELL_FORGE CELL_REPO CELL_RO
 export HOME="$T/home"; mkdir -p "$HOME/.config/gh" "$HOME/.claude"
 printf '[user]\n\tname = Example Operator\n\temail = operator@example.invalid\n' > "$HOME/.gitconfig"
 export GIT_CONFIG_NOSYSTEM=1
+source "$HERE/quiet-git.sh"
+quiet_git "$T" || exit 1
 git init -q --bare -b main "$T/origin.git"
 git clone -q "$T/origin.git" "$T/seed" 2>/dev/null
 mkdir -p "$T/seed/docs/streams"; echo "# streams" > "$T/seed/docs/streams/README.md"
@@ -147,6 +149,15 @@ export PATH="$T/bin:$PATH"
 # now) and is now reaped — a dead pid without guessing a magic number.
 fresh_deadpid(){ ( : ) & local p=$!; wait "$p" 2>/dev/null || true; printf '%s' "$p"; }
 
+# new_scrubbed <cell> [new flags...]: a scrubbed cell whose own cell.env names the stub desk tools.
+# The DESK_TOOLS_BIN exported above never reaches a scrubbed cell; without this line every case
+# would run whatever the host has in the compiled default directory.
+new_scrubbed(){
+  local cell="$1"; shift
+  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo "$@" >/dev/null
+  printf 'DESK_TOOLS_BIN=%s\n' "$DESK_TOOLS_BIN" >> "$CELLS_ROOT/$cell/cell.env"
+}
+
 # ---------------------------------------------------------------- new
 case_new(){
   local cell="case-new"
@@ -175,7 +186,7 @@ case_new(){
 # ---------------------------------------------------------------- check-pass
 case_check_pass(){
   local cell="case-check-pass"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   local C="$CELLS_ROOT/$cell"
   local fixture_home="$C/home"
   printf 'CELL_HARNESS=codex\n' >> "$C/cell.env"
@@ -211,7 +222,7 @@ case_check_pass(){
 # ---------------------------------------------------------------- check-pem
 case_check_pem(){
   local cell="case-check-pem"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   local C="$CELLS_ROOT/$cell"
   printf 'fake\n' > "$T/external.pem"; chmod 600 "$T/external.pem"
   ln -s "$T/external.pem" "$C/home/.config/assay/worker-desk-app.pem"
@@ -232,7 +243,7 @@ case_check_pem(){
 # ---------------------------------------------------------------- check-roster
 case_check_roster(){
   local cell="case-check-roster"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   local C="$CELLS_ROOT/$cell"
   printf 'ASSAY_ALLOWED_REPOS=example-org/example-repo,example-org/other\n' > "$C/home/.config/assay/roster.env"
   local out
@@ -249,7 +260,7 @@ case_check_roster(){
 # ---------------------------------------------------------------- check-home-mode
 case_check_home_mode(){
   local cell="case-check-home-mode"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   local C="$CELLS_ROOT/$cell"
   chmod 755 "$C/home/.config/assay"
   local out rc=0
@@ -273,8 +284,7 @@ assert_launch_refused(){
 # ---------------------------------------------------------------- env-scrub
 case_env_scrub(){
   local cell="case-env-scrub"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo \
-    --roots "example-org/example-repo=$REPO" >/dev/null
+  new_scrubbed "$cell" --roots "example-org/example-repo=$REPO"
   if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
     assert_launch_refused "$cell"
     return
@@ -284,7 +294,10 @@ case_env_scrub(){
   mkdir -p "$T/canary"; : > "$T/canary/canary-tool"; chmod +x "$T/canary/canary-tool"
   rm -f "$fixture_home/claude-launch.out"
   local expected_path="$C/shim:$DESK_TOOLS_BIN:$T/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  # Every key a PATH element could come from is planted in the launching shell, as is the
+  # stream-root map: the cell's own cell.env is the only source each of them has.
   (
+    CELL_PATH="$T/canary" DESK_TOOLS_BIN="$T/canary" CELL_ROOTS="example-org/canary=$T/canary" \
     GH_TOKEN=canary-parent SSH_AUTH_SOCK=/nonexistent ANTHROPIC_API_KEY=canary CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
     PATH="$T/canary:$PATH" TERM="${TERM:-xterm-256color}" LANG="${LANG:-en_US.UTF-8}" \
     "$CELLCTL" desk "$cell" worker-desk </dev/null >"$T/env-scrub-desk.out" 2>&1
@@ -305,13 +318,21 @@ case_env_scrub(){
   assert "env-scrub: DESK_ROOTS exported from CELL_ROOTS" 'grep -qxF "DESK_ROOTS=example-org/example-repo=$REPO" "$envf"'
   assert "env-scrub: composed PATH is EXACTLY the 7 named elements, in order — no canary dir" 'grep -qxF "PATH=$expected_path" "$envf"'
   "$CELLCTL" down "$cell" >/dev/null 2>&1 || true
+  # The same exports against a cell whose cell.env sets none of the keys: each falls back to its
+  # default. A dry run is enough, since the plan prints the environment the launch composes.
+  local bare="case-env-scrub-bare" plan
+  "$CELLCTL" new "$bare" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  plan="$(CELL_PATH="$T/canary" DESK_TOOLS_BIN="$T/canary" CELL_ROOTS="example-org/canary=$T/canary" \
+    DRY_RUN=1 "$CELLCTL" desk "$bare" worker-desk 2>&1)"
+  assert "env-scrub: with none of the keys in cell.env, PATH is the defaults and not the shell's values" \
+    'grep -qxF "[plan] env PATH=$CELLS_ROOT/$bare/shim:/opt/desk-tools/bin:$T/bin:/usr/bin:/bin:/usr/sbin:/sbin" <<<"$plan"'
+  assert "env-scrub: with no CELL_ROOTS in cell.env, the shell's reaches no DESK_ROOTS" '! grep -q "^\[plan\] env DESK_ROOTS=" <<<"$plan"'
 }
 
 # ---------------------------------------------------------------- plan-grammar
 case_plan_grammar(){
   local cell="case-plan-grammar"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo \
-    --roots "example-org/example-repo=$REPO" >/dev/null
+  new_scrubbed "$cell" --roots "example-org/example-repo=$REPO"
   local out
   # TERM, LANG and ASSAY_TELEMETRY are composed only when the launching shell carries them
   # (ASSAY_TELEMETRY since c893a16f2), so set each here: the KEY-set row below must not depend on
@@ -355,7 +376,7 @@ assert_smoke_refused(){
 # ---------------------------------------------------------------- smoke-ready
 case_smoke_ready(){
   local cell="case-smoke-ready"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   local C="$CELLS_ROOT/$cell"
   local fixture_home="$C/home"
   local CLAUDE_STATE="$fixture_home/claude-state" CODEX_STATE="$fixture_home/codex-state"
@@ -383,7 +404,7 @@ case_smoke_ready(){
 # ---------------------------------------------------------------- smoke-not-ready
 case_smoke_not_ready(){
   local cell="case-smoke-not-ready"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   local fixture_home="$CELLS_ROOT/$cell/home"
   local CLAUDE_STATE="$fixture_home/claude-state"
   rm -rf "$CLAUDE_STATE"; mkdir -p "$CLAUDE_STATE"
@@ -407,7 +428,7 @@ case_smoke_not_ready(){
 # ---------------------------------------------------------------- lock
 case_lock(){
   local cell="case-lock"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
     assert_launch_refused "$cell"
     return
@@ -446,7 +467,7 @@ case_lock(){
 # cellctl prints to stderr, and a substring match tolerates the echo lines.
 case_status(){
   local cell="case-status"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
     assert_launch_refused "$cell"
     return
@@ -465,7 +486,7 @@ case_status(){
 # ---------------------------------------------------------------- down
 case_down(){
   local cell="case-down"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
     assert_launch_refused "$cell"
     return
@@ -475,7 +496,7 @@ case_down(){
   local wt="$C/worktrees/worker-desk"
   assert "down: the role worktree exists before down" '[[ -e "$wt/.git" ]]'
   "$CELLCTL" down "$cell" >/dev/null 2>&1
-  assert "down: the private-socket tmux session is gone" '! tmux -S "$C/run/tmux.sock" has-session -t "${cell}-cell" 2>/dev/null'
+  assert "down: the private-socket tmux session is gone" '! tmux -S "$C/run/tmux.sock" has-session -t "=${cell}-cell:" 2>/dev/null'
   assert "down: the lock dir is cleared" '[[ ! -d "$C/run/lock.d" ]]'
   assert "down: the worktree under <cell>/worktrees/ is KEPT" '[[ -e "$wt/.git" ]]'
 }
@@ -512,7 +533,7 @@ case_deskwt_canary(){
   # A real launch with CELLCTL_DESKWT=1 DOES look deskwt up on this PATH and the stub records it:
   # the guard sees a real launch, not just a hand call.
   local cell="case-deskwt-canary"
-  "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  new_scrubbed "$cell"
   CELLCTL_DESKWT=1 "$CELLCTL" desk "$cell" worker-desk </dev/null >/dev/null 2>&1 || true
   assert "deskwt-canary: with CELLCTL_DESKWT=1 a real launch IS recorded" '[[ -s "$DESKWT_CALLS" ]]'
   "$CELLCTL" down "$cell" >/dev/null 2>&1 || true

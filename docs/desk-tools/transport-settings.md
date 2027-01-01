@@ -52,6 +52,8 @@ Move any HTTPS proxy or custom CA for `deskwt role-init` into the installation
 file. Remove matching trust and proxy overrides from repository and user
 Git settings and from the invoking environment. Role fetch uses an isolated
 home, a fixed executable path, a short environment and TLS verification.
+It still sends a gateway header set for the forge's host in the global Git
+configuration, but never a header that carries an identity.
 
 `deskgit push --as` runs the configured file-based pre-push hook before
 requesting a token. Git must support `git hook run --to-stdin`. The guard gets

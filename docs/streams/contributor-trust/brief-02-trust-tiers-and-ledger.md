@@ -52,6 +52,102 @@ consumers:
   - "the identity predicate contributor-trust/09 asks 'is this author external?' through: follow-up contributor-trust/09 (the release-note credit resolver reuses this reader rather than re-deriving the answer from the raw roster)"
   - "tools/desk/internal/deskkit/trust.go (the existing binary bar): out-of-scope (this brief ADDS a tier resolver beside it and changes no existing predicate; every current caller keeps its current answer, which is what makes the change inert until a row is written)"
 version: 3
+files:
+    - tools/desk/internal/deskkit/trusttier.go
+    - tools/desk/internal/deskkit/trusttier_test.go
+    - tools/desk/internal/deskkit/rosterconfig.go
+    - statusgen/rosterconfig.go
+    - docs/contributor-trust.md
+    - changelog/contributor-trust-tiers.md
+holds:
+    - id: Q1
+      ask: 'May outside contributors at the level "contributor" get all four rights: a deeper review, test runs that nobody has to approve, action by desk programs, and a changelog entry written for them?'
+      why: capabilityTable contributor = {review-depth, fork-ci-auto-run, desk-automation, changelog-proxy} @ tools/desk/internal/deskkit/trusttier.go:297 — the brief fixes the set of four capabilities but not which tier holds which. The gate-why assigns the per-tier list to the human, and granting fork-ci-auto-run at contributor is a policy judgement no model can derive.
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: 'cd tools/desk && (o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test ./internal/deskkit/ -run ''^TestTrustTier'' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- ''--- PASS: TestTrustTierOrderingAndNames '' "$o" && grep -Fq -- ''--- PASS: TestTrustTierLedgerNoMaintainer '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    run: 'cd tools/desk && (o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test ./internal/deskkit/ -run ''^TestTrustTierAbsentLedger$'' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- ''--- PASS: TestTrustTierAbsentLedger '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: default-absent}
+      - {kind: stdout, op: contains, value: unknown}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `default-absent`; output contains `unknown`
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'cd tools/desk && (o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test ./internal/deskkit/ -run ''^TestTrustTierUnreadableLedger$'' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- ''--- PASS: TestTrustTierUnreadableLedger '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: default-unreadable}
+      - {kind: stdout, op: contains, value: unknown}
+      - {kind: stdout, op: excludes, value: contributor}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `default-unreadable`; output contains `unknown`; output does not contain `contributor`
+  - id: "4"
+    class: host
+    run: 'cd tools/desk && (o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test ./internal/deskkit/ -run ''^TestTrustTierRosterWins$'' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- ''--- PASS: TestTrustTierRosterWins '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: maintainer}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `maintainer` (negative control: a ledger row naming a roster identity at a lower tier does not lower it)'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: 'cd tools/desk && (o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test ./internal/deskkit/ -run ''^TestTrustTierUnpinnedHuman$'' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- ''--- PASS: TestTrustTierUnpinnedHuman '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: unknown}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `unknown` (a ledger row for a human login with no pinned numeric id grants nothing on the strict path)
+  - id: "6"
+    class: host
+    tags: [flow, neighbour]
+    run: 'cd tools/desk && (o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test ./internal/deskkit/ -run ''^TestContributorLedgerRosterCoupling$'' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- ''--- PASS: TestContributorLedgerRosterCoupling '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok` (the statusgen twin reads the new key identically)
+  - id: "7"
+    class: host
+    run: grep -n 'never published' docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line
+  - id: "8"
+    class: host
+    run: git -C . grep -n -E 'unknown.*blessed-once.*contributor.*maintainer' -- docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the four tiers are named in order in the published model)
+  - id: "9"
+    class: ci
+    run: cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "10"
+    class: host
+    tags: [dereference]
+    run: 'cd tools/desk && (o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test ./internal/deskkit/ -run ''^TestTrustTierPublishedModelMatchesTable$'' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- ''--- PASS: TestTrustTierPublishedModelMatchesTable '' "$o")'
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (the test parses the tier and capability names out of `docs/contributor-trust.md` (planned) and compares them to the capability table in code, so a published model that claims a capability the code does not grant fails)
+  - id: "11"
+    class: host
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:02 --delivery 849f93e5f50687aab773330669abaad8f9566bcc --base 0ac980f40ae84ff548da68cf8d492b4b896f0827 > "$o" && cat "$o" && grep -Fxq ''summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: stdout, op: excludes, value: COULD-NOT-CHECK}
+      - {kind: stdout, op: contains, value: corroborated}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything)
 ---
 
 # Brief 02 — Trust tiers and the contributor ledger
@@ -170,19 +266,6 @@ the brief's review and human sign-off.
 5. The changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && (o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test ./internal/deskkit/ -run '^TestTrustTier' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- '--- PASS: TestTrustTierOrderingAndNames ' "$o" && grep -Fq -- '--- PASS: TestTrustTierLedgerNoMaintainer ' "$o")` | exit 0; output contains `ok` | check |
-| 2 | `cd tools/desk && (o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test ./internal/deskkit/ -run '^TestTrustTierAbsentLedger$' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- '--- PASS: TestTrustTierAbsentLedger ' "$o")` | exit 0; output contains `default-absent`; output contains `unknown` | check |
-| 3 | `cd tools/desk && (o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test ./internal/deskkit/ -run '^TestTrustTierUnreadableLedger$' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- '--- PASS: TestTrustTierUnreadableLedger ' "$o")` | exit 0; output contains `default-unreadable`; output contains `unknown`; output does not contain `contributor` | check +mutation |
-| 4 | `cd tools/desk && (o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test ./internal/deskkit/ -run '^TestTrustTierRosterWins$' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- '--- PASS: TestTrustTierRosterWins ' "$o")` | exit 0; output contains `maintainer` (negative control: a ledger row naming a roster identity at a lower tier does not lower it) | check |
-| 5 | `cd tools/desk && (o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test ./internal/deskkit/ -run '^TestTrustTierUnpinnedHuman$' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- '--- PASS: TestTrustTierUnpinnedHuman ' "$o")` | exit 0; output contains `unknown` (a ledger row for a human login with no pinned numeric id grants nothing on the strict path) | check +mutation |
-| 6 | `cd tools/desk && (o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test ./internal/deskkit/ -run '^TestContributorLedgerRosterCoupling$' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- '--- PASS: TestContributorLedgerRosterCoupling ' "$o")` | exit 0; output contains `ok` (the statusgen twin reads the new key identically) | check +flow +neighbour |
-| 7 | `grep -n 'never published' docs/contributor-trust.md` | exit 0; at least one matching line | check |
-| 8 | `git -C . grep -n -E 'unknown.*blessed-once.*contributor.*maintainer' -- docs/contributor-trust.md` | exit 0; at least one matching line (the four tiers are named in order in the published model) | check |
-| 9 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | exit 0 | check:ci |
-| 10 | `cd tools/desk && (o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test ./internal/deskkit/ -run '^TestTrustTierPublishedModelMatchesTable$' -count=1 -v > "$o" 2>&1; s=$?; cat "$o"; test "$s" -eq 0 && grep -Fq -- '--- PASS: TestTrustTierPublishedModelMatchesTable ' "$o")` | exit 0; output contains `PASS` (the test parses the tier and capability names out of `docs/contributor-trust.md` (planned) and compares them to the capability table in code, so a published model that claims a capability the code does not grant fails) | check +dereference |
-| 11 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:02 --delivery 849f93e5f50687aab773330669abaad8f9566bcc --base 0ac980f40ae84ff548da68cf8d492b4b896f0827 > "$o" && cat "$o" && grep -Fxq 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$o")` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
 Pre-mortem to detection map. "The ledger is absent on a fresh machine and every external
 identity silently becomes a contributor" is caught by row 2. "A corrupt or half-written ledger
@@ -212,19 +295,6 @@ tier), the shared `statusgen/testdata/roster_coupling.json` vector extended with
 locally against the branch tree (`go build`/`go test` from this repo's `tools/desk/` and `statusgen/`
 sources, not an installed binary):
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'TrustTier' -count=1` | exit 0; `ok` | exit 0; `ok` | 2026-09-12 | assay-worker-app[bot] |
-| 2 | `-run 'TrustTierAbsentLedger' -v` | `default-absent`; `unknown` | `tier=unknown provenance=default-absent` | 2026-09-12 | assay-worker-app[bot] |
-| 3 | `-run 'TrustTierUnreadableLedger' -v` | `default-unreadable`; `unknown`; no `contributor` | `tier=unknown provenance=default-unreadable`; no `contributor` substring in output | 2026-09-12 | assay-worker-app[bot] |
-| 4 | `-run 'TrustTierRosterWins' -v` | `maintainer` | `tier=maintainer provenance=roster` (the fixture ledger row named the same roster identity at `blessed-once` and was never consulted) | 2026-09-12 | assay-worker-app[bot] |
-| 5 | `-run 'TrustTierUnpinnedHuman' -v` | `unknown` | `tier=unknown provenance=default-absent` (both the unpinned-row and the zero-supplied-id shapes) | 2026-09-12 | assay-worker-app[bot] |
-| 6 | `-run 'RosterCoupling' -count=1` | exit 0; `ok` | exit 0; `ok` (new `TestContributorLedgerRosterCoupling`; also re-ran statusgen's own `TestRosterKeySchemaCoupling` / `TestRosterCouplingVectors` — both green) | 2026-09-12 | assay-worker-app[bot] |
-| 7 | `grep -n 'never published' docs/contributor-trust.md` | ≥1 match | line 69 | 2026-09-12 | assay-worker-app[bot] |
-| 8 | `git grep -n -E 'unknown.*blessed-once.*contributor.*maintainer' -- docs/contributor-trust.md` | ≥1 match | line 11 (only matches once the file is staged — `git grep` does not search untracked files) | 2026-09-12 | assay-worker-app[bot] |
-| 9 | `go build ./... && go vet ./internal/deskkit/` | exit 0 | exit 0 | 2026-09-12 | assay-worker-app[bot] |
-| 10 | `-run 'TrustTierPublishedModelMatchesTable' -v` | `PASS` | `PASS` | 2026-09-12 | assay-worker-app[bot] |
-| 11 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:02` | exit 0; `corroborated`; no `DISPROVED`/`COULD-NOT-CHECK` | run against the branch's own diff vs. `refs/remotes/origin/main` post-commit (see PR) | 2026-09-12 | assay-worker-app[bot] |
 
 Full package suite also run: `go test ./internal/deskkit/...` — clean (46s), no regressions from the
 new roster key or the two-Config-struct-field addition.
@@ -240,24 +310,9 @@ clean.
 
 Source 65a4deb064cb58ccc387b276e6ddf5dfc9f7aef2, admitted by the dispatcher attestation medici-finance/assay#5198 (run cba769cf86fd). Non-implementer verifier claude-opus-5-5, tier strong. The original table was re-derived first (deskpathguard rederive: 11 rows, 0 author-added). The brief's risk block answers sensitive-data: yes, so every row is risk-bearing and owes a fail-first witness. The delivery is the merge 849f93e5f506 (#971), whose parent is 0ac980f40ae8. Rows 1-8, 10 and 11 were witnessed on the host by statusgen verifyrun v1.0.67 with --fail-first --base 0ac980f40ae84ff548da68cf8d492b4b896f0827 --rows 1,2,3,4,5,6,7,8,10,11, with TMPDIR and GOCACHE outside the home. Row 9 (check:ci) ran in the closed admission bracket, inside a --network none container.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'TrustTier' -count=1` | pass exit=0 | sha256:6fe131a04072 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 green rc=0 · head=65a4deb064cb |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'TrustTierAbsentLedger' -count=1 -v` | pass exit=0 | sha256:abcc1a6d5540 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 green rc=0 · head=65a4deb064cb |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'TrustTierUnreadableLedger' -count=1 -v` | pass exit=0 | sha256:98ee8fdd21a7 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 green rc=0 · head=65a4deb064cb |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'TrustTierRosterWins' -count=1 -v` | pass exit=0 | sha256:fdc51b198121 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 green rc=0 · head=65a4deb064cb |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'TrustTierUnpinnedHuman' -count=1 -v` | pass exit=0 | sha256:115a1986cfd1 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 green rc=0 · head=65a4deb064cb |
-| 6 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'RosterCoupling' -count=1` | pass exit=0 | sha256:b9a923c268f0 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 green rc=0 · head=65a4deb064cb |
-| 7 | `grep -n 'never published' docs/contributor-trust.md` | pass exit=0 | sha256:f2f98e4c4938 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 red rc=2 · head=65a4deb064cb |
-| 8 | `git -C . grep -n -E 'unknown.*blessed-once.*contributor.*maintainer' -- docs/contributor-trust.md` | pass exit=0 | sha256:693697f75790 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 red rc=1 · head=65a4deb064cb |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'TrustTierPublishedModelMatchesTable' -count=1 -v` | pass exit=0 | sha256:c2d7d4eb9323 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 green rc=0 · head=65a4deb064cb |
-| 11 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:02 --delivery 849f93e5f50687aab773330669abaad8f9566bcc --base 0ac980f40ae84ff548da68cf8d492b4b896f0827 > "$o" && cat "$o" && grep -Fxq 'summary: 5 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:a7cf1ca8d9b1 | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | base=0ac980f40ae8 red rc=2 · head=65a4deb064cb |
 Verification-Attestation: medici-finance/assay#5198 run=cba769cf86fd97a1f36e86ef75b58d6f1408b204f260a0657d8fc9b6efd67da1 source=65a4deb064cb58ccc387b276e6ddf5dfc9f7aef2 brief=docs/streams/contributor-trust/brief-02-trust-tiers-and-ledger.md model=claude-opus-5-5 tier=strong
 
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 9 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:367fbaf9533fa9e8a20d8661914b6f5e06bfc1741075c77b1a61ad4b74cd0712
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5198 run=cba769cf86fd97a1f36e86ef75b58d6f1408b204f260a0657d8fc9b6efd67da1 source=65a4deb064cb58ccc387b276e6ddf5dfc9f7aef2 brief=docs/streams/contributor-trust/brief-02-trust-tiers-and-ledger.md model=claude-opus-5-5 tier=strong

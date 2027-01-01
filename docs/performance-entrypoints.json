@@ -952,6 +952,16 @@
       "gap": "No qualified typed context handoff; adopt public perfrec through the existing CLI or runtime owner without importing desk internals."
     },
     {
+      "executable": "claim-sweep.sh",
+      "path": "plugins/assay/scripts/claim-sweep.sh",
+      "module": "bash",
+      "parser_owner": "desk-tools/54",
+      "parser_state": "exempt",
+      "context": "standalone-gap",
+      "owner": "desk-tools/54",
+      "gap": "No qualified typed context handoff; adopt public perfrec through the existing CLI or runtime owner without importing desk internals."
+    },
+    {
       "executable": "inbound-monitor.sh",
       "path": "plugins/assay/scripts/inbound-monitor.sh",
       "module": "bash",
@@ -1019,16 +1029,6 @@
       "parser_state": "pending",
       "context": "standalone-gap",
       "owner": "desktools-v2/35",
-      "gap": "No qualified typed context handoff; adopt public perfrec through the existing CLI or runtime owner without importing desk internals."
-    },
-    {
-      "executable": "lintbench.sh",
-      "path": "statusgen/bench/lintbench.sh",
-      "module": "bash",
-      "parser_owner": "desktools-v2/53",
-      "parser_state": "pending",
-      "context": "standalone-gap",
-      "owner": "desktools-v2/53",
       "gap": "No qualified typed context handoff; adopt public perfrec through the existing CLI or runtime owner without importing desk internals."
     },
     {
@@ -1240,7 +1240,7 @@
     },
     {
       "path": "forgeread",
-      "owner": "forge-neutral/39\u201341",
+      "owner": "forge-neutral/39–41",
       "context": "no admitted service diagnostic protocol in this revision; no headers, endpoint discovery or service propagation added"
     }
   ]

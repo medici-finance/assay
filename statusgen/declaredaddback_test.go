@@ -1,417 +1,308 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
+	"slices"
 	"strings"
 	"testing"
-	"time"
-)
 
-// The declared-name add-back (verifyrun-services/02, decision issue #8271):
-// an admitted run hands a row the inherited value of each ASSAY_TEST_* name
-// that row's own `service:<name>` Env cell declares, and nothing else, and
-// only through the row's redaction set and origin record.
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/rules"
+	"github.com/medici-finance/assay/statusgen/runner"
+	"github.com/medici-finance/assay/statusgen/tree"
+)
 
 const (
-	dsnName  = "ASSAY_TEST_POSTGRES_DSN"
-	dsnValue = "postgres://fixture-user@db.invalid:5432/fixture-secret-db"
-	// dsnCell declares the name under a service other than
-	// disposable-postgres: since verifyrun-services/03 a
-	// disposable-postgres row outside the witness Job's lane is
-	// could-not-check, so these add-back fixtures use another service.
-	dsnCell = "service:fixture-db:" + dsnName
+	pgVar   = "ASSAY_TEST_POSTGRES_DSN"
+	testVar = "ASSAY_TEST_OTHER"
+	pgTag   = "service:pg:" + pgVar
 )
 
-// envRows runs a Verify table with an Env column through verifyrun --dry-run
-// and returns its exit and everything it printed. Each row is {env, command}.
-func envRows(t *testing.T, root string, rows ...[2]string) (int, string) {
+// Keep the complete environment at the actual exec boundary. Only the test's
+// own commands run, on an empty commit, with a synthetic caller environment.
+type sampleBox struct {
+	runner.None
+	calls []runner.Spec
+}
+
+func (b *sampleBox) Exec(ctx context.Context, s runner.Spec) runner.Outcome {
+	b.calls = append(b.calls, s)
+	return b.None.Exec(ctx, s)
+}
+
+type serviceTrial struct {
+	r      runner.Runner
+	box    *sampleBox
+	commit string
+	seen   runner.Observation
+}
+
+func serviceSetup(t *testing.T, vars ...string) *serviceTrial {
 	t.Helper()
-	tick := string(rune(96))
-	body := "# Fixture\n\n## Verify\n\n" + envHeader + "\n" + envSep + "\n"
-	for i, r := range rows {
-		if strings.Contains(r[1], "|") {
-			t.Fatalf("row %d: a | would split the table cell", i+1)
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
-		body += "| " + string(rune('1'+i)) + " | check | " + r[0] + " | " + tick + r[1] + tick + " | exit 0 |\n"
+		return strings.TrimSpace(string(out))
 	}
-	brief := filepath.Join(t.TempDir(), "brief.md")
-	if err := os.WriteFile(brief, []byte(body+"\n## Evidence\n\n"), 0600); err != nil {
-		t.Fatal(err)
+	git("init", "-q", "-b", "main")
+	git("-c", "user.name=sample", "-c", "user.email=test@example.invalid", "commit", "-q", "--allow-empty", "-m", "sample")
+	x := &serviceTrial{box: &sampleBox{}, commit: git("rev-parse", "HEAD")}
+	x.r = runner.Runner{Repo: dir, Tool: "test", Scratch: t.TempDir(),
+		Host:  append([]string{"PATH=/usr/bin:/bin"}, vars...),
+		Grant: []string{pgVar, testVar},
+		Lanes: map[string]runner.Lane{"host": {Sandbox: x.box}, "service": {Sandbox: x.box, Target: "pg"}},
+		Watch: func(o runner.Observation) { x.seen = o },
 	}
-	got, out := captureVerifyrunOut(t, []string{"--brief", brief, "--root", root, "--dry-run"})
-	return got.code, out
+	return x
 }
 
-// rowLine returns the report line verifyrun printed for row id.
-func rowLine(t *testing.T, out, id string) string {
+func serviceRow(tag, command string) fact.Check {
+	class := "host"
+	if tag != "" {
+		class = "service"
+	}
+	return fact.Check{ID: "1", Class: class, Env: tag, Run: command, Expect: []fact.Expect{{Kind: "exit", Value: "0"}}}
+}
+
+func (x *serviceTrial) run(t *testing.T, c fact.Check, want fact.Result) fact.CheckResult {
 	t.Helper()
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "row "+id+": ") {
-			return l
-		}
-	}
-	t.Fatalf("no report line for row %s in:\n%s", id, out)
-	return ""
-}
-
-// wantRow asserts row id's state and that its line names every fragment.
-func wantRow(t *testing.T, out, id, state string, fragments ...string) {
-	t.Helper()
-	l := rowLine(t, out, id)
-	if !strings.HasPrefix(l, "row "+id+": "+state+" ") {
-		t.Errorf("row %s: want %s, got %q", id, state, l)
-	}
-	for _, f := range fragments {
-		if !strings.Contains(l, f) {
-			t.Errorf("row %s line %q does not name %q", id, l, f)
-		}
-	}
-}
-
-// regression: #8271
-// TestDeclaredNameAddBack: a row that declares the name receives its value;
-// a row that does not declare it, and a name no row declares, stay scrubbed;
-// an ASSAY_ name outside ASSAY_TEST_ is never added back, even declared.
-func TestDeclaredNameAddBack(t *testing.T) {
-	root, _ := admittedFixture(t, true)
-	t.Setenv(dsnName, dsnValue)
-	t.Setenv("ASSAY_TEST_OTHER_DSN", "other-fixture-value")
-	t.Setenv("ASSAY_FIXTURE_TOKEN", "fixture-token-value")
-	_, out := envRows(t, root,
-		[2]string{dsnCell, `test -n "$` + dsnName + `"`},
-		[2]string{"", `test -n "$` + dsnName + `"`},
-		[2]string{dsnCell, `printenv ASSAY_TEST_OTHER_DSN; test $? -eq 1`},
-		[2]string{"service:x:ASSAY_FIXTURE_TOKEN", `printenv ASSAY_FIXTURE_TOKEN; test $? -eq 1`},
-	)
-	wantRow(t, out, "1", "pass")
-	wantRow(t, out, "2", "could-not-run", dsnName, "unless the row's own service tag declares it")
-	wantRow(t, out, "3", "pass")
-	wantRow(t, out, "4", "pass")
-}
-
-// regression: #8271
-// TestDeclaredDockerNameScrubbed: an ASSAY_TEST_DOCKER_* name is a lint
-// PROBLEM when declared, and an admitted row that declares one anyway never
-// receives it. Each half holds on its own.
-func TestDeclaredDockerNameScrubbed(t *testing.T) {
-	probs := rowEnvProblems(t, envHeader, envSep,
-		"| 1 | check | service:x:ASSAY_TEST_DOCKER_HOST | `true` | exit 0 |",
-		"| 2 | check | service:x:ASSAY_TEST_QUEUE_URL | `true` | exit 0 |")
-	wantOneEnvProblem(t, probs, "Verify row 1", "ASSAY_TEST_DOCKER_HOST", "ASSAY_TEST_DOCKER_", "verifyrun-services/02")
-
-	root, _ := admittedFixture(t, true)
-	t.Setenv("ASSAY_TEST_DOCKER_HOST", "tcp://engine.invalid:2375")
-	_, out := envRows(t, root,
-		[2]string{"service:x:ASSAY_TEST_DOCKER_HOST", `printenv ASSAY_TEST_DOCKER_HOST; test $? -eq 1`})
-	wantRow(t, out, "1", "pass")
-}
-
-// regression: #8271
-// TestDisposablePostgresDeclarationLint: a disposable-postgres cell must
-// declare ASSAY_TEST_POSTGRES_DSN; any other bare service cell declares
-// nothing and stays clean.
-func TestDisposablePostgresDeclarationLint(t *testing.T) {
-	for _, cell := range []string{"service:disposable-postgres", "service:disposable-postgres:ASSAY_TEST_OTHER_DSN"} {
-		probs := rowEnvProblems(t, envHeader, envSep, "| 1 | check | "+cell+" | `true` | exit 0 |")
-		wantOneEnvProblem(t, probs, "Verify row 1", dsnName, "verifyrun-services/02")
-	}
-	if probs := rowEnvProblems(t, envHeader, envSep,
-		"| 1 | check | service:disposable-postgres:"+dsnName+" | `true` | exit 0 |",
-		"| 2 | check | service:orders-staging | `true` | exit 0 |"); len(probs) != 0 {
-		t.Fatalf("declared or other bare service cells: got %v, want none", probs)
-	}
-	// The bare cell declares nothing, so an admitted row under it receives
-	// nothing from the add-back.
-	root, _ := admittedFixture(t, true)
-	t.Setenv(dsnName, dsnValue)
-	_, out := envRows(t, root, [2]string{"service:disposable-postgres", "printenv " + dsnName + "; test $? -eq 1"})
-	wantRow(t, out, "1", "pass")
-}
-
-// regression: #8271
-// TestDeclaredNameCouldNotRun: an untagged row reading the name is
-// could-not-run with the scrub note, with a value inherited or not; a tagged
-// row whose declared name has no value is could-not-run with its own note.
-// Neither is a fail. The tagged row with a value passes (the control).
-func TestDeclaredNameCouldNotRun(t *testing.T) {
-	root, _ := admittedFixture(t, true)
-	read := `test -n "$` + dsnName + `"`
-	tagged, untagged := [2]string{dsnCell, read}, [2]string{"", read}
-	const scrub = "unless the row's own service tag declares it, so it cannot run as written here"
-	const unset = "service tag declares " + dsnName + ", but this run has no value for it"
-	t.Setenv(dsnName, dsnValue)
-	_, out := envRows(t, root, tagged, untagged)
-	wantRow(t, out, "1", "pass")
-	wantRow(t, out, "2", "could-not-run", dsnName, scrub)
-	for _, empty := range []bool{true, false} {
-		if empty {
-			t.Setenv(dsnName, "")
-		} else {
-			if err := os.Unsetenv(dsnName); err != nil {
-				t.Fatal(err)
-			}
-		}
-		_, out = envRows(t, root, tagged, untagged)
-		wantRow(t, out, "1", "could-not-run", unset)
-		wantRow(t, out, "2", "could-not-run", dsnName, scrub)
-	}
-}
-
-// regression: #8271
-// TestRowRedactionAndOrigin: a received value never appears in what
-// verifyrun writes, the output hash is taken over the redacted output, the
-// origin record names the value inherited, and a row whose redaction set or
-// origin record cannot be built is could-not-check.
-func TestRowRedactionAndOrigin(t *testing.T) {
-	root, _ := admittedFixture(t, true)
-	const other, otherValue = "ASSAY_TEST_OTHER_DSN", "other-fixture-value"
-	t.Setenv(dsnName, dsnValue)
-	t.Setenv(other, otherValue)
-	_, out := envRows(t, root,
-		[2]string{dsnCell, `echo "$` + dsnName + `"`},
-		[2]string{dsnCell, `echo "$` + dsnName + `"; exit 3`},
-		[2]string{"service:x:" + dsnName + "," + other, `echo "$` + dsnName + ` $` + other + `"`})
-	for _, v := range []string{dsnValue, "fixture-secret", otherValue} {
-		if strings.Contains(out, v) {
-			t.Fatalf("the received value %q reached verifyrun's output:\n%s", v, out)
-		}
-	}
-	redacted := hashOutput([]byte("[redacted " + dsnName + "]\n"))
-	wantRow(t, out, "1", "pass", "sha256:"+redacted, "origin: "+dsnName+"=inherited")
-	wantRow(t, out, "2", "fail", "sha256:"+redacted, "origin: "+dsnName+"=inherited")
-	both := hashOutput([]byte("[redacted " + dsnName + "] [redacted " + other + "]\n"))
-	wantRow(t, out, "3", "pass", "sha256:"+both, "origin: "+dsnName+"=inherited, "+other+"=inherited")
-
-	t.Setenv(dsnName, "abc")
-	_, out = envRows(t, root, [2]string{dsnCell, `echo "$` + dsnName + `"`})
-	wantRow(t, out, "1", "could-not-run", "could-not-check: ", "redaction set")
-
-	t.Setenv(dsnName, dsnValue)
-	_, out = envRows(t, root, [2]string{dsnCell + "," + dsnName, `true`})
-	wantRow(t, out, "1", "could-not-run", "could-not-check: ", "origin record")
-}
-
-// regression: #8271
-// TestRedactOwnPlaceholder: a value its own placeholder would show again
-// ("[redacted NAME]" contains it) means the redaction set cannot be built,
-// so nothing is added back and the row is could-not-check.
-func TestRedactOwnPlaceholder(t *testing.T) {
-	const name = "ASSAY_TEST_PLACEHOLDER"
-	in, reason := admittedRowDeclaredInputs([]string{name}, []string{name + "=redacted"})
-	if !strings.Contains(reason, "appears in its own redaction placeholder") {
-		t.Fatalf("a value inside its own placeholder was not refused: reason %q", reason)
-	}
-	if len(in.env) != 0 || in.redact != nil || len(in.origins) != 0 {
-		t.Fatalf("a refused row still received inputs: %+v", in)
-	}
-}
-
-// regression: #8271
-// TestInheritedTwiceRefused: a declared name the inherited environment
-// carries more than once leaves the origin record unable to say which value
-// the row received, so nothing is added back and the row is could-not-check.
-func TestInheritedTwiceRefused(t *testing.T) {
-	const name = "ASSAY_TEST_TWICE"
-	in, reason := admittedRowDeclaredInputs([]string{name},
-		[]string{name + "=first-fixture-value", "PATH=/usr/bin", name + "=second-fixture-value"})
-	if !strings.Contains(reason, "carries "+name+" more than once") {
-		t.Fatalf("a name inherited twice was not refused: reason %q", reason)
-	}
-	if len(in.env) != 0 || in.redact != nil || len(in.origins) != 0 {
-		t.Fatalf("a refused row still received inputs: %+v", in)
-	}
-}
-
-// regression: #8271
-// TestRedactLongestFirst: when one received value starts with another, the
-// longer one is replaced whole. Declared shorter-first, so an order that
-// follows the declaration would leave the longer value's tail in the output.
-func TestRedactLongestFirst(t *testing.T) {
-	const short, long = "ASSAY_TEST_SHORT", "ASSAY_TEST_LONG"
-	const shortValue, longValue = "fixture", "fixture-with-a-tail"
-	in, reason := admittedRowDeclaredInputs([]string{short, long},
-		[]string{short + "=" + shortValue, long + "=" + longValue})
-	if reason != "" || in.redact == nil {
-		t.Fatalf("the redaction set was not built: reason %q", reason)
-	}
-	got := in.redact.Replace(longValue + " " + shortValue)
-	want := "[redacted " + long + "] [redacted " + short + "]"
-	if got != want {
-		t.Fatalf("redaction of a value that starts with another: got %q, want %q", got, want)
-	}
-}
-
-// declaredRunPlan is an admitted row plan with nothing of the name in the
-// process environment: the only source of its value is plan.inherited.
-func declaredRunPlan(t *testing.T, plan shellPlan) shellPlan {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX rows")
-	}
-	t.Setenv(dsnName, "")
-	if err := os.Unsetenv(dsnName); err != nil {
-		t.Fatal(err)
-	}
-	if plan.rowScratch == "" {
-		plan.rowScratch = t.TempDir()
-	}
-	plan.env = os.Environ()
-	plan.inherited = []string{dsnName + "=" + dsnValue}
-	return plan
-}
-
-// declaredTable is a Verify table with an Env column; each row is
-// {id, env, command, expect}.
-func declaredTable(rows ...[4]string) string {
-	tick := string(rune(96))
-	v := envHeader + "\n" + envSep + "\n"
-	for _, r := range rows {
-		v += "| " + r[0] + " | check | " + r[1] + " | " + tick + r[2] + tick + " | " + r[3] + " |\n"
-	}
-	return v
-}
-
-// regression: #8271
-// TestDeclaredFollowsRow: a row receives what its own Env cell declares,
-// read from its own place in the table. Of two rows under one ID, the row
-// that declares nothing receives nothing.
-func TestDeclaredFollowsRow(t *testing.T) {
-	plan := declaredRunPlan(t, resolveShellPlan())
-	v := declaredTable(
-		[4]string{"1", dsnCell, "printenv " + dsnName + " > /dev/null", "exit 0"},
-		[4]string{"1", "", "printenv " + dsnName + "; test $? -eq 1", "exit 0"})
-	rows := withRowDeclared(briefVerifyRows(v), v)
-	ws := runWitnessesSandboxed(plan, sandboxUnshare, t.TempDir(), rows, "assay-verifier-app[bot]", "", r51Tree, r51Date, time.Minute, false)
-	if len(ws) != 2 {
-		t.Fatalf("got %d witnesses, want 2", len(ws))
-	}
-	if ws[0].State != statePass || !strings.Contains(ws[0].Note, "origin: "+dsnName+"=inherited") {
-		t.Errorf("the declaring row: %+v", ws[0])
-	}
-	if ws[1].State != statePass || strings.Contains(ws[1].Note, "origin:") {
-		t.Errorf("the row that declares nothing received a value: %+v", ws[1])
-	}
-}
-
-// regression: #8271
-// TestDeclaredRowIDShared: a row that declares names and shares its ID with
-// another row is a lint PROBLEM, and an admitted run of that table runs no
-// row. Two rows under one ID that declare nothing stay clean.
-func TestDeclaredRowIDShared(t *testing.T) {
-	probs := rowEnvProblems(t, envHeader, envSep,
-		"| 1 | check | "+dsnCell+" | `true` | exit 0 |",
-		"| 1 | check | tree | `true` | exit 0 |")
-	wantOneEnvProblem(t, probs, "Verify row 1", "carries the same ID", "verifyrun-services/02")
-	if probs := rowEnvProblems(t, envHeader, envSep,
-		"| 1 | check | tree | `true` | exit 0 |",
-		"| 1 | check | tree | `true` | exit 0 |"); len(probs) != 0 {
-		t.Fatalf("shared ID with nothing declared: got %v, want none", probs)
-	}
-
-	root, _ := admittedFixture(t, true)
-	t.Setenv(dsnName, dsnValue)
-	brief := filepath.Join(t.TempDir(), "brief.md")
-	body := "# Fixture\n\n## Verify\n\n" + declaredTable(
-		[4]string{"1", dsnCell, "true", "exit 0"},
-		[4]string{"1", "", "true", "exit 0"}) + "\n## Evidence\n\n"
-	if err := os.WriteFile(brief, []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
-	got, out := captureVerifyrunOut(t, []string{"--brief", brief, "--root", root, "--dry-run"})
-	if got.code != verifyrunExitCouldNot || !strings.Contains(out, "carries the same ID") || strings.Contains(out, "row 1: ") {
-		t.Fatalf("admitted run of a shared declaring ID: exit %d\n%s", got.code, out)
-	}
-}
-
-// regression: #8271
-// TestForgeRunNoDeclared: the rule-51 forge form of a row that declares a
-// name runs without the row's declared values. The stub fails the forge
-// form when the value reaches it.
-func TestForgeRunNoDeclared(t *testing.T) {
-	dir := rule51Stub(t, "0", "LINT: PASS")
-	script := "#!/bin/sh\n" +
-		"case \" $* \" in *' --acceptance-forge '*)\n" +
-		"  test -z \"$" + dsnName + "\" || { echo 'declared value reached the forge form'; exit 9; }\n" +
-		"  echo 'LINT: PASS'; exit 0;;\n" +
-		"esac\n" +
-		"echo 'LINT: FAIL 1 problem(s)'; exit 1\n"
-	if err := os.WriteFile(filepath.Join(dir, "statusgen"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	plan := declaredRunPlan(t, rule51TestPlan(t))
-	plan.rule51, plan.readCred = true, rule51Cred(t)
-	v := declaredTable([4]string{"1", dsnCell, "statusgen --root . --lint", "exit 0, `LINT: PASS`"})
-	rows := withRowDeclared(briefVerifyRows(v), v)
-	ws := runWitnessesSandboxed(plan, sandboxUnshare, t.TempDir(), rows, "assay-verifier-app[bot]", "", r51Tree, r51Date, time.Minute, false)
-	if len(ws) != 1 {
-		t.Fatalf("got %d witnesses", len(ws))
-	}
-	w := ws[0]
-	if w.State != stateFail || !strings.Contains(w.Note, "origin: "+dsnName+"=inherited") {
-		t.Fatalf("the offline run: %+v", w)
-	}
-	if !strings.Contains(w.Rule51, "rule51=pass ") {
-		t.Fatalf("the forge form received the row's declared value: %q (%s)", w.Rule51, w.Note)
-	}
-}
-
-// regression: #8271
-// TestReadSetRedactsDeclared: the read set of a row that received a declared
-// value records the traced go exec's arguments and GOFLAGS through the row's
-// redaction set. An entry that would still carry the value writes no read
-// set, and the reason recorded instead does not carry it either.
-func TestReadSetRedactsDeclared(t *testing.T) {
-	in, why := admittedRowDeclaredInputs([]string{dsnName}, []string{dsnName + "=" + dsnValue})
-	if why != "" {
-		t.Fatal(why)
-	}
-	top := t.TempDir()
-	env := &recordEnv{Top: top, StateDir: t.TempDir(), Files: map[string]bool{"go.mod": true}, Dirs: map[string]bool{}}
-	base := (&readSetTarget{env: env, brief: "docs/streams/x/brief-01-x.md", commit: strings.Repeat("a", 40)}).forRow("1", "go test .")
-	target := shellPlan{env: []string{"PATH=/usr/bin"}, readSet: base}.withDeclared(in).readSet
-	read := traceEvent{Kind: accRead, Path: filepath.Join(top, "go.mod"), Exe: "/bin/cat"}
-	got := target.finish(traceLog{
-		Events: []traceEvent{read},
-		GoRuns: []traceGoRun{{Cwd: top, Args: []string{"go", "test", "-ldflags=-X main.dsn=" + dsnValue, "."},
-			Env: map[string]string{"GOFLAGS": "-ldflags=-X=main.v=" + dsnValue}}},
-	})
-	digest, ok := strings.CutPrefix(got, "(reads sha256:")
-	if !ok {
-		t.Fatalf("no read set was written: %s", got)
-	}
-	content, err := os.ReadFile(readSetStatePath(env.StateDir, strings.TrimSuffix(digest, ")")))
+	x.box.calls = nil
+	x.seen = runner.Observation{}
+	e, err := x.r.Run(t.Context(), runner.Request{Brief: "s/01", Checks: []fact.Check{c}, Commit: x.commit, By: fact.Actor{Login: "sample", UID: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(content), "fixture-secret") || strings.Count(string(content), "[redacted "+dsnName+"]") != 2 {
-		t.Fatalf("the read set does not redact the go exec:\n%s", content)
+	got := e.Run.Checks[0]
+	ran := want == fact.Pass || want == fact.Fail
+	if got.Result != want || ran != (len(x.box.calls) == 1) || !ran && (len(x.box.calls) > 0 || got.Exit != nil || got.Output != "" || len(got.Inputs) > 0) {
+		t.Fatalf("%q: want %v; calls=%d, result=%+v, observation=%+v", c.Env, want, len(x.box.calls), got, x.seen)
 	}
+	return got
+}
 
-	const pathValue = "fixture-secret-path"
-	in, why = admittedRowDeclaredInputs([]string{dsnName}, []string{dsnName + "=" + pathValue})
-	if why != "" {
-		t.Fatal(why)
+func (x *serviceTrial) requirePrefix(t *testing.T, prefix string, want ...string) {
+	t.Helper()
+	var rows []string
+	for _, v := range x.box.calls[0].Env {
+		if strings.HasPrefix(v, prefix) {
+			rows = append(rows, v)
+		}
 	}
-	target = target.withRedact(in.redact)
-	for _, ev := range []traceEvent{
-		{Kind: accStat, Path: filepath.Join(top, pathValue), Absent: true},
-		{Kind: accRead, Path: filepath.Join(top, pathValue), Exe: "/bin/cat"},
-	} {
-		got := target.finish(traceLog{Events: []traceEvent{read, ev}})
-		if !strings.HasPrefix(got, "(reads could-not-check: ") || strings.Contains(got, pathValue) {
-			t.Errorf("a value in a read path: %s", got)
+	if !slices.Equal(rows, want) {
+		t.Fatalf("with %q got %q, want %q", prefix, rows, want)
+	}
+}
+
+// regression: #10162
+func TestDeclaredNameAddBack(t *testing.T) {
+	x := serviceSetup(t, pgVar+"=fixture-address", testVar+"=other-address", "ASSAY_EXTRA=unused")
+	x.run(t, serviceRow(pgTag, `test "$ASSAY_TEST_POSTGRES_DSN" = fixture-address`), fact.Pass)
+	x.requirePrefix(t, "ASSAY_", pgVar+"=fixture-address")
+	x.run(t, serviceRow("", "true"), fact.Pass)
+	x.requirePrefix(t, "ASSAY_")
+	x.run(t, serviceRow("service:pg:"+testVar, "true"), fact.Pass)
+	x.requirePrefix(t, "ASSAY_", testVar+"=other-address")
+	x.r.Grant = nil
+	x.run(t, serviceRow(pgTag, "true"), fact.Held)
+}
+
+func lintService(t *testing.T, c fact.Check, name, text string, problem bool) {
+	t.Helper()
+	b := &tree.Brief{ID: "s/01", Meta: map[string]any{"schema": "brief-v2"}, Checks: []fact.Check{c}}
+	tr := &tree.Tree{Base: &tree.Tree{}, Streams: []*tree.Stream{{Briefs: []*tree.Brief{b}}}}
+	for _, rule := range rules.Table {
+		if rule.ID == name {
+			fs := tree.Run(tr, []tree.Rule{rule})
+			if slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Sev == tree.Problem && strings.Contains(f.Msg, text) }) != problem {
+				t.Fatalf("%s got %+v, want problem=%v", c.Env, fs, problem)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing lint rule %s", name)
+}
+
+// regression: #10162
+func TestDeclaredDockerNameScrubbed(t *testing.T) {
+	const name = "ASSAY_TEST_DOCKER_HOST"
+	x := serviceSetup(t, name+"=test-host")
+	x.r.Grant = append(x.r.Grant, name)
+	c := serviceRow("service:pg:"+name, "true")
+	lintService(t, c, "check-schema", name, true)
+	x.run(t, c, fact.Unknown)
+	x.run(t, serviceRow("service:pg", "true"), fact.Pass)
+	x.requirePrefix(t, "ASSAY_")
+}
+
+// regression: #10162
+func TestDisposablePostgresDeclarationLint(t *testing.T) {
+	const tag = "service:disposable-postgres"
+	x := serviceSetup(t, pgVar+"=fixture-address")
+	x.r.Lanes["service"] = runner.Lane{Target: "disposable-postgres", Sandbox: x.box}
+	for _, suffix := range []string{"", ":" + testVar, ":" + pgVar} {
+		lintService(t, serviceRow(tag+suffix, "true"), "check-address-new", pgVar, suffix != ":"+pgVar)
+	}
+	x.run(t, serviceRow(tag, "true"), fact.Pass)
+	x.requirePrefix(t, "ASSAY_")
+}
+
+// regression: #10162
+func TestDeclaredNameCouldNotRun(t *testing.T) {
+	for _, vars := range [][]string{nil, {pgVar + "="}, {pgVar + "=fixture-value"}} {
+		x := serviceSetup(t, vars...)
+		x.run(t, serviceRow("", `test -n "$ASSAY_TEST_POSTGRES_DSN"`), fact.Held)
+		if !strings.Contains(x.seen.Why, "scrub") || !strings.Contains(x.seen.Why, pgVar) {
+			t.Error(x.seen.Why)
+		}
+		if len(vars) == 0 || vars[0] == pgVar+"=" {
+			x.run(t, serviceRow(pgTag, "exit 3"), fact.Held)
+			if !strings.Contains(x.seen.Why, "declares "+pgVar+", but this run has no value") {
+				t.Error(x.seen.Why)
+			}
 		}
 	}
 }
 
-// regression: #8271
-// TestOriginRecordIntact: the origin record joins the note after the note is
-// redacted, so a value that also appears in the record leaves it readable.
-func TestOriginRecordIntact(t *testing.T) {
-	root, _ := admittedFixture(t, true)
-	t.Setenv(dsnName, rowOriginInherited)
-	_, out := envRows(t, root, [2]string{dsnCell, `echo "$` + dsnName + `"; exit 3`})
-	wantRow(t, out, "1", "fail", "origin: "+dsnName+"="+rowOriginInherited)
+// regression: #10162
+func TestRowRedactionAndOrigin(t *testing.T) {
+	const short = "sample-address"
+	const long = short + "-private"
+	x := serviceSetup(t, pgVar+"="+short, testVar+"="+long)
+	for _, want := range []fact.Result{fact.Pass, fact.Fail} {
+		cmd := `echo "$ASSAY_TEST_OTHER"; echo "$ASSAY_TEST_POSTGRES_DSN" >&2`
+		if want == fact.Fail {
+			cmd += "; exit 3"
+		}
+		res := x.run(t, serviceRow(pgTag+","+testVar, cmd), want)
+		data, err := json.Marshal([]any{res, x.seen})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const output = "[redacted]\n[redacted]\n"
+		if strings.Contains(string(data), short) || !slices.Equal(res.Inputs, []string{pgVar + "=inherited", testVar + "=inherited"}) || res.Output != (runner.Outcome{Stdout: []byte(output)}).Digest() || want == fact.Fail && x.seen.Tail != output {
+			t.Fatalf("unexpected record or observation %s", data)
+		}
+	}
+
+	// The digest is of both streams as one text, so a value split over them must go too.
+	res := x.run(t, serviceRow(pgTag, "printf sample-; printf address >&2"), fact.Pass)
+	if res.Output != (runner.Outcome{Stdout: []byte("[redacted]")}).Digest() {
+		t.Errorf("the digest is of a value split over two streams: %+v", res)
+	}
+
+	for _, value := range []string{"abc", "redacted"} {
+		serviceSetup(t, pgVar+"="+value).run(t, serviceRow(pgTag, "exit 3"), fact.Held)
+	}
+	serviceSetup(t, pgVar+"="+long, pgVar+"="+short).run(t, serviceRow(pgTag, "exit 3"), fact.Unknown)
+	x.run(t, serviceRow(pgTag+","+pgVar, "exit 3"), fact.Unknown)
+}
+
+// regression: #10162
+func TestAdmittedScrubbedInputCouldNotRun(t *testing.T) {
+	x := serviceSetup(t, pgVar+"=hidden")
+	res := x.run(t, serviceRow("", `test -n "$ASSAY_TEST_POSTGRES_DSN"`), fact.Held)
+	if res.Blocker == nil || !strings.Contains(res.Blocker.Ref, "not permission to run it outside admission") {
+		t.Error(x.seen.Why)
+	}
+}
+
+// regression: #10162
+func TestAdmittedRowScrubbedRefs(t *testing.T) {
+	x := serviceSetup(t, pgVar+"=hidden")
+	for _, cmd := range []string{`test -n "$ASSAY_TEST_POSTGRES_DSN"`, `test -n "${ASSAY_TEST_OTHER}"`, `echo "$ASSAY_EXTRA"`} {
+		x.run(t, serviceRow("", cmd), fact.Held)
+		if !strings.Contains(x.seen.Why, "scrub") {
+			t.Error(x.seen.Why)
+		}
+	}
+	// The name of a folder is no service input. Check 8 of statusgen/50 expects this line as it stands.
+	x.run(t, serviceRow("", `ls "$ASSAY_INPUT_A"`), fact.Held)
+	if x.seen.Why != "needs the variable ASSAY_INPUT_A, which it does not declare" {
+		t.Error(x.seen.Why)
+	}
+	for _, cmd := range []string{`test "${ASSAY_TEST_OTHER:-local}" = local`, `ASSAY_TEST_OTHER=local; test "$ASSAY_TEST_OTHER" = local`} {
+		x.run(t, serviceRow("", cmd), fact.Pass)
+	}
+}
+
+// regression: #10162
+func TestAdmittedRowEnvShape(t *testing.T) {
+	x := serviceSetup(t, "HOME=/ignored", "SHELL=/ignored", "ASSAY_EXTRA=ignore", "GH_TOKEN=ignore", "GIT_DIR=/ignored", "GOPROXY=ignore", "BASH_ENV=/ignored", "HTTPS_PROXY=https://login@example.invalid", pgVar+"=untagged")
+	x.run(t, serviceRow("", "true"), fact.Pass)
+	spec := x.box.calls[0]
+	dir := filepath.Dir(filepath.Dir(spec.Dir))
+	root := filepath.Dir(dir)
+	home := filepath.Join(dir, "home")
+	want := []string{
+		"PATH=/usr/bin:/bin", "HOME=" + home, "TMPDIR=" + filepath.Join(dir, "tmp"),
+		"USER=check", "LOGNAME=check", "SHELL=/bin/bash", "LANG=C.UTF-8", "TZ=UTC", "TERM=dumb",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1",
+		"GIT_NO_REPLACE_OBJECTS=1", "GIT_TERMINAL_PROMPT=0",
+		"GOENV=off", "GOTELEMETRY=off", "GOTOOLCHAIN=local", "GOPATH=" + filepath.Join(home, "go"),
+		"GOCACHE=" + filepath.Join(root, "check-gocache"), "GOMODCACHE=" + filepath.Join(root, "modcache"),
+		"GOFLAGS=-count=1", "GOPROXY=off", "GOSUMDB=off", "BASH_ENV=" + filepath.Join(dir, "go", "env"),
+	}
+	if !slices.Equal(spec.Env, want) {
+		t.Fatalf("got %q, want %q", spec.Env, want)
+	}
+}
+
+// regression: #10162
+func TestAdmittedRowsDropForgeTokens(t *testing.T) {
+	x := serviceSetup(t, "GH_TOKEN=ignore", "GITHUB_TOKEN=ignore", "GITLAB_TOKEN=ignore", pgVar+"=fixture-address")
+	x.r.Grant = append(x.r.Grant, "forge")
+	for _, tag := range []string{"", pgTag} {
+		x.run(t, serviceRow(tag, `! env | grep -E '^(GH|GITHUB|GITLAB)_TOKEN='`), fact.Pass)
+	}
+}
+
+// regression: #10162
+func TestAdmittedEnvDropsForgeTokens(t *testing.T) {
+	for _, key := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "GH_ENTERPRISE_TOKEN", "GLAB_TOKEN"} {
+		x := serviceSetup(t, key+"=ignore")
+		x.r.Grant = append(x.r.Grant, key)
+		x.run(t, serviceRow("", "true"), fact.Pass)
+		x.requirePrefix(t, key+"=")
+		x.run(t, serviceRow("service:pg:"+key, "true"), fact.Unknown)
+	}
+}
+
+// regression: #10162
+func TestAdmittedEnvNarrowOnly(t *testing.T) {
+	x := serviceSetup(t, "HTTP_PROXY=http://example.invalid", "HTTPS_PROXY=http://login@example.invalid", "BASH_FUNC_x%%=ignore", "GIT_CONFIG_COUNT=4", "KUBECONFIG=/ignored", "LD_PRELOAD=ignore", "ASSAY_DELIVERY_SHA=ignore")
+	x.run(t, serviceRow("", "true"), fact.Pass)
+	x.requirePrefix(t, "HTTP_PROXY=", "HTTP_PROXY=http://example.invalid")
+	for _, key := range []string{"HTTPS_PROXY", "BASH_FUNC_", "GIT_CONFIG_COUNT", "KUBECONFIG", "LD_PRELOAD", "ASSAY_"} {
+		x.requirePrefix(t, key)
+	}
+}
+
+// regression: #10162
+func TestServiceInputGeneratedOriginAndPassword(t *testing.T) {
+	x := serviceSetup(t, pgVar+"=inherited-fixture")
+	lane := x.r.Lanes["service"]
+	stopped := 0
+	lane.Fresh = func(context.Context) (string, func() error, error) {
+		addr := url.URL{Scheme: "postgres", User: url.UserPassword("sample", "sample@address"), Host: "127.0.0.1:5432"}
+		return addr.String(), func() error { stopped++; return nil }, nil
+	}
+	x.r.Lanes["service"] = lane
+	c := serviceRow(pgTag, `echo "$ASSAY_TEST_POSTGRES_DSN"; p=${ASSAY_TEST_POSTGRES_DSN#*sample:}; p=${p%%@*}; echo "$p" >&2; echo "${p/%40/@}" >&2; exit 3`)
+	res := x.run(t, c, fact.Fail)
+	const want = "[redacted]\n[redacted]\n[redacted]\n"
+	if stopped != 1 || !slices.Equal(res.Inputs, []string{pgVar + "=generated"}) || res.Output != (runner.Outcome{Stdout: []byte(want)}).Digest() || x.seen.Tail != want {
+		t.Fatalf("unexpected generated input record %+v or capture %q", res, x.seen.Tail)
+	}
 }

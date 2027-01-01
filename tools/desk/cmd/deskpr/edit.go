@@ -226,7 +226,13 @@ func cmdEdit(args []string) (err error) {
 		return ferr
 	}
 
-	pr, cur, ferr2 := findEditTarget(fg, fr, facts, *prNum, rl != nil)
+	// Sent together, judged in the same places and order as before (reads.go).
+	reads := startReads(fg)
+	defer reads.Stop()
+	fg = reads.Forge()
+	target := reads.target(fr, facts.branch, *prNum)
+	fetcher := reads.Visibility(fr)
+	pr, cur, ferr2 := findEditTarget(fg, fr, facts, *prNum, rl != nil, target)
 	if ferr2 != nil {
 		return ferr2
 	}
@@ -289,13 +295,14 @@ func cmdEdit(args []string) (err error) {
 	// The live body carries a PRIOR edit/create's on-behalf-of trailer (multi-principal/01);
 	// strip it from both sides before the noop compare so an edit that is otherwise
 	// byte-for-byte identical still noops instead of re-posting for a trailer-only delta.
+	// GitLabText on both sides for the same reason: it is the form that GitLab holds.
 	//
 	// --decided (attention-budget/19, review finding F4): an unchanged body is still NOT a no-op
 	// when the desk-decided label is missing — a prior run whose label write failed left the
 	// PR block-without-label (a shape deskflip refuses), and re-running the same edit is the
 	// remedy that failure names. So the no-op only fires when the label is already there; a
 	// missing one falls through to the gates below and a label-only reconcile.
-	bodyUnchanged := deskkit.StripOnBehalfOfSuffix(cur.Body) == string(body) && titleUnchanged
+	bodyUnchanged := deskkit.GitLabText(deskkit.StripOnBehalfOfSuffix(cur.Body)) == deskkit.GitLabText(string(body)) && titleUnchanged
 	labelMissing := *decided != "" && !slices.Contains(cur.Labels, deskkit.DeskDecidedLabel)
 	if bodyUnchanged && !labelMissing {
 		ac.successResult = deskkit.ResultNoop
@@ -316,7 +323,6 @@ func cmdEdit(args []string) (err error) {
 	// (forgeForFn's fg) — never a second, hardcoded GitHub-only client (assay#1054): a
 	// GitLab-resolved repo must have its visibility answered by GitLab's own API, not
 	// GitHub's, and fg is already whichever backend the resolver picked.
-	fetcher := deskkit.ForgeRepoInfoFetcher{Forge: fg}
 	if gerr := publicRepoGateFn(fetcher, owner, name); gerr != nil {
 		return gerr
 	}
@@ -498,9 +504,12 @@ func editActor() string {
 // relink (#5020) is true when --relink-* asks to change the link. Rule 2 rests on the link
 // being fixed, so a relink is admitted by rule 1 alone: only the PR's own checkout may move its
 // link.
-func findEditTarget(fg deskkit.Forge, fr deskkit.ForgeRepo, facts *gitFacts, prNum int, relink bool) (pr, cur *deskkit.PullRequest, err error) {
+//
+// read is reads.target's getter for the same branch and number.
+func findEditTarget(fg deskkit.Forge, fr deskkit.ForgeRepo, facts *gitFacts, prNum int, relink bool,
+	read func() (*deskkit.PullRequest, error)) (pr, cur *deskkit.PullRequest, err error) {
 	if prNum > 0 {
-		cur, terr := fg.GetPullRequest(fr, prNum)
+		cur, terr := read()
 		if terr != nil {
 			return nil, nil, deskkit.Unverifiable(fmt.Sprintf("cannot read PR #%d", prNum), terr)
 		}
@@ -534,7 +543,7 @@ func findEditTarget(fg deskkit.Forge, fr deskkit.ForgeRepo, facts *gitFacts, prN
 		}
 		return cur, cur, nil
 	}
-	pr, lerr := fg.OpenChangeForBranch(fr, facts.branch)
+	pr, lerr := read()
 	if lerr != nil {
 		return nil, nil, deskkit.Unverifiable("cannot look up the open PR for the branch", lerr)
 	}
@@ -544,7 +553,7 @@ func findEditTarget(fg deskkit.Forge, fr deskkit.ForgeRepo, facts *gitFacts, prN
 			"and a branch with no PR yet wants `deskpr create` (a worktree at an open PR's head commit on another " +
 			"branch name edits it with --pr N)")
 	}
-	cur, terr := fg.GetPullRequest(fr, pr.Number)
+	cur, terr := wholeChange(fg, fr, pr, false)
 	if terr != nil {
 		return nil, nil, deskkit.Unverifiable("cannot read the PR's current body/title", terr)
 	}

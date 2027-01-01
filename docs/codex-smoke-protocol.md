@@ -89,7 +89,7 @@ harness-portability/05 (resident-rules delivery).
 #### Step 3 — Invoke each skill by name → body loads
 
 Action: For **each** bundled skill, invoke it by its namespaced name
-(`assay:adopt`, `assay:article-craft`, `assay:ask-decision`, `assay:author-brief`, `assay:author-spec`, `assay:cut-release`,
+(`assay:adopt`, `assay:adversarial-review`, `assay:article-craft`, `assay:ask-decision`, `assay:author-brief`, `assay:author-spec`, `assay:cut-release`,
 `assay:human-runsheet`, `assay:install`, `assay:intake-desk`, `assay:pdfingest`, `assay:pr-review-desk` (alias stub: it redirects to `assay:review-desk`), `assay:review-desk`,
 `assay:pr-shepherd`, `assay:prose-cadence`, `assay:session-coach`, `assay:system-demo`, `assay:the-desk`, `assay:trace-path-to-live`, `assay:upgrade-assay`,
 `assay:verify-desk`, `assay:worker-desk`) and confirm the full SKILL.md body loads (not

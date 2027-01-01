@@ -9,6 +9,9 @@ package main
 // semantics. Native body reads are observed; these raw comments remain an explicit
 // performance coverage gap. Detail failures still discard body AND comments.
 //
+// `html` first asks readDetails (issuereads.go) for the details of all its items together, and
+// comes here for those that a shared read did not give whole.
+//
 // testdata/spec.md records this as the scope this brief's port covers; a GitLab
 // discussion-notes comments reader is a natural, separately-sized follow-up.
 
@@ -45,7 +48,7 @@ var fetchDetail = func(repo deskkit.ForgeRepo, number int, observers ...deskkit.
 		// oracle never produced.
 		return issueDetail{Unavailable: true}
 	}
-	return issueDetail{Body: iss.Body, Comments: cs}
+	return issueDetail{Body: iss.Body, Comments: cs, Brief: deskkit.ReadDecisionBrief(f, fr, iss.Body)}
 }
 
 // fetchComments resolves this session's role/token exactly as forge.go's custody minter
@@ -130,7 +133,7 @@ func listIssueComments(token string, repo deskkit.ForgeRepo, number int) ([]comm
 		for _, c := range chunk {
 			out = append(out, comment{Author: ghLogin(c.User.Login), Body: c.Body})
 		}
-		if len(chunk) < 100 {
+		if !deskkit.HasNextPage(resp.Header) && len(chunk) < 100 {
 			break
 		}
 	}

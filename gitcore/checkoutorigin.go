@@ -92,7 +92,10 @@ func sanitizeOrigin(origin string) (string, bool) {
 		// parser also accepts multi-colon/second-@ spellings that native Git
 		// interprets as a different host; they cannot supply proven authority.
 		colon := strings.IndexByte(origin, ':')
-		if strings.Count(origin, ":") != 1 || strings.Count(origin, "@") > 1 || colon <= 0 || strings.ContainsAny(origin[:colon], "/\\") {
+		if strings.Count(origin, ":") != 1 || strings.Count(origin, "@") > 1 || colon <= 0 {
+			return "", false
+		}
+		if _, ok := SCPHost(origin[:colon]); !ok || !PlainSSHPath(origin[colon+1:]) {
 			return "", false
 		}
 		ep, err := transport.NewEndpoint(origin)
@@ -101,19 +104,42 @@ func sanitizeOrigin(origin string) (string, bool) {
 		}
 		ep.User, ep.Password = "", ""
 		origin = ep.String()
+	} else {
+		scheme, rest, _ := strings.Cut(origin, "://")
+		authority, _, _ := strings.Cut(rest, "/")
+		if !PlainURLAuthority(scheme, authority) {
+			return "", false
+		}
 	}
 	u, err := url.Parse(origin)
 	if err != nil || u.Hostname() == "" {
 		return "", false
 	}
 	switch u.Scheme {
-	case "http", "https", "ssh":
+	case "http", "https":
+	case "ssh":
+		_, rest, _ := strings.Cut(origin, "://")
+		if _, path, _ := strings.Cut(rest, "/"); !PlainSSHPath(path) {
+			return "", false
+		}
 	default:
 		return "", false
 	}
 	u.User, u.RawQuery, u.Fragment = nil, "", ""
 	u.ForceQuery = false
 	return u.String(), true
+}
+
+// PlainURLAuthority reports whether authority, the part of a `scheme://` address
+// before its path, is a plain user, host and port. It is the one owner of that
+// rule: a caller that compares an address applies it before parsing or removing
+// any part. It says nothing about the scp-style `[user@]host:path` form.
+func PlainURLAuthority(scheme, authority string) bool {
+	if strings.ContainsAny(authority, "?#") {
+		return false
+	}
+	return !strings.EqualFold(scheme, "ssh") ||
+		!strings.Contains(authority, "%") && strings.Count(authority, "@") <= 1
 }
 
 // originRawConfig merges observations with the selected config codec. Include

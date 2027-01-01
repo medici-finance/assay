@@ -24,9 +24,12 @@ import (
 // way `cellctl desk` does, waits, records its role child, and holds the lease until told to stop.
 // The events file is the timeline the ordering checks read.
 func init() {
-	role := os.Getenv("CELLCTL_UP_HOLDER")
-	if role == "" {
+	role, window := os.LookupEnv("CELLCTL_UP_HOLDER")
+	if !window {
 		return
+	}
+	if role == "" { // the window of no role, such as deskd: going on would run every test of this package
+		os.Exit(0)
 	}
 	ev := os.Getenv("CELLCTL_UP_EVENTS")
 	logEvent := func(kind string) {
@@ -51,6 +54,13 @@ func init() {
 			logEvent("checkpoint-failed")
 			os.Exit(1)
 		}
+	}
+	if why := os.Getenv("CELLCTL_UP_DIES"); why != "" { // a launch that dies under its lease
+		if writeLaunchDeath(dir, launchDeath{Role: role, At: time.Now().UTC(), Line: why}) != nil {
+			logEvent("record-failed")
+		}
+		_ = lease.Close()
+		os.Exit(3)
 	}
 	d, _ := time.ParseDuration(os.Getenv("CELLCTL_UP_DELAY"))
 	time.Sleep(d)

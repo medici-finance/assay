@@ -355,12 +355,99 @@ func repoSweepInputs(t *testing.T, root string) (manifests, markdown, dockerfile
 
 // noWorkloadRoots are the kustomize roots allowed to render no pod spec: the
 // CloudNativePG components declare custom resources and NetworkPolicies, and the
-// operator creates the pods (DR-desk-containers-27, item 3). The exemption is
-// per root, not a count: the MPTCP check still runs on every pod spec these roots
+// operator creates the pods (DR-desk-containers-27, item 3); the verifyctl admin
+// root declares only a custom resource, admission policies, their parameters and
+// priority classes, and the tenant root holds the pods. The exemption is per
+// root, not a count: the MPTCP check still runs on every pod spec these roots
 // ever render, and any other root that renders no workload still fails.
 var noWorkloadRoots = map[string]bool{
 	"containers/k8s/components/postgres":               true,
 	"containers/k8s/components/postgres-networkpolicy": true,
+	"verifyctl/deploy/admin":                           true,
+}
+
+// componentHosts names the kustomize root each patch-only Component is rendered
+// on. Such a Component holds only patches for workloads another root declares,
+// so kustomize cannot build it alone. It is rendered the way an installation
+// uses it, as a component of that root, and the sweep reads the patched result.
+var componentHosts = map[string]string{
+	"fleet/deploy/components/openbao": "fleet/deploy/base", // fleet/deploy/install.sh adds it to this base
+}
+
+// patchOnlyComponent reports whether a kustomization is a Component that
+// carries patches and brings in no resources of its own to apply them to.
+func patchOnlyComponent(raw []byte) (bool, error) {
+	var k struct {
+		Kind               string   `yaml:"kind"`
+		Resources          []string `yaml:"resources"`
+		Components         []string `yaml:"components"`
+		kustomizePatchSpec `yaml:",inline"`
+	}
+	if err := yaml.Unmarshal(raw, &k); err != nil {
+		return false, err
+	}
+	patches := len(k.Patches) + len(k.PatchesStrategicMerge) + len(k.PatchesJSON6902)
+	return k.Kind == "Component" && patches > 0 && len(k.Resources)+len(k.Components) == 0, nil
+}
+
+// componentHostProblems compares the patch-only Components of a tree with
+// hosts. It needs no kustomize binary, so a Component added without a host fails
+// wherever the tests run, not only where the rendered subtest can.
+func componentHostProblems(patchOnly map[string]bool, roots []string, hosts map[string]string) []string {
+	known := map[string]bool{}
+	for _, r := range roots {
+		known[r] = true
+	}
+	var out []string
+	for dir := range patchOnly {
+		if hosts[dir] == "" {
+			out = append(out, dir+": patch-only Component with no entry in componentHosts, so it cannot be rendered")
+		}
+	}
+	for dir, host := range hosts {
+		if !patchOnly[dir] {
+			out = append(out, dir+": listed in componentHosts but is not a patch-only Component")
+		}
+		if !known[host] {
+			out = append(out, dir+": its host "+host+" is not a kustomize root")
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// kustomizeTarget returns the directory to build for one root: the root itself,
+// or for a patch-only Component a temporary root that adds it to its host.
+func kustomizeTarget(t *testing.T, root, dir string) string {
+	t.Helper()
+	host := componentHosts[dir]
+	if host == "" {
+		return filepath.Join(root, dir)
+	}
+	// Kustomize takes relative paths only, and resolves links before it reads them.
+	abs := func(p string) string {
+		a, err := filepath.Abs(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, err = filepath.EvalSymlinks(a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	tmp, base := abs(t.TempDir()), abs(root)
+	rel := func(p string) string {
+		r, err := filepath.Rel(tmp, filepath.Join(base, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.ToSlash(r)
+	}
+	body := fmt.Sprintf("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [%q]\ncomponents: [%q]\n", rel(host), rel(dir))
+	if err := os.WriteFile(filepath.Join(tmp, "kustomization.yaml"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return tmp
 }
 
 // renderedWorkloadProblem judges one rendered kustomize root: it returns "" or
@@ -423,6 +510,31 @@ func TestMPTCPOffInEveryWorkload(t *testing.T) {
 		}
 	})
 
+	t.Run("component hosts", func(t *testing.T) {
+		patchOnly := map[string]bool{}
+		for _, dir := range roots {
+			for _, name := range []string{"kustomization.yaml", "kustomization.yml", "Kustomization"} {
+				raw, err := os.ReadFile(filepath.Join(fixtureRepoRoot, dir, name))
+				if errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				only, err := patchOnlyComponent(raw)
+				if err != nil {
+					t.Fatalf("%s/%s: %v", dir, name, err)
+				}
+				if only {
+					patchOnly[dir] = true
+				}
+			}
+		}
+		for _, p := range componentHostProblems(patchOnly, roots, componentHosts) {
+			t.Error(p)
+		}
+	})
+
 	t.Run("rendered", func(t *testing.T) {
 		kustomize, err := exec.LookPath("kustomize")
 		if err != nil {
@@ -435,7 +547,7 @@ func TestMPTCPOffInEveryWorkload(t *testing.T) {
 		for _, dir := range roots {
 			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 			cmd := exec.CommandContext(ctx, kustomize, "build", "--load-restrictor=LoadRestrictionsRootOnly",
-				filepath.Join(fixtureRepoRoot, dir))
+				kustomizeTarget(t, fixtureRepoRoot, dir))
 			cmd.Env = append(os.Environ(), "KUBECONFIG=/dev/null")
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
@@ -461,6 +573,45 @@ func TestMPTCPOffInEveryWorkload(t *testing.T) {
 			t.Errorf("rendered container without GODEBUG=%s: %s", mptcpOff, m)
 		}
 	})
+}
+
+// A patch-only Component without a host, and a host entry that no longer fits
+// the tree, are both reported.
+//
+// regression: #6213
+func TestMPTCPComponentHostPlants(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		want      bool
+	}{
+		{"patches only", "kind: Component\npatches: [{path: a.yaml}]\n", true},
+		{"old patch form", "kind: Component\npatchesStrategicMerge: [a.yaml]\n", true},
+		{"own resources", "kind: Component\nresources: [b.yaml]\npatches: [{path: a.yaml}]\n", false},
+		{"no patches", "kind: Component\nlabels: []\n", false},
+		{"not a component", "kind: Kustomization\npatches: [{path: a.yaml}]\n", false},
+	} {
+		got, err := patchOnlyComponent([]byte(tc.raw))
+		if err != nil || got != tc.want {
+			t.Errorf("%s: patchOnlyComponent = %v, %v; want %v", tc.name, got, err, tc.want)
+		}
+	}
+
+	roots := []string{"base", "comp"}
+	for _, tc := range []struct {
+		name      string
+		patchOnly map[string]bool
+		hosts     map[string]string
+		want      int
+	}{
+		{"listed", map[string]bool{"comp": true}, map[string]string{"comp": "base"}, 0},
+		{"no host", map[string]bool{"comp": true}, nil, 1},
+		{"stale entry", nil, map[string]string{"comp": "base"}, 1},
+		{"host is gone", map[string]bool{"comp": true}, map[string]string{"comp": "old"}, 1},
+	} {
+		if got := componentHostProblems(tc.patchOnly, roots, tc.hosts); len(got) != tc.want {
+			t.Errorf("%s: got %q, want %d problem(s)", tc.name, got, tc.want)
+		}
+	}
 }
 
 // Every Dockerfile final stage runs with MPTCP off: set there, carried from

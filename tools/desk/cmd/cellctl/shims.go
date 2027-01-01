@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -128,9 +129,9 @@ func (c *Cell) shimTemplateFor() string {
 }
 
 // genShims writes one wrapper per installed desk verb into <cell>/shim, the cell's `gh` wrapper
-// into <cell>/shim-gh, plus a symlink per binary in <cell>/bin so the cell's own deskd/deskcli
-// come first on PATH too. Substitution is by plain replacement, never sed: a bin path or CELL
-// name containing `&` or a regex metacharacter would otherwise corrupt it.
+// into <cell>/shim-gh, plus a symlink per entry of <cell>/bin except the cell's own deskd/deskcli
+// (leavesOut). Substitution is by plain replacement, never sed: a bin path or CELL name containing
+// `&` or a regex metacharacter would otherwise corrupt it.
 func (c *Cell) genShims() {
 	shimDir := filepath.Join(c.Dir, "shim")
 	ghWrapDir := filepath.Join(c.Dir, "shim-gh")
@@ -180,14 +181,51 @@ func (c *Cell) genShims() {
 		}
 	}
 	cellBin := filepath.Join(c.Dir, "bin")
+	var left []string
 	if es, berr := os.ReadDir(cellBin); berr == nil {
 		for _, en := range es {
+			if c.leavesOut(en.Name()) {
+				left = append(left, en.Name())
+				continue
+			}
 			target := filepath.Join(cellBin, en.Name())
 			link := filepath.Join(shimDir, en.Name())
 			_ = os.Remove(link)
 			_ = os.Symlink(target, link)
 		}
 	}
+	if len(left) > 0 {
+		_, _ = fmt.Fprintf(os.Stderr, "cellctl NOTICE: not linked into the desk shims: %s from %s (the cell's own programs, not desk tools)\n", strings.Join(left, ", "), cellBin)
+	}
+	for _, link := range c.oldOwnLinks() {
+		_, _ = fmt.Fprintf(os.Stderr, "cellctl NOTICE: deskboot refuses the earlier launch's link %s unless it leads to a pinned desk tool; remove it once with: rm %s\n", link, bashQuote(link))
+	}
+}
+
+// ownPrograms are the programs docs/cellctl.md has the operator put in <cell>/bin. Neither is a
+// desk tool: cellctl runs deskd by its path, and deskboot refuses a shim directory that holds one.
+var ownPrograms = []string{"deskd", "deskcli"}
+
+// leavesOut reports whether a launch keeps <cell>/bin/<name> out of <cell>/shim. A scrubbed cell's
+// bin is linked whole, as its window's shims are not checked by deskboot.
+func (c *Cell) leavesOut(name string) bool {
+	return c.Kind != "scrubbed" && slices.Contains(ownPrograms, name)
+}
+
+// oldOwnLinks are the links to ownPrograms that an earlier launch left in <cell>/shim.
+// deskboot refuses them unless they lead to a pinned tool, and skips one whose target is not
+// executable, which is left out here. cellctl names them and removes none.
+func (c *Cell) oldOwnLinks() (links []string) {
+	for _, name := range ownPrograms {
+		link := filepath.Join(c.Dir, "shim", name)
+		if !c.leavesOut(name) || !isSymlink(link) {
+			continue
+		}
+		if _, err := os.Stat(link); err != nil || isExecFile(link) {
+			links = append(links, link)
+		}
+	}
+	return links
 }
 
 // ensureCodexResidentRules keeps the resident-rules block in the WORKTREE's AGENTS.md current

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -80,7 +79,7 @@ func inlineMarker(head, key string) string {
 	return fmt.Sprintf("<!-- assay:inline-comment key=%s head=%s -->", key, head)
 }
 
-var inlineMarkerPattern = regexp.MustCompile(`<!-- assay:inline-comment key=[a-f0-9]{24} head=[a-f0-9]{40,64} -->`)
+var inlineMarkerPattern = lazyRegexp(`<!-- assay:inline-comment key=[a-f0-9]{24} head=[a-f0-9]{40,64} -->`)
 
 // inlinePending is one comment the run still has to write.
 type inlinePending struct {
@@ -422,7 +421,7 @@ func (g *GitHubForge) listInlineComments(repo ForgeRepo, number int) ([]inlineNo
 			}
 			out = append(out, note)
 		}
-		if !hasNextLink(header) {
+		if !goesOn(header, len(rows), 100) {
 			return out, nil
 		}
 	}
@@ -488,6 +487,7 @@ func (g *GitLabForge) listInlineNotes(repo ForgeRepo, number int) ([]inlineNote,
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", g.projectPath(repo), number)
 	var out []inlineNote
+	var read listRead
 	for page := 1; page <= standaloneInlineMaxPages; page++ {
 		notes, resp, nerr := cl.Notes.ListMergeRequestNotes(repo.Slug(), int64(number),
 			&gitlab.ListMergeRequestNotesOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}})
@@ -499,8 +499,8 @@ func (g *GitLabForge) listInlineNotes(repo ForgeRepo, number int) ([]inlineNote,
 				out = append(out, inlineNote{id: note.ID, author: note.Author.ID, body: note.Body})
 			}
 		}
-		if resp == nil || resp.NextPage == 0 {
-			return out, nil
+		if last, err := read.ends(resp, len(notes), gitlabPerPage); last || err != nil {
+			return out, err
 		}
 	}
 	return nil, Refused("change has more notes than the library reads")
@@ -563,7 +563,7 @@ func (c *StandaloneChanges) gitlabPositions(g *GitLabForge, in StandaloneInlineR
 	return positions, unplaceable, nil
 }
 
-var gitlabHunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
+var gitlabHunkHeader = lazyRegexp(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
 
 // gitlabOldLine maps a head-side line to the base-side line of the same text. added is
 // true when the line was added by the change, which has no base-side line. A line outside
@@ -638,7 +638,7 @@ func (g *GitLabForge) postInlineDiscussion(repo ForgeRepo, number int, author in
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/discussions", g.projectPath(repo), number)
 	discussion, _, derr := cl.Discussions.CreateMergeRequestDiscussion(repo.Slug(), int64(number),
-		&gitlab.CreateMergeRequestDiscussionOptions{Body: gitlab.Ptr(p.body), Position: p.position})
+		&gitlab.CreateMergeRequestDiscussionOptions{Body: gitlab.Ptr(GitLabText(p.body)), Position: p.position})
 	if derr != nil {
 		return 0, g.mapErr(http.MethodPost, path, derr)
 	}

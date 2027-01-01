@@ -24,6 +24,34 @@ sources:
   - "freshness-checked 2026-11-17 @ d7a10023e92ace806ab6d11e670025aa4c6b800a (origin/main)"
 consumers:
   - "tools/test-fixture-environment.sh: follow-up test-fixture-isolation/04 (full-suite caller)"
+files:
+    - changelog/worktree-fixture-isolation.md
+    - "tools/desk/cmd/deskwt/*_test.go"
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskwt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all named packages execute without test omission
+  - id: "2"
+    class: ci
+    run: cd tools/desk && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 ./cmd/deskwt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: full named package suites run under admitted-style configuration
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run ''^TestFixtureSiblingParentIsolation06$'' ./cmd/deskwt) > "$o" 2>&1 && grep -F -- ''--- PASS: TestFixtureSiblingParentIsolation06'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: inherited control fails, isolated fixture preserves victim, and deliberate rejected input remains rejected; named test must execute
+  - id: "4"
+    class: ci
+    run: cd tools/desk && GOWORK=off go vet ./cmd/deskwt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 06 — Worktree fixture siblings
@@ -62,12 +90,6 @@ design-fit:
 
 Run from the repository root. Prepared dependencies are local; no live forge or cluster is required.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskwt` | exit 0; all named packages execute without test omission |
-| 2 | check:ci | `cd tools/desk && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 ./cmd/deskwt` | exit 0; full named package suites run under admitted-style configuration |
-| 3 | check:ci +mutation | `o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestFixtureSiblingParentIsolation06$' ./cmd/deskwt) > "$o" 2>&1 && grep -F -- '--- PASS: TestFixtureSiblingParentIsolation06' "$o"` | exit 0; inherited control fails, isolated fixture preserves victim, and deliberate rejected input remains rejected; named test must execute |
-| 4 | check:ci | `cd tools/desk && GOWORK=off go vet ./cmd/deskwt` | exit 0 |
 
 ## Evidence
 

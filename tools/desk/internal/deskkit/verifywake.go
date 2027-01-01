@@ -26,7 +26,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -324,6 +323,9 @@ func (r WakeReceipt) EvaluateWake(reader WakeInputs, now time.Time) WakeDecision
 		for _, in := range comparedInputKeys(r.Inputs) {
 			cur, ok := reader.Revision(in)
 			if !ok {
+				if withheldSource(in) {
+					in = withheldHelp
+				}
 				unreadable = append(unreadable, in)
 				continue
 			}
@@ -492,7 +494,7 @@ func BriefInputDigest(brief []byte) string {
 // briefInputPathRe is the only path shape a brief: key may name: a stream brief. Any other file
 // keeps its full-content file: hash, so dropping an Evidence-titled section can never hide an
 // edit to a non-brief input.
-var briefInputPathRe = regexp.MustCompile(`^docs/streams/[^/]+/brief-[^/]+\.md$`)
+var briefInputPathRe = lazyRegexp(`^docs/streams/[^/]+/brief-[^/]+\.md$`)
 
 // IsBriefInputPath reports whether rel may be named by a brief: input key.
 func IsBriefInputPath(rel string) bool { return briefInputPathRe.MatchString(rel) }
@@ -744,9 +746,15 @@ func Unchanged(r WakeReceipt, tree WakeInputs) (InputsState, string) {
 	return InputsUnchanged, "unchanged"
 }
 
+// withheldHelp says what is left to do about a receipt that may not name what it depends on.
+const withheldHelp = "this record may not name a repository it depends on, so only an explicit recheck wakes it"
+
 // inputLabel is the human-facing name of an input key: the path of a file: or brief: key, else
 // the key.
 func inputLabel(in string) string {
+	if withheldSource(in) {
+		return withheldHelp
+	}
 	if p, ok := strings.CutPrefix(in, InputKeyBriefPrefix); ok {
 		return p
 	}
@@ -808,9 +816,9 @@ type BlockerRef struct {
 func (b BlockerRef) Repo() ForgeRepo { return ForgeRepo{Owner: b.Owner, Name: b.Name} }
 
 var (
-	blockerRefBareRe = regexp.MustCompile(`^#([0-9]+)$`)
-	blockerRefRepoRe = regexp.MustCompile(`^([\w.-]+)/([\w.-]+)#([0-9]+)$`)
-	blockerRefURLRe  = regexp.MustCompile(`^https?://[^/]+/([\w.-]+)/([\w.-]+)/(issues|pull|actions/runs)/([0-9]+)(?:[/?#].*)?$`)
+	blockerRefBareRe = lazyRegexp(`^#([0-9]+)$`)
+	blockerRefRepoRe = lazyRegexp(`^([\w.-]+)/([\w.-]+)#([0-9]+)$`)
+	blockerRefURLRe  = lazyRegexp(`^https?://[^/]+/([\w.-]+)/([\w.-]+)/(issues|pull|actions/runs)/([0-9]+)(?:[/?#].*)?$`)
 )
 
 // ParseBlockerRef parses raw as #<N>, <owner>/<repo>#<N>, or a forge issue/PR/run URL. A bare
@@ -886,6 +894,105 @@ func ReadBlocker(raw, defaultRepo string, src IssueStateSource) (BlockerState, s
 		why = "the issue-state read returned no state"
 	}
 	return BlockerCouldNotCheck, why
+}
+
+// HoldsThroughSourceChange reports whether a blocker of this kind stays held when only a
+// declared source file changed. A source edit can repair an implementation defect, so an
+// implementation blocker wakes on it, and an unclassified one keeps its classification pass.
+// It cannot supply an absent environment capability, correct a Verify definition or stand in
+// for a human act, so those three kinds wait for their blocker to move instead.
+func HoldsThroughSourceChange(kind string) bool {
+	return kind == BlockerCheckDef || kind == BlockerHumanAction || kind == BlockerEnvironment
+}
+
+// SourceOnlyChange reports whether the change Unchanged found in r's inputs is provably a
+// change to source alone: the receipt's declared scope checks out, every compared input was
+// read, the receipt names at least one brief input (a brief:<path> key, or a file:<path> key
+// naming a brief on an older receipt), and every brief input reads at its recorded revision.
+// The Verify table lives in the brief, so a brief change is the one that can move a
+// check-definition blocker. Any shortfall answers false, and the caller wakes the brief as a
+// changed input always has: Unchanged stops listing unreadable inputs once one input differs,
+// so this is where an unread sibling is caught.
+func SourceOnlyChange(r WakeReceipt, tree WakeInputs) bool {
+	if tree == nil {
+		return false
+	}
+	if scope, ok := tree.(receiptScopeReader); ok && scope.CheckReceiptScope(r) != nil {
+		return false
+	}
+	briefInputs := 0
+	for _, in := range comparedInputKeys(r.Inputs) {
+		cur, ok := tree.Revision(in)
+		if !ok {
+			return false
+		}
+		p, isFile := strings.CutPrefix(in, inputKeyFilePrefix)
+		if !strings.HasPrefix(in, InputKeyBriefPrefix) && (!isFile || !IsBriefInputPath(p)) {
+			continue
+		}
+		briefInputs++
+		if !strings.EqualFold(strings.TrimSpace(cur), strings.TrimSpace(r.Inputs[in])) {
+			return false
+		}
+	}
+	return briefInputs > 0
+}
+
+// BlockerActivity is the three-state answer to "has anyone but the verifier replied on the
+// blocker since the hold". The zero value is could-not-check, so a source that returns
+// nothing never reads as a quiet blocker.
+type BlockerActivity int
+
+const (
+	BlockerActivityCouldNotCheck BlockerActivity = iota // no read, a failed read, or an undated reply
+	BlockerActivityNone                                 // the thread was read whole and holds no such reply
+	BlockerActivitySeen                                 // at least one reply from another account after the hold
+)
+
+// IssueActivitySource is the optional second read an IssueStateSource may offer: whether the
+// thread of the issue or change ref names holds a comment created after since by an account
+// other than verifier. A source without it is could-not-check.
+type IssueActivitySource interface {
+	IssueActivitySince(ref BlockerRef, since time.Time, verifier string) (BlockerActivity, string)
+}
+
+// ReadBlockerActivity reads, through src, whether the blocker the receipt names has had a reply
+// from anyone but the receipt's verifier since the run the receipt records began. The window
+// opens at the receipt's started time, else its finished time, else its ts: a receipt can land
+// hours after its run, and a reply made in between is in neither the run's result nor a window
+// that opens at ts. It answers none only on a whole-thread read that found none. Every other
+// shortfall is could-not-check: a source without the read, an unparseable or repository-less
+// reference, a run, or a receipt whose observation time does not parse.
+func ReadBlockerActivity(r WakeReceipt, defaultRepo string, src IssueStateSource) (BlockerActivity, string) {
+	act, ok := src.(IssueActivitySource)
+	if !ok || src == nil {
+		return BlockerActivityCouldNotCheck, "no blocker-activity source"
+	}
+	observed := r.TS
+	for _, t := range []string{r.Started, r.Finished} {
+		if strings.TrimSpace(t) != "" {
+			observed = t
+			break
+		}
+	}
+	since, err := parseWakeTime(observed)
+	if err != nil {
+		return BlockerActivityCouldNotCheck, "the receipt's observation time does not parse"
+	}
+	owner, name, _ := strings.Cut(strings.TrimSpace(defaultRepo), "/")
+	ref, err := ParseBlockerRef(r.BlockerRef, owner, name)
+	if err != nil || ref.Owner == "" || ref.Name == "" || ref.Kind == "run" {
+		return BlockerActivityCouldNotCheck, "blocker_ref " + strconv.Quote(strings.TrimSpace(r.BlockerRef)) + " names no readable thread"
+	}
+	st, why := act.IssueActivitySince(ref, since, r.Verifier)
+	switch st {
+	case BlockerActivityNone, BlockerActivitySeen:
+		return st, why
+	}
+	if strings.TrimSpace(why) == "" {
+		why = "the blocker-activity read returned no answer"
+	}
+	return BlockerActivityCouldNotCheck, why
 }
 
 // numericVerifyRows keeps the existing constructor source-compatible with callers

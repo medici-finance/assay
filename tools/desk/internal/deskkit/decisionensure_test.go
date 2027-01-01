@@ -22,6 +22,9 @@ import (
 //	forge/<key>.json what the forge answers for one read; <key>.fail makes that read fail
 //	stdout.golden    the helper's stdout, byte for byte
 //	stderr.golden    the helper's stderr, where the port's wording is unchanged
+//
+// The goldens differ from the helper's capture in one place, the reply instructions
+// (decisionreply.go), and in the NOTICE a brief without a version: draws.
 //	code.golden      the helper's exit code
 //
 // Forge keys: `label` is the labelled-population listing; a body-marker search is its query
@@ -225,7 +228,9 @@ func stripCauseLines(s string) string {
 			keep = append(keep, l)
 		}
 	}
-	return strings.Join(keep, "")
+	// Nor does it print the reply an older issue lacks (#9628), always the port's last output.
+	out, _, _ := strings.Cut(strings.Join(keep, ""), decisionLogPrefix+"NOTICE: issue #")
+	return out
 }
 
 // regression: #6131

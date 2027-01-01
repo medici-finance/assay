@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -166,6 +165,8 @@ type dispatchOpts struct {
 	npmPackage string
 	npmCache   string
 	npmBuild   bool
+	// checks is what --run-checks takes besides the admission.
+	checks checkRun
 	// signal is --signal-gate's input (cli.go executeSignalGate).
 	signal signalGateOpts
 	// itemAlias is the `<alias>:` prefix split off the item key (deliverable.go) — the alias the
@@ -185,8 +186,7 @@ type dispatchOpts struct {
 	// verifier kit only; admission rules live in deskkit.AdmitVerifierHead.
 	targetChange int
 	targetHead   string
-	// contextSnapshot and contextReceipt are --context-snapshot / --context-receipt (statusgen/21,
-	// pickup.go): the receipt is rechecked against the snapshot before the claim.
+	// contextSnapshot and contextReceipt are flags of the last release; giving one is refused.
 	contextSnapshot, contextReceipt string
 	openShellProof, openShellBundle string
 	openShellRequested              bool
@@ -269,7 +269,7 @@ func dispatch(o dispatchOpts) error {
 	// cannot be confirmed holds here, before any child process; then every consumer receipt
 	// that admits this brief is derived again against main, and a stale or wrong-consumer
 	// one holds here too, never after a launch.
-	if plan.pickup, plan.receipts, err = pickupAdmit(o, plan.sourceOpts(o)); err != nil {
+	if plan.receipts, err = pickupAdmit(o, plan.sourceOpts(o)); err != nil {
 		return err
 	}
 	for _, r := range plan.receipts {
@@ -279,6 +279,9 @@ func dispatch(o dispatchOpts) error {
 		return err
 	}
 	if err := roleSecretPinHead(admittedHead, plan); err != nil {
+		return err
+	}
+	if err := orderAdmit(o, plan); err != nil {
 		return err
 	}
 	repo, branch, wtName := plan.repo, plan.branch, plan.wtName
@@ -353,6 +356,11 @@ func dispatch(o dispatchOpts) error {
 			// The snapshot retention, listed and never applied: a dry run removes nothing.
 			reportVerifySnaps(plan.claimKey, true)
 		}
+		scratch, serr := deskkit.ClaimScratchDir(plan.claimKey)
+		if serr != nil {
+			return serr
+		}
+		plan.scratchPath = scratch
 		prompt, perr := assemblePrompt(o, plan, plan.home)
 		if perr != nil {
 			return perr
@@ -568,9 +576,9 @@ func dispatch(o dispatchOpts) error {
 				"dispatch it must not make. The claim was %s.", stepWorktreeCreate, wtName, wt.stdout, released), nil))
 	}
 	// From here an abort also removes the home this run created (abortHome), so a refused
-	// dispatch leaves no full checkout behind. A resumed worker's adopted home and a
-	// verifier's custody home are never this run's to discard.
-	if !workerResume(o) && !verifierKit(o.kit) {
+	// dispatch leaves no full checkout behind. A resumed worker's adopted home is never this
+	// run's to discard. A verifier's is until its attestation, which names it (step 5).
+	if !workerResume(o) {
 		held.home = home
 	}
 	// IDENTITY, worktree-scoped (#1490). The dispatched agent's worktree must commit under its
@@ -645,6 +653,19 @@ func dispatch(o dispatchOpts) error {
 
 	}
 
+	// The run's own scratch folder (#9799). Every worker of this session inherits one TMPDIR,
+	// so without it two runs write the same names in the same place. No folder, no prompt: a
+	// run told nothing falls back to the shared one.
+	scratch, scratchErr := deskkit.MakeClaimScratchDir(plan.claimKey)
+	if scratchErr != nil {
+		released := held.release()
+		return held.settle(deskkit.Unverifiable(fmt.Sprintf(
+			"step %s: could not create this run's scratch folder, so no prompt is emitted. The claim was %s. %v",
+			stepWorktreeCreate, released, scratchErr), scratchErr))
+	}
+	plan.scratchPath = scratch
+	o.say("%s OK: scratch folder %s", stepWorktreeCreate, scratch)
+
 	// before_run — runs after the worktree is prepared and BEFORE the prompt is emitted (the
 	// agent's "run"). FATAL failure class: a failure ABORTS the attempt — no prompt is
 	// emitted — and, because this is the one lifecycle point AFTER the durable claim, the
@@ -706,6 +727,7 @@ func dispatch(o dispatchOpts) error {
 	var serr error
 	switch {
 	case o.kit == "verifier":
+		held.home = "" // from here on a record may name this home, so no later abort removes it
 		stamp, serr = attestVerifierDispatchFn(o, repo, home)
 	case o.attestWorker:
 		// The worker pre-work attestation (#3056). A failure at create, stamp, close or readback
@@ -731,7 +753,6 @@ func dispatch(o dispatchOpts) error {
 	}
 	if serr != nil {
 		if o.kit == "verifier" {
-			held.home = "" // retained on purpose, and the message below says how to recover it
 			released := held.release()
 			return held.settle(deskkit.Unverifiable(fmt.Sprintf("verifier attestation failed; NO prompt emitted. Claim %s; retained worktree %s for recovery (deskdispatch --attest-verifier --root <home>). Reacquire the original claim before launching a recovered run: %v", released, home, serr), serr))
 		}
@@ -825,8 +846,9 @@ func (o dispatchOpts) notLaunched(plan dispatchPlan, repo, home string) {
 		"The claim %s stays at state=claimed and another dispatcher reclaims it after %dm with no progress "+
 		"(CLAIMED_TTL_MIN, default %dm). Launch the agent with the emitted prompt, then run `%s progress %q --repo %s "+
 		"--branch %s%s`; or, if it will not be launched, release it with `%s release %q --repo %s%s`.\n",
-		o.item, home, plan.claimKey, int(claimedClaimTTL.Minutes()), int(claimedClaimTTL.Minutes()),
-		tool, plan.claimKey, repo, branch, cred, tool, plan.claimKey, repo, cred)
+		o.item, home, plan.claimKey, int(deskkit.ClaimedClaimTTL.Minutes()), int(deskkit.ClaimedClaimTTL.Minutes()),
+		deskkit.ShellQuote(tool), plan.claimKey, repo, deskkit.ShellQuote(branch), cred,
+		deskkit.ShellQuote(tool), plan.claimKey, repo, cred)
 }
 
 // dispatchPlan is what validateCallerPreconditions derives once, so no later step
@@ -914,8 +936,6 @@ type dispatchPlan struct {
 	// through the alias registry, and the tracking checkout the PR's `Brief:` trailer resolves
 	// against. Inactive when the item declared no alias — the legacy path, unchanged.
 	dl deliverable
-	// pickup is the admitted context recheck (pickup.go), or nil when no receipt was given.
-	pickup *pickupResult
 	// receipts are the consumer receipts the pickup derived again and admitted
 	// (receiptpickup.go), or nil when no handoff edge admits this brief.
 	receipts []receiptHandoff
@@ -942,6 +962,9 @@ type dispatchPlan struct {
 	packetPath string
 	// Optional attribution stays in an owner-only local sidecar, never prompt logs.
 	performancePath string
+	// scratchPath is this claim's own scratch folder, named in the prompt (#9799): every
+	// dispatched run has one. A dry run names it without creating it.
+	scratchPath string
 	// outcomePath is the absolute directory a VERIFIER writes its outcome record into before
 	// landing it with `deskevidence --outcome-record` (outcomepath.go): outside the home and the
 	// dispatcher root, per run. "" for every other kit; the prompt names it iff it is set.
@@ -1410,8 +1433,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 				"step %s: no decision helper is available, so the human-decision gate cannot be ensured — %s. "+
 					"Dispatching a human-gated item with nothing in front of the human is the failure this "+
 					"gate exists to close, so this refuses rather than skip the gate%s. Installing desk-tools "+
-					"puts %s on PATH.",
-				stepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary), portErr)
+					"puts %s in %s.",
+				stepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary, deskkit.DefaultDeskToolsBin), portErr)
 		}
 		// A recorded ruling is parsed and its corroborating tool probed HERE, before the claim, so a
 		// line this gate cannot accept costs nothing durable (#2079).
@@ -1422,7 +1445,7 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 		if ruling != nil {
 			if _, lerr := lookPath(statusgenBinary); lerr != nil {
 				return plan, deskkit.Unverifiable(fmt.Sprintf(
-					"step %s: %s records a ruling, but %s is not on PATH, so the ruling cannot be corroborated — "+
+					"step %s: %s records a ruling, but %s cannot be started, so the ruling cannot be corroborated — "+
 						"this refuses rather than take the ruling on the brief's word. Nothing was claimed.",
 					stepDecisionGate, ruling.where(briefArg(g)), statusgenBinary), lerr)
 			}
@@ -1560,7 +1583,7 @@ func stepClaim(o dispatchOpts, repo, script string, isScript bool, auth claimAut
 		// a ref the claim tool would reclaim on its very next acquire.
 		if show.err == nil && strings.TrimSpace(show.stdout) != "" &&
 			!strings.Contains(show.stdout, "FREE "+claimKey) {
-			if stale, state, ageMin := holderIsStale(primary); stale {
+			if stale, state, ageMin := deskkit.HeldClaimStale(primary); stale {
 				return deskkit.Refused(fmt.Sprintf(
 					"step %s: %s is held by a STALE claim (state=%s age=%dm, past its TTL) — a dead "+
 						"dispatcher's claim, NOT a live holder. It is reclaimable: the claim tool reclaims a "+
@@ -1656,7 +1679,7 @@ func releaseClaim(o dispatchOpts, script string, auth claimAuth, claimKey, repo 
 	r := runCmdEnv(o.root, auth.env, script, append([]string{"release", claimKey, "--repo", repo}, auth.args...)...)
 	if r.err != nil {
 		return "NOT released (release failed: " + r.run.Said() + ") — release it by hand: " +
-			script + " release " + claimKey + " --repo " + repo + claimCredArg(script, claimRoleForKit(o.kit), repo, dispatcherLoop())
+			deskkit.ShellQuote(script) + " release " + claimKey + " --repo " + repo + claimCredArg(script, claimRoleForKit(o.kit), repo, dispatcherLoop())
 	}
 	return "released"
 }
@@ -1681,7 +1704,7 @@ type heldClaim struct {
 	repo, phrase string
 	auth         claimAuth
 	// home is the worktree this run created, set once it stands; "" when there is none, when
-	// it must be kept (an adopted or custody home, an attestation-bound one), or once abortHome
+	// it must be kept (an adopted home, or a verifier's from its attestation on), or once abortHome
 	// has handled it. A release that succeeds removes it (abortHome); when the release fails
 	// the home stays, and settle names the exact command that reclaims it.
 	home string
@@ -1985,78 +2008,6 @@ func resolveClaimAuthGitLab(role, repo string, isScript bool) (claimAuth, error)
 		scriptEnv:    scriptEnv,
 		scriptSource: scriptSource,
 	}, nil
-}
-
-// claimedClaimTTL is the age past which a `state=claimed` dispatch claim — acquired but never
-// advanced to `dispatched` — is DEAD (its dispatcher never reached the `progress` verb). It
-// mirrors the two-phase dispatch-claim contract's CLAIMED_TTL_MIN. The `dispatched` half of
-// that contract IS deskkit.DefaultStaleClaim (the one named "120m, no live branch" constant,
-// reused so the two do not drift); the `claimed` half has no deskkit constant to borrow, so it
-// is named here against the same contract rather than as a bare literal.
-const claimedClaimTTL = 20 * time.Minute
-
-// claimLineFields reads the `state=` and `age=<N>m` fields from the claim tool's primary HELD
-// line by their POSITION in the wire grammar, never by the first match anywhere on the line.
-// The tool prints `HELD <id> — dispatch-claim <id> owner=… state=… branch=… [note=…] at=<date>
-// age=<N>m[ PREPARED-NOT-LAUNCHED …]`. The note is holder-written text: a steal reason, or a tag
-// minted by another writer, can leave whitespace in it, so a note may hold standalone `state=`
-// or `age=` words (medici-finance/assay#7305). So:
-//
-//   - state is the first `state=` word BEFORE the first `note=` word, where the builder writes
-//     it; one found only after the note is not the claim's own and reads as absent;
-//   - age is the LAST `age=` word on the line: the tool writes its own after the whole claim
-//     message, and the PREPARED-NOT-LAUNCHED suffix carries no `age=` word. An unreadable last
-//     age (`age=?m`) stays unreadable; it never falls back to an earlier, note-supplied one.
-func claimLineFields(line string) (state, age string) {
-	inNote := false
-	for _, word := range strings.Fields(line) {
-		if strings.HasPrefix(word, "note=") {
-			inNote = true
-		}
-		if v, ok := strings.CutPrefix(word, "state="); ok && !inNote && state == "" {
-			state = v
-		}
-		if v, ok := strings.CutPrefix(word, "age="); ok {
-			age = v
-		}
-	}
-	return state, age
-}
-
-// holderIsStale reports whether a claim tool's primary HELD line describes a holder past its
-// state's TTL — a DEAD claim the two-phase dispatch-claim contract makes reclaimable, not a live
-// holder. The fields come from claimLineFields, never from a first match on the line.
-//
-// The TTLs are that contract: state=dispatched → deskkit.DefaultStaleClaim (120m),
-// state=claimed → claimedClaimTTL (20m). A missing or unparseable state/age, or an
-// unrecognised state, yields FALSE — a claim this verb cannot PROVE dead is treated as live
-// and never reported as reclaimable, the same fail-closed direction deskkit's own isStale
-// takes (never steal a claim you cannot prove is dead). state and ageMin are returned for the
-// message even when stale is false, so the caller can name what it read.
-func holderIsStale(line string) (stale bool, state string, ageMin int) {
-	ageMin = -1
-	rawState, rawAge := claimLineFields(line)
-	state = strings.ToLower(rawState)
-	digits, ok := strings.CutSuffix(rawAge, "m")
-	if !ok || digits == "" || strings.Trim(digits, "0123456789") != "" {
-		return false, state, ageMin
-	}
-	n, err := strconv.Atoi(digits)
-	if err != nil {
-		return false, state, ageMin
-	}
-	ageMin = n
-
-	var ttlMin int
-	switch state {
-	case "dispatched":
-		ttlMin = int(deskkit.DefaultStaleClaim.Minutes())
-	case "claimed":
-		ttlMin = int(claimedClaimTTL.Minutes())
-	default:
-		return false, state, ageMin // unknown/absent state — cannot prove dead
-	}
-	return ageMin >= ttlMin, state, ageMin
 }
 
 // stepRoster registers the work entry when a PR is already known.
@@ -2543,10 +2494,10 @@ var consumerHelpers = []consumerHelper{
 
 // helperLocationsTried states every location this verb looked for the consumer helper rel, for
 // a missing-helper refusal: the file under the resolved root (naming which flag chose that
-// root, and that an explicit --claim-root is authoritative) and PATH — the port that was
-// looked up, or that no port exists to look up. Locations are named in the resolver's order:
-// the PATH port first when one exists, then the file. Both refusals (the claim tool's and the
-// decision gate's) are phrased through this one function.
+// root, and that an explicit --claim-root is authoritative) and the install folder — for the port
+// that was looked up, or that no port exists to look up. The refusal ends on why the port was not
+// taken. Locations are named in the resolver's order: the port first when one exists, then the file.
+// Both refusals (the claim tool's and the decision gate's) are phrased through this one function.
 func helperLocationsTried(o dispatchOpts, rel, scriptsRoot string) string {
 	under := "under --root, since no --claim-root was given"
 	if strings.TrimSpace(o.claimRoot) != "" {
@@ -2566,7 +2517,7 @@ func helperLocationsTried(o dispatchOpts, rel, scriptsRoot string) string {
 		}
 	}
 	if port != "" {
-		return fmt.Sprintf("the pure-Go %s binary is not on PATH, and %s", port, file)
+		return fmt.Sprintf("the pure-Go %s binary cannot be started from %s (why is at the end), and %s", port, deskkit.DefaultDeskToolsBin, file)
 	}
 	return fmt.Sprintf("%s, and no pure-Go port of %s ships, so PATH holds no fallback", file, rel)
 }

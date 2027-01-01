@@ -205,6 +205,7 @@ the GitHub half:
 | Reviewer GitHub App creation + install | Mints an irreversible public identity + grants repo perms; the bot login is what makes a review **attributable to an identity the author cannot post as** — attribution, not authorization (§1a) | CORE `setup-reviewer-app`, §1a |
 | Choosing the roster VALUES — blessing authority, trusted logins, allowed repos | Names who the tools obey; `ASSAY_BLESS_LOGIN` is the authorisation half of the trust gate and must be a human. Writing the file is autonomous; picking the identities is not | CORE `configure-roster` |
 | Repo creation + admin/collaborator grants | Irreversible public act; permission model is the distribution boundary | Scenario 3 §3a |
+| Answering "What may be merged without you?" | The operator's own decision; the default is nothing. Agents ask and prepare the command | [`what-merges-without-you.md`](what-merges-without-you.md) |
 | Merge to `main` / `git push origin main` / release tag / first ready-flip | The deploy/merge gate; agents open **draft** PRs only. The scaffolded CI's own push of the generated board is not an agent act; it and the other narrow automated writes are listed in [`autonomy-control-matrix.md`](autonomy-control-matrix.md) | CORE §4, every scenario |
 | git history rewrite (`filter-repo`) for a carve-out | Destructive + irreversible; a squash loses the audit trail | Scenario 3 §3a |
 | Private-repo CI auth (`GOPRIVATE`, cross-repo checkout token) | Credential provisioning | Scenario 2 §3 |
@@ -253,6 +254,15 @@ finished `assay:install` run hands you a checklist rather than the impression th
    any private-repo CI auth. **Never put a PEM or a token in the repo tree** — a committed key is a
    published key. (GitLab: the CI/CD variables `STATUSGEN_PUSH_TOKEN` and `STATUSGEN_ROSTER_ENV`,
    [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md) §2c and §2e.)
+   **And answer one question: what may be merged without you?** *Nothing*: you merge everything
+   yourself; this is the default. *Records and version pins*: reviewed records of checks and confirmed
+   version updates are merged by themselves. *Also low-risk changes*: that, and changes that meet every
+   point of one fixed definition; it needs the fleet and does nothing more without it. Everything else
+   waits for you. **A new installation has nothing that merges by itself**, so until you set up
+   [the lane for your own Apps](what-merges-without-you.md#the-lane-in-your-repository) every answer means
+   *nothing*; you can answer in advance.
+   [`what-merges-without-you.md`](what-merges-without-you.md) has the command to set or
+   change it, and what is not there yet on GitLab.
 5. **Branch protection (recommended-but-optional) + board-writer bypass.** If you enable protection
    on `main`, add the board-writer App to the protect-`main` ruleset bypass **and** — separately —
    to any required-check ruleset (e.g. a leak-sweep); bypassing one ruleset does not bypass another.
@@ -266,7 +276,8 @@ finished `assay:install` run hands you a checklist rather than the impression th
    rejected at runtime by a ruleset that never got the bypass (§3 `add-statusgen-ci`). (GitLab:
    the protected branch's push-access list naming the board-writer service account, which
    `tools/create-fleet-gitlab.sh` sets and reads back.)
-6. **The ongoing human gates — not one-time.** The ready-flip is the desk's, but the **merge**, the
+6. **The ongoing human gates — not one-time.** The ready-flip is the desk's, but the **merge** (except
+   what your answer in item 4 allows, once something follows it), the
    **push to `main`**, the **release tag** and any **history rewrite** are yours *every time*, not
    just at install. So is the decision to add a public repository to the allowed-repos set with
    the `:public` token (an instance-visible `internal` repository takes the `:internal` token
@@ -292,7 +303,7 @@ install them once, reference them by name.*
 
 Assay is an operating model for running fleet-of-agents software work behind machine-checkable
 gates. Four load-bearing parts: **briefs** (self-contained scope-and-DoD units with typed
-dependencies, a risk-derived review gate, and an executable Verify table — `docs/brief-template.md`);
+dependencies, a risk-derived review gate, and executable checks — `docs/brief-template.md`);
 **registers** (append-only FINDINGS / INTAKE / RETRO logs with tombstone-not-deletion and enforced
 sequence-contiguity — `docs/registers.md`); a **lifecycle** (`todo → in-progress → implemented →
 verified → done`, where `verified` is a distinct step a *non-implementer* runs — `docs/lifecycle.md`);
@@ -365,7 +376,7 @@ of these is done. Until they are, the honest sentence above is the whole of the 
 | **statusgen** | Go module (stdlib + `yaml.v3`): generates `STATUS.md`, computes Next-up, lints sources | a **release binary** built from `statusgen/` | **no source in your repo** — a `.assay-versions` pin plus the installed binary on `PATH` |
 | **statusgen CI** | Two-half workflow: PR-side `--lint`, main-side regenerate-and-commit | **not shipped** — house-specific CI you author yourself to the shape in §3 `add-statusgen-ci` | `.github/workflows/statusgen.yml` (you write it) |
 | **streams layout + templates** | `docs/streams/<stream>/README.md` (frontmatter + brief table) and brief-v1 files | `docs/brief-template.md`, `docs/brief-rules.md`, `examples/adopter-scaffold/` | `docs/streams/<stream>/` |
-| **registers** | Append-only FINDINGS / INTAKE / RETRO logs | `docs/registers.md`; scaffold's `FINDINGS.md` / `INTAKE.md` | `docs/streams/{FINDINGS,INTAKE,RETRO}.md` |
+| **registers** | Append-only FINDINGS / INTAKE / RETRO logs | `docs/registers.md`; scaffold's `findings/` and `intake/` (the board job writes `FINDINGS.md` and `INTAKE.md` from them) | `docs/streams/{findings/,intake/,RETRO.md}` |
 | **mistake-proofing discipline** | Normative rules for the *devices* — how a check/gate/guard/scaffold is classified and kept honest (D1-D7), plus the brief-authoring rules (B1-B10) | `docs/mistake-proofing.md` — adopt it incrementally in the value-per-cost order of its **§5 adoption ladder**, which is the on-ramp | reference only — no file lands; the rules bind the checks you write |
 | **methodology skills / plugin** | The two portable methodology skills (`assay:adopt`, `assay:author-brief`) plus the desk-role skills for the five-desk pipeline (`assay:the-desk`, `assay:intake-desk`, `assay:batch-fanout`, `assay:review-desk`, `assay:verify-desk`), namespaced `assay:<name>` | `.claude-plugin/marketplace.json`, `plugins/assay/` — see `install-desk-plugin` | installed via `/plugin`, cached under `~/.claude` |
 | **desk-tools** | The desk-role **binaries** (`deskboard`, `deskpr`, `deskevidence`, `deskfile`, `deskpost`, …) the five desk-role skills drive as their **primary** path — they carry the guards, write-budgets, and roster + trust gates. **Optional-but-recommended**: without them the desk skills fall back to raw `gh`/`git` (works, but loses the guards). Acquired as a pinned, sha256-verified tarball — the **same mechanism as statusgen** | a **release tarball** (`desk-tools-<platform>.tar.gz`) from the same release as statusgen — see `install-desk-tools` | **no source in your repo** — a `.assay-versions` pin plus the installed binaries on `PATH`; config at the config-home (`~/.config/assay/`) |
@@ -467,7 +478,10 @@ resolves. So if you run desks, land this pin on main before the first boot:
   the same tag) — **refuse if the pin line for the detected platform is absent**, never guess;
 - fetch `desk-tools-$platform.tar.gz` of that tag over plain HTTPS, sha256 it, compare to the
   digest **in the pin file** → **refuse on a mismatch or an unreadable digest**;
-- only then extract and install the binaries to a `bindir` on `PATH`.
+- only then extract and install the binaries to a `bindir` on `PATH`. It must be a folder that only
+  its owner can write, best one of its own: the tools and `statusgen` start each other only from
+  there. On GitHub's hosted Linux runners every account can write `/usr/local/bin` and `/opt`, so a
+  job makes a folder under `$RUNNER_TEMP` with `mkdir -m 0755`.
 
 `assay-install.sh pin --kind desk-tools …` then `assay-install.sh acquire --kind desk-tools --pins
 "$TARGET/.assay-versions" --dest <bindir>` does all three, with no forge CLI.
@@ -533,13 +547,11 @@ tombstone (keep the number, flip disposition), never by deleting a heading.
 
 A fourth register, **REQUIREMENTS** (`docs/streams/requirements/<slug>.md`, per-entry files),
 records what the product was asked to do and links each ask to the briefs written against it via a
-brief's `satisfies:` key. When it is populated, `--lint` runs three traceability checks:
-`orphan-requirement` (NOTICE — an `accepted` requirement no brief cites), `untraced-brief` (NOTICE —
-a forward brief in a stream that opted in with `traced: true` and cites nothing), and
-`dangling-satisfies` (PROBLEM — a `satisfies:` naming a `REQ-<slug>` no entry defines). The two
-NOTICEs never change the exit code, so an adopter is never red-gated over a legacy corpus.
-`statusgen --requirements-rollup` prints the per-release ask→work→evidence rollup. See
-`docs/registers.md` and spec §6.
+brief's `satisfies:` key. When it is populated, `--lint` checks both ends: `requirement-waits`
+(NOTICE — an accepted requirement that no brief cites, the gravest first) and `ref-resolves`
+(PROBLEM — a `satisfies:` naming a `REQ-<slug>` no entry defines). A NOTICE never changes the exit
+code. There is no summary per release any more (`--requirements-rollup`). See `docs/registers.md` and
+spec §6.
 
 **Verify:** `--lint` exits 0; then delete a middle entry (`## I-02` between I-01/I-03) and re-run —
 expect NON-zero (proves sequence-contiguity is live). Restore it.
@@ -611,9 +623,9 @@ identity* — plan for it before you turn protection on, not after the board sil
 > a board that *looks* clean while every roster-backed check (the Evidence-actor check on
 > `verified`/`done` rows: which identity committed each brief's Evidence lines; the trust gates)
 > reports could-not-check, and the job stays green. The scaffolded workflow now carries a
-> workflow-level `env:` block passing the five roster variables through from `vars.*` —
+> workflow-level `env:` block passing the seven roster variables through from `vars.*` —
 > `ASSAY_BLESS_LOGIN`, `ASSAY_TRUSTED_LOGINS`, `ASSAY_TRUSTED_BOT_SLUGS`, `ASSAY_ALLOWED_REPOS`,
-> `ASSAY_HUMAN_LOGIN_MAP` — and a **Report trust-roster presence** step in each job that prints a
+> `ASSAY_HUMAN_LOGIN_MAP`, `ASSAY_STRONG_MODELS`, `ASSAY_VERIFIER_PUBKEY` — and a **Report trust-roster presence** step in each job that prints a
 > `::notice::` naming the variables when `ASSAY_TRUSTED_BOT_SLUGS` is unset, so the gap is loud in
 > the job log. Set them as Actions **Variables** (Settings > Secrets and variables > Actions >
 > Variables) with the values from `configure-roster`; `ASSAY_TRUSTED_BOT_SLUGS` must bind
@@ -639,11 +651,15 @@ identity* — plan for it before you turn protection on, not after the board sil
 > - **Make `decision-gate` a required status check** on the default branch (Settings > Rules or
 >   branch protection). Merging the workflow does not do that. Until a repository admin does it,
 >   the job reports but does not block a merge.
-> - **Set `ASSAY_HUMAN_LOGIN_MAP`** as an Actions variable (it is one of the five roster
+> - **Set `ASSAY_HUMAN_LOGIN_MAP`** as an Actions variable (it is one of the six roster
 >   variables above). Unset, layer two cannot tell a human from a bot and refuses every
 >   `gate: human` status move. It fails closed, never open.
 > - **Pin a statusgen that has `--decision-gate`.** The scaffolded job errors on an older pin
 >   rather than passing silently.
+>
+> Both checks also judge the text of the pull request, so the workflow starts again when somebody
+> edits it. A workflow you wrote yourself needs `edited` and `ready_for_review` among its
+> `pull_request` types beside the three that GitHub uses by default.
 >
 > The check runs on the pull request that carries the status transition. It never runs at a
 > PR's ready-flip: a draft PR that delivers a `gate: human` brief is reviewed and readied as
@@ -723,7 +739,9 @@ are called out with each surface as it appears below; this primitive is only wha
 
 **ESCALATE the values, not the file.** Writing the file is autonomous. *Choosing* the blessing
 authority is not — `ASSAY_BLESS_LOGIN` is the authorisation half of the trust gate and takes a
-single **human** identity with a mandatory numeric id. Hand the operator the list of surfaces and
+single **human** identity with a mandatory numeric id. Only that person may also accept a check that
+could not run, or one in a cluster that nothing can show to fail without the work; list them in
+`ASSAY_HUMAN_LOGIN_MAP` too, or nobody can. Hand the operator the list of surfaces and
 ask for the logins and ids — on GitHub the REST read `GET /users/<login>` returns the `id` (an
 App's is its **bot user**, `GET /users/<slug>%5Bbot%5D`; `gh api users/<login> --jq .id` is the
 optional-CLI convenience form), on GitLab `GET /api/v4/users?username=<login>`. Never invent one, and never point it at a shared agent
@@ -781,6 +799,18 @@ lint. The desk tools downgraded an unknown `ASSAY_*` key to a NOTICE under the r
 ruling on [#1261](https://github.com/medici-finance/assay/issues/1261); `statusgen --lint` still
 refuses one, so an older statusgen pin still exits **5** on a newer roster key.
 
+**Which models count as strong.** `ASSAY_STRONG_MODELS` lists them by their exact names, separated
+by commas, without patterns. Set it in the roster file, for `deskdispatch`, and as an Actions
+variable, for the gate: in a stream that keeps records, a brief that a person signs off or that
+carries a risk counts as verified only by a run dispatched as one of these models. Unset, no model
+is strong. The list is the owner's; `writeguard` refuses a session that tries to change it.
+
+**The key for signed verdicts.** A project whose verifier signs its verdicts in issues sets
+`ASSAY_VERIFIER_PUBKEY` to the public half of the key, as PEM or as base64 of it on one line: in the
+roster file and as an Actions variable, for every job that runs the gate. Without it a signed verdict
+reads "could not check" and verifies nothing. After a change of the key or of the verifier's account, older
+verdicts no longer count, and their checks have to be run and signed again.
+
 **A bad TRUST value still refuses everything; a bad EXTENSION value now refuses only its own
 dependents.** The six fail-closed trust surfaces — `ASSAY_BLESS_LOGIN`, `ASSAY_TRUSTED_LOGINS`,
 `ASSAY_TRUSTED_BOT_SLUGS`, `ASSAY_ALLOWED_REPOS`, `ASSAY_HUMAN_LOGIN_MAP`, `ASSAY_RUN_CREDENTIALS` —
@@ -795,8 +825,8 @@ from the roster file only, and a malformed entry refuses the whole roster. Optin
 yet make a pre-merge run possible: every pre-merge target is refused until a credential-less,
 contained runner exists. A host-lane Verify row runs as the desk's OS user, so it can reach
 every credential that user can (stored forge logins, App key files, the checkout's credential
-helper, the ssh home, same-user sockets), not only the run's read-only one; see "What an
-admitted row can reach" in `docs/verify-row-strength.md`. The adopter-extension
+helper, the ssh home, same-user sockets), not only the run's read-only one; see "What a run
+may reach" in `docs/verify-row-strength.md`. The adopter-extension
 surfaces — `ASSAY_REPO_ALIASES`, `ASSAY_REPO_FORGES`, `ASSAY_RISK_CALLOUT`,
 `ASSAY_WRITEGUARD_CALLOUT`, `ASSAY_RELEASE_REPO`, `ASSAY_SCAN_REPOS`,
 `ASSAY_OS_USER_LOGIN_MAP` — no longer collapse the
@@ -922,6 +952,15 @@ ASSAY_REPO_FORGES=<owner>/<name>=github
 EOF
 chmod 600 ~/.config/assay/roster.env
 ```
+
+`ASSAY_ALLOWED_REPOS` lists this repo and every neighbour that a check reads beside it, each with its
+visibility: `:public`, `:private` or `:internal`. A neighbour without one counts as private, so the
+records of a public repo do not name it, and its board does not say how a brief, an issue or a pull
+request there stands: a brief that waits for one is could-not-check on the board. A repo that does not
+state its own counts as public. `queue`, `waiting`, `eligibility`, `decisions` and `launch`, run on your own
+computer, do say it: what they print there stays with you, so keep it out of a public issue or pull request. In a job on GitHub
+or GitLab they answer as the board does. Do not run them in the public log of any other CI system.
+`statusgen verifyrun` says which entry is missing.
 
 `ASSAY_REPO_FORGES` names which forge serves each repo a desk boots on or sweeps — `=github` or
 `=gitlab`, one comma-separated `owner/name=<forge>` entry per repo. It is an extension key, so
@@ -1193,7 +1232,7 @@ scopes against **one** required-duty list applied identically to every role:
 |---|---|---|
 | `pull_requests` | write | commenting on a PR thread (a review, or a plain comment) |
 | `issues` | write | filing and commenting on issues |
-| `contents` | write | landing commits (Evidence rows, board/status updates) |
+| `contents` | write | landing commits (record files, board/status updates) |
 
 The check **refuses to run a role whose App is missing any of them** — the source of truth is
 [`tools/desk/internal/deskkit/preflight.go`](../tools/desk/internal/deskkit/preflight.go)
@@ -1367,6 +1406,45 @@ rather than warning and continuing on a sha256 mismatch, but they signal it diff
   the pinned tag, or by `workflow_dispatch` from `main`) and recorded in the public transparency
   log. A missing or failing attestation is the same exit `5`, and no flag skips the check. A
   `deskinstall` taken from an older release runs the checks that release shipped (sha256 only).
+
+#### One command for the operator's own machine
+
+On macOS and Linux, a repository whose `.assay-versions` on main pins `desk-tools-<platform>` (or
+`desk-tools-<platform>.tar.gz`), `statusgen-<platform>` and `qualgen-<platform>` at one release
+installs it with
+
+```bash
+sudo /opt/desk-tools/bin/deskinstall --pinned <checkout>
+```
+
+from any folder. Only the `deskinstall` in that directory does this, not a copy elsewhere. The pin
+is the one on main of the checkout's `origin`, whichever repository that is; the branch and the
+unfinished work in the checkout don't count. Each asset must match its pinned sha256 and carry an
+attestation of the release workflow, the new programs must start, and then the whole directory is
+exchanged in one step: a run that stops earlier leaves the installed release as it was. An older pin
+than the installed release needs `--allow-older`, and so does any other pin when the installed build
+has no place in the release order. One install runs at a time; a second is refused. If a program of
+the installed release or the `MANIFEST.sha256` there is missing, differs or has another mode or
+owner than it was placed with, the same command installs the release again. If all files match that
+list, it downloads nothing, checks no signature and says so; `make desk-manifest` rewrites that list
+from whatever is installed, so don't run it to mend a mixed directory. git runs as you, but in a new
+login session without a terminal. The fetch cannot ask for a user name or password there, and a
+credential helper that needs the keychain or a prompt may not work, even when the same fetch works in
+your own terminal. An `origin` with an SSH URL and a key file that needs neither an agent nor a
+passphrase does not depend on them. Anyone who can read such a key file can use it, and a fetch needs
+no more than read access, so a read-only deploy key for this one repository is enough. The host key
+must already be known, because nobody can confirm it there. A login shell that closes the
+descriptors it inherits, as tcsh does, cannot be used: the command is refused. After an interrupt
+the command ends what it started as you before it lets another install run. It cannot end a program
+that left its process group, as `timeout` does; it then waits 5 seconds and says that something may
+still be running. If the commit carries a `tools/plugin-sync.sh`, it runs last, as you, with
+`--repo <checkout> --at <commit>`. sudo drops the environment, so `--claude-config-dirs "<dir> ..."`
+and `--cells-root <dir>` give that script `CLAUDE_CONFIG_DIRS` and `CELLS_ROOT`. Exit code 7 says
+that the release is installed but this sync did not finish clean, which includes a script that ends
+its own process group, as `kill 0` does; 5 is a refusal.
+On macOS, a running `cellctl` desk shows one notification with this command for each newly pinned
+release. A program in the directory that the release does not ship is kept as it is. If it is not a
+plain file that only root can change, the command refuses until you correct or remove it.
 
 #### The first `deskinstall` on a clean host — an open gap
 
@@ -1549,16 +1627,14 @@ pass and not a false fail. The **supported execution-witness runner on Windows i
 Linux harness container, not a native shell**:
 
 ```powershell
-statusgen verifyrun --in-container --brief docs\streams\<stream>\brief-NN.md
+statusgen verifyrun example-stream/01 --sandbox container --image ghcr.io/medici-finance/assay/desk-tools@sha256:<64 hex>
 ```
 
-This runs `statusgen verifyrun` inside the pinned harness container (the combined
-`ghcr.io/medici-finance/assay/desk-tools` image, resolved by its **sha256 digest** from
-`paired-versions.yaml` — never a floating `latest`), with the checkout bind-mounted at `/work`, and
-writes the witness back into the brief's Evidence **host-owned** (Docker Desktop maps the mount's
-ownership to you). It needs Docker Desktop with the **Linux-container backend**; the harness image is
-Linux whichever host launches it. Credentials, if a row needs them, are supplied only via
-`--env-file <path>` (the role env-file — the path, never its contents; see `containers/secrets.md`).
+statusgen starts one container for each check, from the pinned image (take the `digest` of
+`harness:` in `paired-versions.yaml`, never a floating `latest`), without network and with a
+read-only root. It writes the result on the host. It needs Docker Desktop with the **Linux-container
+backend**; the image is Linux whichever host launches it. A check that needs a login or a service
+names it, and `--grant <NAME>` hands it over; no file of credentials is mounted.
 
 **Bind-mount caveats, so a could-not-run row's cause is legible:**
 - **NTFS mtime is coarse.** Nothing in this path keys a cache on mtime — the brief parse keys on
@@ -1671,8 +1747,7 @@ The two bash scripts do not have the same standing:
 
 ### Channel D — from-source Windows (when there is no release asset)
 
-Channel D is the sanctioned source fallback (`statusgen/channels.go`, channel D — "CI
-fetch-and-run at a pinned git ref"): a runner clones assay at one immutable commit and rebuilds
+Channel D is the sanctioned source fallback (CI fetch-and-run at a pinned git ref): a runner clones assay at one immutable commit and rebuilds
 the tools per run. It pins the **git ref your CI checks out**; it does **not** write a `-source`
 line into `.assay-versions` (see the note below).
 
@@ -1867,22 +1942,23 @@ both before you tell anyone the adoption is finished.
 
 `install-desk-plugin` also installs `plugins/assay/hooks/`, which registers a `SessionStart` hook
 injecting the method's portable resident rules — isolation, evidence-not-claims, neutral-dispatch
-wording, push policy, attribution, and the rest — as a `systemMessage`. **Do not copy those rules
+wording, push policy, attribution, and the rest — into the model's context, and shows you one line
+saying so. **Do not copy those rules
 into your own instruction file.** The hook is their single home; a duplicated copy is the overlap
 the precedence rule below calls a bug.
 
 **Scope — this fires in EVERY session, in EVERY project.** `hooks/hooks.json` registers with
 `"matcher": "*"`. There is no per-project or per-skill narrowing: once the plugin is installed,
 every session you start receives the payload, not only sessions that invoke an `assay:*` skill.
-Measured on `main` as this is written: **10 numbered rules, 2432 characters (2444 bytes UTF-8)**
-of `systemMessage` added to each of those sessions' context. `jq` must be on `PATH` — the script
+Measured on `main` as this is written: **10 numbered rules, 2795 characters (2807 bytes UTF-8)**
+of `additionalContext` added to each of those sessions' context. `jq` must be on `PATH` — the script
 fails closed (session starts with no rules) if it is missing. The opt-outs are recorded once, in
 [`plugins/assay/hooks/README.md`](../plugins/assay/hooks/README.md): install per-project rather
 than globally, or drop `hooks/` from your copy and rely on the `assay:*` skill bodies alone.
 Adopt that trade deliberately; do not discover it.
 
-**Verify:** `bash plugins/assay/hooks/inject-resident-rules.sh | jq -r '.systemMessage | length'`
-prints the character count above (`| jq -j .systemMessage | wc -c` gives the byte count), and the
+**Verify:** `bash plugins/assay/hooks/inject-resident-rules.sh | jq -r '.hookSpecificOutput.additionalContext | length'`
+prints the character count above (`| jq -j .hookSpecificOutput.additionalContext | wc -c` gives the byte count), and the
 numbered rules in that output are the complete set your sessions receive.
 
 ### Your own instruction file — the LOCAL BINDINGS, which nothing can deliver for you
@@ -2294,9 +2370,9 @@ tracked identity file is an org chart in a tree that gets published, which is wh
 `ASSAY_HUMAN_LOGIN_MAP` being operator configuration already prevents.
 
 **What holds this together mechanically.** The schema is additive and stays `topology-v1`, and each
-consuming module's compiled derivation is CI-diffed against the source. In this tree that derivation
-is `statusgen/topologyvalues.go`, bound to `topology.yaml` by `TestTopologyValuesMatchSource` — so a
-schema change reddens until the derivation demonstrates it too. A module that ships its own
+consuming module's compiled derivation is CI-diffed against the source. In statusgen that derivation
+is the label sets in `statusgen/tree/brief.go`, bound to `topology.yaml` by
+`TestLabelsAreThoseOfTheTopology`; it reads `risk_path_triggers` from the checkout itself. A module that ships its own
 derivation adds its own drift test on the same source; a derivation with no such test is the defect.
 
 ### What config alone does NOT cover
@@ -2321,7 +2397,7 @@ These are the surfaces frozen at build time — what your cell cannot change wit
 
 | Frozen at build time in | What your cell cannot change with config alone |
 |---|---|
-| `statusgen/topologyvalues.go` | the system-state and decision-owed label sets, and the default release repo, that `statusgen` reasons about |
+| `statusgen/tree/brief.go` | the system-state and decision-owed label sets that `statusgen` reasons about |
 | `tools/desk/cmd/issueboard/board.go` | the system-state and decision-owed label sets the board excludes and escalates on |
 | `tools/desk/cmd/fanoutloop/inbox.go` | the system-state and decision-owed label sets the worker-desk inbox lane holds on |
 | `tools/desk/cmd/deskroster/sets.go` | the cell name, per-repo relationship and App roles `deskroster repos` prints |
@@ -2334,7 +2410,7 @@ Every one of those runs against an arbitrary working directory or `--root`, whic
 them can read the file at run time.
 
 **So an adopting cell's topology change is four steps, not one.** Edit `topology.yaml`; mirror it
-into each consuming module's compiled derivation — in this tree, `statusgen/topologyvalues.go` (the
+into each consuming module's compiled derivation — in this tree, `statusgen/tree/brief.go` (the
 drift test names the field when you miss one); rebuild; re-pin your own binaries. Only the first is
 config. If that is more than you want to carry, the alternative is to accept the toolkit cell's
 compiled values for the surfaces above and use `topology.yaml` as documentation — which is a
@@ -2367,17 +2443,17 @@ already carries streams, a legacy board, or in-flight work, use **Scenario 2** i
 5. **Run `install-desk-plugin` + `install-main-guard`, then write the local bindings (§3a).** The plugin's `SessionStart` hook fires in every session in every project — take that trade knowingly, per **§3a**. Then fill your repo's own instruction file with the §3a checklist; the hook delivers the method, not your streams / pins / gate-holder / risk paths. **Verify:** `assay:adopt` and `assay:author-brief` resolve; `git config core.hooksPath` returns the hooks path; every §3a bullet except the review identity (which step 7 establishes) is answered or recorded as not-applicable.
 6. **Run `configure-roster`** — skip it only if the primitive's probe says your pin predates the roster. **ESCALATE** the values (blessing authority, trusted logins/Apps, allowed repos), then write `~/.config/assay/roster.env` and set the Actions variables. **Verify:** all six surfaces present, including the `ASSAY_REPO_FORGES` entry for this repo; `configured=true` with a **non-empty** `ASSAY_ALLOWED_REPOS=` and every `role=` you rely on bound — `configured=true` with an empty repo set is the silent half-configured state, not a pass.
 7. **Run `setup-reviewer-app` — HUMAN-GATED.** **ESCALATE:** ask the operator to install the reviewer App on the new repo (and create the remote / grant access for a private repo). Report the exact repo + App name. Do not proceed to Step 10's ready-flip until the App can post a review.
-8. **Seed the FIRST stream + first brief.** Copy `docs/brief-template.md` → `brief-01-<slug>.md`; fill every field; add the README table row. Keep it **effort: S, wave: 0, gate: model** — trivial on purpose. A good seed nails four things (per `docs/brief-rules.md`): **why** (`sources:` names a real origin), **gate** (derived from the four `risk` answers; all `no` ⇒ `model`), **shared-value handling** (none, deliberately), **Verify** (literal commands runnable by a non-implementer). **Verify:** `yq eval '.schema' …brief-01-*.md` = `brief-v1`; the README row matches the frontmatter.
+8. **Seed the FIRST stream + first brief.** Run `statusgen newbrief`, which also adds the README table row, or copy `docs/brief-template.md` → `brief-01-<slug>.md`; fill every field. Keep it **effort: S, wave: 0, gate: model** — trivial on purpose. A good seed nails four things (per `docs/brief-rules.md`): **why** (`sources:` names a real origin), **gate** (derived from the four `risk` answers; all `no` ⇒ `model`), **shared-value handling** (none, deliberately), **checks** (literal commands runnable by a non-implementer). **Verify:** `yq eval '.schema' …brief-01-*.md` = `brief-v1`; the README row matches the frontmatter.
 9. **Run `first-board`.** **Verify:** `--lint` exits 0; local `STATUS.md` lists brief `01` in **Next up**; `git status` does NOT stage `STATUS.md` on your branch.
 10. **Open the first draft PR through the review loop.** Branch from fresh `origin/main` in an owned worktree, commit streams + brief + statusgen + CI + hooks, push, open a **draft** PR. **Verify:** `gh pr view <N> --json state,statusCheckRollup,reviews` shows lint green, no `STATUS.md` in the diff (`gh pr diff <N> --name-only | grep -qx STATUS.md && echo LEAK || echo clean`), and a reviewer-App review present. **ESCALATE:** the ready-flip is the desk's call and **merge is human-gated** — do not self-merge.
 
 ### The "hello-world" loop (proves the install)
 Walk brief `01` through the full lifecycle once so every part fires exactly once:
 1. **todo → in-progress** — a worker claims it off Next-up (not "next in stream").
-2. **in-progress → implemented** — the worker does the task, runs the Verify table, fills **Evidence** with its own run, sets `implemented`, and STOPS (an implementer never sets `verified`).
-3. **PR review + merge** — the draft PR carries it; the reviewer App reviews; findings get follow-up commits; the desk flips ready; **the human merges** (merging does NOT advance status past `implemented`).
-4. **implemented → verified** — a **non-implementer** re-runs the Verify table on merged `main`, fills a dated Verified/Evidence entry, sets `verified`.
-5. **verified → done** — the recorded review verdict is attached (model sign-off for this `gate: model` seed; a `gate: human` brief needs a `human:<name>` entry).
+2. **in-progress → implemented** — the worker does the task, runs the checks, opens the pull request with `Brief: <stream>/01` in its text, and STOPS (an implementer never sets `verified`). After the merge statusgen records the delivery and sets `implemented`.
+3. **PR review + merge** — the draft PR carries it; the reviewer App reviews; findings get follow-up commits; the desk flips ready; **the human merges** (merging does NOT advance the brief past `implemented`).
+4. **implemented → verified** — a **non-implementer** runs the checks on merged `main` with `statusgen verifyrun <stream>/01` and lands the record; `statusgen verifyflip` then sets `verified`.
+5. **verified → done** — statusgen finds the review verdict on the forge (a model's approval for this `gate: model` seed; a `gate: human` brief needs a person, who closes its sign-off card).
 
 **Verify (whole loop):** after main's CI regenerates, committed `STATUS.md` shows brief `01` `done` with dated Verified + Reviewed cells; the regen commit carries `[skip-status-regen]`; no branch ever committed `STATUS.md`. If all hold, the desks, board, reviewer App, and human-merge gate each fired once — install proven.
 
@@ -2488,7 +2564,7 @@ branch → draft-PR → review → verify loop (structure: scaffold-seam → mov
 4. **Release pipeline** — produce the versioned artifact the consumer depends on.
 5. **Consume + delete** — cut parent consumers over to the released artifact, then a **later** brief that `depends:` on the release deletes the now-vendored source. Deletion is last and gated so a wrong boundary is recoverable up to that point.
 
-**Verify:** each move brief has an executable Verify table (tests green behind the seam, parity byte-identical, CI green at the landed SHA); the deletion brief `depends:` on the release brief; `--lint` = 0 on both repos.
+**Verify:** each move brief has executable checks (tests green behind the seam, parity byte-identical, CI green at the landed SHA); the deletion brief `depends:` on the release brief; `--lint` = 0 on both repos.
 
 **The two things that go wrong:** a boundary that stranded an un-enumerated consumer (§2), and a squash that discarded history (§3a.2). Both are cheap to prevent up front and expensive to discover after deletion.
 
@@ -2544,6 +2620,10 @@ publishes `checksums.txt`, and that is what the tools read. In order:
    message naming `--fetch` (or materialise the file per step 2). Every fetch prints its exact URL
    to stderr immediately before contact, whatever the outcome. `--release-home <owner/repo>`
    re-points it at a mirror. Nothing fetched is cached or written into your repo.
+   `upgrade-assay` also requires the release workflow's attestation on the fetched file, bound to
+   that tag, and refuses with exit 11 otherwise. v1.0.62 is the first release with one, so if you
+   are pinned at an older release, materialise its file (step 2) before you run with `--fetch`. A
+   materialised file is not verified, so never save one by hand that was fetched and failed the check.
 
 A derived composition names every component the release ships at the umbrella tag, with the
 per-asset digests channel E pins — the same values you would copy from `checksums.txt` by hand, so

@@ -22,6 +22,33 @@ why: >-
   without anyone re-arguing it.
 version: 1
 id: 5e5a7419-dea9-4c92-8c53-08526ed0d689
+files:
+    - statusgen/
+    - docs/streams/statusgen/README.md
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && GOWORK=off go test . -run Ladder -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: covers step mapping, missing-axis range render, constraint naming
+  - id: "2"
+    class: host
+    run: cd statusgen && GOWORK=off go test . && go vet .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: host
+    run: statusgen --root . --ladder
+    expect:
+      - {kind: stdout, op: contains, value: step}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `step` and a named constraint axis or `unmeasured`
+  - id: "4"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 04 — Ladder-position indicator
@@ -71,12 +98,6 @@ facts:
 3. README convention line.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd statusgen && GOWORK=off go test . -run Ladder -v` | exit 0; covers step mapping, missing-axis range render, constraint naming |
-| 2 | `cd statusgen && GOWORK=off go test . && go vet .` | exit 0 |
-| 3 | `statusgen --root . --ladder` | exit 0; output contains `step` and a named constraint axis or `unmeasured` |
-| 4 | `statusgen --root . --lint; echo $?` | 0 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
@@ -84,12 +105,6 @@ facts:
 ### Non-implementer verifier run — VERIFY: PASS — 2026-08-26 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `ea7fea5`
 Runner != implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECONFIG=/dev/null`). gate: model, all risk no. `statusgen/` module; test rows ran from inside the module dir; binary built locally.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `go test ./statusgen/ -run Ladder -v` | exit 0; step map, missing-axis range, constraint naming | exit 0 — StepMappingExact (all-fail/topped-out/gap-ignored), RangeWhenAxisUnmeasured, MeasuredFailCapsRange, DegradesWithoutDayFile PASS | 2026-08-26 | opus-4.8[1m]-verifier |
-| 2 | `go test ./statusgen/ && go vet ./statusgen/` | exit 0 | exit 0 — ok 33.9s; vet clean | 2026-08-26 | opus-4.8[1m]-verifier |
-| 3 | `statusgen --root . --ladder` | exit 0; step + named constraint or unmeasured | exit 0 — emitted a step RANGE named by constraint axes; unmeasured rungs widen to a range, never a fabricated point | 2026-08-26 | opus-4.8[1m]-verifier |
-| 4 | `statusgen --root . --lint; echo $?` | 0 | exit 0 — LINT: PASS | 2026-08-26 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: NAMED (citation-authority), reversible** — the four rung thresholds ladderLoopShareStep1=25.0, ladderGateShareStep2=50.0, ladderDispatchShareStep3=60.0, ladderNoopRateStep4Max=20.0 @ statusgen/ladder.go — reversible DIAGNOSTIC-display thresholds (per-project, never a target/gate); semantic authority is the methodology-metrics/42 citation the source consts carry, which the brief's Review clause has a reviewer confirm rather than re-derive. Rank last by the reversibility rule; no derivation owed.
 

@@ -25,7 +25,6 @@ package deskkit
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -45,12 +44,12 @@ type CommentLink struct {
 }
 
 // gitlabNoteAnchorRe matches the anchor GitLab writes for one note.
-var gitlabNoteAnchorRe = regexp.MustCompile(`^note_([0-9]+)$`)
+var gitlabNoteAnchorRe = lazyRegexp(`^note_([0-9]+)$`)
 
 // commentHostRe is the host a comment link may carry: a bare DNS name. A port or user info
 // is refused rather than stripped, because the host is compared with the forge's own host and
 // a stripped value would compare equal to a host the link did not name.
-var commentHostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+var commentHostRe = lazyRegexp(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
 
 // CommentPermalinkForms is the ONE wording of the accepted comment-link forms, quoted by every
 // refusal that has to say what it would have taken.

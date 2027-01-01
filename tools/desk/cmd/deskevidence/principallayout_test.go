@@ -131,7 +131,8 @@ func TestStampRefusesOutsideRows(t *testing.T) {
 // regression: #4075
 // TestStampLayoutShapesAllowed: what the layout check leaves alone still lands — a plain row
 // under no header, prose naming a runner after a blank line, rows under an Evidence
-// sub-heading inside the section the lint reads, and an escaped pipe in a cell.
+// sub-heading inside the section the lint reads, and an escaped pipe in a cell. A whole-file
+// landing may not add text outside Evidence (#9565), so those shapes are put to the stamp itself.
 func TestStampLayoutShapesAllowed(t *testing.T) {
 	cases := []struct{ name, base, added string }{
 		{"headerless-plain-row", "# Brief\n\n## Evidence\n", "| 1 | `true` | 0 | ok | 2026-10-06 | " + humanRunner + " |\n"},
@@ -146,6 +147,13 @@ func TestStampLayoutShapesAllowed(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := setupStamp(t, true)
+			if !deskkit.SameOutsideEvidence([]byte(tc.base), []byte(tc.base+tc.added)) {
+				resolve := func() (string, error) { return resolveStampSubject(stampPublicRepo) }
+				if _, _, err := stampEvidencePrincipal([]byte(tc.base+tc.added), []byte(tc.base), resolve); err != nil {
+					t.Fatalf("the layout check refused: %v", err)
+				}
+				return
+			}
 			if code := landRendered(t, f, tc.base, tc.base+tc.added); code != deskkit.ExitOK {
 				t.Fatalf("exit = %d, want 0: %q", code, lastAudit(t).Detail)
 			}
