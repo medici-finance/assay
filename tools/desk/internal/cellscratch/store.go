@@ -1352,8 +1352,8 @@ const removesShown = 200
 
 // setAside renames each proved Git entry of c right before its removal. A removal that is
 // cut short leaves a repository no later sweep could judge; the new name and the task's
-// record of it (finishing) carry the proof. Of a work dir that is itself a repository only its .git is renamed: without it
-// the rest is ordinary work. The pins move with the names, so a file swapped in before
+// record of it (finishing) carry the proof. Of a work dir that is itself a repository only
+// its .git is renamed: without it the rest is ordinary work. The pins move with the names, so a file swapped in before
 // the rename still fails its removal.
 func (s *Store) setAside(id string, git, build []string, seen pins) error {
 	names := slices.Clone(git)

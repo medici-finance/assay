@@ -172,6 +172,16 @@ func TestScratchGitLookedAt(t *testing.T) {
 			forge.git("", "clone", "-q", src, d)
 			must(t, os.RemoveAll(src))
 		}, "not known to have come from a server"},
+		{"and one it dropped since", func(d string) {
+			src := filepath.Join(t.TempDir(), "src")
+			forge.clone(src)
+			forge.commit(src, "mine")
+			forge.git(src, "reset", "-q", "--hard", "origin/main")
+			forge.git("", "clone", "-q", src, d)
+			must(t, os.Remove(filepath.Join(src, ".git/ORIG_HEAD")))
+			forge.git(src, "reflog", "expire", "--expire=now", "HEAD", "main")
+			forge.git(src, "prune", "--expire=now")
+		}, "which nothing names any more"},
 		{"worktree path in the configuration", func(d string) { forge.clone(d); forge.git(d, "config", "core.worktree", "..") }, "not one that can be judged"},
 		{"rule to a local path", func(d string) {
 			forge.clone(d)

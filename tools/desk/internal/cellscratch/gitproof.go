@@ -316,11 +316,8 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool, judged map[string]boo
 	return left.reason(asked)
 }
 
-// stays reports that no sweep of this scratch root takes the repository at path, or that it
-// is judged here itself.
-func (j *gitJudge) stays(path string) bool {
-	return !inside(resolved(j.s.Path), path) || j.entryOf(path) != ""
-}
+// stays reports that no sweep of this scratch root takes the repository at path.
+func (j *gitJudge) stays(path string) bool { return !inside(resolved(j.s.Path), path) }
 
 // entryOf is the judged entry path lies in, "" if it lies in none.
 func (j *gitJudge) entryOf(path string) string {
@@ -901,9 +898,9 @@ var fetchedRow = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})\t(?:not-for-me
 //     when that remote's address is known to have been a server at that moment: see
 //     remoteThen.
 //
-// What cannot be read is no evidence. redirected says that the Git
-// configuration of the user or the desk may send server addresses elsewhere; then a row that shows an
-// address as typed, or only a remote's name, proves nothing.
+// What cannot be read is no evidence. redirected says that the Git configuration of the
+// user or the desk may send server addresses elsewhere; then a row that shows an address as
+// typed, or only a remote's name, proves nothing.
 func serverEvidence(common string, admins []string, config repoConfig, redirected bool) map[string]bool {
 	had, elsewhere := map[string]bool{}, map[string]bool{}
 	dirs := append([]string{common}, admins...)
