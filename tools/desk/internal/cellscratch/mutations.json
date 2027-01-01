@@ -1290,6 +1290,12 @@
       "file": "internal/cellscratch/uses.go",
       "old": "\tu.find(task)\n\treturn u",
       "new": "\treturn u"
+    },
+    {
+      "name": "take a clone from under a worktree nobody can look at",
+      "file": "internal/cellscratch/uses.go",
+      "old": "err != nil && !errors.Is(err, fs.ErrNotExist) {\n\t\t\treturn filepath.Dir(at)",
+      "new": "false && err != nil {\n\t\t\treturn filepath.Dir(at)"
     }
   ]
 }

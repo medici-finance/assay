@@ -462,17 +462,21 @@ files, and the pointers of Jujutsu, Got, Mercurial, Sapling and Bazaar.
 
 Not seen, and so able to lose something:
 
-- **A repository in a folder that cannot be read**, in another task. From a dead desk it can
-  lose objects that lie in a plain folder there, or contents that were staged and not
-  committed. Its commits are safe in a dead desk's clone, which stays while it holds one
-  that is on no server. A finished or handed-off task's clone goes without that proof, as it
-  always did, and takes the commits of such a hidden worktree with it.
+- **A repository in a folder that cannot be read**, in another task. A worktree there is listed
+  by its clone, which therefore stays, in any kind of task, until somebody can look. What the
+  clone does not record is not seen: a `git clone --shared` of it, or objects that lie in a
+  plain folder. From a dead desk such a hidden repository loses only what is on a server,
+  objects in a plain folder and contents that were staged and not committed. A finished or
+  handed-off task's clone goes without any proof. An earlier `cellctl` kept it in some of
+  these cases, but only because a folder it could not read stopped its whole sweep.
+- **A path from a container without `work/` in it**, such as `/workspace/store`, when what it
+  names is a plain folder of objects.
 - **A repository in another task that starts to use an entry while the sweep runs**, between the
   last whole search and the removal.
 - **Repositories outside the scratch.** Nothing outside is listed or read, so a use that leads
   through such a repository and back is not seen either. One that borrows objects from a clone in
-the scratch (`git clone --shared` or `--reference` of it) loses them when that clone goes. Make such a
-copy with a plain `git clone`, or run `git repack -ad` in it.
+  the scratch (`git clone --shared` or `--reference` of it) loses them when that clone goes.
+  Make such a copy with a plain `git clone`, or run `git repack -ad` in it.
 
 An annotated tag is proved by itself. That its commit is on a server does not show that its
 text is.

@@ -298,15 +298,15 @@ func TestScratchUseUnread(t *testing.T) {
 	}
 }
 
-// A worktree hidden in another task's closed folder has its commits in its repository. That one
-// stays with a dead desk, whose every commit must be on a server. A finished task's repository
-// goes, as it always did (documented).
+// A worktree hidden in another task's closed folder has its commits in its repository, which
+// lists it. That one stays, in whatever task, until somebody can look; then the commit keeps
+// it only with a dead desk.
 //
 // regression: #5353
 func TestScratchHiddenWorktree(t *testing.T) {
 	modesBind(t)
 	forge := newProofForge(t)
-	for kind, stays := range map[string]bool{"dead desk": true, "finished task": false, "acknowledged task": false} {
+	for _, kind := range []string{"dead desk", "finished task", "acknowledged task"} {
 		t.Run(kind, func(t *testing.T) {
 			s := scratchStore(t)
 			quietSystem(s)
@@ -319,9 +319,16 @@ func TestScratchHiddenWorktree(t *testing.T) {
 			forge.commit(filepath.Join(closed, "wt"), "mine")
 			must(t, os.Chmod(closed, 0))
 			t.Cleanup(func() { _ = os.Chmod(closed, 0700) })
-			rep, _ := s.Sweep(DefaultPolicy(), true)
-			if exists(t, lender) != stays || len(rep.Unread) != 1 {
-				t.Fatalf("there=%v, unread %q: %+v", exists(t, lender), rep.Unread, rowsByID(rep)[r.Record.ID])
+			for _, apply := range []bool{false, true} {
+				rep, _ := s.Sweep(DefaultPolicy(), apply)
+				if row := rowsByID(rep)[r.Record.ID]; !exists(t, lender) || len(row.Kept) != 1 || len(rep.Unread) != 1 {
+					t.Fatalf("apply=%v there=%v, unread %q: %+v", apply, exists(t, lender), rep.Unread, row)
+				}
+			}
+			must(t, os.Chmod(closed, 0700))
+			must(t, os.RemoveAll(closed))
+			if rowOf(t, s, r, true); exists(t, lender) != (kind == "dead desk") {
+				t.Fatal("with the worktree gone: there is", exists(t, lender))
 			}
 		})
 	}

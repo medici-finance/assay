@@ -196,6 +196,18 @@ func (u *useScan) used(id string, units []string) map[string]string {
 		}
 		return true
 	}
+	// A finished task's clone goes without a proof, but not from under a worktree it lists
+	// and nobody can look at.
+	for _, place := range u.places {
+		for path, name := range going {
+			if inside(path, place) {
+				if at := u.hiddenWorktree(place); at != "" {
+					keep[name] = "one of its worktrees cannot be looked at: " + u.shown(at)
+					delete(going, path)
+				}
+			}
+		}
+	}
 	done := map[string]bool{}
 	for again := true; again; {
 		again = false
@@ -215,6 +227,35 @@ func (u *useScan) used(id string, units []string) map[string]string {
 		}
 	}
 	return keep
+}
+
+// hiddenWorktree returns a worktree that the repository at place lists and that cannot be
+// looked at, for any reason but that it is gone; "" if there is none.
+func (u *useScan) hiddenWorktree(place string) string {
+	if info, err := os.Stat(place); err != nil || !info.IsDir() {
+		return ""
+	}
+	admins, err := worktreeAdmins(place)
+	if err != nil {
+		return filepath.Join(place, "worktrees")
+	}
+	for _, admin := range admins {
+		b, ok := u.small(filepath.Join(admin, "gitdir"))
+		at := strings.TrimSpace(string(b))
+		if !ok {
+			return admin
+		}
+		if at == "" {
+			continue
+		}
+		if !filepath.IsAbs(at) {
+			at = filepath.Join(admin, at)
+		}
+		if _, err := os.Lstat(at); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return filepath.Dir(at)
+		}
+	}
+	return ""
 }
 
 // shown is path for a report: from the scratch root, or whole when it lies elsewhere.
