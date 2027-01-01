@@ -1201,6 +1201,7 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		sourceBranch = gitlab.Ptr(states.HeadRef)
 	}
 	var read listRead
+	seen, moved := map[int64]bool{}, false
 	for page := 1; page <= gitlabMaxChangesPage; page++ {
 		chunk, resp, lerr := cl.MergeRequests.ListProjectMergeRequests(repo.Slug(),
 			&gitlab.ListProjectMergeRequestsOptions{
@@ -1217,6 +1218,13 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 			if mr == nil {
 				continue
 			}
+			// The newest update comes first, so a change that is updated during the read jumps to a page
+			// that was already read and is missed. It pushes the others down: one of them comes twice.
+			if seen[mr.IID] {
+				moved = true
+				continue
+			}
+			seen[mr.IID] = true
 			st := gitlabChangeState(mr.State)
 			if !states.Want(st) {
 				continue
@@ -1241,6 +1249,9 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 			out.Changes = append(out.Changes, ref)
 		}
 		last, err := read.ends(resp, len(chunk), gitlabPerPage)
+		if last && moved {
+			last, err = false, Unverifiable("could-not-check: a merge request changed while the list was read; read it again", nil)
+		}
 		if last {
 			return out, nil
 		}
