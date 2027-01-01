@@ -74,7 +74,7 @@ func TestReviewConfigHoldAcceptsOnlyTheInheritedPair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if why := reviewConfigHold(work, home, admin); why != "" {
+	if why := reviewConfigHold(newSweepCtx(work), work, home, admin); why != "" {
 		t.Fatalf("the live shape is held: %s\n%s", why, live)
 	}
 	set := func(key string, vals ...string) [][]string {
@@ -119,7 +119,7 @@ func TestReviewConfigHoldAcceptsOnlyTheInheritedPair(t *testing.T) {
 			for _, args := range tc.tamper {
 				mustGit(t, home, append([]string{"config", "--worktree"}, args...)...)
 			}
-			why := reviewConfigHold(work, home, admin)
+			why := reviewConfigHold(newSweepCtx(work), work, home, admin)
 			if !strings.Contains(why, "per-worktree configuration sets "+strconv.Quote(tc.held)) {
 				t.Fatalf("want %s held, got %q", tc.held, why)
 			}
@@ -133,7 +133,7 @@ func TestReviewConfigHoldAcceptsOnlyTheInheritedPair(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if why := reviewConfigHold(work, home, admin); !strings.Contains(why, strconv.Quote(portKey)) {
+	if why := reviewConfigHold(newSweepCtx(work), work, home, admin); !strings.Contains(why, strconv.Quote(portKey)) {
 		t.Fatalf("valueless reset accepted: %q", why)
 	}
 }

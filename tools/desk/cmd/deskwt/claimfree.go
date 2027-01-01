@@ -210,15 +210,6 @@ func runRecordInAdmin(admin string) (runRecord, error) {
 	}, nil
 }
 
-// originSlug is this checkout's origin as owner/name, read once per sweep without starting git.
-func (sc *sweepCtx) originSlug(dir string) (string, error) {
-	if !sc.originRead {
-		sc.originRead = true
-		sc.originURL, sc.origin, sc.originErr = currentOrigin(dir)
-	}
-	return sc.origin, sc.originErr
-}
-
 // claimRemote is where the home's claim listing is read: originRemote when the claim was taken
 // in this checkout's origin, or the derived address of the repository that took it. hold is
 // the could-not-check reason that holds the tree when neither can be named.
@@ -235,14 +226,14 @@ func (sc *sweepCtx) claimRemote(dir string, rec runRecord) (remote, hold string)
 	case rec.repo == "":
 		return "", pre + " (the home records no claim repository, so a listing here proves nothing about it)"
 	}
-	origin, err := sc.originSlug(dir)
+	originURL, origin, err := sc.originOf(dir)
 	if err != nil {
 		return "", pre + " (this checkout's origin cannot be read: " + errText(err) + ")"
 	}
 	if strings.EqualFold(origin, rec.repo) {
 		return originRemote, ""
 	}
-	url, err := claimRepoURL(sc.originURL, rec.repo)
+	url, err := claimRepoURL(originURL, rec.repo)
 	if err != nil {
 		return "", pre + " (taken in " + rec.repo + ", not in this checkout's origin " + origin +
 			", and that repository's address cannot be derived from origin: " + errText(err) + ")"

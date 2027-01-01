@@ -691,13 +691,7 @@ type sweepCtx struct {
 	admins     *worktreeAdminIndex
 	claims     map[string]*claimListing // one dispatch-claim listing per claim repository, read lazily (claimfree.go)
 
-	// origin is this checkout's origin as owner/name, and originURL the URL it was read from,
-	// both read lazily (claimfree.go): a claim is proved released only against the repository
-	// it was taken in.
-	origin     string
-	originURL  string
-	originErr  error
-	originRead bool
+	bases map[string]*baseOrigin // what each checkout base's own config says of origin, read lazily (sweepbase.go)
 
 	// mainAncestors is nil when the set could not be built; ancestorErr then says why.
 	mainAncestors map[string]struct{}
@@ -1285,10 +1279,15 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 
 		// before_remove — runs before each deletion. LOGGED failure class: a hook failure is
 		// reported but the removal PROCEEDS (a cleanup hook must never wedge the sweep).
-		if _, herr := deskkit.RunHook(deskkit.HookBeforeRemove, deskkit.HookEnv{
-			RunKey: filepath.Base(rt), Worktree: rt, Repo: repoOrEmpty(dir),
-		}); herr != nil {
+		_, repoSlug, _ := sc.originOf(dir) // informational, as repoOrEmpty is
+		ran, herr := runLifecycleHook(deskkit.HookBeforeRemove, deskkit.HookEnv{
+			RunKey: filepath.Base(rt), Worktree: rt, Repo: repoSlug,
+		})
+		if herr != nil {
 			res.warns = append(res.warns, "before_remove hook failed for "+rt+" (removal proceeds): "+herr.Error())
+		}
+		if ran {
+			sc.forgetBases()
 		}
 
 		// Delete the tree only. The admin entry is dropped, and the deregistration
@@ -1352,7 +1351,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			if branch == "" || strandedSet[rt] {
 				continue
 			}
-			if derr := deleteLocalBranch(dir, branch); derr != nil {
+			derr := deleteLocalBranch(dir, branch)
+			sc.forgetBases() // git drops the branch's config section with it
+			if derr != nil {
 				res.warns = append(res.warns,
 					"worktree "+rt+" was reaped but its local branch "+branch+" could not be deleted "+
 						"(a later `deskwt add --branch "+branch+"` will still collide): "+errText(derr))

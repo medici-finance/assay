@@ -1,0 +1,41 @@
+{
+  "test": "go test ./cmd/deskwt/ -count=1 -run 'TestSweep|TestReviewRetirementSees|TestPruneHookIsTold'",
+  "control": {
+    "name": "CONTROL — every checkout works the base's transport out again",
+    "file": "cmd/deskwt/sweepbase.go",
+    "old": "\tif b.transport == nil {",
+    "new": "\tif true {"
+  },
+  "mutations": [
+    {
+      "name": "the base's origin is parsed again for every question",
+      "file": "cmd/deskwt/sweepbase.go",
+      "old": "\tif b.origin == nil {",
+      "new": "\tif true {"
+    },
+    {
+      "name": "one base's answer serves every base",
+      "file": "cmd/deskwt/sweepbase.go",
+      "old": "\tb := sc.bases[dir]\n",
+      "new": "\tdir = \"\"\n\tb := sc.bases[dir]\n"
+    },
+    {
+      "name": "an error is not kept: a base without a usable origin is asked again by every checkout",
+      "file": "cmd/deskwt/sweepbase.go",
+      "old": "\t\tb.transport = &transportAnswer{want, err}\n",
+      "new": "\t\tif err != nil {\n\t\t\treturn want, err\n\t\t}\n\t\tb.transport = &transportAnswer{want, err}\n"
+    },
+    {
+      "name": "a review checkout is removed on what the base's config said before the hook ran",
+      "file": "cmd/deskwt/reviewretire.go",
+      "old": "\tsc.forgetBases() // the hook may have changed",
+      "new": "\t// the hook may have changed"
+    },
+    {
+      "name": "an ordinary removal's hook is told the repository of before the last hook",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\tif ran {\n\t\t\tsc.forgetBases()\n\t\t}\n",
+      "new": "\t\t_ = ran\n"
+    }
+  ]
+}
