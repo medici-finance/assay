@@ -325,18 +325,28 @@ func TestBatchCombinedGate(t *testing.T) {
 		}
 		return nil
 	}
-	gated := 0
+	var judged, compared []*judgement
+	final := func(target string, o childOptions) bool {
+		return target == r.targets[2] && len(o.with) == 1 && o.with[0].Path == r.targets[0]
+	}
 	decisionGateDiffFn = func(_, target string, _ []byte, _ bool, _ []byte, _ []boardEdit, o childOptions) ([]string, error) {
-		if target == r.targets[2] && len(o.with) == 1 && o.with[0].Path == r.targets[0] {
-			gated++
+		if final(target, o) {
+			judged = append(judged, o.judged)
 		}
 		return nil, nil
+	}
+	decisionGateSameFn = func(_, target string, _ []byte, _ bool, _ []byte, _ []boardEdit, o childOptions) error {
+		if !final(target, o) {
+			t.Errorf("the write window asks about %s with %d others", target, len(o.with))
+		}
+		compared = append(compared, o.judged)
+		return nil
 	}
 	r.land(deskkit.ExitOK)
 	r.landed(r.targets[0], r.targets[2])
 	r.says("refused "+r.targets[1], "passes alone, but not together with the entries before it", "only the two together")
-	if gated != 2 {
-		t.Errorf("the decision gate judged the final set %d times, want in preparation and in the write window", gated)
+	if len(judged) != 1 || judged[0] == nil || !slices.Equal(judged, compared) {
+		t.Errorf("the final set was judged as %v and compared as %v, want one judgement and the same one in the write window", judged, compared)
 	}
 }
 
@@ -358,17 +368,14 @@ func TestBatchIsJudgedInTheNewestHome(t *testing.T) {
 	r.landed(r.targets[1], r.targets[2], r.targets[0])
 }
 
-// The write window asks the gate again, about the whole set.
+// The write window asks whether the judgement of the whole set still stands.
 func TestBatchGateHoldsInTheWriteWindow(t *testing.T) {
 	r := newRound(t, "14", "15")
-	asked := 0
-	decisionGateDiffFn = func(_, _ string, _ []byte, _ bool, _ []byte, _ []boardEdit, o childOptions) ([]string, error) {
+	decisionGateSameFn = func(_, _ string, _ []byte, _ bool, _ []byte, _ []boardEdit, o childOptions) error {
 		if len(o.with) == 1 {
-			if asked++; asked == 2 {
-				return []string{"held"}, nil
-			}
+			return deskkit.Refused("CHANGED")
 		}
-		return nil, nil
+		return nil
 	}
 	r.land(deskkit.ExitRefused)
 	r.nothing()

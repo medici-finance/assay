@@ -67,6 +67,7 @@ const (
 	auditFlip     closureAudit = "verifyflip"
 	auditVerdict  closureAudit = "evidenceverdict"
 	auditDecision closureAudit = "--decision-gate"
+	auditInputs   closureAudit = "gate-inputs"
 )
 
 var resolveAuditTool = deskkit.InstalledTool
@@ -100,7 +101,7 @@ func statusgenAudit(ctx context.Context, kind closureAudit, root string, options
 	switch kind {
 	case auditLint, auditDecision:
 		argv = []string{"--root", root, string(kind)}
-	case auditBrief, auditClosure, auditFlip, auditVerdict:
+	case auditBrief, auditClosure, auditFlip, auditVerdict, auditInputs:
 		argv = []string{string(kind), "--root", root}
 	default:
 		return &auditCmd{Cmd: &exec.Cmd{Err: deskkit.Unverifiable("unsupported statusgen closure audit", nil)}}

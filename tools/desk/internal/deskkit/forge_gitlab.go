@@ -1226,6 +1226,7 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		sourceBranch = gitlab.Ptr(states.HeadRef)
 	}
 	var read listRead
+	seen, moved := map[int64]bool{}, false
 	for page := 1; page <= gitlabMaxChangesPage; page++ {
 		chunk, resp, lerr := cl.MergeRequests.ListProjectMergeRequests(repo.Slug(),
 			&gitlab.ListProjectMergeRequestsOptions{
@@ -1242,6 +1243,13 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 			if mr == nil {
 				continue
 			}
+			// The newest update comes first, so a change that is updated during the read jumps to a page
+			// that was already read and is missed. It pushes the others down: one of them comes twice.
+			if seen[mr.IID] {
+				moved = true
+				continue
+			}
+			seen[mr.IID] = true
 			st := gitlabChangeState(mr.State)
 			if !states.Want(st) {
 				continue
@@ -1266,6 +1274,9 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 			out.Changes = append(out.Changes, ref)
 		}
 		last, err := read.ends(resp, len(chunk), gitlabPerPage)
+		if last && moved {
+			last, err = false, Unverifiable("could-not-check: a merge request changed while the list was read; read it again", nil)
+		}
 		if last {
 			return out, nil
 		}
@@ -3103,7 +3114,8 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 // GitLab streams the text, and when that fails it has said 200 already: the answer is then empty or
 // stops early, with nothing that says so. So the text is held against the list of changed files and
 // against the ids of the contents that it names, see missingFromDiff. One that is not whole is
-// could-not-check. So is one with a file name that is not UTF-8, which never matches the list.
+// could-not-check. So is one with a file name that is not UTF-8, which never matches the list. The list is held
+// against GitLab's own count of the changed files, which costs one request.
 //
 // Each edited file that the list gives without its text costs one more request, for its old content. They
 // go one after the other and are not repeated: one that fails, or a rate limit, refuses the whole diff.
@@ -3136,9 +3148,9 @@ func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	if mr == nil || mr.IID != int64(number) {
 		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s answered with another change", change), nil)
 	}
-	if count, ok := gitlabChangedFileCount(mr.ChangesCount); !ok || len(files) < count {
-		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s lists %d changed files and the count is %q, so nobody can tell whether the diff is whole",
-			path, len(files), StripControl(mr.ChangesCount)), nil)
+	if count, ok := gitlabChangedFileCount(mr.ChangesCount); !ok || len(files) != count {
+		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s/diffs lists %d changed files and the count is %q, so nobody can tell whether the diff is whole",
+			change, len(files), StripControl(mr.ChangesCount)), nil)
 	}
 	lacks, err := missingFromDiff(string(raw), files, func(id string) ([]byte, error) {
 		old, _, err := cl.Repositories.RawBlobContent(repo.Slug(), id)

@@ -8,10 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // DelayEnv sets how long the server holds each answer back, in milliseconds. Unset, it is long
@@ -137,4 +140,30 @@ func (s *Server) Spent() (asked []string, rounds, peak int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return asked, s.rounds, s.peak
+}
+
+// LocksHeld is how many of the host's locks on forge reads (deskkit.ReadAhead) are taken now. It fails
+// the test when no command has opened them, since none could be held then.
+func LocksHeld(t *testing.T) int {
+	t.Helper()
+	state, err := deskkit.StateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := filepath.Glob(filepath.Join(state, "forge-reads", "slot-*"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no command has opened the locks on forge reads (%v)", err)
+	}
+	held := 0
+	for _, path := range paths {
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if deskkit.TryLockExclusive(f) != nil {
+			held++
+		}
+		_ = f.Close()
+	}
+	return held
 }

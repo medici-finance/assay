@@ -940,7 +940,7 @@ def optionsin($ls):
 # ASCII whitespace only: deskkit.decMarkerSpans implements this same grammar.
 def recmark: "(?:[ \\t]+[—–-])?(?:^|[ \\t])\\(recommended\\)(?=$|[ \\t.,;:!?])";
 def markcount:
-  demd | clean | [scan(recmark; "i")] | length;
+  demd | clean | [match(recmark; "gi")] | length;  # not scan/2: jq 1.6 does not have it
 def exact_recommendation($opts):
   ($opts | to_entries | map(. + {markCount: (.value.txt | markcount)})) as $marked
   | ([$marked[].markCount] | add // 0) as $count
@@ -1063,9 +1063,9 @@ def loginlist: (try fromjson catch [])
 | (def briefpath: gsub(":"; "/") | sub("/b-(?<n>[^/]+)\\z"; "/" + .n);
    if $printedPair == null then null
    else (($d.briefFile // "") | gsub("\r"; "") | split("\n")) as $f
-     | (if $f[0] != "---" then null else ($f[1:] | index("---")) end) as $end
-     | if $end == null then null
-       else $f[1:$end + 1] as $fm
+     | (if $f[0] != "---" then null else ($f[1:] | index("---")) end) as $close
+     | if $close == null then null
+       else $f[1:$close + 1] as $fm
        | [$fm[] | select(startswith("version:"))] as $vs
        | [$fm[] | select(startswith("brief:"))] as $bs
        | if ($vs | length) != 1 or ($bs | length) != 1 then null

@@ -165,6 +165,7 @@ func storageAt(gitDir string, objects ObjectCache) (storage.Storer, alternates) 
 		// the per-worktree admin dir.
 		objectsDir = filepath.Join(commonDir, "objects")
 	}
+	repoFS = refLocksHidden{repoFS}
 	// A `git clone --shared`/`--reference` checkout stores no objects of its own: it
 	// borrows them from the directory its objects/info/alternates names. go-git resolves
 	// that file only through the filesystem it is handed, and the chroot above cannot see
@@ -560,6 +561,18 @@ type FetchOpts struct {
 	Auth     transport.AuthMethod
 	Force    bool
 	Prune    bool
+	// Warn receives what the caller's user has to know about a fetch that succeeded: the fetch
+	// waited in vain for a lock that another process holds, or that a stopped one left. nil
+	// prints it to standard error.
+	Warn func(message string)
+}
+
+func (o FetchOpts) warn(message string) {
+	if o.Warn != nil {
+		o.Warn(message)
+		return
+	}
+	fmt.Fprintln(os.Stderr, "warning: "+message)
 }
 
 // Fetch fetches RefSpecs from URL into the repo, entirely in-process: no external git
@@ -595,7 +608,11 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 		return err
 	}
 	defer func() {
-		if derr := r.dropStage(stage); derr != nil && err == nil {
+		warn := opts.warn
+		if err != nil {
+			warn = func(string) {} // the fetch is not complete, and err says why
+		}
+		if derr := r.dropStage(stage, warn); derr != nil && err == nil {
 			err = derr
 		}
 	}()
@@ -618,7 +635,7 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 	if ferr != nil && ferr != git.NoErrAlreadyUpToDate {
 		return fmt.Errorf("gitcore: fetch: %w", ferr)
 	}
-	return r.applyStaged(staged, opts.Prune)
+	return r.applyStaged(stage, staged, opts.Prune)
 }
 
 // PushOpts configures an in-process Push. Same shape and same containment guarantee

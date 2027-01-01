@@ -622,7 +622,7 @@ func TestBinaryCheckReportsCellDefaults(t *testing.T) {
 // TestCellDefaultsDoNotWidenAScrubbedLaunch is the isolation decision for the scrubbed kind. The
 // file applies there — a default the kind's allowlist already carries (the managed Go cache,
 // CELL_PATH) arrives — and it adds NOTHING else: a key in the file reaches the composed child
-// environment only where the same key in the process environment already would.
+// environment only where the allowlist already has a place for it.
 func TestCellDefaultsDoNotWidenAScrubbedLaunch(t *testing.T) {
 	root := defaultsRoot(t)
 	stubHarnessesOnPath(t)
@@ -680,8 +680,8 @@ func TestCellDefaultsDoNotWidenAScrubbedLaunch(t *testing.T) {
 			t.Errorf("a defaults-file value reached the scrubbed child through %s", k)
 		}
 	}
-	// CELL_PATH is the one named route for a path default, and it is the same route the
-	// process environment has always had: the trailing system part of the composed PATH.
+	// CELL_PATH is the one named route for a path default: the trailing system part of the
+	// composed PATH. The launching shell has no such route (TestScrubbedIgnoresShellValues).
 	if got := envValue(composed.Pairs, "PATH"); !strings.HasSuffix(got, ":/opt/example/bin") {
 		t.Errorf("PATH = %q, want the CELL_PATH tail", got)
 	}
