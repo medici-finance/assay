@@ -173,8 +173,8 @@ type Acceptance struct {
 	Blockers []string
 }
 
-func (g *graph) acceptance(ref string) (state, why string) {
-	a, ok := g.accepted[ref]
+func accepted(by map[string]Acceptance, ref string) (state, why string) {
+	a, ok := by[ref]
 	switch {
 	case !ok:
 		return unchecked, "exact current subject acceptance observation unavailable or ambiguous"
@@ -238,7 +238,7 @@ func (g *graph) reading(ref string) reading {
 		for _, q := range n.requires {
 			q := pin(q)
 			walk(q)
-			state, why := g.acceptance(q)
+			state, why := accepted(g.accepted, q)
 			_, a := g.accepted[ref]
 			if _, b := g.accepted[q]; !a || !b {
 				state, why = unchecked, "prerequisite subject/profile does not match consuming milestone"
@@ -253,7 +253,7 @@ func (g *graph) reading(ref string) reading {
 		hold(ref, "coverage", unchecked, why)
 	}
 	r.complete = len(r.holds) == 0
-	if state, why := g.acceptance(ref); state != satisfied {
+	if state, why := accepted(g.accepted, ref); state != satisfied {
 		hold(ref, "acceptance", state, why)
 	}
 	r.remaining = slices.Sorted(maps.Keys(left))

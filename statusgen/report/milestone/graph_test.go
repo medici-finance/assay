@@ -104,7 +104,7 @@ func TestWhatHoldsAMilestone(t *testing.T) {
 		}
 	}
 	for ref, want := range map[string]string{mile("01"): satisfied, mile("02"): unsatisfied, mile("03"): unchecked, mile("04"): unsatisfied} {
-		if got, why := g.acceptance(ref); got != want || (why == "") != (want == satisfied) {
+		if got, why := accepted(g.accepted, ref); got != want || (why == "") != (want == satisfied) {
 			t.Errorf("%s: %s %q, want %s", ref, got, why, want)
 		}
 	}

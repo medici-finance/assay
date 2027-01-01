@@ -10,6 +10,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/report/milestone"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -127,6 +128,9 @@ type Options struct {
 	// Unproven are the briefs the gate would not move, each with why. One with no proven delivery
 	// at all may still have landed, so it is not handed out again.
 	Unproven []gate.Skip
+	// Accepted is what was decided about milestones, by full reference with the version. No command fills
+	// it yet; a milestone that is not in it could not be checked, and holds the work that waits for it.
+	Accepted map[string]milestone.Acceptance
 	// Problems are what lint has against the board. Each marks the briefs whose next step it stops.
 	Problems []tree.Finding
 }
@@ -241,7 +245,7 @@ func Build(t *tree.Tree, o Options) *Board {
 	b.wait(g)
 	b.Claims = readClaims(t)
 	b.Drives = readDrives(t)
-	b.decide(landed(t, o.Landed), unproven(o.Unproven))
+	b.decide(landed(t, o.Landed), unproven(o.Unproven), o.Accepted)
 	b.queue()
 	b.Drives.Status = driveStatus(b)
 	b.mark(o.Problems)

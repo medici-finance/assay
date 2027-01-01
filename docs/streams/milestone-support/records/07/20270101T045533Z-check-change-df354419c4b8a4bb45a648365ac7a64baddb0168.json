@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "milestone-support/07",
+  "at": "2027-01-01T04:55:33.799375Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "66421dd7034cbe761710e8211803ffc4719caf59",
+    "new": "cd40dbad7411ea93a3dec2a8dbc0cc097d278f98",
+    "why": "The test is back and the board can count a milestone as reached when it is told of its acceptance, so the check no longer waits. What it runs and asks is unchanged."
+  }
+}
