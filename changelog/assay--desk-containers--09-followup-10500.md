@@ -4,4 +4,5 @@
   chose the harness, and with it a directory on the composed `PATH` and the
   config home. `cellctl new` writes that line, so only a cell without it changes:
   it now uses `defaults.env`, or `claude`. To choose another harness, set
-  `CELL_HARNESS` in `cell.env` or pass `--harness`. Other cell kinds are unchanged.
+  `CELL_HARNESS` in `cell.env` or pass `--harness`. `cellctl set` judges which
+  model pins are read by the same harness. Other cell kinds are unchanged.

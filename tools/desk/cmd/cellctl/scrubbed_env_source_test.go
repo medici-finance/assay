@@ -143,6 +143,37 @@ func TestScrubbedHarnessFromCell(t *testing.T) {
 	}
 }
 
+// TestScrubbedPinNotice: `set` says which model pins the next launch will not read, so it judges
+// the harness that launch uses and not the one the launching shell exports.
+//
+// regression: #10076
+func TestScrubbedPinNotice(t *testing.T) {
+	for _, tc := range []struct{ name, cellEnv, dead string }{
+		{"unset in the cell", "", "CODEX_MODEL_worker_desk"},
+		{"set in the cell", "CELL_HARNESS=codex\n", "DESK_MODEL_worker_desk"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := defaultsRoot(t)
+			stubHarnessesOnPath(t)
+			loadScrubbedDemo(t, root, tc.cellEnv)
+			shell := "codex"
+			if tc.cellEnv != "" {
+				shell = "claude"
+			}
+			t.Setenv("CELL_HARNESS", shell)
+			for _, key := range []string{"DESK_MODEL_worker_desk", "CODEX_MODEL_worker_desk"} {
+				code, _, errOut := setNotice(t, "demo", key+"=some-model")
+				if code != 0 || strings.Contains(errOut, "could not check") {
+					t.Fatalf("set %s: code=%d stderr=%q", key, code, errOut)
+				}
+				if got, want := strings.Contains(errOut, key+" is written but NOT read"), key == tc.dead; got != want {
+					t.Errorf("%s: NOT read notice = %v, want %v; stderr=%q", key, got, want, errOut)
+				}
+			}
+		})
+	}
+}
+
 // TestScrubbedCellValuesArrive is the other half: a value the cell configures still
 // arrives, and wins over the one the launching shell exports.
 //
