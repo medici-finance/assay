@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/74",
+  "at": "2027-01-01T03:12:30.646679Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "707dbf81af9c615cd9348ed983c9fcbd483a5d74",
+    "new": "421bbe6219f0eeb2b17453880ff855b346ef2ba5",
+    "why": "The separate acceptance record it asked for went in the same rebuild, 1a13987ac3. It now asks the same of the record that replaced it: an original check and one of the author's run by name, the author's held until a person approves it, an unknown ID refused, and a trial that writes nothing."
+  }
+}

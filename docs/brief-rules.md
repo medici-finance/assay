@@ -725,9 +725,10 @@ passing run — which is why they are lint rules and not review vigilance.
     the environment, and every result names the one that stood behind it. A sandbox that is refused
     leaves its checks unknown, never passed.
 
-    **Two hosts** take two runs with disjoint `--rows <id>[,<id>...]` that together cover the checks.
+    **Two hosts** take two runs with disjoint `--rows <id>[,<id>...]` that together cover the checks:
+    first the run in a container, then the one on the host with the checks that only it can run.
     `--rows` changes only which checks a run executes: `statusgen verifyrun <brief> --check` always
-    audits them all, and the last run of a check wins.
+    audits them all, the last run of a check wins, and what makes a pass count does not change.
 
     **A script.** `run` may be the path of a reviewed script,
     `docs/streams/<stream>/verify.d/brief-NN/check-K.sh` (executable, exit 0 = pass). Whoever approves
