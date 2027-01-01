@@ -24,7 +24,7 @@ func listeners(pids []int, nonce string) map[int]string {
 	if ctx.Err() != nil {
 		out = nil // cut short: what is missing would read as "nowhere"
 	}
-	found := parseLsof(string(out), nonce)
+	found := lsofListeners(string(out), nonce)
 	for _, pid := range pids {
 		if _, ok := found[pid]; !ok {
 			found[pid] = socketsUnknown

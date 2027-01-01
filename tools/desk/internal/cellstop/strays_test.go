@@ -464,7 +464,7 @@ func TestStrayListenerRule(t *testing.T) {
 	w.want(t, []int{10})
 }
 
-func TestParseLsof(t *testing.T) {
+func TestParseLsofListeners(t *testing.T) {
 	out := strings.Join([]string{
 		"p10", "fcwd", "tDIR", "n/", "f3", "tunix", "n->0xabc", "f4", "tIPv4", "n127.0.0.1:50000->127.0.0.1:80", "TST=ESTABLISHED",
 		"p11", "f5", "tIPv6", "n*:8080", "TST=LISTEN", "TQR=0",
@@ -475,7 +475,7 @@ func TestParseLsof(t *testing.T) {
 		"p16", "fcwd", "tDIR", "n/", "f3", "n(Bad file descriptor)",
 		"p17", "f1", "n(error)", "f5", "tIPv4", "n*:80", "TST=LISTEN", "",
 	}, "\n")
-	got := parseLsof(out, "task-mine")
+	got := lsofListeners(out, "task-mine")
 	want := map[int]string{10: "", 11: `accepts connections on "*:8080"`, 12: "", 13: `accepts connections on "/tmp/shared.sock"`,
 		14: socketsUnknown, 15: socketsUnknown, 16: socketsUnknown, 17: `accepts connections on "*:80"`}
 	for pid, where := range want {

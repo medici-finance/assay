@@ -343,6 +343,7 @@ func TestFlipRefusesUnsupportedForge(t *testing.T) {
 			"number": 7, "state": "open", "draft": true, "node_id": "PR_node",
 			"head": map[string]any{"sha": "abc123", "ref": "feat/x"},
 			"user": map[string]any{"login": "worker[bot]", "id": 99},
+			"data": map[string]any{"markPullRequestReadyForReview": map[string]any{}}, // for the mutation
 		})
 		f := &GitHubForge{Token: "test-token", BaseURL: rec.srv.URL, Client: rec.srv.Client()}
 		res := ForgeResolution{Repo: forgeTestRepo, Kind: ForgeGitHub, Source: "repo-config:" + EnvRepoForges}

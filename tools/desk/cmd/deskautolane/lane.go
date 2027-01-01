@@ -824,7 +824,7 @@ func cmdCheck(o *opts) error {
 // finds it. Either half positively set is an ejection; with neither set, an unreadable half is
 // could-not-check, never "not ejected".
 func priorEjection(o *opts, f *facts) (bool, error) {
-	entries, err := deskkit.LoadEntries()
+	entries, err := deskkit.SelectEntries(deskkit.OnAutoLane(deskkit.AutoLaneVerbEject))
 	if err != nil {
 		return false, deskkit.Unverifiable(fmt.Sprintf("could-not-check: %s — the audit log could not be read",
 			condPriorEjection), err)
@@ -1000,7 +1000,7 @@ func checkLaneArmed(o *opts, cfg deskkit.AutoLaneConfig) error {
 	if !ks.Armed() {
 		return deskkit.Refused(fmt.Sprintf("refused: %s — %s", condLaneArmed, ks.Line))
 	}
-	entries, err := deskkit.LoadEntries()
+	entries, err := deskkit.SelectEntries(deskkit.OnAutoLane(deskkit.AutoLaneVerbMerge))
 	if err != nil {
 		return deskkit.Unverifiable(fmt.Sprintf("could-not-check: %s — the audit log could not be read, so the "+
 			"daily cap cannot be counted", condLaneArmed), err)

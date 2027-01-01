@@ -685,6 +685,13 @@ At runtime the tools read/write, under `~/.config/assay/`:
   order, to the history they saw before rotation existed. That is what distinguishes it
   from a plain file move, which resets the counter and empties the idempotency store.
   Retention is deliberately NOT a policy here: no tool removes a segment.
+  Only those exact names are read: a copy left beside them, such as `audit.jsonl.bak`, is not
+  history, and its rows would count twice.
+- **What a reader decodes.** A question about some of the rows (one change, one tool, the last hour)
+  goes through `deskkit.SelectEntries`. It still looks at every line of every segment, because a
+  malformed line anywhere refuses the whole ledger, but it checks a line in place and decodes only
+  the rows the question selects (`internal/deskkit/auditline.go`). A line that is not written the
+  way the tools write it is handed to `encoding/json`, which decides. No index is kept on disk.
 - `deskaudit tail [N]` prints the newest N entries (default 10) across the segments, as
   the raw lines they are on disk. It reads only, locks nothing, and costs a bounded read
   whatever the ledger's size. An absent ledger says so and exits 0; an unreadable one is
@@ -4680,7 +4687,8 @@ left `main` is refused at the next boot, not at the tool's start). Its shim retu
 `cellctl up`); `deskboot` keeps refusing until then.
 
 **One pinned directory per window.** The pinned directory defaults to `/opt/desk-tools/bin`
-and is moved with `DESK_TOOLS_BIN`, read from the launching shell or the cell config.
+and is moved with `DESK_TOOLS_BIN`, read from the launching shell or the cell config
+(a scrubbed cell ignores the launching shell's value).
 `cellctl` generates the shims against that value and exports the same value into the window
 it launches, so layer 3 reads the directory the shims were made for. A shim aimed outside the
 pinned and hotfix directories, in a cell with no hotfix, is refused with a remedy that names

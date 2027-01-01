@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
+	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -129,6 +130,13 @@ func dropInheritedCellMarker() {
 	}
 	markOutlivesDesk()
 }
+
+// dropInheritedScratchID does the same for the scratch task id, at the start of the verbs
+// that launch a desk or its cockpit. A live process carrying a task's id proves that task's
+// desk is not finished, so a tmux server started from inside a desk would hold that desk's
+// scratch for as long as the server runs. It is not dropped for every verb: `scratch ack`
+// reads it.
+func dropInheritedScratchID() { _ = os.Unsetenv(cellstop.EnvScratchID) }
 
 // dropInheritedGitLabToken removes GITLAB_TOKEN from cellctl's own environment, before anything
 // is launched. It is the owner's token that `deskgitlab create` asks for. In the usual
@@ -619,6 +627,16 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 	if last = c.reconcileInventory(roles, comms); last.actionable() {
 		return fmt.Errorf("stale state remains after recovery")
 	}
+	// The same finding for the desks' scratch tasks. It is judged on the tasks' own
+	// evidence, not on this inventory's, and a failure is no reason to refuse the launch:
+	// the started desk looks again.
+	ended, err := c.recogniseEndedDesks(context.Background(), "reconcile", nil)
+	if len(ended) > 0 {
+		_, _ = fmt.Fprintf(out, "[reconcile] scratch: %d ended desks recorded (%s)\n", len(ended), strings.Join(ended, " "))
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(out, "[reconcile] scratch: could-not-check which desks have ended: %v\n", err)
+	}
 	return nil
 }
 
@@ -666,6 +684,9 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 	fmt.Fprintf(w, "[reconcile] plan: stop %d orphaned processes (SIGTERM, %s grace, SIGKILL, re-checked by pid and start time); close %d recorded surfaces; clear %d records (%s)\n",
 		len(p.stoppable()), orphanGrace, surfaces, len(clear), orDefault(strings.Join(clear, " "), "none"))
 	fmt.Fprintln(w, "[reconcile] untouched: live lease holders, comms messages, keys, configuration, worktrees, branches and the Go cache")
+	if len(clear) > 0 {
+		_, _ = fmt.Fprintf(w, "[reconcile] scratch: nothing is deleted here; clearing also records which desks have ended, which starts the %s wait after which the scratch sweep takes their work\n", cellscratch.HandoffGrace)
+	}
 	if len(p.stoppable()) > 0 || len(clear) > 0 {
 		root, name := c.reenter()
 		sh := operatorShell()

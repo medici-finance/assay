@@ -30,7 +30,6 @@ import (
 // Names and arguments are read only to leave more running, never to stop something.
 
 const (
-	EnvScratchID = "ASSAY_SCRATCH_ID"
 	// EnvScratchParent lists the scratch ids a nested managed task (`cellctl scratch run` inside a
 	// desk) runs under, colon-separated. The task has its own id and lease; when its own
 	// supervisor is gone, what it left belongs to the desk above it.
