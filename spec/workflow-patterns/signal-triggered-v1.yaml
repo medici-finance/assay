@@ -24,7 +24,9 @@
 # could-not-check. Activating it is a later brief that depends on the run-time
 # layer that does all three.
 #
-# Validate: `statusgen patterns --lint --root .`
+# Validate: `assay-workflow patterns --lint --root .`
+# No release carries `assay-workflow`. Build it from the repository root, then run it
+# from there: `(cd workflow && go build -o /tmp/assay-workflow ./cmd/assay-workflow)`.
 schema: workflow-pattern-v1
 pattern: signal-triggered
 version: 1

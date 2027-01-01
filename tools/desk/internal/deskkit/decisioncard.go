@@ -15,9 +15,9 @@ import (
 )
 
 var (
-	decisionFenceRe      = regexp.MustCompile("^(`{3,}|~{3,})")
-	decisionInlineCodeRe = regexp.MustCompile("`+[^`\\n]*`+")
-	decisionVerifyMarkRe = regexp.MustCompile(`<!-- verify-gate: [^>]*? -->`)
+	decisionFenceRe      = lazyRegexp("^(`{3,}|~{3,})")
+	decisionInlineCodeRe = lazyRegexp("`+[^`\\n]*`+")
+	decisionVerifyMarkRe = lazyRegexp(`<!-- verify-gate: [^>]*? -->`)
 )
 
 // decisionCardRefused reports whether statusgen's gate would refuse, or not see, the card this
@@ -92,9 +92,9 @@ func decisionStripCode(body string) string {
 }
 
 var (
-	decisionBriefVersionRe = regexp.MustCompile(`^version:[ \t]+([1-9][0-9]*)(?:[ \t]+#.*)?[ \t]*$`)
-	decisionBriefNameRe    = regexp.MustCompile(`^brief:[ \t]+["']?([A-Za-z0-9._:/-]+)["']?(?:[ \t]+#.*)?[ \t]*$`)
-	decisionBriefFileRe    = regexp.MustCompile(`(?:^|/)([A-Za-z0-9][A-Za-z0-9._-]*)/([0-9]+[a-z]?)$`)
+	decisionBriefVersionRe = lazyRegexp(`^version:[ \t]+([1-9][0-9]*)(?:[ \t]+#.*)?[ \t]*$`)
+	decisionBriefNameRe    = lazyRegexp(`^brief:[ \t]+["']?([A-Za-z0-9._:/-]+)["']?(?:[ \t]+#.*)?[ \t]*$`)
+	decisionBriefFileRe    = lazyRegexp(`(?:^|/)([A-Za-z0-9][A-Za-z0-9._-]*)/([0-9]+[a-z]?)$`)
 )
 
 // decisionBriefVersion is the explicit version: in the frontmatter of briefFile, or "" when the
@@ -138,12 +138,8 @@ func decisionBriefVersion(briefFile, brief string) string {
 // It returns "" when the issue prints no usable reply (nothing to confirm) and when the file
 // cannot be read or is not the only candidate; DecisionReplyShape then offers no reply.
 func ReadDecisionBrief(f Forge, repo ForgeRepo, body string) string {
-	brief := decisionGateBrief(body)
-	if _, ok := decisionPrintedVersion(body, brief); !ok {
-		return ""
-	}
-	id := decisionBriefFileRe.FindStringSubmatch(decisionRefPath(brief))
-	if id == nil {
+	readme, num, ok := decisionBriefReadme(body)
+	if !ok {
 		return ""
 	}
 	ref, err := f.RepoDefaultBranch(repo)
@@ -157,10 +153,32 @@ func ReadDecisionBrief(f Forge, repo ForgeRepo, body string) string {
 		}
 		return string(fc.Content)
 	}
-	dir := "docs/streams/" + id[1] + "/"
-	link := regexp.MustCompile(`\]\((?:\./)?(brief-` + id[2] + `-[A-Za-z0-9._-]+\.md)`)
+	file := decisionBriefFile(readme, num, read(readme))
+	if file == "" {
+		return ""
+	}
+	return read(file)
+}
+
+// decisionBriefReadme names the stream README that links the brief whose reply body prints, and
+// the number of that brief. It says false when body prints no usable reply.
+func decisionBriefReadme(body string) (readme, num string, ok bool) {
+	brief := decisionGateBrief(body)
+	if _, ok := decisionPrintedVersion(body, brief); !ok {
+		return "", "", false
+	}
+	id := decisionBriefFileRe.FindStringSubmatch(decisionRefPath(brief))
+	if id == nil {
+		return "", "", false
+	}
+	return "docs/streams/" + id[1] + "/README.md", id[2], true
+}
+
+// decisionBriefFile is the file of brief num by the one link in text, its stream README, or "".
+func decisionBriefFile(readme, num, text string) string {
+	link := regexp.MustCompile(`\]\((?:\./)?(brief-` + num + `-[A-Za-z0-9._-]+\.md)`)
 	file := ""
-	for _, m := range link.FindAllStringSubmatch(read(dir+"README.md"), -1) {
+	for _, m := range link.FindAllStringSubmatch(text, -1) {
 		if file != "" && file != m[1] {
 			return ""
 		}
@@ -169,5 +187,5 @@ func ReadDecisionBrief(f Forge, repo ForgeRepo, body string) string {
 	if file == "" {
 		return ""
 	}
-	return read(dir + file)
+	return strings.TrimSuffix(readme, "README.md") + file
 }

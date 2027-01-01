@@ -1,12 +1,11 @@
 package deskkit
 
 import (
-	"regexp"
 	"strings"
 )
 
 // gitlabSlash is a slash with nothing visible before it on its line.
-var gitlabSlash = regexp.MustCompile(`(?m)^([\s\pZ\pC]*)/`)
+var gitlabSlash = lazyRegexp(`(?m)^([\s\pZ\pC]*)/`)
 
 // GitLabText is a text as it is sent to GitLab, so that every line of it stays text. A line that
 // starts with a slash gets a backslash, wherever the line stands: what is a code block is left to

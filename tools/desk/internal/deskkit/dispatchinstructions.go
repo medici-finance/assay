@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
@@ -27,7 +26,7 @@ const dispatchInstructionsDigestSep = "@sha256:"
 
 // dispatchInstructionsDigestRe is the digest grammar, shared with the dispatch record's
 // dispatch_instructions_sha256 field.
-var dispatchInstructionsDigestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var dispatchInstructionsDigestRe = lazyRegexp(`^[0-9a-f]{64}$`)
 
 // DispatchInstruction is one entry of the value: the kit it serves, the file's absolute path and
 // the sha256 of the bytes read at launch.

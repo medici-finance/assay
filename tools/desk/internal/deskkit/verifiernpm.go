@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -54,7 +53,7 @@ type NpmStaging struct {
 
 // npmStagingDigestRe is the shape of NpmStaging.Digest, matching the
 // container bracket's Module-Cache digest.
-var npmStagingDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var npmStagingDigestRe = lazyRegexp(`^sha256:[0-9a-f]{64}$`)
 
 // stagedDirs are the home-relative directories staging may write under the
 // package directory: node_modules always, dist only when the build ran.
@@ -307,12 +306,12 @@ var (
 const npmNameRe = `(@[A-Za-z0-9~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*`
 
 var (
-	npmAliasNameRe = regexp.MustCompile(`^` + npmNameRe + `$`)
+	npmAliasNameRe = lazyRegexp(`^` + npmNameRe + `$`)
 	// npmFileNameRe is a name npm reads as a local file (its own pattern).
-	npmFileNameRe = regexp.MustCompile(`(?i)\.(?:tgz|tar.gz|tar)$`)
+	npmFileNameRe = lazyRegexp(`(?i)\.(?:tgz|tar.gz|tar)$`)
 	// npmLockKeyRe is a "packages" key that names a directory under
 	// node_modules, nested only through further node_modules directories.
-	npmLockKeyRe = regexp.MustCompile(`^node_modules/` + npmNameRe + `(/node_modules/` + npmNameRe + `)*$`)
+	npmLockKeyRe = lazyRegexp(`^node_modules/` + npmNameRe + `(/node_modules/` + npmNameRe + `)*$`)
 	// npmRangeRe is the plain spelling of a registry version range or tag. It
 	// has no "/", ":", "@", "#", "\" or "%", and every "." follows a letter,
 	// digit or "*" and precedes a digit, "x" or "*". So npm cannot read it as a
@@ -320,7 +319,7 @@ var (
 	// spec with no "/" as a path only when it starts with "." or ends in a
 	// tarball file extension (".tgz", ".tar", ".tar.gz"). A valid range or tag
 	// with a letter after a "." ("1.0.0-alpha.beta") refuses too.
-	npmRangeRe = regexp.MustCompile(`^(?:[0-9A-Za-z*](?:\.[0-9xX*])*|[+^~<>=| -])*$`)
+	npmRangeRe = lazyRegexp(`^(?:[0-9A-Za-z*](?:\.[0-9xX*])*|[+^~<>=| -])*$`)
 )
 
 // npmSpecProblem is why spec is not a registry version range (or tag) in the
@@ -565,7 +564,7 @@ var npmGitHosts = []string{"github.com", "gitlab.com", "bitbucket.org", "sr.ht"}
 // parser may read as an IPv4 address in another spelling; that changes where
 // npm would fetch from, not which bytes the entry's integrity binds, and npm
 // staging fetches nothing (--offline).
-var npmHostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+var npmHostRe = lazyRegexp(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
 // npmTarballProblem is why resolved is not a plain https registry tarball, or
 // "". npm reads an https address as git when it names a hosted-git service,
@@ -704,7 +703,7 @@ func npmLockProblem(lock []byte) string {
 }
 
 // npmSha512Re is one sha512 Subresource Integrity value, the form npm writes.
-var npmSha512Re = regexp.MustCompile(`^sha512-[A-Za-z0-9+/]{86}==$`)
+var npmSha512Re = lazyRegexp(`^sha512-[A-Za-z0-9+/]{86}==$`)
 
 // npmLockBytes reads the package's package-lock.json from the home and
 // requires its git blob id to be the attested one, so the lock screen reads
@@ -891,7 +890,7 @@ var npmStageNodeVersion = func(env []string) (string, error) {
 }
 
 // npmNodeVersionRe is a `node --version` line: v<major>.<minor>.<patch>.
-var npmNodeVersionRe = regexp.MustCompile(`^v([0-9]+)\.[0-9]+\.[0-9]+$`)
+var npmNodeVersionRe = lazyRegexp(`^v([0-9]+)\.[0-9]+\.[0-9]+$`)
 
 // npmNodeProblem is why the node the step would run is below npmNodeFloor or
 // unreadable, or "".
@@ -927,7 +926,7 @@ var npmStageNpmVersion = func(dir string, env []string) (string, error) {
 }
 
 // npmVersionRe is an `npm --version` line: <major>.<minor>.<patch>.
-var npmVersionRe = regexp.MustCompile(`^([0-9]+)\.[0-9]+\.[0-9]+$`)
+var npmVersionRe = lazyRegexp(`^([0-9]+)\.[0-9]+\.[0-9]+$`)
 
 // npmNpmProblem is why the npm the step would run is below npmNpmFloor or
 // unreadable, or "".

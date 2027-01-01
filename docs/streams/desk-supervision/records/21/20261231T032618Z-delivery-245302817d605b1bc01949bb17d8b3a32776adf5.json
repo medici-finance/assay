@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "delivery",
+  "brief": "desk-supervision/21",
+  "at": "2026-12-31T03:26:18Z",
+  "by": {
+    "login": "assay-board-writer[bot]",
+    "uid": 319272446,
+    "kind": "app"
+  },
+  "commit": "cdfbde41f83bdc34bb8c1c716868d4c9b993a44e",
+  "basis": "recorded",
+  "delivery": {
+    "repo": "medici-finance/assay",
+    "pr": 10410,
+    "merge": "cdfbde41f83bdc34bb8c1c716868d4c9b993a44e",
+    "author": {
+      "login": "assay-worker-app[bot]",
+      "uid": 306480234,
+      "kind": "app"
+    }
+  }
+}
