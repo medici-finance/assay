@@ -149,3 +149,14 @@ func TestGraphQLAnswerThatHoldsSomething(t *testing.T) {
 		t.Errorf("one change is gone and one is unread: %+v, %v", got, err)
 	}
 }
+
+// On GitLab such an answer is no word that the project or the item does not exist.
+func TestGitLabGraphQLAnswerWithoutData(t *testing.T) {
+	for _, body := range []string{secondaryLimit, `{}`, `{"data":null}`} {
+		srv, _ := answerNothing(t, body)
+		_, err := (&GitLabForge{Token: "stub", BaseURL: srv.URL}).IssueTrustEvents(glRepo, 7)
+		if ExitCodeOf(err) != ExitUnverifiable || IsForgeNotFound(err) || IsForgeRateLimited(err) != (body == secondaryLimit) {
+			t.Errorf("%s: not found %v, a limit %v: %v", body, IsForgeNotFound(err), IsForgeRateLimited(err), err)
+		}
+	}
+}
