@@ -6,7 +6,7 @@ package main
 // carry the full per-artifact `tag:`.
 //
 // This package does not cut any tag from a manifest — it does not cut releases — and it
-// is not wired into `planCut`. It exists so the format is machine-readable by a second
+// is not wired into `prepareCut` or `landCut`. It exists so the format is machine-readable by a second
 // party (the fixture in releases/example.yaml, and future consumer lines) and so the two
 // negative properties required here have somewhere to live: the umbrella's own line never
 // regresses across releases, and a per-artifact tag is validated independently of whether
