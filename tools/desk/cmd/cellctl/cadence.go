@@ -77,6 +77,7 @@ func (c *Cell) runInteractiveHarness(role string, argv, env []string, wt string)
 		// The terminal is the child's: maintenance logs to its file only.
 		stopMaintenance := c.startScratchMaintenance(child, role, nil)
 		defer c.startInstallNotice(child)()
+		c.recordBundle(child, role, harness, env, wt)
 		code, uncertain, err = cellrunner.RunInteractiveObserved(child, childArgs, childEnv, wt, os.Stdin, interactiveOutput(os.Stdout, scratch.tail), interactiveOutput(os.Stderr, scratch.tail), c.childStarted(scratch))
 		c.stopStrays(scratch)
 		stopMaintenance()
@@ -232,6 +233,7 @@ func (c *Cell) executeCadencePass(ctx context.Context, role, harness string, arg
 		f.Close()
 		runArgs = append(runArgs[:len(runArgs)-1], "--output-last-message", resultFile, runArgs[len(runArgs)-1])
 	}
+	c.recordBundle(ctx, role, harness, env, wt)
 	exit, uncertain, err := cellrunner.RunObserved(ctx, runArgs, env, wt, io.MultiWriter(os.Stdout, out, scratch.tail), io.MultiWriter(os.Stderr, scratch.tail), c.childStarted(scratch))
 	c.stopStrays(scratch)
 	c.recordRoleChild(0)

@@ -9,6 +9,9 @@ package main
 // semantics. Native body reads are observed; these raw comments remain an explicit
 // performance coverage gap. Detail failures still discard body AND comments.
 //
+// `html` first asks readDetails (issuereads.go) for the details of all its items together, and
+// comes here for those that a shared read did not give whole.
+//
 // testdata/spec.md records this as the scope this brief's port covers; a GitLab
 // discussion-notes comments reader is a natural, separately-sized follow-up.
 

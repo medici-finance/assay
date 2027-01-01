@@ -19,10 +19,10 @@ Keys go from your computer straight into the cluster. Never paste one into a cha
 | Your computer | `docker`, `kubectl`, `openssl`, `git`, `gh`, Go 1.27, and a checkout of this repository. |
 | Model key | A key of its own, made for the fleet, with a monthly limit set at the provider. The fleet has a daily limit too (step 7). Or, for a trial of your own work, [your Claude subscription](#with-your-claude-subscription), or [a pool of Codex logins](#with-a-pool-of-codex-logins). |
 
-Until the fleet is on `main`, it is only on its branch. Run every command from the top folder of that checkout:
+Run every command from the top folder of that checkout, with the newest `main`:
 
 ```sh
-git fetch origin && git switch claude/fleet-service
+git switch main && git pull
 ```
 
 ## 2. The test repository
@@ -445,6 +445,9 @@ Work on `main` whose checks fail in your cluster is held for you: often the work
 
 The fleet now takes the briefs that can start. When a job shows up under *Needs you* on the board, read its pull request and approve it there.
 **Approve on the board, not with the merge button of GitHub or GitLab**: the fleet lands the exact commit it checked.
+
+In a copy of a repository that wants every program file registered, as `assay` does, delete what the small jobs wrote before the first real one: `duration.py`, `test_duration.py`
+and, if you gave the second small job too, `size.py` and `test_size.py`. Otherwise checks fail that have nothing to do with the work.
 
 ## 8. Before you raise the numbers
 
