@@ -202,7 +202,8 @@ reviewable artifact, not a run.
   to the twin and live workflow must land together through the maintainer lane.
   The separate `release-on-merge.yml` above remains inactive.
 - `assay-statusgen.yml`, `verify-gate-open.yml` and `verify-gate-close.yml` — the board workflows for
-  the rebuilt statusgen. Identical twins of the live files:
+  the rebuilt statusgen. Twins of the live files, identical except where an entry above says
+  **Pending promotion**:
   [the runsheet](../../docs/runsheets/reconcile-lane-hunk.md) says what a maintainer has to set for them.
   - **Reads.** statusgen reads the forge through deskread alone, with the job's own token, whose
     rights each job spells out: `contents`, `issues` and `pull-requests`, read only. No job hands
