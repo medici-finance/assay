@@ -98,3 +98,48 @@ func TestNoDriveChangesNothing(t *testing.T) {
 		t.Errorf("a drive in force is not on the board\n%s", now)
 	}
 }
+
+// A page is compared by the region that names the drive asked for. A region of another drive is not
+// it, not even one whose name only starts the same.
+//
+// regression: #10180
+func TestDriveSnapshotRegion(t *testing.T) {
+	r := newRepo(t)
+	r.write("docs/roadmap/drives/go.yaml", fmt.Sprintf(goDrive, r.now.AddDate(0, 0, -1).Format("2006-01-02"), r.now.AddDate(0, 0, 5).Format("2006-01-02"))+"  - stream: alpha\n")
+	code, section, errs := r.run("--drive-snapshot", "go")
+	if code != Yes {
+		t.Fatalf("exit %d\n%s", code, errs)
+	}
+	region := func(mark, text string) string {
+		return "<!-- drive-snapshot:begin " + mark + "-->\n" + text + "\n<!-- drive-snapshot:end -->\n"
+	}
+	page := filepath.Join(t.TempDir(), "page.md")
+	for name, c := range map[string]struct {
+		page string
+		want int
+	}{
+		"the same":                            {"# Plan\n" + region("go ", section) + "more\n", Yes},
+		"the same, with a commit and a date":  {region("go abc1234 2030-01-02 ", section), Yes},
+		"edited":                              {region("go ", section+"edited"), No},
+		"no region":                           {"# Plan\n" + section, Unchecked},
+		"only another drive's":                {region("other ", section), Unchecked},
+		"only one whose name starts the same": {region("go-live ", section), Unchecked},
+		"only one of no name":                 {region("", section), Unchecked},
+		"another's, then an old one":          {region("other ", section) + region("go ", "old"), No},
+		"another's, then the same":            {region("other ", "theirs") + region("go ", section), Yes},
+		"never closed":                        {"<!-- drive-snapshot:begin go -->\n" + section, Unchecked},
+		"the name is in another's mark":       {region("other go ", section), Unchecked},
+		"closed only by the next region":      {"<!-- drive-snapshot:begin go -->\n" + section + region("other ", "theirs"), No},
+	} {
+		if err := os.WriteFile(page, []byte(c.page), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errs := r.run("--drive-snapshot", "go", "--check", page)
+		if code != c.want {
+			t.Errorf("%s: exit %d, want %d\n%s%s", name, code, c.want, out, errs)
+		}
+		if c.want == Unchecked && !strings.Contains(errs, `drive "go"`) {
+			t.Errorf("%s: the message does not name the drive: %s", name, errs)
+		}
+	}
+}

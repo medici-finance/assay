@@ -319,7 +319,7 @@ converge the cell: open a window for every role that is not already up
   --harness                  string   harness for this run (claude|codex|cursor)
   --json                              print the result as cell-op-v1 JSON, one entry per role, and nothing else on stdout
   --kind                     string   cell kind for this run (k8s|house|container|scrubbed|peer)
-  --lease-wait               duration how long to wait for each launched role to take its lease and pass the scratch sweep
+  --lease-wait               duration how long to wait for each launched role to take its lease and pass the scratch sweep, or on a k8s cell for its desk process to start
   --model                    string   model for THIS run only, passed through verbatim to the harness
   --no-attach                         do not attach to the session after opening it
   --no-the-desk                       do not open the the-desk window

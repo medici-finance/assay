@@ -7,14 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 
-	"github.com/go-git/go-billy/v5/osfs"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
 )
 
 // fetchstage.go — how Fetch decides what a fetch WRITES.
@@ -39,7 +39,8 @@ import (
 // a non-forced update must fast-forward or it is refused and reported; a new ref whose name
 // conflicts with an existing one is refused and reported; one destination that cannot be
 // written never stops the others; a symbolic ref is never written through and never pruned —
-// and drops the staging namespace on every path.
+// and drops the staging namespace on every path. Refs are removed and written under git's own
+// locks (reflock.go).
 
 // stageNamespace is the ref namespace a Fetch stages the advertised values in. A refspec whose
 // destination lies inside it is refused, so a caller can never write or prune a staged ref.
@@ -96,13 +97,14 @@ type stagedUpdate struct {
 // symbolic ref — removing its reflog and the directories that leaves empty; then it writes every staged
 // value to its real destination under git's rules. It returns an error wrapping
 // ErrRefsNotUpdated naming every destination it refused or could not write and every stale
-// ref it could not prune; everything else is still applied.
+// ref it could not prune; everything else is still applied. Without an error it returns
+// every advertised value: each was written or was already there.
 //
 // The order is git's (prune before update) and it matters: a stale tracking ref whose NAME
 // conflicts with a new one — upstream replaced branch X with X/a, or X/a with X — cannot
 // coexist with it on disk, so updating first would refuse the new name and leave the stale
 // one in place on every run.
-func (r *Repo) applyStaged(specs []stagedSpec, prune bool) ([]ReceivedRef, error) {
+func (r *Repo) applyStaged(stage string, specs []stagedSpec, prune bool) ([]ReceivedRef, error) {
 	st := r.repo.Storer
 	iter, err := st.IterReferences()
 	if err != nil {
@@ -138,10 +140,10 @@ func (r *Repo) applyStaged(specs []stagedSpec, prune bool) ([]ReceivedRef, error
 	}
 	sort.SliceStable(updates, func(i, j int) bool { return updates[i].dst < updates[j].dst })
 
-	refsDir, _ := r.commonRefsDir() // "" when unresolvable: no directory is then touched
 	var refused []string
 
 	if prune {
+		var stale []refRemoval
 		for _, ref := range local {
 			// git never prunes a symbolic ref (refs/remotes/origin/HEAD names the origin's
 			// default branch; no origin advertises a branch called HEAD, so it would go every time).
@@ -150,19 +152,26 @@ func (r *Repo) applyStaged(specs []stagedSpec, prune bool) ([]ReceivedRef, error
 			}
 			for _, s := range specs {
 				if s.real.Reverse().Match(ref.Name()) {
-					removed, err := r.removeRef(ref.Name())
-					if removed {
-						names.remove(ref.Name().String())
-					}
-					if err != nil {
-						refused = append(refused, ref.Name().String()+" (could not be pruned: "+err.Error()+")")
-					}
+					old := ref.Hash()
+					stale = append(stale, refRemoval{name: ref.Name(), old: &old})
 					break
 				}
 			}
 		}
+		// The staged values are all in updates by now, so any staged ref that was packed goes in
+		// the same rewrite of packed-refs.
+		for i, o := range r.removeRefs(stale, stage) {
+			name := stale[i].name.String()
+			if o.removed {
+				names.remove(name)
+			}
+			if o.err != nil {
+				refused = append(refused, name+" (could not be pruned: "+o.err.Error()+")")
+			}
+		}
 	}
 
+	left := lockWait(refLockWait) // for all of them together
 	for _, u := range updates {
 		old, rerr := st.Reference(u.dst)
 		if errors.Is(rerr, plumbing.ErrReferenceNotFound) {
@@ -198,10 +207,12 @@ func (r *Repo) applyStaged(specs []stagedSpec, prune bool) ([]ReceivedRef, error
 				refused = append(refused, u.dst.String()+" (cannot create it: "+conflict+" exists)")
 				continue
 			}
-			// As git does, an empty directory left where the new ref goes is cleared first.
-			removeEmptyTree(refsDir, u.dst.String())
 		}
-		if err := st.CheckAndSetReference(plumbing.NewHashReference(u.dst, u.hash), old); err != nil {
+		expected := plumbing.ZeroHash // it must not exist
+		if old != nil {
+			expected = old.Hash()
+		}
+		if err := r.writeRef(u.dst, u.hash, &expected, &left); err != nil {
 			refused = append(refused, u.dst.String()+" (could not be written: "+err.Error()+")")
 			continue
 		}
@@ -211,9 +222,9 @@ func (r *Repo) applyStaged(specs []stagedSpec, prune bool) ([]ReceivedRef, error
 	if len(refused) > 0 {
 		return nil, fmt.Errorf("gitcore: fetch: %w: %s", ErrRefsNotUpdated, strings.Join(refused, ", "))
 	}
-	received := make([]ReceivedRef, len(updates))
-	for i, u := range updates {
-		received[i] = ReceivedRef{Name: u.dst.String(), Object: u.hash.String()}
+	received := make([]ReceivedRef, 0, len(updates)) // none was refused: each is in its place
+	for _, u := range updates {
+		received = append(received, ReceivedRef{Name: u.dst.String(), Object: u.hash.String()})
 	}
 	return received, nil
 }
@@ -284,50 +295,10 @@ func looseRefPath(refsDir, name string) string {
 	return filepath.Join(refsDir, filepath.FromSlash(rel))
 }
 
-// removeRef deletes ref name as git does: the ref itself (loose or packed), then its reflog,
-// then the ref and log directories that leaves empty. It is the one way gitcore removes a
-// ref that may carry a reflog (prune and DeleteLocalRef): a reflog left behind at logs/<name>
-// conflicts with the reflog of a later ref named <name>/x (or a parent of <name>), and the git
-// binary then fails to update that ref on every run. removed reports whether the ref itself
-// went; err names whatever could not be removed.
-func (r *Repo) removeRef(name plumbing.ReferenceName) (removed bool, err error) {
-	gitDir, err := r.commonGitDir()
-	if err != nil {
-		return false, fmt.Errorf("could not locate the common git directory: %w", err)
-	}
-	// Remove the ref through storage rooted at the COMMON git directory, never through the
-	// worktree-split storage the repository was opened with: from a linked worktree go-git
-	// rewrites packed-refs through a temp file created at the root of that split filesystem,
-	// which lands in the worktree's own git directory (where nothing reads it), leaves the
-	// common packed-refs untouched, and returns nil. Rooted at the common directory the
-	// rewrite is the one git itself does.
-	if err := dotgit.New(osfs.New(gitDir)).RemoveRef(name); err != nil {
-		return false, err
-	}
-	// Trust the repository, not the nil: the ref must no longer resolve before it is reported
-	// removed or its reflog is touched.
-	if _, rerr := r.repo.Storer.Reference(name); rerr == nil {
-		return false, errors.New("the reference still resolves after its removal")
-	} else if !errors.Is(rerr, plumbing.ErrReferenceNotFound) {
-		return false, fmt.Errorf("cannot confirm the removal: %w", rerr)
-	}
-	removeEmptyParents(filepath.Join(gitDir, "refs"), name.String())
-	logsDir := filepath.Join(gitDir, "logs", "refs")
-	if p := looseRefPath(logsDir, name.String()); p != "" {
-		// Only a file is a reflog; a directory (or a path through a file) is none of this ref's.
-		if fi, lerr := os.Lstat(p); lerr == nil && !fi.IsDir() {
-			if rerr := os.Remove(p); rerr != nil {
-				return true, fmt.Errorf("removed, but its reflog could not be: %w", rerr)
-			}
-		}
-		removeEmptyParents(logsDir, name.String())
-	}
-	return true, nil
-}
-
 // removeEmptyParents removes the directories a pruned ref's removal left empty, deepest first,
 // as git does — never refs/ or refs/<kind>/ themselves. Without it a pruned loose X/a leaves a
-// directory X that a ref named X can never be written over.
+// directory X that a ref named X can never be written over. X can be a ref by now, created since
+// the directory was seen: removeDir fails on it, where os.Remove would delete it.
 func removeEmptyParents(refsDir, name string) {
 	path := looseRefPath(refsDir, name)
 	if path == "" {
@@ -335,12 +306,15 @@ func removeEmptyParents(refsDir, name string) {
 	}
 	keep := len(strings.Split(strings.TrimPrefix(name, "refs/"), "/"))
 	for dir := filepath.Dir(path); keep > 2; keep-- {
-		if os.Remove(dir) != nil {
+		if removeDir(dir) != nil {
 			return
 		}
 		dir = filepath.Dir(dir)
 	}
 }
+
+// removeDir removes an empty directory and nothing else.
+func removeDir(dir string) error { return syscall.Rmdir(dir) }
 
 // removeEmptyTree clears a directory tree that holds no files from where a new loose ref is
 // about to be written, as git does; a tree holding any file is left alone (the write then fails
@@ -366,7 +340,7 @@ func removeIfEmptyTree(dir string) bool {
 			return false
 		}
 	}
-	return os.Remove(dir) == nil
+	return removeDir(dir) == nil
 }
 
 // fastForwards reports whether moving a ref from old to new is a fast-forward (old is an
@@ -390,46 +364,82 @@ func (r *Repo) fastForwards(old, new plumbing.Hash) (bool, string) {
 	return true, ""
 }
 
-// dropStage removes every ref under stage. The common case is loose ref files only, removed
-// with their directory in one pass; a staged ref a concurrent `git pack-refs` packed meanwhile
-// is then removed through removeRef, which rewrites the COMMON packed-refs without it (the
-// worktree-split storer would write it into a linked worktree's own git directory and return
-// nil with the ref still present).
-func (r *Repo) dropStage(stage string) error {
-	if refsDir, err := r.commonRefsDir(); err == nil {
-		// Only this call's own nonce directory: the shared parent stays, so a concurrent
-		// Fetch creating its own namespace under it is never raced.
-		_ = os.RemoveAll(filepath.Join(refsDir, filepath.FromSlash(strings.TrimPrefix(stage, "refs/"))))
-	}
-	st := r.repo.Storer
-	iter, err := st.IterReferences()
+// dropStage removes every ref under stage. Nobody else writes in that namespace, so the loose
+// files go without a lock. A concurrent `git pack-refs` may have packed some of them: those go in
+// one rewrite of packed-refs. packed-refs.lock is taken only when there is such an entry, or when
+// a process that holds the lock could still be about to write one. When that lock does not come
+// free and no staged ref is packed, there is nothing left to do and only warn hears about it.
+func (r *Repo) dropStage(stage string, warn func(string)) error {
+	stage = strings.TrimSuffix(stage, "/") + "/"
+	gitDir, err := r.commonGitDir()
 	if err != nil {
-		return fmt.Errorf("gitcore: fetch: list refs to drop the staging namespace: %w", err)
+		return fmt.Errorf("gitcore: fetch: drop the staging namespace: %w", err)
 	}
-	var left []plumbing.ReferenceName
-	_ = iter.ForEach(func(ref *plumbing.Reference) error {
-		if strings.HasPrefix(ref.Name().String(), stage) {
-			left = append(left, ref.Name())
+	dir := filepath.Join(gitDir, filepath.FromSlash(stage))
+	looseErr := removeStagedFiles(dir)
+
+	path := packedRefsPath(gitDir)
+	// In this order: a packer that is done before the first check shows in the second.
+	_, lockErr := os.Lstat(path + lockSuffix)
+	packed, readErr := stagePacked(path, stage)
+	if readErr == nil && !packed && errors.Is(lockErr, os.ErrNotExist) {
+		if looseErr != nil {
+			return fmt.Errorf("gitcore: fetch: drop staged refs: %w", looseErr)
 		}
 		return nil
-	})
-	iter.Close()
-	for _, name := range left {
-		if _, err := r.removeRef(name); err != nil {
-			return fmt.Errorf("gitcore: fetch: drop staged ref %s: %w", name, err)
+	}
+	err = dropPackedStage(path, stage)
+	looseErr = removeStagedFiles(dir)
+	if err != nil && readErr == nil {
+		// The lock did not come free. What counts is whether a staged ref is left.
+		if packed, readErr = stagePacked(path, stage); readErr == nil && !packed {
+			if looseErr == nil {
+				warn(fmt.Sprintf("the fetch is complete, but it waited %v in vain: %v", packedRefsLockWait, err))
+			}
+			err = nil
 		}
+	}
+	if err = errors.Join(err, looseErr); err != nil {
+		return fmt.Errorf("gitcore: fetch: drop staged refs under %s: %w", stage, err)
 	}
 	return nil
 }
 
-// commonRefsDir is the refs/ directory of this repository's common git directory (where a
-// linked worktree's refs live too).
-func (r *Repo) commonRefsDir() (string, error) {
-	gitDir, err := r.commonGitDir()
+func dropPackedStage(path, stage string) error {
+	draft := draftWithout(path, nil, stage)
+	defer draft.discard()
+	left := lockWait(packedRefsLockWait)
+	lock, err := acquireLock(path, &left)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return filepath.Join(gitDir, "refs"), nil
+	defer lock.release()
+	return rewritePackedRefs(path, draft, func(records []packedRef) map[int]bool {
+		return selectPacked(records, nil, nil, stage)
+	})
+}
+
+func stagePacked(path, stage string) (bool, error) {
+	_, records, err := readPackedRefs(path)
+	return slices.ContainsFunc(records, func(rec packedRef) bool { return strings.HasPrefix(rec.name, stage) }), err
+}
+
+// removeStagedFiles removes the loose refs in one Fetch's staging directory, and the directory.
+// The shared parent stays, so a concurrent Fetch creating its own namespace under it is never
+// raced. The lock files in it are those of a running `git pack-refs`, which removes them itself.
+func removeStagedFiles(dir string) error {
+	var errs []error
+	_ = filepath.WalkDir(dir, func(path string, e os.DirEntry, err error) error {
+		if err == nil && !e.IsDir() && !strings.HasSuffix(path, lockSuffix) {
+			err = os.Remove(path)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		return nil
+	})
+	removeIfEmptyTree(dir)
+	return errors.Join(errs...)
 }
 
 // commonGitDir is this repository's common git directory: the one a linked worktree shares

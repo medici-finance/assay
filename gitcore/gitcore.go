@@ -165,6 +165,7 @@ func storageAt(gitDir string, objects ObjectCache) (storage.Storer, alternates) 
 		// the per-worktree admin dir.
 		objectsDir = filepath.Join(commonDir, "objects")
 	}
+	repoFS = refLocksHidden{repoFS}
 	// A `git clone --shared`/`--reference` checkout stores no objects of its own: it
 	// borrows them from the directory its objects/info/alternates names. go-git resolves
 	// that file only through the filesystem it is handed, and the chroot above cannot see
@@ -559,13 +560,25 @@ type FetchOpts struct {
 	Auth     transport.AuthMethod
 	Force    bool
 	Prune    bool
-	// Received, when set, is called once after a fetch that succeeded in full, with every
-	// value the remote advertised for RefSpecs, moved or already up to date.
+	// Warn receives what the caller's user has to know about a fetch that succeeded: the fetch
+	// waited in vain for a lock that another process holds, or that a stopped one left. nil
+	// prints it to standard error.
+	Warn func(message string)
+	// Received, when set, is called once, last, after a fetch that returns no error, with every
+	// value the remote advertised for RefSpecs: each was written or was already there.
 	Received func([]ReceivedRef)
 }
 
 // ReceivedRef is one advertised value: the local ref a refspec maps it to, and its object.
 type ReceivedRef struct{ Name, Object string }
+
+func (o FetchOpts) warn(message string) {
+	if o.Warn != nil {
+		o.Warn(message)
+		return
+	}
+	fmt.Fprintln(os.Stderr, "warning: "+message)
+}
 
 // Fetch fetches RefSpecs from URL into the repo, entirely in-process: no external git
 // binary is spawned for any scheme (a local-path or file:// URL is served by localTransport,
@@ -599,8 +612,18 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 	if err != nil {
 		return err
 	}
+	var received []ReceivedRef
+	defer func() { // registered first, so it runs after the last step that can fail
+		if err == nil && opts.Received != nil {
+			opts.Received(received)
+		}
+	}()
 	defer func() {
-		if derr := r.dropStage(stage); derr != nil && err == nil {
+		warn := opts.warn
+		if err != nil {
+			warn = func(string) {} // the fetch is not complete, and err says why
+		}
+		if derr := r.dropStage(stage, warn); derr != nil && err == nil {
 			err = derr
 		}
 	}()
@@ -623,10 +646,7 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 	if ferr != nil && ferr != git.NoErrAlreadyUpToDate {
 		return fmt.Errorf("gitcore: fetch: %w", ferr)
 	}
-	received, err := r.applyStaged(staged, opts.Prune)
-	if err == nil && opts.Received != nil {
-		opts.Received(received)
-	}
+	received, err = r.applyStaged(stage, staged, opts.Prune)
 	return err
 }
 

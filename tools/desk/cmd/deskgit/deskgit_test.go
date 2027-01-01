@@ -741,6 +741,28 @@ func TestFetch_PruneKeepsOriginHEAD(t *testing.T) {
 	}
 }
 
+// A fetch that waited in vain for packed-refs.lock, left by a stopped process, and still did all
+// of its work exits 0 and names the file on standard error.
+func TestFetch_WarnsOfLeftoverPackedRefsLock(t *testing.T) {
+	work := newRepo(t, allowedSlug)
+	lock := filepath.Join(work, ".git", "packed-refs.lock")
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withEnv(t, work)
+	code := -1
+	out := captureStderr(t, func() { code = run([]string{"fetch"}) })
+	if code != deskkit.ExitOK {
+		t.Errorf("fetch exit = %d, want 0", code)
+	}
+	if !strings.Contains(out, "warning: the fetch is complete") || !strings.Contains(out, "packed-refs.lock") {
+		t.Errorf("standard error does not name the lock:\n%s", out)
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Errorf("the lock of the other process: %v", err)
+	}
+}
+
 // Review finding ref-name-conflict-wedges-fetch: upstream replaces branch X with X/a (or X/a
 // with X) while a clone still holds the old tracking ref — loose, as a fetch after the clone
 // leaves it, or packed, as a fresh clone or a gc leaves it. The two names cannot both exist.
