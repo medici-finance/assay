@@ -16,8 +16,8 @@
     {
       "name": "say what the last look found only after something was watched",
       "file": "cmd/cellctl/reconcile.go",
-      "old": "\tdefer func() { say(last) }()\n",
-      "new": "\tif len(plan.Watched) > 0 {\n\t\tdefer func() { say(last) }()\n\t}\n"
+      "old": "\tdefer tell()\n",
+      "new": "\tif len(plan.Watched) > 0 {\n\t\tdefer tell()\n\t} else {\n\t\ttell()\n\t}\n"
     },
     {
       "name": "stop what the question did not name",
