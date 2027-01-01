@@ -44,7 +44,15 @@ func runComment(owner, name string, num int, wantHead string, forcedKind *deskki
 
 	// repo + num are the budget scope, known from argv with no network call — so the gate
 	// runs upstream of the POST below rather than after it (writeflow.go, runOutward).
-	return runOutward(args, opts, repo, num, func(entries []deskkit.Entry, opts postOpts) writeResult {
+	verb := writeVerb{owner: owner, name: name, number: num,
+		evidence: func(e *evidence, _ string) { commentEvidence(e, owner, name, num, forcedKind) },
+	}
+	if wantHead != "" {
+		// The caller pinned the comment to a head, so the head is read again right before the
+		// post. Nothing else a comment depends on needs a second look.
+		verb.lastReads = func(e *evidence) { start(e, keyPull(num), readPull(num)) }
+	}
+	return runOutward(args, opts, repo, num, verb.with(func(entries []deskkit.Entry, opts postOpts, at *attempt) writeResult {
 		// This backend has reviewer custody on both forges. Resolve the caller at the
 		// shared entry point before minting credentials or reading a target: ordinary
 		// comments must never silently borrow another role's identity (#2202).
@@ -73,7 +81,7 @@ func runComment(owner, name string, num int, wantHead string, forcedKind *deskki
 			deskkit.MaybeExplain(stderr, opts.explain, err)
 			return withDigest(fromReadErr(preVerb, repo, num, "", err), dig)
 		}
-		if err := deskkit.OutboundCheck(deskkit.OutboundWrite{Repo: repo, Kind: deskkit.OutboundKindComment, NumberHint: num,
+		if err := at.outboundCheck(deskkit.OutboundWrite{Repo: repo, Kind: deskkit.OutboundKindComment, NumberHint: num,
 			Fields: []deskkit.OutboundField{{Name: "body", Text: string(body)}}}); err != nil {
 			deskkit.MaybeExplain(stderr, opts.explain, err)
 			return withDigest(fromReadErr(preVerb, repo, num, "", err), dig)
@@ -89,15 +97,19 @@ func runComment(owner, name string, num int, wantHead string, forcedKind *deskki
 			return withDigest(fromReadErr(preVerb, repo, num, "", oerr), dig)
 		}
 
-		client, err := newPostBackend(owner, name)
+		client, err := at.forge()
 		if err != nil {
 			return withDigest(fromReadErr(preVerb, repo, num, "", err), dig)
 		}
+		view := client
+		if wantHead != "" {
+			view = at.latest()
+		}
 		var tgt *target
 		if forcedKind != nil {
-			tgt, err = resolveTargetKind(client, num, *forcedKind)
+			tgt, err = resolveTargetKind(view, num, *forcedKind)
 		} else {
-			tgt, err = resolveTarget(client, num)
+			tgt, err = resolveTarget(view, num)
 		}
 		if err != nil {
 			return withDigest(fromReadErr(preVerb, repo, num, "", err), dig)
@@ -187,25 +199,39 @@ func runComment(owner, name string, num int, wantHead string, forcedKind *deskki
 		// performs is now served by whatever backend the resolver constructs, authenticated
 		// via the SAME custody path (init, github.go) deskpost already used. Other write
 		// verbs' full migration is a later, separate change.
-		fg, ferr := deskkit.ForgeFor(deskkit.ForgeRepo{Owner: owner, Name: name}, "reviewer")
-		if ferr != nil {
-			return withDigest(fromErr(verb, repo, num, tgt.head, ferr), dig)
-		}
 		// A forced --kind routes the WRITE through PostCommentTyped, not just the read
 		// through resolveTargetKind: PostComment resolves its own routing via GetIssue
 		// (forge_gitlab.go), which hits the SAME both-kinds refusal a forced read exists
 		// to route around — so leaving the write untyped would silently defeat --kind
 		// exactly when it matters (both #N and !N exist).
-		if forcedKind != nil {
-			if _, err := fg.PostCommentTyped(deskkit.ForgeRepo{Owner: owner, Name: name}, num, *forcedKind, string(postBody)); err != nil {
-				return withDigest(fromErr(verb, repo, num, tgt.head, err), dig)
+		if at.preparing {
+			return prepared()
+		}
+		fr := deskkit.ForgeRepo{Owner: owner, Name: name}
+		if err := withReviewerForge(fr, func(fg deskkit.Forge) (perr error) {
+			if forcedKind != nil {
+				_, perr = fg.PostCommentTyped(fr, num, *forcedKind, string(postBody))
+			} else {
+				_, perr = fg.PostComment(fr, num, string(postBody))
 			}
-		} else if _, err := fg.PostComment(deskkit.ForgeRepo{Owner: owner, Name: name}, num, string(postBody)); err != nil {
+			return perr
+		}); err != nil {
 			return withDigest(fromErr(verb, repo, num, tgt.head, err), dig)
 		}
 		return done(verb, repo, num, tgt.head, dig,
 			"posted comment as "+reviewerBotDisplay()+" on "+describe(tgt))
-	})
+	}))
+}
+
+// commentEvidence starts the reads runComment decides on: the target, by the kind the caller
+// stated or as a pull request first (resolveTarget), and the repository's visibility.
+func commentEvidence(e *evidence, owner, name string, num int, forcedKind *deskkit.TargetKind) {
+	if forcedKind != nil && *forcedKind == deskkit.TargetIssue {
+		start(e, keyIssueTyped(num, *forcedKind), readIssueTyped(num, *forcedKind))
+	} else {
+		start(e, keyPull(num), readPull(num))
+	}
+	start(e, keyVisibility, readVisibility(owner, name))
 }
 
 // lastLine returns the final non-empty line of body — used by the dry-run detail so the

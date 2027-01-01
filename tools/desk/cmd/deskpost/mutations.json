@@ -47,7 +47,7 @@
       "name": "#3093 M4: gate (e) reads the UNFILTERED reviews — a security pass re-anchored onto the head counts as a pass at it",
       "file": "cmd/deskpost/ready.go",
       "old": "\t\tsecv := securityVerdictStanding(grantReviews, head)",
-      "new": "\t\tsecv := securityVerdictStanding(reviews, head)"
+      "new": "\t\tsecv := securityVerdictStanding(reviews, head)\n\t\t_ = grantReviews"
     },
     {
       "name": "#3093 X-P13: the stale-grant filter drops only APPROVED — a COMMENTED Security-Review: pass (the shape security-review posts) re-anchored onto the head survives it",
@@ -96,6 +96,108 @@
       "file": "internal/deskkit/readybackstop.go",
       "old": "if trusted(c.Author.Login) && HasReadyBackstopRevert(c.Body, head)",
       "new": "if HasReadyBackstopRevert(c.Body, head)"
+    },
+    {
+      "name": "keep what was read before queuing for the audit lock (a flip or a verdict lands on evidence another session has since changed)",
+      "file": "cmd/deskpost/writeflow.go",
+      "old": "\tif ran == notPrepared || at.outdated(ran, queued, rowsFor(entries, repo, pr) != seen) {",
+      "new": "\tif ran == notPrepared || (at.outdated(ran, queued, rowsFor(entries, repo, pr) != seen) && ran == preparedStop) {"
+    },
+    {
+      "name": "carry the preparation reads into the write as the last reads (a verdict posted meanwhile is posted twice; a moved head is flipped)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\ta.fin = newEvidence(a.raw, a.room())\n\ta.verb.lastReads(a.fin)\n",
+      "new": "\ta.fin = a.ev\n"
+    },
+    {
+      "name": "skip the budget gate under the audit lock and trust the look before it (sessions preparing together overspend the budget)",
+      "file": "cmd/deskpost/writeflow.go",
+      "old": "\tif aerr := at.ledger.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil {",
+      "new": "\tif aerr := at.ledger.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil && ran == notPrepared {"
+    },
+    {
+      "name": "decide duplicates on the ledger as it was before the audit lock (the same comment is posted once per waiting session)",
+      "file": "cmd/deskpost/writeflow.go",
+      "old": "\tif ran == notPrepared || at.outdated(",
+      "new": "\tentries = nil\n\tif ran == notPrepared || at.outdated("
+    },
+    {
+      "name": "report a refusal found before the audit lock as it was found (a flip that waited behind the approving run says there is no approval)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\treturn newRow || queued\n",
+      "new": "\treturn ran == preparedGo && (newRow || queued)\n"
+    },
+    {
+      "name": "keep the reviews read beside a slow last read of the change (a finding or the same verdict posted meanwhile is not seen)",
+      "file": "cmd/deskpost/evidence.go",
+      "old": "\t\tif err == nil && time.Since(answered) > lastReadSlack {",
+      "new": "\t\tif err == nil && time.Since(answered) < 0 {"
+    },
+    {
+      "name": "keep the files read beside a change that turns out to have a new head (the old head's files decide the new head's security gate)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "err == nil && info.Head.SHA != seen {",
+      "new": "err == nil && info.Head.SHA == \"\" {"
+    },
+    {
+      "name": "decide the verdict on the first read of the reviews only (changes requested while the other checks were read are flipped over)",
+      "file": "cmd/deskpost/ready.go",
+      "old": "\t\tif !slices.Equal(reviews2, reviews) {",
+      "new": "\t\tif len(reviews2) < 0 && !slices.Equal(reviews2, reviews) {"
+    },
+    {
+      "name": "ask for the comments beside the other checks (a revert marker posted while CI is read is not seen)",
+      "file": "cmd/deskpost/ready.go",
+      "old": "\tstart(e, keyClaim, readClaim(repo, pr))\n\tatHead :=",
+      "new": "\tstart(e, keyClaim, readClaim(repo, pr))\n\tstart(e, keyComments, readComments(pr))\n\tatHead :="
+    },
+    {
+      "name": "prepare without asking the host for places (beside other desk commands the host goes over the forge's limit of open requests — reddens TestReadsWithoutAFreePlace and TestTwentyReadyAtOnceAllLand)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.locked {\n",
+      "new": "\tif true {\n"
+    },
+    {
+      "name": "ask the host for places under the audit lock too (other commands' reads hold up every writer that waits for it — reddens TestReadsWithoutAFreePlace)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.locked {\n",
+      "new": "\tif false && a.locked {\n"
+    },
+    {
+      "name": "let go of the label lock before labelling (two verdicts at once each post the surface comment — reddens TestVerdictsLabelledAtOnceCommentOnce)",
+      "file": "cmd/deskpost/label.go",
+      "old": "\tdefer release()\n\tfiles := func()",
+      "new": "\trelease()\n\tfiles := func()"
+    },
+    {
+      "name": "go on to the last reads while an earlier read is still open (a head that moves meanwhile gets the verdict — reddens TestLastReadsWaitForAnUnusedRead)",
+      "file": "cmd/deskpost/evidence.go",
+      "old": "\te.wg.Wait()\n",
+      "new": ""
+    },
+    {
+      "name": "report the outbound check in the pass that only prepares (a run that gives up on the lock leaves a second audit row — reddens TestLockTimeoutReportsNothingAboutTheText)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.checking {\n",
+      "new": "\tif false && a.checking {\n"
+    },
+    {
+      "name": "decide the outbound check again in every pass (each refusal by the callout is several rows, so the circuit breaker opens early — reddens TestCalloutRefusalIsReportedOnce)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.outbound == nil {\n",
+      "new": "\tif true {\n"
+    },
+    {
+      "name": "hand out the nil client of a failed login as a backend (a run that queued reads through it and crashes, or never logs in again — reddens TestQueuedRunLogsInAgainAfterAFailedLogin and TestFailedLoginLeavesNoBackend)",
+      "file": "cmd/deskpost/forgeclient.go",
+      "old": "(b B, err error) (postBackend, error) {\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn b, nil\n",
+      "new": "(b B, err error) (postBackend, error) {\n\treturn b, err\n"
+    },
+    {
+      "name": "keep the backend opened before the wait (a GitLab write goes out with the token that was replaced meanwhile — reddens TestQueuedGitLabRunWritesWithTheNewToken)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.open() != nil {\n\t\treturn\n\t}\n",
+      "new": ""
     }
   ]
 }

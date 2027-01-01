@@ -414,7 +414,34 @@ func loadEntriesFrom(path string, want func(*LedgerLine) bool) ([]Entry, error) 
 		return nil, auditUnreadable(err)
 	}
 	defer f.Close()
-	return parseEntries(f, path, 0, bufio.ScanLines, want)
+	size, err := writtenSize(f)
+	if err != nil {
+		return nil, auditUnreadable(err)
+	}
+	return parseEntries(io.NewSectionReader(f, 0, size), path, 0, bufio.ScanLines, want)
+}
+
+// halfRowTries is how often, a millisecond apart, a reader looks for the end of a half-written row.
+var halfRowTries = 100
+
+// writtenSize is the size of f up to the end of a whole line. A reader can see the front of a row that
+// another process is still appending; that row is there a moment later. A last line that stays without
+// its end, as after a crash, counts in full, so it is refused or read as any other line.
+func writtenSize(f *os.File) (int64, error) {
+	var last [1]byte
+	for try := 0; ; try++ {
+		fi, err := f.Stat()
+		if err != nil || fi.Size() == 0 {
+			return 0, err
+		}
+		if _, err := f.ReadAt(last[:], fi.Size()-1); err != nil {
+			return 0, err
+		}
+		if last[0] == '\n' || try >= halfRowTries {
+			return fi.Size(), nil
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func auditUnreadable(err error) error {
@@ -426,6 +453,7 @@ func auditUnreadable(err error) error {
 func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc, want func(*LedgerLine) bool) ([]Entry, error) {
 	var entries []Entry
 	var row LedgerLine
+	rows := 0
 	sc := bufio.NewScanner(r)
 	sc.Split(split)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -435,6 +463,7 @@ func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc, want f
 		if len(raw) == 0 {
 			continue
 		}
+		rows++
 		parsed := want != nil && row.parse(raw)
 		if parsed && !want(&row) {
 			continue
@@ -455,6 +484,7 @@ func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc, want f
 		}
 		entries = append(entries, e)
 	}
+	ledgerRowsParsed.Add(int64(rows))
 	if err := sc.Err(); err != nil {
 		return nil, Unverifiable("error scanning audit file", err)
 	}

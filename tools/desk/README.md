@@ -104,7 +104,7 @@ changed or discarded.
 | `deskroster` | `set`, `drop`, `list`, `mine`, `width`, `repos`, `apps`, `preflight` | local-only, out-of-git (`preflight` mints a token and runs one read-only transport probe) | no |
 | `muhar` | `-spec <file>` mutation harness, `-j <n>` mutations in flight (isolated tree per worker), `-shard i/n` this invocation's slice of the spec (shards partition it; baseline + control run per shard) | local diagnostic (no `Guard`) | no |
 | `writeguard` | PreToolUse hook (F-34 isolation backstop) | hook | n/a |
-| `deskpushguard` | pre-push hook — refuses a push to a MERGED/CLOSED branch, one carrying a foreign/laundered commit, a single-parent merge masquerade, or a branch point sitting on a stray local `origin/main`, or one introducing a register-entry `id:` collision with an in-flight sibling branch (#22, #72). Every base check uses the remote git is actually pushing to — the hook's first argument, `refs/remotes/<remote>/main` — never an assumed `origin` (#1201). Cannot determine the base (including no remote name, or no `main` on the pushed remote) → prints `COULD-NOT-CHECK` and allows (fail-open, brief-10); that line means UNVERIFIED, not clean. A failed PR lookup (gh error, an empty, unparseable or stateless answer, or an open state with no PR number) prints `LOOKUP-FAILED`, writes a could-not-check audit line and allows the push for now (#8022); a MERGED/CLOSED answer is refused even without a PR number | git hook | n/a |
+| `deskpushguard` | pre-push hook — refuses a push to a MERGED/CLOSED branch, one carrying a foreign/laundered commit, a single-parent merge masquerade, or a branch point sitting on a stray local `origin/main`, or one introducing a register-entry `id:` collision with an in-flight sibling branch (#22, #72). Every base check uses the remote git is actually pushing to — the hook's first argument, `refs/remotes/<remote>/main` — never an assumed `origin` (#1201). Cannot determine the base (including no remote name, or no `main` on the pushed remote) → prints `COULD-NOT-CHECK` and allows (fail-open, brief-10); that line means UNVERIFIED, not clean. A failed PR lookup (gh error, a request that GitHub refuses, also with HTTP 200 and only a message, an empty, unparseable or stateless answer, or an open state with no PR number) prints `LOOKUP-FAILED`, writes a could-not-check audit line and allows the push for now (#8022); a MERGED/CLOSED answer is refused even without a PR number | git hook | n/a |
 | `desksourceguard` | CI gate — refuses a materialised desk-tools source tree that is not the pinned commit | CI | n/a |
 | `clusterguard` | exec-boundary shim for cluster CLIs (`kubectl`, `flux`, `helm`, `talosctl`, `k9s`) — installed as a directory of symlinks on the FRONT of a session's PATH. Refuses every shimmed CLI unless an operator shell exported `ASSAY_ALLOW_CLUSTER`, logs both verdicts, and otherwise execs the real CLI further along PATH. See [clusterguard — the cluster-CLI exec boundary](#clusterguard--the-cluster-cli-exec-boundary) | PATH shim | n/a |
 | `deskkube` | `-- <kubectl args>`, `doctor`, `whoami` — the desk kubectl verb: checks one bearer-token kubeconfig, passes listed read verbs and (off by default) test-namespace writes on namespaced kinds to the real kubectl (as deskkube read them: each flag self-contained, a write's `-f` objects staged as checked), refuses identity, endpoint and TLS overrides, records each call; `doctor` asserts the service account's RBAC. Not a security control. See [deskkube — the desk kubectl verb](#deskkube--the-desk-kubectl-verb) | cluster read | n/a |
@@ -717,7 +717,7 @@ At runtime the tools read/write, under `~/.config/assay/`:
   `perf/<YYYY-MM-DD>.jsonl` day files kept 7 UTC days and pruned on write, plus
   `perf/install-id`. Separate from the audit ledger by design — see
   [Local performance history](#local-performance-history--deskperf).
-- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`,
+- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`, `deskpost`,
   `deskpr`, `deskfile`, `deskclose` and `deskreply` commands may have in flight together
   (8, half of `ASSAY_TOKEN_CONCURRENCY_TRIP`). A command that finds none free reads one
   request at a time, and never waits for one. The locks end with their process, so the
@@ -6327,6 +6327,66 @@ lock) stayed busy makes a single attempt at the audit lock for its refusal row a
 that, appends it unlocked. `TestAuditWaitIsBounded` and `TestPrepRefusalWaitsOnce` pin the
 upper bound.
 
+**`deskpost` and `deskrelease` hold it for the write only, too.** Both used to hold the lock
+across every forge call, so commands on one host ran one behind the other and, past about eleven
+`deskpost ready` at once, gave up with exit 6. Now each runs in two steps
+(`cmd/deskpost/writeflow.go`, `cmd/deskrelease/writeflow.go`):
+
+1. *Prepare, without the lock.* The verb's checks run on reads issued side by side
+   (`cmd/deskpost/evidence.go`). Nothing is written. The checks keep their order, so the refusal
+   reported is the same one when several apply. A run whose budget is already spent skips this
+   step and makes no request.
+2. *Land, under the lock.* Ledger read, budget check, duplicate check, last reads, the write (for
+   `ready`, also the post-flip merge check), the audit append. The same verb body runs again here,
+   on the ledger as it is now.
+
+Both steps read the whole ledger, and the second sees every row written by then
+(`deskkit.LedgerReader`). It parses only what it cannot prove unchanged: the live file's earlier
+lines are kept if their bytes still have the same SHA-256, a closed segment if it is the same file
+with the same size, modification time and change time and had been left alone for a minute before it
+was first read. Anything else, and every closed segment on a platform without change times
+(Windows), is parsed again.
+
+What preparation found is used under the lock only if nobody was in the way. A run that found the
+lock busy, or finds a new ledger row for its change, makes every forge read again under the lock and
+decides again (`attempt.refresh`; a `--dry-run` only as said below), so a head that moved meanwhile gets a fresh decision
+(`TestQueuedReadyDecidesOnWhatIsThereNow`), and so does a refusal: the approval that was missing
+may be what the run ahead posted (`TestQueuedRefusalIsDecidedAgain`). A login that failed before the
+wait is tried again as well (`TestQueuedRunLogsInAgainAfterAFailedLogin`). A login that worked is
+handled per forge. The GitLab token is read from its file again, for the reads and the write alike,
+because `desktoken` ends the old one whenever it makes a new one
+(`TestQueuedGitLabRunWritesWithTheNewToken`); without a usable file the run refuses. On GitHub the
+run keeps the token it has, so a login that is down after the wait does not stop it
+(`TestQueuedGitHubRunKeepsItsLogin`).
+
+**The last reads start when every other read has answered.** Reads side by side are not all as old
+as each other, so what a run decides on last is never in the same batch as the rest, whether it
+waited for the lock or not (`TestLastReadsStartAfterEveryOtherRead`). `ready` asks for the comments
+after its checks, and then for the change and its reviews; `review` ends with the change and its
+reviews, and `comment --head` with the change. If the change is the slower of the last two, the
+reviews are read once more. This costs a request's time or two per run under the lock. Putting
+these reads back into the batch flips a change whose head moved, or that got a hold, while its CI
+was being read.
+
+The outbound-write check of the caller's text is decided once per attempt, so the house callout is
+asked once for it however often the body runs. Its notices, messages and audit rows are written by
+the pass under the lock (`deskkit.DecideOutbound`): a refusal by the callout is one
+`outbound_callout` row, as the circuit breaker counts them (`TestCalloutRefusalIsReportedOnce`), and
+a run that gives up on the lock leaves only its own row. The text that goes out is checked again at
+the write.
+
+A `--dry-run` makes no request under the lock, unless its answer is more than five seconds old by
+the time it gets the lock or its change has a new ledger row.
+
+While it prepares, `deskpost` takes the requests it sends beside its first from the host's shared
+places (`forge-reads/`, 8 of them), like the other commands that read ahead, so all of them stay
+under GitHub's limit of 100 simultaneous requests on one token. With none free it reads one request
+at a time; it is not refused. The run that holds the audit lock asks for no place, because every
+other writer waits for it: it has at most 12 requests open (`TestReadsWithoutAFreePlace`). With C
+commands running that is C + 18 requests at most. The advisory size and surface labels are
+applied after the audit row is written and the lock is released
+(`deskpost-labels-N.lock` keeps two runs on one change apart).
+
 Two details are load-bearing and easy to undo:
 
 - **Defer order.** `ac.releaseAuditLock()` is registered BEFORE the deferred audit append, so
@@ -9179,7 +9239,10 @@ never the ambient `gh` login and never an inherited `GH_TOKEN`; a repo whose min
 `MONITOR-DEGRADED` (could-not-check, exit 2), not an empty result — and RETAIN a repo's baseline on any read
 they cannot trust rather than go silently blind — a failed read, or a page that comes back at
 the explicit `--limit` (truncated: `gh` gives no truncation signal, so an at-limit read is a
-moving window, not ground truth). Neither script writes to the forge or stores a credential (a minted token file is read in place).
+moving window, not ground truth). When GitHub refuses a GraphQL request with HTTP 200 and only a
+message, `gh pr list` prints an empty list, or only the pages it already had, and exits 0. So
+`pr-monitor.sh` confirms a list that is empty or ends on a full page of 100 with one more request,
+the count of open PRs; a count that fails or differs is a failed read. Neither script writes to the forge or stores a credential (a minted token file is read in place).
 
 **The pacing contract** is the same for both scripts, so a wide repo set cannot become the
 tight-loop poll that trips the forge's secondary rate limit:
