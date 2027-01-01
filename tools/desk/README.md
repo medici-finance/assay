@@ -2546,6 +2546,26 @@ check the item again, its act is offered again as `changed` or its withdrawal
 is sent. The verified events are still delivered under the receipt. Only a poll in which no repository could be listed
 exits 6 and preserves the cursor. Acknowledgement uses local state and requires
 no new forge read.
+
+On GitHub a poll reads its issues together: one query answers for up to a hundred
+issues of a repository, with their comments and the time of the last edit, and the
+default branch, the briefs that the replies name and the sign-off cards are read once
+per repository. The queue itself is one list of the issues that carry any of the labels, a
+hundred to a request; where GitHub does not give that list, or it is not proven whole, all open
+issues are listed as before. A repository whose label names go on past a hundred pages is could-not-check. Every poll judges what the forge says at that time; nothing
+that a poll read is kept for the next one. Issues that the shared query does not give whole
+are asked for again in smaller queries, for as long as each round gives at least half of them, and
+then each on its own, however many they are. When the text of an issue is read again and has
+changed, so is the time of its last edit. When GitHub's limit for queries is used up, no more queries are sent;
+the issue itself is still read on its own, which GitHub counts against another limit, and an issue
+that cannot be judged without its history is could-not-check. A used-up limit for those reads ends
+them for that repository, even one that soon passes: its other lost issues are not read on their
+own again in that poll. On
+GitLab every issue is read on its own, and a refused read costs that issue alone.
+`deskinbox html` reads its issues together too, but goes on with its single reads after such a
+refusal. Its Flow section comes from `statusgen` and `deskboard`, whose own reads are not part of
+this.
+
 A corrupt cursor error names its file in the desk state directory under
 `inbox-changes/<scope>/cursor.json`. To recover, pause that consumer, move the
 named file aside for inspection and resume polling. The next complete poll
