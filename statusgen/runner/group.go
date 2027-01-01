@@ -7,7 +7,8 @@ import (
 )
 
 // EndWhole makes the end of cmd's context end everything that cmd started, too: git leaves the
-// transport to a program of its own.
+// transport to a program of its own. On Windows only cmd ends, and what it started can stay behind
+// (group_windows.go).
 //
 // Where a person can be asked, for a passphrase for one, cmd stays in this program's group: a Ctrl-C
 // reaches them all there, but a transport that never answers may outlive the context. In says whether

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/00",
+  "at": "2027-01-01T06:32:00.153064Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "11",
+    "old": "f49a46f54f260edc7b177ddd1d03603064ead55e",
+    "new": "eacede0b9283e40c382611df9bcfd0e637bcdcc0",
+    "why": "The file it read went with the old statusgen. It reads the Windows half of today, and asks for all parts of the caveat and not for one word of three."
+  }
+}
