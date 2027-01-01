@@ -203,7 +203,7 @@ jobs:
   #   rest       release-image contract, build+vet of every module plus each
   #              module's own suite EXCEPT tools/desk's and statusgen's, and the
   #              role-bound claim transport regressions;
-  #   desk-K     `go test` on the K-th third of tools/desk's packages;
+  #   desk-K     `go test` on the K-th part of tools/desk's packages;
   #   statusgen  statusgen test+vet, with its skew baseline. Its package alone
   #              took 378 s to over 600 s on unchanged code (#8639), so it runs
   #              on its own runner under an explicit 20-minute test timeout.
