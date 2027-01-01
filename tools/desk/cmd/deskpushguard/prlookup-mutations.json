@@ -1,0 +1,65 @@
+{
+  "test": "go test ./cmd/deskpushguard/ -count=1 -timeout 300s -run '^(TestRefusedLookupIsNotNoPR|TestJudgesThePRThatGHShows|TestBranchNameIsSentAsItIs|TestRepositoryNameForms|TestAnswerWithoutTheListIsAnError)$'",
+  "control": {
+    "name": "CONTROL — never refuse a merged or closed pull request",
+    "file": "cmd/deskpushguard/main.go",
+    "old": "\t\t\tif info.State == \"MERGED\" || info.State == \"CLOSED\" {",
+    "new": "\t\t\tif false && (info.State == \"MERGED\" || info.State == \"CLOSED\") {"
+  },
+  "mutations": [
+    {
+      "name": "a refused or failed request reads as no pull request again",
+      "file": "cmd/deskpushguard/main.go",
+      "old": "\tif err := cmd.Run(); err != nil {\n\t\treturn nil, fmt.Errorf(",
+      "new": "\tif err := cmd.Run(); err != nil {\n\t\treturn nil, nil\n\t\treturn nil, fmt.Errorf("
+    },
+    {
+      "name": "an answer without the list of pull requests reads as an empty one",
+      "file": "cmd/deskpushguard/prlookup.go",
+      "old": "\t\treturn nil, fmt.Errorf(\"answer holds no list of pull requests\")",
+      "new": "\t\treturn nil, nil"
+    },
+    {
+      "name": "a pull request without its branch is passed over",
+      "file": "cmd/deskpushguard/prlookup.go",
+      "old": "\tif chosen == nil && nameless {",
+      "new": "\tif false && nameless {"
+    },
+    {
+      "name": "the newest one wins over an open one",
+      "file": "cmd/deskpushguard/prlookup.go",
+      "old": "\t\tif n.State == \"OPEN\" {",
+      "new": "\t\tif chosen == nil && n.State == \"OPEN\" {"
+    },
+    {
+      "name": "the oldest of several wins",
+      "file": "cmd/deskpushguard/prlookup.go",
+      "old": "\t\tif chosen == nil && branch != r.DefaultBranchRef.Name {",
+      "new": "\t\tif branch != r.DefaultBranchRef.Name {"
+    },
+    {
+      "name": "one from a fork counts as the branch's own",
+      "file": "cmd/deskpushguard/prlookup.go",
+      "old": "\t\tif n.IsCrossRepository || n.HeadRefName != branch {",
+      "new": "\t\tif n.HeadRefName != branch {"
+    },
+    {
+      "name": "an old one of the default branch stops a push to it",
+      "file": "cmd/deskpushguard/prlookup.go",
+      "old": "\t\tif chosen == nil && branch != r.DefaultBranchRef.Name {",
+      "new": "\t\tif chosen == nil {"
+    },
+    {
+      "name": "gh fills placeholders in the names it is given",
+      "file": "cmd/deskpushguard/prlookup.go",
+      "old": "\"-f\", \"branch=\"+branch,",
+      "new": "\"-F\", \"branch=\"+branch,"
+    },
+    {
+      "name": "the host of the repository is dropped",
+      "file": "cmd/deskpushguard/prlookup.go",
+      "old": "\t\targs = append(args, \"--hostname\", parts[0])\n",
+      "new": ""
+    }
+  ]
+}

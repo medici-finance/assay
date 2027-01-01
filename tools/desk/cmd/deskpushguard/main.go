@@ -5,8 +5,9 @@
 // desk-tools fail-closed convention.
 //
 // A PR lookup has three outcomes, never two: a PR found, positively no PR, or LOOKUP-FAILED
-// (#8022). When the `gh pr view` lookup fails, or answers empty, unparseable, with no state,
-// or with an open state and no PR number, the push is still allowed for now, but the guard
+// (#8022). When the lookup through `gh` fails, GitHub refuses it, or its answer is empty,
+// unparseable, without the list of pull requests, with no state, or with an open state and no
+// PR number, the push is still allowed for now, but the guard
 // prints a LOOKUP-FAILED notice and audits it as could-not-check: a lookup that did not run is
 // never reported the way a clean "no PR" result is. Fallback lookup and exit 6 come later.
 //
@@ -52,7 +53,6 @@ package main
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -508,7 +508,8 @@ func parseRepo(url string) (string, error) {
 // fetchPR returns the PR info for a branch, (nil, nil) when it POSITIVELY found no PR, and an
 // error when the lookup failed — the LOOKUP-FAILED state (#8022). An error, an empty answer,
 // an unparseable answer and an answer with no state are all failures: none of them may collapse into "no PR", which
-// the caller treats as a pass. (nil, nil) comes only from gh's own "no pull requests found".
+// the caller treats as a pass. (nil, nil) comes only from an answer that holds the branch's list
+// of pull requests with none that is its own (prlookup.go says why `gh pr view` cannot tell).
 func fetchPR(repo, branch string) (*prInfo, error) {
 	// Testing seam: DESKPUSHGUARD_FAKE_STATE overrides gh invocation.
 	if fake := os.Getenv("DESKPUSHGUARD_FAKE_STATE"); fake != "" {
@@ -518,37 +519,37 @@ func fetchPR(repo, branch string) (*prInfo, error) {
 		return &prInfo{State: fake, Number: 42}, nil
 	}
 
-	cmd := execCommand("gh", "pr", "view", branch, "--repo", repo, "--json", "state,number")
+	args, err := prQueryArgs(repo, branch)
+	if err != nil {
+		return nil, err
+	}
+	cmd := execCommand("gh", args...)
 	var stdout, stderrBuf strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderrBuf
-
-	err := cmd.Run()
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("gh api graphql: %w (stderr: %s)", err, strings.TrimSpace(stderrBuf.String()))
+	}
 	out := strings.TrimSpace(stdout.String())
-	if err != nil {
-		// "no pull requests found for branch" → exit code 1, not an error for our purposes.
-		errOut := strings.TrimSpace(stderrBuf.String())
-		if strings.Contains(errOut, "no pull requests found") || strings.Contains(out, "no pull requests found") {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("gh pr view: %w (stderr: %s)", err, errOut)
-	}
 	if out == "" {
-		return nil, fmt.Errorf("gh pr view: empty answer")
+		return nil, fmt.Errorf("gh api graphql: empty answer")
 	}
-	var info prInfo
-	if err := json.Unmarshal([]byte(out), &info); err != nil {
-		return nil, fmt.Errorf("gh pr view: unparseable answer: %w", err)
+	info, err := choosePR(out, branch)
+	if err != nil {
+		return nil, fmt.Errorf("gh api graphql: %w", err)
+	}
+	if info == nil {
+		return nil, nil
 	}
 	// A MERGED or CLOSED state is a positive answer and is refused whatever the number
 	// says; only a missing state, or an open state with no PR number, is a failed lookup.
 	if info.State == "" {
-		return nil, fmt.Errorf("gh pr view: answer names no PR state")
+		return nil, fmt.Errorf("gh api graphql: answer names no PR state")
 	}
 	if info.Number == 0 && info.State != "MERGED" && info.State != "CLOSED" {
-		return nil, fmt.Errorf("gh pr view: answer names no PR number")
+		return nil, fmt.Errorf("gh api graphql: answer names no PR number")
 	}
-	return &info, nil
+	return info, nil
 }
 
 // auditSkip logs an audit entry recording that the guard was skipped via DESKPUSHGUARD_OFF.
