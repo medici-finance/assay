@@ -325,6 +325,7 @@ func TestTheScheduledJobRecordsWhatMerged(t *testing.T) {
 		t.Fatal(err)
 	}
 	const scheduled = "github.event_name == 'schedule'"
+	const reconcile = `statusgen reconcile --apply --signed --root . --repo "$GITHUB_REPOSITORY" --ci-workflow-token`
 	job := wf.Jobs["regen"]
 	if len(wf.On.Schedule) != 1 || wf.On.Schedule[0].Cron == "" || !strings.Contains(job.If, scheduled) {
 		t.Fatalf("no schedule starts the job: %v, %q", wf.On.Schedule, job.If)
@@ -341,8 +342,9 @@ func TestTheScheduledJobRecordsWhatMerged(t *testing.T) {
 			}
 		}
 		if strings.Contains(s.Run, "statusgen reconcile") {
-			if s.If != scheduled || s.Env["DESKREAD_CI_WORKFLOW_TOKEN"] == "" || !strings.Contains(s.Run, "--ci-workflow-token") {
-				t.Errorf("the reconcile cannot read the forge: %+v", s)
+			// The whole step: a comment, a missing flag or "|| true" would record less and stay green.
+			if s.If != scheduled || s.Env["DESKREAD_CI_WORKFLOW_TOKEN"] == "" || s.Run != reconcile {
+				t.Errorf("the reconcile does not run as it should: %+v", s)
 			}
 		}
 	}

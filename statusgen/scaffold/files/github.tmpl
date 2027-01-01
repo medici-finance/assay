@@ -169,8 +169,8 @@ jobs:
           git config user.name  'statusgen'
           git config user.email 'statusgen@users.noreply.github.com'
       # Before the two regenerate steps, so that they show what it records. It writes new
-      # files under docs/streams/*/records/ only. When it cannot read the forge the job
-      # fails and commits nothing.
+      # files under docs/streams/*/records/; in a stream without that folder it edits the
+      # markdown instead. When it cannot read the forge the job fails and commits nothing.
       - name: Record what merged
         if: github.event_name == 'schedule'
         env:

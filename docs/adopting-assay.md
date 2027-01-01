@@ -640,10 +640,19 @@ identity* — plan for it before you turn protection on, not after the board sil
 > runs every hour. The `regen` job then first runs `statusgen reconcile --apply --signed`, which
 > records what merged pull requests delivered and which briefs a person signed off, and commits the
 > records together with the tables. It reads pull requests and issues through `deskread`, so
-> `.assay-versions` needs the `desk-tools` line; without it the hourly run fails and says so. A
-> workflow from an earlier `statusgen init` has no such job: `init` never changes a file that is
-> there, so take over the `schedule`, the `permissions` of `regen` and its new steps by hand. The
-> GitLab pipeline has no reconcile yet; run the command yourself there.
+> `.assay-versions` needs the `desk-tools` line; without it the hourly run fails and says so. When
+> main moves while the job runs, its push is refused and that run is red: nothing is lost, and the
+> next hourly run records it.
+>
+> **A workflow from an earlier `statusgen init` does not do this**, and `init` never changes a file
+> that is there. First raise the `statusgen` and `desk-tools` pins in `.assay-versions` to v1.0.109
+> or later; an older `statusgen` does not know `--signed`. Then take over two things by hand from a
+> workflow that `init` writes in an empty repository: the `schedule` trigger, and the whole `regen`
+> job. Its `if:` is a part of that. With the older one, which names only `push`, the hourly run
+> skips the job, records nothing and is not red.
+>
+> On GitLab the board job records a merge on the push that brings it, without a schedule: see
+> [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md), section 2f-1. It does not record sign-offs.
 
 > **DECISION-GATE HOLD — the PR check, and the admin act that makes it bind
 > ([`lifecycle-v1.md`](../spec/lifecycle-v1.md) §4.5).** A `gate: human` brief may move to
