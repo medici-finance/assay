@@ -118,8 +118,8 @@ func TestReclaimUnblocksMissingPath(t *testing.T) {
 	if err := os.RemoveAll(target); err != nil {
 		t.Fatalf("removing worktree dir: %v", err)
 	}
-	// The session is gone: the roster exists but holds no beacon for it.
-	plantBeacon(t, "someone-else", time.Now())
+	// The session is gone: it stopped reporting hours ago.
+	plantBeacon(t, "ghost-1", time.Now().Add(-6*time.Hour))
 
 	// Without the opt-in: the lock keeps the dangling entry alive.
 	rc, errout := runCapErr(t, []string{"prune"})
@@ -215,8 +215,8 @@ func TestStaleLockReclaimedOnOptIn(t *testing.T) {
 
 // --- the backstop for the sharpest edge: at-tip + untracked ------------------
 //
-// A lock whose session left no beacon is judged dead immediately (no time cushion), so the
-// safety net for a live-but-beaconless session is the UNCHANGED Step B gates. The sharpest
+// A session whose beacon is old is judged dead, so the safety net for a live session that has
+// only stopped reporting is the UNCHANGED Step B gates. The sharpest
 // residual case is untracked new work: dirtyTracked ignores it, and only the fresh-at-tip
 // guard catches it. This pins that net: the reclaim may unlock, but the at-tip worktree —
 // which may hold untracked files — must survive the sweep.
@@ -228,17 +228,17 @@ func TestReclaimedAtTipWithUntrackedHeldByFreshGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustGit(t, work, "worktree", "lock", "--reason",
-		"worker-desk live session (deskwt role-init session=no-beacon-1)", target)
-	// The roster is READABLE but holds no beacon for this session — beaconAbsent, so the
-	// lock IS reclaimed. (An unreadable roster would prove nothing and hold it.)
-	plantBeacon(t, "someone-else", time.Now())
+		"worker-desk live session (deskwt role-init session=quiet-1)", target)
+	// The session's beacon is old, so the lock IS reclaimed. (No beacon would prove nothing
+	// and hold it.)
+	plantBeacon(t, "quiet-1", time.Now().Add(-6*time.Hour))
 
 	rc, errout := runCapErr(t, []string{"prune", "--reclaim-stale-locks"})
 	if rc != deskkit.ExitOK {
 		t.Fatalf("prune rc = %d, want 0; stderr:\n%s", rc, errout)
 	}
 	if !strings.Contains(errout, "locks-reclaimed 1") {
-		t.Fatalf("expected the beaconless lock to be reclaimed; got:\n%s", errout)
+		t.Fatalf("expected the quiet session's lock to be reclaimed; got:\n%s", errout)
 	}
 	assertExists(t, target)
 	assertLocked(t, work, target, false)
@@ -381,7 +381,7 @@ func TestNoReclaimOutsidePrefix(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "outside-wt")
 	mustGit(t, work, "worktree", "add", "--track", "-b", "outside", outside, "origin/main")
 	mustGit(t, work, "worktree", "lock", "--reason", "somebody else (session=dead-5)", outside)
-	plantBeacon(t, "someone-else", time.Now()) // roster readable, no beacon for dead-5
+	plantBeacon(t, "dead-5", time.Now().Add(-6*time.Hour)) // provably gone
 
 	rc, errout := runCapErr(t, []string{"prune", "--reclaim-stale-locks", "--lock-ttl", "1ns"})
 	if rc != deskkit.ExitOK {
@@ -440,8 +440,8 @@ func TestSessionFromLockReason(t *testing.T) {
 	}
 }
 
-// TestJudgeLockEvidence pins the decision table, including the three "proves nothing" states
-// that must NEVER reclaim: an unreadable roster, a lock naming no session with the age test
+// TestJudgeLockEvidence pins the decision table, including the "proves nothing" states
+// that must NEVER reclaim: an unreadable roster, a session with no beacon in it, a lock naming no session with the age test
 // disabled, and a lock with no readable timestamp.
 func TestJudgeLockEvidence(t *testing.T) {
 	now := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
@@ -466,7 +466,8 @@ func TestJudgeLockEvidence(t *testing.T) {
 	}{
 		{"live session holds even past the TTL", "r session=live", old, true, time.Hour, rosterDir, false},
 		{"zombie session is stale", "r session=zombie", fresh, true, 0, rosterDir, true},
-		{"unknown session is stale", "r session=never-was", fresh, true, 0, rosterDir, true},
+		{"no beacon proves nothing", "r session=never-was", fresh, true, 0, rosterDir, false},
+		{"no beacon still falls through to the TTL", "r session=never-was", old, true, time.Hour, rosterDir, true},
 		{"garbled beacon proves nothing", "r session=garbled", fresh, true, 0, rosterDir, false},
 		{"garbled beacon still falls through to the TTL", "r session=garbled", old, true, time.Hour, rosterDir, true},
 		{"unreadable roster proves nothing", "r session=zombie", fresh, true, 0, "", false},
@@ -483,5 +484,40 @@ func TestJudgeLockEvidence(t *testing.T) {
 		if strings.TrimSpace(got.why) == "" {
 			t.Errorf("%s: judgeLock returned an empty explanation", c.name)
 		}
+	}
+}
+
+// --- a live session under another HOME ------------------
+
+// The lock names a session and not the HOME that holds its roster beacon, so a roster without
+// that beacon says nothing about the session. Neither arm may call it gone.
+func TestMissingBeaconIsNotADeadSession(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	target, _ := openPRWorktree(t, work, "other-home")
+	lockAs(t, work, target, "alive-elsewhere")
+	plantBeacon(t, "alive-elsewhere", time.Now())
+	if plan := pruneOK(t, "--reap-dead-sessions", "--dry-run"); !strings.Contains(plan, "is live") {
+		t.Fatalf("positive control: its own HOME shows the session alive:\n%s", plan)
+	}
+
+	other := t.TempDir()
+	t.Setenv("HOME", other)
+	plantFixtureRoster(t, other)
+	plantBeacon(t, "someone-else", time.Now())
+	for _, args := range [][]string{
+		{"--reap-dead-sessions", "--dry-run"},
+		{"--reap-dead-sessions", "--no-singleton"},
+		{"--reclaim-stale-locks", "--no-singleton"},
+	} {
+		out := pruneOK(t, args...)
+		if strings.Contains(out, "REAP ") || strings.Contains(out, "is gone: ") {
+			t.Fatalf("%v calls a live session dead:\n%s", args, out)
+		}
+		if !strings.Contains(out, "could-not-check: 1 worktree lock") || !strings.Contains(out, "--lock-ttl <duration>") {
+			t.Fatalf("%v does not say that it could not check, or how to go on:\n%s", args, out)
+		}
+		assertExists(t, target)
+		assertLocked(t, work, target, true)
 	}
 }
