@@ -1,0 +1,41 @@
+{
+  "test": "go test -count=1 -run '^TestMilestoneHistory$' .",
+  "control": {
+    "name": "CONTROL: expect the wrong total",
+    "file": "milestonehistory_test.go",
+    "old": "\"2026-07-12\": 5, \"2026-07-14\": 5}",
+    "new": "\"2026-07-12\": 4, \"2026-07-14\": 5}"
+  },
+  "mutations": [
+    {
+      "name": "work counts from its commit on the side branch",
+      "file": "tree/versions.go",
+      "old": "\"log\", \"--first-parent\", \"--reverse\"",
+      "new": "\"log\", \"--reverse\""
+    },
+    {
+      "name": "today's membership is projected into the past",
+      "file": "report/milestone/history.go",
+      "old": "m.ref != ref || m.at.After(when)",
+      "new": "m.ref != ref"
+    },
+    {
+      "name": "another spelling is another brief",
+      "file": "report/milestone/history.go",
+      "old": "m.members = append(m.members, x.LogicalKey)",
+      "new": "m.members = append(m.members, x.LogicalKey+\"@\"+x.Spelling)"
+    },
+    {
+      "name": "later work erases the acceptance",
+      "file": "domain/milestone.go",
+      "old": "\t\tdoubt(\"current-subject\")",
+      "new": "\t\tdoubt(\"current-subject\")\n\t\tout.History = nil"
+    },
+    {
+      "name": "the acceptance speaks for work added later",
+      "file": "domain/milestone.go",
+      "old": "in.CurrentMilestone != m.Milestone || in.CurrentContract != m.Contract ||",
+      "new": "in.CurrentMilestone != m.Milestone ||"
+    }
+  ]
+}

@@ -702,11 +702,35 @@ func (g *GitLabForge) self() (Account, error) {
 	if u == nil || u.Username == "" {
 		return Account{}, Unverifiable("the forge named no account for this token", nil)
 	}
-	a := Account{Login: u.Username, ID: u.ID, Type: "User"}
+	a := Account{Login: u.Username, ID: u.ID, Type: "User", Email: u.Email}
 	if u.Bot {
 		a.Type = "Bot"
 	}
 	return a, nil
+}
+
+// GitLabDeveloper is the least role in a project that may push a branch and open a merge request.
+const GitLabDeveloper = int(gitlab.DeveloperPermissions)
+
+// selfLevel is the role of this token's own account in repo, whether it has it there or through a
+// group; 0 when it is no member.
+func (g *GitLabForge) selfLevel(repo ForgeRepo) (int, error) {
+	me, err := g.self()
+	if err != nil {
+		return 0, err
+	}
+	cl, err := g.client()
+	if err != nil {
+		return 0, err
+	}
+	m, resp, err := cl.ProjectMembers.GetInheritedProjectMember(repo.Slug(), me.ID)
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, g.mapErr(http.MethodGet, "the members of "+repo.Slug(), err)
+	}
+	return int(m.AccessLevel), nil
 }
 
 // withAccountTypes resolves the author's and the closer's Type on a GetIssue/GetIssueTyped
@@ -825,7 +849,8 @@ func (g *GitLabForge) GetIssueTyped(repo ForgeRepo, number int, kind TargetKind)
 }
 
 // OpenChangeForBranch resolves the single OPEN merge request whose SOURCE branch is `branch`
-// (`GET /projects/:id/merge_requests?source_branch=…&state=opened`). NONE open → (nil, nil).
+// (`GET /projects/:id/merge_requests?source_branch=…&state=opened`). A fork's branch may have the
+// same name; as on GitHub, only a branch of the project itself counts. NONE open → (nil, nil).
 // MORE THAN ONE → a could-not-check REFUSAL: GitLab, like GitHub, permits more than one open MR
 // on a source branch, and a silent first-match would route deskpr's follow-up at whichever the
 // list returned first. The list form carries no `changes_count`, so the returned change's
@@ -857,7 +882,7 @@ func (g *GitLabForge) OpenChangeForBranch(repo ForgeRepo, branch string) (*PullR
 	}
 	open := make([]*gitlab.BasicMergeRequest, 0, len(mrs))
 	for _, mr := range mrs {
-		if mr != nil {
+		if mr != nil && mr.SourceProjectID == mr.TargetProjectID {
 			open = append(open, mr)
 		}
 	}
@@ -1503,7 +1528,8 @@ type glGQLNoteable struct {
 }
 
 type glGQLTrustEnvelope struct {
-	Data struct {
+	Message string // in place of the rest, for some refusals
+	Data    *struct {
 		Project *struct {
 			MergeRequest *glGQLNoteable `json:"mergeRequest"`
 			Issue        *glGQLNoteable `json:"issue"`
@@ -1608,6 +1634,9 @@ func (g *GitLabForge) trustEvents(repo ForgeRepo, number int, noteable, op strin
 		}
 		return nil, Unverifiable(fmt.Sprintf("could-not-check: %s for %s#%d — the GitLab GraphQL trust query returned errors: %s",
 			op, repo.Slug(), number, strings.Join(msgs, "; ")), nil)
+	}
+	if env.Data == nil {
+		return nil, noGraphQLData(gitlab.GraphQLAPIEndpoint, "data", env.Message)
 	}
 	var item *glGQLNoteable
 	if env.Data.Project != nil {

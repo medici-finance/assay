@@ -11,12 +11,11 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/clicontract"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // The CLI contract tests (desktools-v2/44). Help is exercised on the BUILT binary with a
@@ -24,38 +23,10 @@ import (
 // in-process with the typed handler (sweepFn) replaced by a recorder, so nothing here runs a
 // suite or plants a mutation.
 
-var (
-	binOnce sync.Once
-	binPath string
-	binErr  error
-	// binDir is removed by TestMain when the test process exits.
-	binDir string
-)
-
 // toolBinary builds this package's binary once per test process.
 func toolBinary(t *testing.T) string {
 	t.Helper()
-	binOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "muhar-cli-bin-")
-		if err != nil {
-			binErr = err
-			return
-		}
-		binDir = dir
-		out := filepath.Join(dir, "muhar")
-		if runtime.GOOS == "windows" {
-			out += ".exe"
-		}
-		if b, err := goquiet.Cmd(exec.Command("go", "build", "-o", out, ".")).CombinedOutput(); err != nil {
-			binErr = fmt.Errorf("go build: %v\n%s", err, b)
-			return
-		}
-		binPath = out
-	})
-	if binErr != nil {
-		t.Fatalf("building the binary under test: %v", binErr)
-	}
-	return binPath
+	return testbin.Build(t, "muhar")
 }
 
 // snapshotTree fingerprints every path under dir: name, mode, size and mtime.

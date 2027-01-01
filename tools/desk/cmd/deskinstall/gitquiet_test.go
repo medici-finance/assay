@@ -6,6 +6,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cursorbundle"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // TestMain stops git's automatic background maintenance in every repository these tests
@@ -19,7 +20,7 @@ func TestMain(m *testing.M) {
 	}
 	cursorbundle.HostHome = func() (string, error) { return home, nil }
 	cursorbundle.HostEnv = func(string) string { return "" }
-	code := gitquiet.Run(m)
+	code := testbin.Run(func() int { return gitquiet.Run(m) })
 	os.RemoveAll(home)
 	os.Exit(code)
 }

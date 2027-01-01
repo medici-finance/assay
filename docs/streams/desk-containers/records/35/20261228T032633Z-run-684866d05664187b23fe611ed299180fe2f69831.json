@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-containers/35",
+  "at": "2026-12-28T03:26:33Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "8e070167dc26f2423f88756a827950eb8842c246",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:58e665db51c52bf65800dfa72858282b813b787386045f7dc3465cbbd7eea6ae",
+        "sandbox": "none",
+        "base": "fail"
+      }
+    ],
+    "started": "2026-12-28T03:23:17Z",
+    "verdict": "pass",
+    "base_commit": "09a59487dcec7d2543503bb49299480178b246eb",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

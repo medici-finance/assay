@@ -479,17 +479,22 @@ upstream (or --base) lacks is RECLAIMED — deleted and recreated — with an au
 is checked out somewhere, or carries unpushed commits, is REFUSED, naming the worktree path or
 the commit count.`
 
-	removeLong = `remove releases a LOCKED worktree only when the lock is the caller's own session's
+	removeLong = `remove refuses a tree holding a LOOSE FILE (exit 5, nothing deleted) and names it: an
+untracked file, or a git-ignored file that is not on the closed list of rebuildable output
+(node_modules/ and the other entries "deskwt prune --help" lists). A worktree nested under an
+ignored path and an edit hidden with skip-worktree count too. An inventory that cannot be read
+in full is exit 6. Commit or copy out what should be kept, delete the named paths, and run
+remove again; there is no flag that skips the check. Started inside the tree it is to delete,
+remove also refuses when the repository's own configuration names a filter program: start it
+from the main checkout then.
+
+remove releases a LOCKED worktree only when the lock is the caller's own session's
 ($DESK_SESSION, then $CLAUDE_SESSION_ID) and the tree holds no untracked or uncommitted
 files: that lock is retired just before the delete and restored if the delete fails. The
 session id is self-asserted and inherited, so the own-lock arm also refuses a tree whose
 "git status --porcelain" lists anything (untracked files, a modified submodule, a nested
-repository), naming the rows (exit 5, nothing deleted). What git ignores is NOT listed and is
-deleted with the tree: ignored files, a directory that ignores itself, a tracked edit
-hidden with skip-worktree, and any worktree nested under an ignored path (its own lock is
-not judged; a locked one keeps its registration and branch held). An inherited
-$DESK_SESSION passes the session match; the loss is then limited to what that status
-cannot see. Any other lock on the target — another session's, whatever
+repository), naming the rows (exit 5, nothing deleted). An inherited $DESK_SESSION passes the
+session match. Any other lock on the target — another session's, whatever
 its roster beacon says (a beacon is written only when its session updates the roster, so an
 old or missing one is not proof the session is gone), one naming no session, git's
 "initializing" lock — is refused with exit 5 and the tree is left untouched; a clean, pushed
@@ -560,13 +565,30 @@ worktree, or outside the sanctioned prefixes), an admin-HEAD target retained by 
 or by a detached commit already on refs/remotes/origin/main,
 and the lock rule — the default sweep never retires a lock, so a locked husk clears only
 when --reclaim-stale-locks has proven its lock stale this sweep. Then it removes
-ONLY worktrees it can prove safe: tracked-clean AND fully merged into origin/main. An
-UNMERGED branch (an open PR in flight) is LEFT untouched — that is the active-worker guard.
+ONLY worktrees it can prove safe: tracked-clean, holding no loose file, AND fully merged
+into origin/main. An UNMERGED branch (an open PR in flight) is LEFT untouched — that is the active-worker guard.
 A worktree whose HEAD IS the origin/main tip (zero landed commits — the fresh-worktree case,
-and the shape a reclaim-by-detach leaves behind) must additionally pass three at-tip gates:
-old enough to be no session's just-created workspace (the fresh-worktree safety window),
-nothing uncommitted or untracked (the untracked-inclusive status), and no git-ignored
-payload. An at-tip tree passing all three drains; any other is LEFT with the reason named.
+and the shape a reclaim-by-detach leaves behind) must additionally be old
+enough to be no session's just-created workspace (the fresh-worktree safety window).
+
+LOOSE FILES hold a worktree in this arm, in --reap-dead-sessions, in remove and in role-clean:
+any untracked file, and any git-ignored file unless every ignored entry is on a short closed
+list of things that are built again: node_modules/, __pycache__/ holding only compiled files,
+and the build output directories of the Assay repository itself (tools/desk/dist, deskd/dist)
+holding only executables of its commands. A .env, a log, a database, a compiled program, or a
+build or dist directory anywhere else holds. So do:
+  - a file placed directly in node_modules, or a dotenv file (.env, .envrc, prod.env) in it
+  - a listed directory that is a symlink or contains a Git repository
+  - a Git repository started anywhere in the worktree, beside tracked files too
+  - a submodule directory in use (push its commits, then run "git submodule deinit" on it there)
+  - an edit hidden by assume-unchanged or skip-worktree
+  - an inventory that cannot be read in full
+  - a setting in the worktree's own config.worktree that is not known to be harmless, such as a
+    filter program: no git status is started there, so nothing it names runs, dry run or not
+A live run and --dry-run both name the files (paths only, at most five of each kind and a
+count), and the check runs again just before the delete. To let a named worktree go, commit or
+copy out what should be kept and delete the named paths (not a submodule's directory).
+
 A worktree holding a verifier admission record (an admitted verifier run's home, whose
 Evidence still lands from it) is LEFT by both this sweep and --reap-dead-sessions for 24h
 after admission; ` + "`deskwt remove`" + ` is the explicit release. An unreadable record holds that
@@ -623,7 +645,7 @@ every later resume of that branch fails at worktree-create (git allows one workt
 branch). --reap-dead-sessions (default OFF) judges those by a different question — does a
 LIVE session still own this tree, and is deleting it provably lossless? A tree is reaped only
 when no live session owns it (its lock names a session the roster shows is gone, or it
-carries no lock at all) AND it is clean with UNTRACKED FILES COUNTED AND HEAD is already
+carries no lock at all) AND it is clean and holds no loose file (above) AND HEAD is already
 reachable from its upstream or from refs/remotes/origin/main. Its stale local branch is
 deleted with it (non-force ` + "`git branch -d`" + `) so the next add cuts fresh from origin. A live
 session's lock holds its worktree unconditionally, and anything dirty, unpushed or
@@ -642,7 +664,8 @@ a tree whose own entry cannot be confirmed either way is held.`
 
 Worktree creation/removal acts only on paths that RESOLVE under the sanctioned
 temporary-root prefix or <repo-root>/.claude/worktrees/. The shared checkout is refused
-by identity, and remove/prune refuse a dirty tracked tree or unpushed commits. There is NO
+by identity, and remove/prune refuse a dirty tracked tree, an untracked file, a git-ignored
+file nothing rebuilds, or unpushed commits. There is NO
 --force flag. On any state it cannot positively verify it refuses.
 
 Request each verb's own help: deskwt <verb> --help (or deskwt help <verb>).

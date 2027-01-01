@@ -33,7 +33,7 @@ ol, ul { list-style: none; }
 h1 { font-size: 17px; font-weight: 650; }
 h2 { font-size: 17px; font-weight: 650; line-height: 1.3; }
 h3 { font-size: 15px; font-weight: 650; margin: 24px 0 8px; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button, select, input:not([type=radio]):not([type=range]) { min-height: 38px; border-radius: 6px; border: 1px solid var(--edge); background: var(--surface); }
 input:not([type=radio]):not([type=range]), select { padding: 0 10px; width: 100%; }
 input[type=radio], input[type=range] { accent-color: var(--ink); }
@@ -136,6 +136,8 @@ button.title:hover { background: none; text-decoration: underline; }
 .why { margin-bottom: 4px; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .acts .error { flex-basis: 100%; max-width: 44ch; }
+.send { display: grid; gap: 8px; justify-items: start; margin-top: 12px; } .send label { color: var(--soft); }
+.send textarea { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--edge); background: var(--surface); resize: vertical; }
 
 .chart { width: 100%; }
 .chart svg { display: block; overflow: visible; }
@@ -237,7 +239,7 @@ pre { margin: 0 0 8px; padding: 10px 12px; background: var(--sunk); border-radiu
   main { padding: 0 12px 24px; gap: 12px; } .first, .second { gap: 12px; } .top { padding: 4px 16px; gap: 12px; } .recorded { padding: 8px 16px; } .about { padding: 8px 16px 0; } .trouble { margin: 0 12px 12px; }
   .panel { padding: 16px; } .login { margin: 16px 12px; }
   button, select, input:not([type=radio]):not([type=range]), summary { min-height: 44px; } i.cell { min-height: 0; }
-  button.title { min-height: 44px; } input:not([type=range]), select { font-size: 16px !important; }
+  button.title { min-height: 44px; } input:not([type=range]), select, textarea { font-size: 16px !important; }
   .cells .free { display: none; }
   .pipe { grid-template-columns: minmax(0, 1fr); row-gap: 0; } .pipe li { border-top: 1px solid var(--line); border-left: 3px solid var(--edge); } .pipe li:not(:last-child)::after { display: none; }
   .pipe button { flex-direction: row; align-items: center; gap: 14px; padding: 4px 10px; } .pipe .n { font-size: 20px; min-width: 2.2ch; text-align: right; } .pipe .l { color: var(--ink); font-size: 15px; }

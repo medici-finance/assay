@@ -165,7 +165,7 @@ func boot(o bootOpts) error {
 	if r := runCmd("", "deskwt", "prune", "--repo", o.root); r.err != nil {
 		return stepPerfFailed(stepWorktreePrune, began, r,
 			"re-run `deskwt prune --repo "+deskkit.ShellQuote(o.root)+"` by hand and read its refusal; deskwt removes ONLY "+
-				"tracked-clean, fully-merged worktrees, so a refusal here is about the prune itself, "+
+				"fully-merged worktrees with no uncommitted, untracked or irreplaceable git-ignored file, so a refusal here is about the prune itself, "+
 				"never about active work being in the way")
 	}
 	stepPerfOK(stepWorktreePrune, began)

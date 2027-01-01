@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
+	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -77,9 +80,14 @@ type reconcilePlan struct {
 	Orphans   []cellstop.Marked
 	Live      []cellstop.Marked // marked processes that are not orphans: an owned child is alive
 	ScanErr   error             // the orphan scan could not run: could-not-check
+	unseen    error             // the same, also where there is no stale state that waits for it
 	scanned   bool
 	commsCfg  *deskCommsConfig
 	protected []int
+	// spare, when set, names the orphans that nobody agreed to end: before one is signalled, the
+	// apply stops with errSpared. keepStops leaves the STOP files that a person set.
+	spare     func(cellstop.Marked) bool
+	keepStops bool
 }
 
 type reconcileIO struct {
@@ -112,6 +120,13 @@ func dropInheritedCellMarker() {
 		_ = os.Unsetenv(k)
 	}
 }
+
+// dropInheritedScratchID does the same for the scratch task id, at the start of the verbs
+// that launch a desk or its cockpit. A live process carrying a task's id proves that task's
+// desk is not finished, so a tmux server started from inside a desk would hold that desk's
+// scratch for as long as the server runs. It is not dropped for every verb: `scratch ack`
+// reads it.
+func dropInheritedScratchID() { _ = os.Unsetenv(cellstop.EnvScratchID) }
 
 // dropInheritedGitLabToken removes GITLAB_TOKEN from cellctl's own environment, before anything
 // is launched. It is the owner's token that `deskgitlab create` asks for. In the usual
@@ -169,7 +184,7 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 		plan.printCommands(rio.Out, c)
 		return refusal
 	}
-	if err := c.reconcileApply(plan, roles, comms); err != nil {
+	if err := c.reconcileApply(plan, roles, comms, rio.Out); err != nil {
 		fmt.Fprintf(rio.Out, "[reconcile] stopped: %v\n", err)
 		after := c.reconcileInventory(roles, comms)
 		if after.actionable() {
@@ -278,6 +293,7 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 	if err != nil {
 		// Could-not-check matters only when there is stale state to clear: a clean launch was
 		// never gated on a process listing and is not now.
+		plan.unseen = err
 		for _, e := range plan.Entries {
 			if e.Class != reconcileOwned {
 				plan.ScanErr = err
@@ -463,46 +479,57 @@ func (c *Cell) liveLeaseHolders() []int {
 	return pids
 }
 
-func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig) error {
+// stopOrphans ends them, as the inventory just listed them.
+func (c *Cell) stopOrphans(orphans []cellstop.Marked) error {
+	if len(orphans) == 0 {
+		return nil
+	}
 	m := c.cellMarker()
-	for round := 0; ; round++ {
-		if len(plan.Orphans) > 0 {
-			// Re-prove each orphan's role lease is still free right before any signal.
-			for _, o := range plan.Orphans {
-				dir := c.cadenceDir(o.Role)
-				if o.Role == "comms" {
-					dir = c.commsDir()
-				}
-				if busy, err := cellcadence.Probe(dir); err != nil || busy {
-					return fmt.Errorf("role %s gained a live owner; nothing further was signalled", o.Role)
-				}
+	// Re-prove each orphan's role lease is still free right before any signal.
+	for _, o := range orphans {
+		dir := c.cadenceDir(o.Role)
+		if o.Role == "comms" {
+			dir = c.commsDir()
+		}
+		if busy, err := cellcadence.Probe(dir); err != nil || busy {
+			return fmt.Errorf("role %s gained a live owner; nothing further was signalled", o.Role)
+		}
+	}
+	// Immediately before EACH signal, the whole shield is recomputed from scratch: the
+	// orphans' role leases must still be free, and a fresh listing over every live holder
+	// (this cell's leases, plus every other cell's cellctl and every readable process that
+	// is not this cell's) must still name the target as the same orphan.
+	reprove := func() ([]cellstop.Marked, error) {
+		for _, o := range orphans {
+			dir := c.cadenceDir(o.Role)
+			if o.Role == "comms" {
+				dir = c.commsDir()
 			}
-			// Immediately before EACH signal, the whole shield is recomputed from scratch: the
-			// orphans' role leases must still be free, and a fresh listing over every live holder
-			// (this cell's leases, plus every other cell's cellctl and every readable process that
-			// is not this cell's) must still name the target as the same orphan.
-			orphanRoles := plan.Orphans
-			reprove := func() ([]cellstop.Marked, error) {
-				for _, o := range orphanRoles {
-					dir := c.cadenceDir(o.Role)
-					if o.Role == "comms" {
-						dir = c.commsDir()
-					}
-					if busy, err := cellcadence.Probe(dir); err != nil || busy {
-						return nil, fmt.Errorf("role %s gained a live owner", o.Role)
-					}
-				}
-				marked, _, err := cellstop.Scan(m, c.liveLeaseHolders(), nil)
-				return marked, err
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), orphanGrace+15*time.Second)
-			err := cellstop.StopMarked(ctx, m, plan.Orphans, orphanGrace, reprove)
-			cancel()
-			if err != nil {
-				return err
+			if busy, err := cellcadence.Probe(dir); err != nil || busy {
+				return nil, fmt.Errorf("role %s gained a live owner", o.Role)
 			}
 		}
+		marked, _, err := cellstop.Scan(m, c.liveLeaseHolders(), nil)
+		return marked, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), orphanGrace+15*time.Second)
+	defer cancel()
+	return cellstop.StopMarked(ctx, m, orphans, orphanGrace, reprove)
+}
+
+// errSpared: a program runs that nobody agreed to end.
+var errSpared = errors.New("another program of this cell still runs")
+
+func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig, out io.Writer) error {
+	for round := 0; ; round++ {
+		if plan.spare != nil && slices.ContainsFunc(plan.Orphans, plan.spare) {
+			return errSpared
+		}
+		if err := c.stopOrphans(plan.Orphans); err != nil {
+			return err
+		}
 		next := c.reconcileInventory(roles, comms)
+		next.spare, next.keepStops = plan.spare, plan.keepStops
 		if why := next.blocked(); why != "" {
 			return fmt.Errorf("after stopping orphans: %s", why)
 		}
@@ -529,16 +556,27 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 			if err := c.recoverComms(comms); err != nil {
 				return err
 			}
-			fmt.Println("[reconcile] comms: recovery recorded")
+			_, _ = fmt.Fprintln(out, "[reconcile] comms: recovery recorded")
 			continue
 		}
-		if err := c.clearCadence(e.Role, true); err != nil {
+		_, ours, _ := readDownStop(filepath.Join(c.cadenceDir(e.Role), "STOP"))
+		if err := c.clearCadence(e.Role, true, ours || !plan.keepStops); err != nil {
 			return err
 		}
-		fmt.Printf("[reconcile] %s: recovery recorded\n", e.Role)
+		_, _ = fmt.Fprintf(out, "[reconcile] %s: recovery recorded\n", e.Role)
 	}
 	if after := c.reconcileInventory(roles, comms); after.actionable() {
 		return fmt.Errorf("stale state remains after recovery")
+	}
+	// The same finding for the desks' scratch tasks. It is judged on the tasks' own
+	// evidence, not on this inventory's, and a failure is no reason to refuse the launch:
+	// the started desk looks again.
+	ended, err := c.recogniseEndedDesks(context.Background(), "reconcile", nil)
+	if len(ended) > 0 {
+		_, _ = fmt.Fprintf(out, "[reconcile] scratch: %d ended desks recorded (%s)\n", len(ended), strings.Join(ended, " "))
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(out, "[reconcile] scratch: could-not-check which desks have ended: %v\n", err)
 	}
 	return nil
 }
@@ -586,6 +624,9 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 	fmt.Fprintf(w, "[reconcile] plan: stop %d orphaned processes (SIGTERM, %s grace, SIGKILL, re-checked by pid and start time); close %d recorded surfaces; clear %d records (%s)\n",
 		len(p.Orphans), orphanGrace, surfaces, len(clear), orDefault(strings.Join(clear, " "), "none"))
 	fmt.Fprintln(w, "[reconcile] untouched: live lease holders, comms messages, keys, configuration, worktrees, branches and the Go cache")
+	if len(clear) > 0 {
+		_, _ = fmt.Fprintf(w, "[reconcile] scratch: nothing is deleted here; clearing also records which desks have ended, which starts the %s wait after which the scratch sweep takes their work\n", cellscratch.HandoffGrace)
+	}
 	if len(p.Orphans) > 0 || len(clear) > 0 {
 		root, name := c.reenter()
 		sh := operatorShell()

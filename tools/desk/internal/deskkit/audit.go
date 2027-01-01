@@ -2,10 +2,12 @@ package deskkit
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -375,15 +377,23 @@ func Log(e Entry) error {
 //     which resets the counter and idempotency store (see auditrecover.go).
 //
 // This is the canonical reader the outward-write flow calls (under its flock) BEFORE
-// AllowWrite / AlreadyDoneIn, so corruption surfaces as a single exit-6 refusal.
+// AllowWrite / AlreadyDoneIn, so corruption surfaces as a single exit-6 refusal. A caller that
+// needs only some of the rows asks SelectEntries for those; the refusals are the same.
 func LoadEntries() ([]Entry, error) {
+	return SelectEntries(nil)
+}
+
+// SelectEntries returns those rows of LoadEntries, in order, that want accepts, and refuses
+// whatever LoadEntries refuses: a malformed line anywhere, also among the rows want would not
+// take. Only the rows it returns are decoded (auditline.go). A nil want accepts all.
+func SelectEntries(want func(*LedgerLine) bool) ([]Entry, error) {
 	paths, err := segmentPaths()
 	if err != nil {
 		return nil, err
 	}
 	var all []Entry
 	for _, p := range paths {
-		entries, lerr := loadEntriesFrom(p)
+		entries, lerr := loadEntriesFrom(p, want)
 		if lerr != nil {
 			return nil, lerr
 		}
@@ -392,37 +402,83 @@ func LoadEntries() ([]Entry, error) {
 	return all, nil
 }
 
-// loadEntriesFrom is LoadEntries over ONE file. The whole-ledger reader is the loop above
+// loadEntriesFrom is SelectEntries over ONE file. The whole-ledger reader is the loop above
 // it, so the file-level semantics — missing file is empty history, first malformed line is
 // a refusal — stay stated in one place.
-func loadEntriesFrom(path string) ([]Entry, error) {
+func loadEntriesFrom(path string, want func(*LedgerLine) bool) ([]Entry, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, Unverifiable("cannot read audit file — run `deskaudit recover` (quarantines the bad content and carries good entries forward; a plain move resets the budget + idempotency)", err)
+		return nil, auditUnreadable(err)
 	}
 	defer f.Close()
+	size, err := writtenSize(f)
+	if err != nil {
+		return nil, auditUnreadable(err)
+	}
+	return parseEntries(io.NewSectionReader(f, 0, size), path, 0, bufio.ScanLines, want)
+}
 
+// halfRowTries is how often, a millisecond apart, a reader looks for the end of a half-written row.
+var halfRowTries = 100
+
+// writtenSize is the size of f up to the end of a whole line. A reader can see the front of a row that
+// another process is still appending; that row is there a moment later. A last line that stays without
+// its end, as after a crash, counts in full, so it is refused or read as any other line.
+func writtenSize(f *os.File) (int64, error) {
+	var last [1]byte
+	for try := 0; ; try++ {
+		fi, err := f.Stat()
+		if err != nil || fi.Size() == 0 {
+			return 0, err
+		}
+		if _, err := f.ReadAt(last[:], fi.Size()-1); err != nil {
+			return 0, err
+		}
+		if last[0] == '\n' || try >= halfRowTries {
+			return fi.Size(), nil
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func auditUnreadable(err error) error {
+	return Unverifiable("cannot read audit file — run `deskaudit recover` (quarantines the bad content and carries good entries forward; a plain move resets the budget + idempotency)", err)
+}
+
+// parseEntries parses the lines r still has to give. n is how many lines of path came before them,
+// so that a refusal names the line's number in the file.
+func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc, want func(*LedgerLine) bool) ([]Entry, error) {
 	var entries []Entry
-	sc := bufio.NewScanner(f)
+	var row LedgerLine
+	sc := bufio.NewScanner(r)
+	sc.Split(split)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	n := 0
 	for sc.Scan() {
 		n++
-		raw := strings.TrimSpace(sc.Text())
-		if raw == "" {
+		raw := bytes.TrimSpace(sc.Bytes())
+		if len(raw) == 0 {
+			continue
+		}
+		parsed := want != nil && row.parse(raw)
+		if parsed && !want(&row) {
 			continue
 		}
 		var e Entry
-		if err := json.Unmarshal([]byte(raw), &e); err != nil {
+		if err := json.Unmarshal(raw, &e); err != nil {
 			where := ""
 			if base := filepath.Base(path); base != "audit.jsonl" {
 				where = " of " + base
 			}
 			return nil, Unverifiable(
 				fmt.Sprintf("malformed audit line %d%s — run `deskaudit recover` (quarantines the bad line and carries good entries forward; a plain move resets the budget + idempotency)", n, where), err)
+		}
+		if want != nil && !parsed {
+			if row.from(&e); !want(&row) {
+				continue
+			}
 		}
 		entries = append(entries, e)
 	}
@@ -436,7 +492,12 @@ func loadEntriesFrom(path string) ([]Entry, error) {
 // (a suspicious audit-file reset — history lost — is visible). Empty string on
 // empty history; Unverifiable on a corrupt file.
 func FirstTS() (string, error) {
-	entries, err := LoadEntries()
+	first := true
+	entries, err := SelectEntries(func(*LedgerLine) bool {
+		is := first
+		first = false
+		return is
+	})
 	if err != nil {
 		return "", err
 	}

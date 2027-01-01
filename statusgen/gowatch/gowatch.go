@@ -34,22 +34,26 @@ func init() {
 	}
 }
 
-// Hollow says whether, for one of the filters given to go test, no test ran anywhere. A filter
-// may well find nothing in some of the packages.
-func Hollow(notes []byte) bool {
+// Hollow says that go test was given a filter for which no test ran anywhere.
+func Hollow(notes []byte) bool { return len(Empty(notes)) > 0 }
+
+// Empty lists the filters given to go test for which no test ran anywhere. A filter may well find
+// nothing in some of the packages.
+func Empty(notes []byte) (filters []string) {
 	ran := map[string]bool{}
 	for l := range strings.Lines(string(notes)) {
-		how, filter, _ := strings.Cut(strings.TrimSuffix(l, "\n"), " ")
-		if _, err := strconv.Unquote(filter); err == nil && (how == "ran" || how == "none") {
+		how, quoted, _ := strings.Cut(strings.TrimSuffix(l, "\n"), " ")
+		if filter, err := strconv.Unquote(quoted); err == nil && (how == "ran" || how == "none") {
 			ran[filter] = ran[filter] || how == "ran"
 		}
 	}
-	for _, yes := range ran {
+	for filter, yes := range ran {
 		if !yes {
-			return true
+			filters = append(filters, filter)
 		}
 	}
-	return false
+	slices.Sort(filters)
+	return filters
 }
 
 func stand() int {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"time"
 
 	"github.com/medici-finance/assay/comms/contract"
@@ -207,6 +208,13 @@ func (s SocketServer) handleSubmit(req gwRequest) gwResponse {
 		// stands regardless; a journal write failure rides on the detail.
 		jerr := journalRefusal(s.Root, s.Cell, []byte(req.Message), err, now)
 		return gwResponse{Receipt: &socketReceipt{Accepted: false, Detail: refusalDetail(err, jerr)}}
+	}
+	if res.Stage == contract.StageHeld && res.HoldErr != nil {
+		// The held mailbox did not take the message, so no issue was filed
+		// either. Tell the sender, and the operator on the gateway's log.
+		err := holdFailure(res.Env.ID, res.HoldErr)
+		fmt.Fprintln(os.Stderr, err)
+		return gwResponse{Receipt: &socketReceipt{ID: res.Env.ID, Accepted: false, Detail: err.Error()}}
 	}
 	if res.Stage == contract.StageHeld {
 		// Held by the prose gate — held mailbox + a filed issue carrying the

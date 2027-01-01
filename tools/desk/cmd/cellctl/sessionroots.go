@@ -44,6 +44,8 @@ type sessionRoot struct {
 	// Wire gives the tree at WT the verifier App's worktree-scoped identity, origin transport
 	// and credential helper. It is required: a tree no one wired is never used.
 	Wire func(wt string) error
+	// Git fetches with the cell's own credential, where it has one: the person's git may ask.
+	Git func(args ...string) *exec.Cmd
 }
 
 // wire runs the root's wiring step, failing closed when none is configured or it fails. A
@@ -129,6 +131,9 @@ func (c *Cell) prepareSessionRoots(roots string) string {
 	var rs []sessionRoot
 	for _, e := range rootEntries(roots) {
 		r := sessionRoot{Name: e[0], Src: e[1], LockReason: "cellctl " + c.Name + "/" + verifyRootsRole + " session root", Wire: c.wireSessionRoot}
+		if c.Forge == "gitlab" && isReadable(c.Env.Get("DESKD_GITLAB_TOKEN_FILE")) {
+			r.Git = c.gitlabGit
+		}
 		if !isRootCheckout(r.Src) {
 			fmt.Fprintf(os.Stderr, "[roots] %s: %s is not a git checkout — DESK_ROOTS keeps the shared path\n", r.Name, r.Src)
 			rs = append(rs, r)
@@ -230,10 +235,13 @@ func isRootCheckout(p string) bool {
 // tree with tracked changes, or a HEAD that is not an ancestor of origin/main, is refused. A tree
 // that is gone from disk while git still has it is made again on the same terms (lostTree).
 func refreshSessionRoot(r sessionRoot) (string, error) {
-	fetch := exec.Command("git", "-C", r.Src, "fetch", "--no-tags", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main")
+	args := []string{"-C", r.Src, "fetch", "--no-tags", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"}
+	fetch := exec.Command("git", args...)
 	fetch.Stderr = os.Stderr
 	fetch.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if err := fetch.Run(); err != nil {
+	if r.Git != nil && r.Git(args...).Run() == nil {
+		// main is there
+	} else if err := fetch.Run(); err != nil {
 		return "", fmt.Errorf("fetch of origin main in %s failed: %v", r.Src, err)
 	}
 	sha, err := remoteMainCommit(r.Src)

@@ -17,6 +17,7 @@ import (
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // The harness for the cellopfixture rows (rows 8, 8b and 10): the cellctl
@@ -40,7 +41,7 @@ func cellopFixtureBinary(t *testing.T) string {
 			fixtureBinErr = err
 			return
 		}
-		tmp, err := os.MkdirTemp("", "cellctl-cellop-")
+		tmp, err := testbin.Dir("cellctl-cellop-")
 		if err != nil {
 			fixtureBinErr = err
 			return

@@ -153,6 +153,7 @@ func (g *GitHubForge) requestTimeout() time.Duration {
 // ForgeAPIError is a non-2xx REST/GraphQL response. A caller maps it to Unverifiable (an
 // API error mid-check means the precondition could not be positively verified). A 404 is
 // distinguished via IsForgeNotFound — the only status that licenses a kind re-resolution.
+// Status 200 is a GraphQL answer that answers nothing; see GraphQLAnswer.
 //
 // Body, when non-empty, is the forge's OWN structured error message for the failure —
 // GitLab renders both its response shapes (`{"message": …}` and `{"error": …}`) into one
@@ -337,6 +338,11 @@ func (g *GitHubForge) doJSONHeader(method, path string, in, out any) (http.Heade
 		}
 		if uerr := json.Unmarshal(raw, out); uerr != nil {
 			return nil, transientRead(Unverifiable(fmt.Sprintf("cannot parse %s %s response", method, path), uerr))
+		}
+		if path == "/graphql" {
+			if aerr := GraphQLAnswer(raw); aerr != nil {
+				return nil, aerr
+			}
 		}
 	}
 	return resp.Header, nil

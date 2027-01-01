@@ -487,6 +487,8 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 			return nil, fail(spent, err)
 		case ghReadClass(err) == pager.Transient || IsForgeBodyOverCap(err):
 			return nil, errAsk{fail("the forge did not finish the answer", err)}
+		case forgeAPIStatus(err) == http.StatusOK:
+			return nil, fail("the forge answered nothing", err)
 		}
 		return nil, errAlone{fail("the read failed", err)}
 	}

@@ -72,6 +72,8 @@ func (c *Cell) runInteractiveHarness(role string, argv, env []string, wt string)
 				harness = strings.TrimPrefix(kv, "ASSAY_HARNESS=")
 			}
 		}
+		scratch.run.Worktree = wt
+		scratch.run.Environment(childEnv)
 		childArgs := scratchArgv(harness, argv, childEnv)
 		// The terminal is the child's: maintenance logs to its file only.
 		stopMaintenance := c.startScratchMaintenance(child, role, nil)
@@ -209,6 +211,8 @@ func (c *Cell) executeCadencePass(ctx context.Context, role, harness string, arg
 		return cellcadence.Result{Outcome: "could-not-check", ExitCode: -1, Err: scratchErr}
 	}
 	defer scratch.finish(&result)
+	scratch.run.Worktree = wt
+	scratch.run.Environment(env)
 	args = scratchArgv(harness, args, env)
 	out := &tailWriter{limit: 64 * 1024}
 	runArgs := append([]string(nil), args...)
@@ -335,7 +339,7 @@ func cmdCadence(cell string, args []string) {
 			if action == "recover" && !confirmed {
 				die("cadence recover requires --confirm-stopped after checking that the prior harness and all its children have stopped")
 			}
-			if err := c.clearCadence(role, action == "recover"); err != nil {
+			if err := c.clearCadence(role, action == "recover", true); err != nil {
 				die("%v", err)
 			}
 			fmt.Printf("[cadence] %s %s recorded; start the role to run it\n", role, action)
@@ -346,10 +350,10 @@ func cmdCadence(cell string, args []string) {
 }
 
 // clearCadence is `cadence resume` and, with recover, `cadence recover --confirm-stopped`: the
-// one code path that clears a role's retained checkpoint under its lease. The caller has
-// established that the prior harness and all its children have stopped — the operator's word on
-// the CLI, or the reconcile preflight's pid-and-start-time evidence.
-func (c *Cell) clearCadence(role string, recover bool) error {
+// one code path that clears a role's retained checkpoint under its lease; with stop, its STOP file
+// goes too. The caller has established that the prior harness and all its children have stopped — the
+// operator's word on the CLI, or the reconcile preflight's pid-and-start-time evidence.
+func (c *Cell) clearCadence(role string, recover, stop bool) error {
 	dir := c.cadenceDir(role)
 	lease, err := cellcadence.Acquire(dir)
 	if err != nil {
@@ -360,6 +364,9 @@ func (c *Cell) clearCadence(role string, recover bool) error {
 		if err := os.Remove(filepath.Join(dir, "checkpoint.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("cadence recover: %w", err)
 		}
+	}
+	if !stop {
+		return nil
 	}
 	if err := os.Remove(filepath.Join(dir, "STOP")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("cadence resume: %w", err)

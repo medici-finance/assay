@@ -1,0 +1,1 @@
+- **derived-board/08 and derived-board/09 are withdrawn.** They were to limit how much of the pull request history a reconcile reads. The rebuilt statusgen already limits it: a reconcile asks for at most the 500 merged pull requests that changed last.

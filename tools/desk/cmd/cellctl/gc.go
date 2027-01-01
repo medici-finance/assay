@@ -104,7 +104,7 @@ func (c *Cell) gcScratchTarget(scope string) gcTarget {
 		}
 		s.Label(c.Name, scope)
 		s.Bind(ctx)
-		rep, err := sweepScratch(s, p, false)
+		rep, err := c.sweepScratch(s, p, false)
 		err = errors.Join(err, s.Close())
 		items := 0
 		for _, e := range rep.Entries {
@@ -307,7 +307,7 @@ func (c *Cell) gcApplyAction(ctx context.Context, id string) (string, error) {
 		}
 		s.Label(c.Name, "cell")
 		s.Bind(ctx)
-		rep, err := sweepScratch(s, p, true)
+		rep, err := c.sweepScratch(s, p, true)
 		err = errors.Join(err, s.Close())
 		summary := fmt.Sprintf("scratch: reclaimed %s of %s", humanBytes(rep.Reclaimed), humanBytes(rep.Bytes))
 		if rep.Partial {

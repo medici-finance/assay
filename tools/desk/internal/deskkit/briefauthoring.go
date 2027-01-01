@@ -105,7 +105,7 @@ func isIntakePath(p string) bool {
 
 // boardFile is the path below docs/streams/<stream>/, and "" for a file that is in no stream's folder.
 func boardFile(p string) string {
-	in, ok := strings.CutPrefix(cleanRepoPath(p), "docs/streams/")
+	in, ok := strings.CutPrefix(CleanRepoPath(p), "docs/streams/")
 	stream, rest, _ := strings.Cut(in, "/")
 	if !ok || stream == "" {
 		return ""
@@ -113,9 +113,9 @@ func boardFile(p string) string {
 	return rest
 }
 
-// cleanRepoPath normalises a forge-reported repo-relative path so a `./` prefix or a `..` segment
+// CleanRepoPath normalises a forge-reported repo-relative path so a `./` prefix or a `..` segment
 // cannot make a path outside `docs/streams/` look like one inside it.
-func cleanRepoPath(p string) string {
+func CleanRepoPath(p string) string {
 	p = strings.TrimSpace(strings.ReplaceAll(p, "\\", "/"))
 	if p == "" {
 		return ""
@@ -128,7 +128,7 @@ func cleanRepoPath(p string) string {
 // changelog fragment directly under `changelog/` (not its README). Nothing else under
 // `docs/streams/` qualifies, because a document there can be a brief's deliverable.
 func isAuthoringPath(p string) bool {
-	p = cleanRepoPath(p)
+	p = CleanRepoPath(p)
 	if p == "" || strings.HasPrefix(p, "/") || p == ".." || strings.HasPrefix(p, "../") {
 		return false
 	}
@@ -168,7 +168,7 @@ func isBriefFileName(base string) bool {
 // isBriefFileFor reports whether p is brief <stream>/<NN>'s own file,
 // `docs/streams/<stream>/brief-<NN>-*.md` (the layout deskpr's trailer validation resolves).
 func isBriefFileFor(p, stream, nn string) bool {
-	dir, base := path.Split(cleanRepoPath(p))
+	dir, base := path.Split(CleanRepoPath(p))
 	if !strings.EqualFold(dir, "docs/streams/"+stream+"/") {
 		return false
 	}

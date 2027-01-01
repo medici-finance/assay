@@ -277,6 +277,7 @@ func (ctl *upControl) emit(c *Cell, started time.Time, rows []upRow) {
 }
 
 func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
+	dropInheritedScratchID()
 	// A peer cell runs its custody rows before any window opens (#5877).
 	c.requirePeerCustody("up")
 	if c.Kind == "container" || c.Kind == "scrubbed" {
@@ -316,6 +317,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 
 	ctl.toStderr()
 	defer ctl.restore()
+	defer func() { fmt.Fprint(os.Stderr, c.unfinishedUpgrade()) }() // the last line, whatever `up` said
 	started0 := time.Now()
 	c.launchStarted = perfrec.ProcessEntry().At()
 	noTheDesk, attach, persist := v.Bool("no-the-desk"), !v.Bool("no-attach") && !ctl.json && ctl.applyID == "", v.Bool("set")
@@ -684,7 +686,7 @@ func (c *Cell) roleGate(wait time.Duration) func(string, time.Time) (string, err
 		return func(role string, since time.Time) (string, error) { return c.awaitRoleLease(role, wait, since) }
 	}
 	if c.Kind == "k8s" {
-		return func(role string, _ time.Time) (string, error) { return "", c.awaitMarkedRole(role, wait) }
+		return func(role string, since time.Time) (string, error) { return "", c.awaitMarkedRole(role, wait, since) }
 	}
 	return func(string, time.Time) (string, error) { time.Sleep(upStagger); return "", nil }
 }

@@ -27,7 +27,7 @@ func TestToolBinaryRemoved(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fixture: %v\n%s", err, out)
 	}
-	left, err := filepath.Glob(filepath.Join(tmp, "muhar-cli-bin-*"))
+	left, err := filepath.Glob(filepath.Join(tmp, "*-bin-*"))
 	if err != nil || len(left) != 0 {
 		t.Fatalf("test process stranded its tool binary dir: %v %v", left, err)
 	}

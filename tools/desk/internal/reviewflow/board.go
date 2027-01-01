@@ -61,6 +61,15 @@ type ActionsReport struct {
 	Scope        *BoardScope   `json:"scope,omitempty"`
 	PRPopulation *PRPopulation `json:"prPopulation,omitempty"`
 	Rows         []ActionRow   `json:"rows"`
+	External     []ExternalRow `json:"external"`
+}
+
+// ExternalRow mirrors deskboard's externalRow: a PR the trust gate quarantined. Only a non-empty
+// Unread is used here: the blessing could not be read, so the PR may belong among Rows.
+type ExternalRow struct {
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`
+	Unread string `json:"unread,omitempty"`
 }
 
 // PRRow mirrors deskboard's prRow (board.go:1147). It is read for ONE field the actions
@@ -98,6 +107,8 @@ type Board struct {
 	Popn   *PRPopulation
 	Stale  bool
 	Detail string
+	// UnreadTrust names the PRs whose blessing could not be read; they are on no Row.
+	UnreadTrust []string
 }
 
 // Row is one board row with its head joined in and its disposition resolved.
@@ -165,6 +176,11 @@ func ReadBoard(actionsJSON, prsJSON []byte) (*Board, error) {
 		Popn:   ar.PRPopulation,
 		Stale:  ar.Stale,
 		Detail: strings.TrimSpace(ar.StaleState + " " + ar.StaleDetail),
+	}
+	for _, e := range ar.External {
+		if e.Unread != "" {
+			b.UnreadTrust = append(b.UnreadTrust, fmt.Sprintf("%s#%d", e.Repo, e.Number))
+		}
 	}
 	for _, a := range ar.Rows {
 		ru, err := LookupAction(a.Action)
