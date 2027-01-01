@@ -129,17 +129,17 @@ func program(t *testing.T, dir, name string) string {
 // hotfixseam) with the cell variables the launched window recorded in envFile.
 func binaryPinInWindow(t *testing.T, envFile, root string) string {
 	t.Helper()
-	goBin, err := exec.LookPath("go")
-	must(t, err)
+	driver := builtOnce(t, "deskboot.test", "test", "-c", "-tags", "hotfixseam", "../deskboot")
 	b, err := os.ReadFile(envFile)
 	must(t, err)
-	cmd := exec.Command(goBin, "test", "-tags", "hotfixseam", "-count=1", "-v", "-run", "^TestBinaryPinE2EDriver$", "../deskboot")
+	cmd := exec.Command(driver, "-test.v", "-test.run=^TestBinaryPinE2EDriver$")
+	cmd.Dir = filepath.Join("..", "deskboot")
 	cmd.Env = append(os.Environ(), "HOTFIX_E2E_BINARYPIN="+root)
 	seen := 0
 	for _, kv := range strings.Split(string(b), "\n") {
 		switch k, v, _ := strings.Cut(kv, "="); k {
 		case "PATH":
-			// The step looks for the shim directory here; the go command needs its own tools too.
+			// The step looks for the shim directory here; the driver's own start needs git too.
 			cmd.Env = append(cmd.Env, kv+":"+os.Getenv("PATH"))
 			seen++
 		case deskkit.CellMarkerEnv, "CELLS_ROOT", deskkit.DeskToolsBinEnv, deskkit.HotfixOverlayEnv:

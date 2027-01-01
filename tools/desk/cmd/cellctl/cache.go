@@ -153,6 +153,10 @@ func (c *Cell) namesCell(err error) error {
 	return cellNamed{err, c.Name}
 }
 
+// cacheSettles waits until what changed the cache's folders just now is outside that margin. Tests make
+// the folders that much older instead.
+var cacheSettles = func(cellcache.Policy) { time.Sleep(cellcache.AdmitMtimeSlack) }
+
 // launchCacheClean is the one clean a launch may run: the same Check, not dry,
 // that `cellctl cache <cell> clean` runs, under the same lock and entry budget.
 // It prints one line naming why it ran and the logical bytes before and after.
@@ -163,7 +167,7 @@ func (c *Cell) launchCacheClean(label, why string) error {
 	}
 	// A just-finished build can stamp a top-level directory inside the
 	// admission clock margin; settle it before measuring, as maintenance does.
-	time.Sleep(cellcache.AdmitMtimeSlack)
+	cacheSettles(*p)
 	r, err := cellcache.Check(*p, false)
 	// The refusal's remedy text is not this line's subject; keep the cause.
 	why, _, _ = strings.Cut(why, "; ")

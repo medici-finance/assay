@@ -37,7 +37,7 @@ func nearBudget(t *testing.T, p cellcache.Policy) {
 	t.Helper()
 	must(t, os.MkdirAll(filepath.Join(p.Root, "build"), 0700))
 	must(t, os.WriteFile(filepath.Join(p.Root, "build", "near"), make([]byte, 900000), 0600))
-	time.Sleep(cellcache.AdmitMtimeSlack)
+	cacheSettles(p)
 	if _, err := cellcache.Check(p, false); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestCacheUpModShortfall(t *testing.T) {
 	c, p := admissionCell(t)
 	must(t, os.MkdirAll(filepath.Join(p.Root, "mod"), 0700))
 	must(t, os.WriteFile(filepath.Join(p.Root, "mod", "big"), make([]byte, 900000), 0600))
-	time.Sleep(cellcache.AdmitMtimeSlack)
+	cacheSettles(p)
 	_, err := cellcache.Check(p, false)
 	must(t, err)
 	stderr := captureStderrOf(t, func() { _, err = c.upPrepareLaunch() })

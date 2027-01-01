@@ -55,36 +55,43 @@ type upgradeWorld struct {
 	fatal        func(...any)
 }
 
+// The shell does by itself what it can (${0##*/} and not basename, read and not cat): one upgrade starts
+// some forty of these, and the tests hundreds of upgrades.
 const upgradeStub = `#!/bin/sh
 # a program of release REL
-W=WORLD; name=$(basename "$0"); case "$name $1" in "statusgen --version" | "cellctl --version") echo REL; exit 0 ;; esac; [ "$1" = --version ] && { echo "$name releaseTag=REL"; exit 0; }
+copy() { while read -r l; do echo "$l"; done; }
+W=WORLD; name=${0##*/}; case "$name $1" in "statusgen --version" | "cellctl --version") echo REL; exit 0 ;; esac; [ "$1" = --version ] && { echo "$name releaseTag=REL"; exit 0; }
 [ "$name $1 $2" != "cellctl upgrade --help" ] || exit 0
 [ "$name $1" != "deskinstall --help" ] || { [ REL = v1.0.0 ] || echo "  --commit"; exit 0; }
 [ "$name $1" = "cellctl check" ] || echo "$name-REL $*" >> $W/log
-fail=$(cat $W/fail 2>/dev/null); case "$name $*" in "${fail:-none}"*) rm $W/fail; echo "planted: ${FAILS:-broken off}" >&2; exit 1 ;; esac
+fail=; [ ! -f $W/fail ] || read -r fail < $W/fail; case "$name $*" in "${fail:-none}"*) rm $W/fail; echo "planted: ${FAILS:-broken off}" >&2; exit 1 ;; esac
 D=$W/cells/acme/run/cadence; if [ "$1" != upgrade ] && [ -d "$W/ends-at-$name-$1" ]; then mkdir -p $D; rm -rf $D/worker-desk; mv "$W/ends-at-$name-$1" $D/worker-desk; fi # a desk that ends just then
 case "$name $1" in
-"cellctl up"|"cellctl down") ! grep -qs '"running":true' $D/*/checkpoint.json || { rm -f $W/running; echo "[up] worker-desk  failed  stale"; exit 1; } ;; esac
+"cellctl up"|"cellctl down") for c in $D/*/checkpoint.json; do [ -f $c ] && grep -q '"running":true' $c && { rm -f $W/running; echo "[up] worker-desk  failed  stale"; exit 1; }; done ;; esac
 case "$name $1" in
-"cellctl up") touch $W/running; [ ! -f $W/at-up ] || { . $W/at-up; }; T=$(cat $W/mixed 2>/dev/null || echo ${DESK_TOOLS_BIN:-$W/opt/desk-tools/bin})
+"cellctl up") echo > $W/running; [ ! -f $W/at-up ] || { . $W/at-up; }; T=${DESK_TOOLS_BIN:-$W/opt/desk-tools/bin}; [ ! -f $W/mixed ] || read -r T < $W/mixed
   mkdir -p $W/cells/acme/shim; cp $T/* $W/cells/acme/shim/ ;;
 "cellctl down") rm -f $W/running; [ ! -f $W/at-down ] || . $W/at-down ;;
 "cellctl check") [ ! -f $W/miss ] || { cat $W/miss; exit 1; } ;;
 "upgrade-assay --root") [ -f $W/release ] || { echo "no release" >&2; exit 2; }
-  { echo "assay v2.0.0"; cat $W/asset; grep -v '^assay \|^desk-tools' "$2/.assay-versions"; } > $W/pins; cat $W/pins > "$2/.assay-versions" ;;
+  { echo "assay v2.0.0"; copy < $W/asset; while read -r l; do case "$l" in "assay "* | desk-tools*) ;; *) echo "$l" ;; esac; done < "$2/.assay-versions"; } > $W/pins; copy < $W/pins > "$2/.assay-versions" ;;
 "statusgen init") cp $W/job-REL .gitlab-ci.yml ;;
 "statusgen migrate") [ $2 = records-v1 ] || exit 0
-  for b in docs/streams/*/brief-*.md; do r=$(dirname $b)/records/$(basename $b .md); [ -d $r ] || { mkdir -p $r; echo '{"kind":"approval"}' > $r/import.jsonl; }; done ;;
-"deskinstall --stage") rm -rf $2/bin; mkdir -p $2/bin $2/assets; cp $W/new/* $2/bin/; cp $W/release.tar.gz $2/assets/$(cut -d' ' -f1 $W/asset).tar.gz
-  echo signed > $2/assets/$(cut -d' ' -f1 $W/asset).tar.gz.sigstore.json
+  for b in docs/streams/*/brief-*.md; do n=${b##*/}; r=${b%/*}/records/${n%.md}; [ -d $r ] || { mkdir -p $r; echo '{"kind":"approval"}' > $r/import.jsonl; }; done ;;
+"deskinstall --stage") read -r asset _ < $W/asset; rm -rf $2/bin; mkdir -p $2/bin $2/assets; cp $W/new/* $2/bin/; cp $W/release.tar.gz $2/assets/$asset.tar.gz
+  echo signed > $2/assets/$asset.tar.gz.sigstore.json
   [ -f $W/running ] || [ ! -f $W/at-stage ] || { mv $W/at-stage $W/staging; while [ -f $W/staging ]; do sleep 0.05; done; } ;;
 "deskinstall --pinned") B=$W/opt/desk-tools/bin; case "$*" in
   *--back) mv $B $B.next; mv $B.before $B; mv $B.next $B.before; [ ! -f $W/at-back ] || . $W/at-back ;;
   *) [ "$3 $5" = "--assets --commit" ] && git -C "$2" show "$6:.assay-versions" | grep -q '^desk-tools' || { echo "no pins at $6" >&2; exit 1; }
-    mkdir -p $(dirname $B); rm -rf $B.before; [ ! -d $B ] || mv $B $B.before; mkdir $B; cp $W/new/* $B/ ;; esac ;;
+    mkdir -p ${B%/*}; rm -rf $B.before; [ ! -d $B ] || mv $B $B.before; mkdir $B; cp $W/new/* $B/ ;; esac ;;
 esac
 exit 0
 `
+
+// quiet keeps git from starting its housekeeping after each fetch and commit, as gitquiet does elsewhere:
+// a world has nothing of the environment that gitquiet sets. Nor is a world worth a flush to the disk.
+const quiet = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n[core]\n\tfsync = none\n"
 
 func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 	t.Helper()
@@ -117,7 +124,7 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 	}
 	_ = os.Unsetenv("CELL_ROOTS")
 	_ = os.Unsetenv("GITLAB_API_BASE")
-	w.write("gitconfig", "[user]\n\tname = Ada\n\temail = ada@example.test\n[init]\n\tdefaultBranch = main\n[url \""+w.dir+"/origin.git\"]\n\tinsteadOf = https://"+host+"/acme/app.git\n")
+	w.write("gitconfig", "[user]\n\tname = Ada\n\temail = ada@example.test\n[init]\n\tdefaultBranch = main\n"+quiet+"[url \""+w.dir+"/origin.git\"]\n\tinsteadOf = https://"+host+"/acme/app.git\n")
 	// Of the machine a world has these programs and no folder: an Assay that is installed there is none of its own.
 	if err := os.Mkdir(filepath.Join(w.dir, "system"), 0o755); err != nil {
 		t.Fatal(err)
@@ -348,8 +355,12 @@ func (w *upgradeWorld) strange() (out []string) {
 	}
 	dirs = append(dirs, deskToolsBin(envWithFileForCursor(filepath.Join(w.dir, "cells/acme/cell.env"), nil))) // the machine's own if there is no line
 	_ = filepath.WalkDir(home, func(p string, e fs.DirEntry, err error) error {                               // such as the roster
-		if err == nil && e.Type() == fs.ModeSymlink && filepath.Dir(p) != filepath.Join(home, "system") {
+		switch {
+		case err != nil:
+		case e.Type() == fs.ModeSymlink && filepath.Dir(p) != filepath.Join(home, "system"):
 			dirs = append(dirs, p)
+		case e.IsDir() && e.Name() == "objects" && exists(filepath.Join(filepath.Dir(p), "HEAD")): // git's own store
+			return fs.SkipDir
 		}
 		return nil
 	})
@@ -460,6 +471,9 @@ func (w *upgradeWorld) upgraded() {
 // One yes, one merge, the password: and in this order, so that before the merge nothing of the old
 // version is gone.
 func TestUpgradeInOneRun(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, forge := range []string{"gitlab", "github"} {
 		t.Run(forge, func(t *testing.T) {
 			w := newUpgradeWorld(t, forge)
@@ -486,6 +500,9 @@ func TestUpgradeInOneRun(t *testing.T) {
 
 // The commit has the name of the person, and one of its own only where git has none for him.
 func TestUpgradeCommitsAsThePerson(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, want := range []string{"Ada <ada@example.test>", "cellctl upgrade <cellctl@localhost>"} {
 		w := newUpgradeWorld(t, "gitlab")
 		config := w.read("gitconfig")
@@ -522,6 +539,9 @@ func (w *upgradeWorld) unchanged(answers string, want ...string) {
 
 // Before the one question the plan says what will change, and without a yes nothing does.
 func TestUpgradePlan(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, answer := range []string{"", "n\n", "\n", "maybe\n"} {
 		w := newUpgradeWorld(t, "gitlab")
 		w.unchanged(answer, "Nothing was changed.")
@@ -551,6 +571,9 @@ func TestUpgradeConversionRefused(t *testing.T) {
 
 // Whoever has to leave the upgrade with the desks closed is told so, and how the old ones start again.
 func TestUpgradeSaysThatTheDesksAreClosed(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	w := newUpgradeWorld(t, "gitlab")
 	push := pushTo
 	pushTo = func(string, string, string) (deskkit.ForgeGitEndpoint, error) {
@@ -639,6 +662,9 @@ func TestUpgradePluginPinnedOrRefused(t *testing.T) {
 
 // An upgrade in a test never comes to the programs of who runs it.
 func TestUpgradeWorldIsItsOwn(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	theirs := t.TempDir()
 	for _, name := range []string{"cellctl", "deskboot", "statusgen"} {
 		if err := os.WriteFile(filepath.Join(theirs, name), []byte("#!/bin/sh\necho releaseTag=v1.5.0\n"), 0o755); err != nil {
@@ -748,6 +774,9 @@ func TestUpgradeUnknownLivenessRefuses(t *testing.T) {
 // are looked for, and those of which a desk runs. It holds before the question and right before the exchange,
 // forward and back, and the line in the refusal names the cell so that it can be stopped.
 func TestUpgradeRefusesLiveSharedCells(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	type cell struct {
 		at, env string
 		start   func(w *upgradeWorld, c *Cell) (stop func())
@@ -891,6 +920,9 @@ func (w *upgradeWorld) belongs(names ...string) {
 
 // Of another user's cell nothing is opened and nothing counts, whatever it says.
 func TestUpgradeAsksOnlyCellsOfThePerson(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, theirs := range []string{"far/cells/x", "far/cells/x/cell.env"} {
 		t.Run(filepath.Base(theirs), func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
@@ -924,6 +956,9 @@ func TestUpgradeAsksOnlyCellsOfThePerson(t *testing.T) {
 // A cell of the person in which others could have put something is not asked there, and counts as one that
 // may run. One without a socket of its own may have folders that a group can write to.
 func TestUpgradeAsksNothingThatOthersCanChange(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const closed = "When the cell is closed, this settles it: "
 	for name, c := range map[string]struct {
 		plant func(w *upgradeWorld, cell string) error
@@ -1048,6 +1083,9 @@ func (w *upgradeWorld) cell() *Cell {
 // A desk whose window, program or terminal server is gone does not hold the upgrade up, on the way
 // there and on the way back. What it left behind is cleared after the one yes.
 func TestUpgradeClearsADeskThatEnded(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const dir = "cells/acme/run/cadence/worker-desk/"
 	const line = "worker-desk ended by itself; I clear what it left behind."
 	stale := func(t *testing.T, w *upgradeWorld) {
@@ -1274,6 +1312,9 @@ func TestUpgradeWaitsForAProgramThatLives(t *testing.T) {
 
 // Such a wait can be long. A desk that got work meanwhile finishes it before the desks are closed.
 func TestUpgradeDrainsAgainAfterAWait(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	w := newUpgradeWorld(t, "gitlab")
 	w.write("new/desksupervise", "#!/bin/sh\necho '{\"schema\":\"x\"}'\n")
 	if err := os.Chmod(filepath.Join(w.dir, "new/desksupervise"), 0o755); err != nil {
@@ -1327,6 +1368,9 @@ if [ ! -f WORLD/ended ] && grep -qs "I wait for this" WORLD/out; then touch WORL
 // A pause that somebody else set outlives the upgrade, the upgrade's own does not; and the tools stay
 // while a desk that was told to close still works with them.
 func TestUpgradeDeskInstances(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	t.Run("a desk still at work", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
 		lease, err := cellcadence.Acquire(filepath.Join(w.dir, "cells/acme/run/cadence/worker-desk"))
@@ -1452,6 +1496,9 @@ func TestUpgradeEmitsCellOpV1(t *testing.T) {
 
 // Broken off at any step, the same command goes on: one request, and each step once.
 func TestUpgradeGoesOn(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, step := range []string{"cellctl down", "deskinstall --pinned", "cellctl up"} {
 		t.Run(step, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
@@ -1552,6 +1599,9 @@ func TestUpgradeCompletesTheHistory(t *testing.T) {
 
 // A request that still says all is left as it is when others merge something else.
 func TestUpgradeMainMovesElsewhere(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	w := newUpgradeWorld(t, "gitlab")
 	w.onRequest = func() {
 		w.write("app/README.md", "changed\n")
@@ -1610,6 +1660,9 @@ func TestUpgradeMainMovesWhileItWaits(t *testing.T) {
 
 // The merge comes between the look at the request and the fetch of main.
 func TestUpgradeMergedBetweenTwoLooks(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	w := newUpgradeWorld(t, "gitlab")
 	for _, back := range []bool{false, true} {
 		w.onRequest = func() { w.late = true }
@@ -1627,6 +1680,9 @@ func TestUpgradeMergedBetweenTwoLooks(t *testing.T) {
 }
 
 func TestUpgradeBack(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	old := func(w *upgradeWorld) string {
 		return w.main("") + w.read("config/roster.env") + w.read("cells/acme/cell.env") + releaseOf("deskboot")
 	}
@@ -1953,6 +2009,9 @@ func (w *upgradeWorld) installed(release string) {
 
 // What the user can write is only read by root, and what root starts is what main pins now.
 func TestUpgradeWhatRootStarts(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const cache = ".cache/assay/v2.0.0/"
 	t.Run("not what stands in the cache", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
@@ -2104,6 +2163,9 @@ func TestUpgradeNoPlaceForTheTools(t *testing.T) {
 
 // The person is sent only to a request that brings what this program pushed.
 func TestUpgradeOnlyItsOwnRequest(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const branch = "assay-upgrade-v2.0.0"
 	foreign := func(w *upgradeWorld) {
 		git := w.dir + "/origin.git"
@@ -2238,6 +2300,9 @@ func TestUpgradeCleanScreen(t *testing.T) {
 
 // GitLab was told to merge while a check is red. Every end says so until it is strict again.
 func TestUpgradeRemindsOfTheSwitch(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const words = "Switch \"Pipelines must succeed\" on again at "
 	strict := func(w *upgradeWorld, on bool) {
 		w.gl.Settings = map[string]any{"only_allow_merge_if_pipeline_succeeds": on}
@@ -2292,6 +2357,9 @@ func TestUpgradeRemindsOfTheSwitch(t *testing.T) {
 // On GitLab the job for the board records what was merged. It needs the account of the board in the
 // roster and the text of the merge request in the merge commit, and only a person can see to both.
 func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const (
 		writer   = "ASSAY_TRUSTED_BOT_SLUGS=board-writer=gitlab:keeper:12\nASSAY_GITLAB_ROLE_EMAILS=board-writer=ada@example.test\n"
 		noName   = "the roster has to name the account of the board"
@@ -2366,6 +2434,9 @@ func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
 // The board's list of work without a record can be read once the roster names its writer: the command
 // that does it has nothing to fill in.
 func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for name, roster := range map[string]string{
 		"nothing there":    "",
 		"others there":     "ASSAY_TRUSTED_BOT_SLUGS=\"worker=gitlab:worker:10\"\nASSAY_GITLAB_ROLE_EMAILS=worker=w@h.test\n",
@@ -2493,6 +2564,9 @@ func TestUpgradeTakesTheNewestBoard(t *testing.T) {
 }
 
 func TestUpgradeWritesNoFileThroughALink(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const settings = `{"extraKnownMarketplaces":{"assay":{"source":{"ref":"v1.0.0"}}}}`
 	for name, plant := range map[string]func(w *upgradeWorld){
 		"a new file": func(w *upgradeWorld) {
@@ -2545,6 +2619,9 @@ func jobText(release string) string {
 }
 
 func TestUpgradeBringsTheJobFileUp(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	begin := func(t *testing.T, forge, has string) *upgradeWorld {
 		w := newUpgradeWorld(t, forge)
 		w.write("job-v1.0.0", jobText("v1.0.0"))
@@ -2676,6 +2753,9 @@ func TestUpgradeBringsTheJobFileUp(t *testing.T) {
 
 // github.com may be gone after the first look; that is one sentence, and never what a program said.
 func TestUpgradeWithoutGitHubAfterTheLook(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const sentence = "github.com does not answer now, and the release comes from there. Type `cellctl upgrade` again when it answers."
 	t.Run("after the merge", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
@@ -2721,6 +2801,9 @@ func TestUpgradeWithoutGitHubAfterTheLook(t *testing.T) {
 
 // What the cell's check misses is named, and deskd as what it is.
 func TestUpgradeSaysWhatIsMissing(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const deskd, other = "  MISS  deskd binary: /c/bin/deskd\n  MISS  deskd up on 127.0.0.1:8787\n  MISS  deskcli binary: /c/bin/deskcli\n", "  MISS  tmux\n"
 	for miss, want := range map[string][2]bool{deskd: {true, false}, other: {false, true}, deskd + other: {true, true}} {
 		w := newUpgradeWorld(t, "gitlab")
@@ -2749,6 +2832,9 @@ func TestUpgradeCountsTheSpaceOfTheGoCache(t *testing.T) {
 // A git that was cut off leaves a lock, and then no desk gets its worktree or nothing can be pushed. The
 // lock files that Assay keeps in the same folder are none of these.
 func TestUpgradeSeesALeftoverLock(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	w := newUpgradeWorld(t, "gitlab")
 	git := func(args ...string) string { // git itself, not the stand-in that names the origin
 		out, _ := sh(w.app, "git", args...)
@@ -2809,6 +2895,9 @@ func TestUpgradeNamesTheCells(t *testing.T) {
 
 // Desks that quit right after their start do not run, whatever `cellctl up` says.
 func TestUpgradeSaysWhichDesksRun(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	world := func(t *testing.T, up string) *upgradeWorld {
 		w := newUpgradeWorld(t, "gitlab")
 		w.write("cells/acme/cell.env", strings.NewReplacer("CELL_KIND=house", "CELL_KIND=k8s", "ROLES=worker-desk", "ROLES=\"the-desk worker-desk review-desk\"").Replace(w.read("cells/acme/cell.env")))
@@ -2835,6 +2924,9 @@ func TestUpgradeSaysWhichDesksRun(t *testing.T) {
 
 // A cell that is stopped is started at the end, and the question says so.
 func TestUpgradeSaysThatItStartsTheDesks(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const line = "The desks of this cell are closed now. They are started at the end.\n"
 	w := newUpgradeWorld(t, "gitlab")
 	w.unchanged("n\n", "Nothing was changed.")
@@ -2924,6 +3016,9 @@ func TestUpgradeSeesAnAccountWithTooFewRights(t *testing.T) {
 
 // A GitLab before 17.9 does not give the whole diff of a request. The question says so and nothing stops.
 func TestUpgradeNamesAnOldGitLab(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const old = " is older than 17.9: review desks can't judge merge requests that touch a brief there, as before."
 	for version, said := range map[string]bool{"17.8.4-ee": true, "16.11.0": true, "17.9.0": false, "18.0.1-ee": false, "": false, "unknown": false} {
 		w := newUpgradeWorld(t, "gitlab")
@@ -2958,6 +3053,9 @@ func (w *upgradeWorld) said1(text string) { // waits until the screen says it
 
 // What a desk left running is ended only when the question named it.
 func TestUpgradeNamesWhatItEnds(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	was := orphanGrace
 	orphanGrace = time.Second
 	t.Cleanup(func() { orphanGrace = was })
@@ -3025,6 +3123,9 @@ func TestUpgradeNamesWhatItEnds(t *testing.T) {
 
 // A k8s cell keeps no record of its desks, and with Herdr or Orca it has no session of tmux either.
 func TestUpgradeClosesTheDesksOfAK8sCell(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	begin := func(t *testing.T, down string) (*upgradeWorld, int) {
 		w := newUpgradeWorld(t, "gitlab")
 		_ = os.Remove(filepath.Join(w.dir, "running"))
@@ -3140,6 +3241,9 @@ echo '{"schema":"x","claims":['"$c"']}'
 // While the upgrade or the way back waits, or fetches, somebody may start a desk by hand. The tools do
 // not change under it, whichever sign it gives.
 func TestUpgradeChangesNoToolsUnderADesk(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, kind := range []string{"house", "k8s"} {
 		for _, back := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s back=%t", kind, back), func(t *testing.T) {

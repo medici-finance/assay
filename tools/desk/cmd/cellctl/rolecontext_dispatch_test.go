@@ -21,7 +21,6 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 const workerSentinel = "Example sentinel W-30: quote this line when asked for your role instructions.\nCite the brief row you ran.\n"
@@ -253,27 +252,6 @@ func dryRunEnvValue(stdout string) (string, bool) {
 	return "", false
 }
 
-// deskdispatchBinary builds deskdispatch once per test binary.
-var deskdispatchBuilt string
-
-func deskdispatchBinary(t *testing.T) string {
-	t.Helper()
-	if deskdispatchBuilt != "" {
-		return deskdispatchBuilt
-	}
-	dir, err := testbin.Dir("cellctl-dispatch-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := filepath.Join(dir, "deskdispatch")
-	cmd := exec.Command("go", "build", "-o", out, "../deskdispatch")
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("building deskdispatch: %v\n%s", err, b)
-	}
-	deskdispatchBuilt = out
-	return out
-}
-
 // dispatchFlowRoster is the smallest roster deskdispatch plans a worker and a review dispatch
 // under: the role commit identities and the target repository in scope. Example values.
 const dispatchFlowRoster = "ASSAY_BLESS_LOGIN=example-human:2001\n" +
@@ -298,7 +276,7 @@ func TestBinaryDispatchRulesFlow(t *testing.T) {
 		"worker-desk": map[string]any{"dispatch_instructions": map[string]string{"worker": "rules/worker.md"}},
 		"review-desk": review,
 	})
-	dd := deskdispatchBinary(t)
+	dd := builtOnce(t, "deskdispatch", "build", "../deskdispatch")
 	for _, c := range []struct{ role, kit, file, item string }{
 		{"worker-desk", "worker", "rules/worker.md", "example-stream--30"},
 		{"review-desk", "review", "rules/review.md", "example-repo--pr-42"},

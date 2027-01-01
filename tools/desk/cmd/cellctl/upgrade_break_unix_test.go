@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 )
 
 const laterBrief = "docs/streams/two/brief-02.md" // of somebody else, merged while the request waits
@@ -47,6 +48,35 @@ func manyTools(t *testing.T) *upgradeWorld {
 	}
 	t.Setenv("PATH", filepath.Join(w.dir, "old")+":"+filepath.Join(w.dir, "more")+":"+os.Getenv("PATH"))
 	return w
+}
+
+// save copies the world as it is now and returns what brings it back, at the same place, for the test t.
+func (w *upgradeWorld) save(name string) (back func(t *testing.T)) {
+	w.t.Helper()
+	at, real := filepath.Join(filepath.Dir(w.dir), "saved-"+name), realPath(w.dir)
+	cp := realPath(filepath.Join(w.dir, "system", "cp")) // the machine's, which is still there when the world is gone
+	w.sh("", cp, "-Rp", real, at)
+	changes := func(from map[int]*gitlabtest.Change) map[int]*gitlabtest.Change {
+		out := map[int]*gitlabtest.Change{}
+		for n, c := range from {
+			c := *c
+			c.Labels, c.Notes, c.States, c.Marks, c.ClosingChanges = slices.Clone(c.Labels), slices.Clone(c.Notes), slices.Clone(c.States), slices.Clone(c.Marks), slices.Clone(c.ClosingChanges)
+			c.Approved, c.Commits, c.Closes, c.Files = slices.Clone(c.Approved), slices.Clone(c.Commits), slices.Clone(c.Closes), slices.Clone(c.Files)
+			out[n] = &c
+		}
+		return out
+	}
+	then, had := *w, changes(w.gl.Changes)
+	return func(t *testing.T) {
+		t.Helper()
+		if err := os.RemoveAll(real); err != nil {
+			t.Fatal(err)
+		}
+		*w, w.gl.Changes, named = then, changes(had), ""
+		w.t, w.fatal = t, t.Fatal
+		w.sh("", cp, "-Rp", at, real)
+		t.Cleanup(w.own)
+	}
 }
 
 // breaks runs the command and ends it at the nth moment before or after a change of the state file.
@@ -104,6 +134,9 @@ func (w *upgradeWorld) ended(back bool) {
 // Wherever the run is broken off, before or after it saves where it is, the same command goes on from
 // there, and --back goes back from there.
 func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	// The person may merge right then; the command says so and is typed again.
 	until := func(t *testing.T, w *upgradeWorld, back bool) {
 		t.Helper()
@@ -116,6 +149,21 @@ func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
 			}
 		}
 	}
+	w := manyTools(t)
+	t.Cleanup(func() { w.t, w.fatal = t, t.Fatal })
+	before, fresh := w.whole(), w.save("fresh")
+	until(t, w, false)
+	upgraded := w.save("upgraded")
+	// Two cases each begin with the same run that is broken off: it is made once, and both go on from there.
+	type start struct {
+		first, moves bool
+		n            int
+	}
+	type stop struct {
+		back           func(*testing.T)
+		broken, failed bool
+	}
+	stops := map[start]stop{}
 	for _, c := range []struct {
 		name        string
 		first, then bool // with --back
@@ -125,21 +173,29 @@ func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			for n, broken := 1, true; broken; n++ {
 				if !t.Run(fmt.Sprint(n), func(t *testing.T) {
-					w := manyTools(t)
-					before := w.whole()
-					if c.first {
-						until(t, w, false)
-					}
-					after := w.whole()
-					if c.moves {
-						w.onRequest = func() {
-							w.write("app/"+laterBrief, "text\n")
-							w.commit("Another brief")
+					at := start{c.first, c.moves, n}
+					if s, ok := stops[at]; ok {
+						s.back(t)
+						if broken = s.broken; s.failed {
+							t.Error("the run that is broken off is wrong; the case before says how")
 						}
-					}
-					var err error
-					if broken, err = w.breaks(n, "y\n", c.first); !broken && err != nil {
-						t.Fatalf("%v\n%s", err, w.said)
+					} else {
+						if c.first {
+							upgraded(t)
+						} else {
+							fresh(t)
+						}
+						if c.moves {
+							w.onRequest = func() {
+								w.write("app/"+laterBrief, "text\n")
+								w.commit("Another brief")
+							}
+						}
+						var err error
+						if broken, err = w.breaks(n, "y\n", c.first); !broken && err != nil {
+							t.Fatalf("%v\n%s", err, w.said)
+						}
+						stops[at] = stop{w.save(fmt.Sprint(c.first, c.moves, n)), broken, t.Failed()}
 					}
 					if !broken {
 						if n < 9 {
@@ -171,7 +227,7 @@ func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
 						if c := w.gl.Changes[2]; c != nil && c.State == "merged" { // the first was merged as it was before that brief
 							delete(w.gl.Changes, 2)
 						}
-						if w.upgraded(); after == w.whole() {
+						if w.upgraded(); before == w.whole() {
 							t.Error("nothing is new")
 						}
 						if c.moves && !strings.Contains(w.main("docs/streams/two/records/brief-02/import.jsonl"), "approval") {
@@ -189,6 +245,9 @@ func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
 
 // A program that cannot be moved ends the run in the middle of a folder. Mended, the same command goes on.
 func TestUpgradeOldProgramsInParts(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, dir := range []string{"old", "more"} { // the first folder and the second
 		for _, name := range []string{"cellctl", "deskboot", "statusgen"} { // its first program, the one that marks such a folder, and its last
 			t.Run(dir+" "+name, func(t *testing.T) {
@@ -255,6 +314,9 @@ func TestUpgradeKeepsWhatWasMerged(t *testing.T) {
 
 // What stands aside from an earlier upgrade stays: those programs may be nowhere else.
 func TestUpgradeKeepsWhatStoodAsideBefore(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	w := manyTools(t)
 	w.write("old/"+oldDir+"/cellctl", "the only one")
 	before := w.whole()
@@ -300,6 +362,9 @@ var errNoAnswer = errors.New("no answer from the forge")
 
 // A request that was opened is found again, also when the run never heard its number.
 func TestUpgradeBackFindsTheRequest(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for name, plant := range map[string]string{"no number": "create", "not ready": "ready"} {
 		for _, back := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s back %t", name, back), func(t *testing.T) {
@@ -337,6 +402,9 @@ func TestUpgradeBackFindsTheRequest(t *testing.T) {
 
 // The wrappers of a cell are no old programs, whichever cell it is and however the PATH comes to them.
 func TestUpgradeLeavesTheWrappersOfCells(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for name, at := range map[string]string{"this cell": "cells/acme/shim", "another cell": "cells/other/shim", "a cell elsewhere": "elsewhere/one/shim", "its gh": "cells/other/shim-gh"} {
 		for _, link := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s link %t", name, link), func(t *testing.T) {
@@ -428,6 +496,9 @@ func TestUpgradeNamesTheFolderOfTheSync(t *testing.T) {
 // What another cell calls its own stays, and the project's plugin sync is told of this cell alone where it
 // would write into another one's checkouts. All that is written to is on the screen before the question.
 func TestUpgradeLeavesOtherCells(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for at, harness := range map[string]string{"cells/other": "claude", "cells/more": "codex", "far/cells/other": "claude", "far/cells/more": "codex"} {
 		t.Run(at, func(t *testing.T) {
 			w := manyTools(t)

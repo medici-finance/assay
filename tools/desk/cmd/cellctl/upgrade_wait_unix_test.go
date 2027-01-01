@@ -37,6 +37,9 @@ func (s *scripted) Idle(string) idleReading {
 func (s *scripted) Claims() ([]roleClaim, error) { return nil, s.claims }
 
 func TestUpgradeTakesNoSilenceForIdle(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	away, busy := errors.New("the forge does not answer"), []string{"holds claim app--1"}
 	silent, idle := idleReading{Err: away}, idleReading{Mode: "interactive", HarnessUnmeasured: true}
 	for name, c := range map[string]struct {
@@ -130,6 +133,9 @@ echo '{"schema":"x","claims":['"$c"']}'
 
 // The forge does not answer for a while. The desk that held a claim before still holds it.
 func TestUpgradeWaitsWhileTheClaimsCannotBeRead(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	w := newUpgradeWorld(t, "gitlab")
 	_ = os.Remove(filepath.Join(w.dir, "running"))
 	w.write("cells/acme/cell.env", strings.Replace(w.read("cells/acme/cell.env"), "CELL_KIND=house", "CELL_KIND=k8s", 1))
@@ -158,6 +164,9 @@ func TestUpgradeWaitsWhileTheClaimsCannotBeRead(t *testing.T) {
 
 // The programs of the machine cannot be listed for a while. The one that a desk left still runs.
 func TestUpgradeWaitsWhileThePsFails(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, kind := range []string{"house", "k8s"} {
 		t.Run(kind, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
@@ -222,6 +231,9 @@ func (w *upgradeWorld) houseDesk(role string, harness int) (end func()) {
 
 // A helper such as a language server never ends by itself, so the person hears its name.
 func TestUpgradeNamesTheProgramsInADesk(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, kind := range []string{"house", "k8s"} {
 		t.Run(kind, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
@@ -286,6 +298,9 @@ func (w *upgradeWorld) pauses(role string) {
 
 // Before anything is merged, the way back has nothing to close and nothing to wait for.
 func TestUpgradeBackBeforeTheMerge(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, kind := range []string{"house", "k8s"} {
 		for _, requested := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s requested=%t", kind, requested), func(t *testing.T) {
@@ -416,6 +431,9 @@ func (w *upgradeWorld) breaksAtTheRequest() {
 // `cellctl up` of an old version opens the desks of a k8s cell a second time, so no end of a run with
 // that version sends the person there.
 func TestUpgradeNamesTheWindowOfOldDesks(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const window = "To look at them: tmux attach -t '=acme-cell:'\nDon't type `cellctl up` on v1.0.0, it opens the desks a second time."
 	for _, end := range []string{"back", "closed request"} {
 		t.Run(end, func(t *testing.T) {
@@ -497,6 +515,9 @@ func TestUpgradeSaysThatTheDesksArePaused(t *testing.T) {
 
 // The way back closes the request that this upgrade opened, and no other.
 func TestUpgradeBackClosesOnlyItsOwnRequest(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for name, found := range map[string]bool{"found": true, "opened": false, "opened and broken off right after": false} {
 		t.Run(name, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
@@ -556,6 +577,9 @@ func TestUpgradeSaysThatAProgramWasKilled(t *testing.T) {
 // The upgrade closed the desks and was broken off. A desk that the person opens then is refused by the
 // pause and stands still, so whatever ends the upgrade closes it and starts it again.
 func TestUpgradeStartsADeskThatWasRefused(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	for _, kind := range []string{"house", "k8s"} {
 		for _, end := range []string{"back", "closed request", "back is closed"} {
 			t.Run(kind+" "+end, func(t *testing.T) {

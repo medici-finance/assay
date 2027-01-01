@@ -15,6 +15,9 @@ import (
 // of the lost tree that origin/main does not contain and a record that cannot be read leave git's
 // record as it is. With two records of the path, each of them counts.
 func TestSessionRootsLostTree(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const name = "example-org/example-repo"
 	relock := func(args ...string) func(t *testing.T, shared, wt string) {
 		return func(t *testing.T, shared, wt string) {

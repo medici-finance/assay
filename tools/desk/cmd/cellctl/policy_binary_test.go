@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -60,6 +61,31 @@ func cellctlBinary(t *testing.T) string {
 		t.Fatalf("building the cellctl binary under test: %v", buildErr)
 	}
 	return builtBinary
+}
+
+var built sync.Map // name to func() (string, error)
+
+// builtOnce runs the go command with these arguments and -o, once per test process, and returns what it
+// built under this name.
+func builtOnce(t *testing.T, name string, args ...string) string {
+	t.Helper()
+	build, _ := built.LoadOrStore(name, sync.OnceValues(func() (string, error) {
+		dir, err := testbin.Dir("cellctl-" + name + "-")
+		if err != nil {
+			return "", err
+		}
+		out := filepath.Join(dir, name)
+		cmd := exec.Command("go", slices.Insert(slices.Clone(args), len(args)-1, "-o", out)...) // before the package
+		if b, err := goquiet.Cmd(cmd).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("go %s: %w\n%s", strings.Join(args, " "), err, b)
+		}
+		return out, nil
+	}))
+	path, err := build.(func() (string, error))()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // policyFixture is one house cell, complete enough for `set`/`show`/`desk --model … DRY_RUN=1`
