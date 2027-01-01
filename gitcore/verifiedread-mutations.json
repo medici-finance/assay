@@ -59,7 +59,7 @@
       "name": "trees are compared before the interval is known to be an answer",
       "file": "verifiedread.go",
       "old": "\t\ttrees = append(trees, cur.tree)\n",
-      "new": "\t\ttrees = append(trees, cur.tree)\n\t\t_ = (&treeWalk{repo: r, paths: map[string]bool{}, limit: 9, entries: 9, text: 99}).changed(\"\", 1, cur.tree, trees[len(trees)-2])\n"
+      "new": "\t\ttrees = append(trees, cur.tree)\n\t\t_ = (&treeWalk{reads: reads, paths: map[string]bool{}, limit: 9, entries: 9, text: 99}).changed(\"\", 1, cur.tree, trees[len(trees)-2])\n"
     },
     {
       "name": "the walk goes on past the limit of paths",
