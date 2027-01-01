@@ -485,6 +485,10 @@ func TestPatternsNodeIDUnique(t *testing.T) {
 	const second = "  - {id: contain, kind: effect, role: worker, outputs: [b], effects: [{kind: push, target: b}]}\n"
 	noIntake := strings.Replace(good, "  - {from: intake, to: contain}\n", "", 1)
 
+	// emptyID renames contain, its edges included, to the empty string.
+	emptyID := strings.NewReplacer("id: contain,", `id: "",`, "id: contain\n", "id: \"\"\n",
+		"from: contain,", `from: "",`, "to: contain}", `to: ""}`).Replace
+
 	const dup, early = "is declared more than once", "without passing the containment node"
 	tests := []struct {
 		name, doc string
@@ -495,6 +499,11 @@ func TestPatternsNodeIDUnique(t *testing.T) {
 		{"effect after containment", strings.Replace(noIntake, intake+contain, contain+effect("contain"), 1), []string{dup}},
 		{"second node beside the signal node", strings.Replace(good, contain, contain+second, 1), []string{dup}},
 		{"id declared three times", strings.Replace(good, contain, second+contain+second, 1), []string{dup}},
+		{"empty id, effect before containment", emptyID(strings.Replace(noIntake, intake+contain, effect("contain")+contain, 1)), []string{dup}},
+		{"empty id, effect after containment", emptyID(strings.Replace(noIntake, intake+contain, contain+effect("contain"), 1)), []string{dup}},
+		{"empty id, second node beside the signal node", emptyID(strings.Replace(good, contain, contain+second, 1)), []string{dup}},
+		{"empty id on one node", emptyID(good), nil},
+		{"control: effect beside an empty containment id", emptyID(strings.Replace(good, intake, effect("intake"), 1)), []string{early}},
 		{"control: effect under its own id", strings.Replace(good, intake, effect("intake"), 1), []string{early}},
 	}
 	for _, tc := range tests {

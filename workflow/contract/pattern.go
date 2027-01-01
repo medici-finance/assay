@@ -580,11 +580,9 @@ func checkPatternMustRules(path string, pat patternDoc) []string {
 
 	// Rule: a node id is unique within the pattern (§4.1). Every rule that looks a
 	// node up by id, or walks the edges, would otherwise judge one node for another.
+	// The empty id counts like any other: the schema accepts it, and so do edges.
 	declared := map[string]int{}
 	for _, n := range pat.Nodes {
-		if n.ID == "" {
-			continue // the shape pass refuses a missing id
-		}
 		declared[n.ID]++
 		if declared[n.ID] == 2 {
 			out = append(out, fmt.Sprintf("%s [%s]: node id %q is declared more than once — a node id MUST be unique within the pattern",
