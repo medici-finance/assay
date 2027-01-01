@@ -283,7 +283,7 @@ func (g *GitHubForge) githubReadLabelBatch(repo ForgeRepo, numbers []int, select
 	for n, v := range raw {
 		given[fmt.Sprint(n)] = v
 	}
-	if err != nil || len(numbers) < 2 || !labelEventsCut(given, "timelineItems") {
+	if err != nil || len(numbers) < 2 || !eventsCut(given, "timelineItems") {
 		return raw, failures, err
 	}
 	raw, failures = map[int]json.RawMessage{}, map[int]error{}
