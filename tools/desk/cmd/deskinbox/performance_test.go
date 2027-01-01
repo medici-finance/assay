@@ -52,10 +52,12 @@ func TestDiscoveryV3ActualRecorder(t *testing.T) {
 			body = `[{"user":{"login":"assay-desk-app[bot]"},"body":"## Context\nfixture detail"}]`
 		case strings.HasSuffix(r.URL.Path, "/issues/1"):
 			body = `{"number":1,"body":"## Context\nfixture body","state":"open","user":{"login":"external","id":99}}`
-		default:
-			body = `[{"number":1,"title":"question-one","state":"open","created_at":"2026-01-01T00:00:00Z","user":{"login":"external","id":99},"labels":[{"name":"Question"}]}]`
+		case strings.HasSuffix(r.URL.Path, "/graphql"):
+			body = labelledAnswer(`{"number":1,"title":"question-one","createdAt":"2026-01-01T00:00:00Z",`+labelNodes("question")+`}`, 1, []int{0, 0, 1, 0}, "question")
 		}
-		if empty {
+		if empty && strings.HasSuffix(r.URL.Path, "/graphql") {
+			body = labelledAnswer("", 0, []int{0, 0, 0, 0}, "bug")
+		} else if empty {
 			body = "[]"
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil

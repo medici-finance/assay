@@ -8,6 +8,12 @@
   },
   "mutations": [
     {
+      "name": "read the linux-amd64 pin for a platform that has none of its own (#6547)",
+      "file": "cmd/desksourceguard/verify.go",
+      "old": "names := deskkit.DeskToolsPlatformArtifacts(platform)",
+      "new": "names := append(deskkit.DeskToolsPlatformArtifacts(platform), deskkit.DeskToolsPlatformArtifacts(\"linux-amd64\")...)"
+    },
+    {
       "name": "disarm the HEAD-vs-pin comparison (a repointed tag compiles)",
       "file": "cmd/desksourceguard/verify.go",
       "old": "if head != sourcePin.digest {",

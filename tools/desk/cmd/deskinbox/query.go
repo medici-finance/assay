@@ -6,18 +6,16 @@ package main
 //
 // MECHANISM DIVERGES FROM THE ORACLE; THE ORDERING DOES NOT. The oracle issues one
 // `gh issue list --label <L>` call per label per repo (4 calls/repo) and unions the
-// results. This reads each repo's OPEN issues ONCE via the resolved forge's
-// ListOpenIssues (the frozen op cmd/issueboard already consumes) and filters to the same
-// four labels client-side — fewer calls, and the same union: an issue is included iff it
-// carries at least one of LABELS, exactly as the per-label fan-out would include it. The
-// one observable difference is the truncation THRESHOLD: the oracle caps each label query
-// at --limit (default 500) and warns per label; ListOpenIssues bounds the repo's WHOLE open
-// listing by the forge client's page guard and refuses (could-not-check) past it. On GitHub
-// that guard is 100 pages of 100 REST rows (forgeMaxIssuePages*forgeIssuePerPage), and the
-// rows include open pull requests, which the client drops only after reading the page; on
-// GitLab it is 25 pages of 100 issues. The two mechanisms disagree only on a repo whose open
-// listing fills that guard, escalation-labelled or not. testdata/spec.md records this as a
-// deliberate, bounded divergence.
+// results. This asks deskkit.OpenIssuesLabelled for each repo's OPEN issues and filters to the
+// same four labels client-side: the same union, since an issue is included iff it carries at
+// least one of LABELS. On GitHub that is one list of the issues that carry any of the labels, so
+// its cost follows the queue and not the backlog; elsewhere, and where that list is not proven
+// whole, it is the forge's whole open listing. The one observable difference is the truncation
+// THRESHOLD: the oracle caps each label query at --limit (default 500) and warns per label; this
+// refuses (could-not-check) a listing that goes on past the forge client's page guard. On GitHub
+// that guard is 100 pages of 100 REST rows of the whole listing, open pull requests among them,
+// and it counts only when the list by label also goes on past 100 pages of 100 issues; on GitLab
+// it is 25 pages of 100 issues. testdata/spec.md records this as a deliberate, bounded divergence.
 
 import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -25,6 +23,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // labels is the escalation-contract label set, rank-ordered most urgent first — LABELS in
@@ -68,25 +67,36 @@ type queryFailure struct {
 // (assay-inbox.sh:364-386). A repo whose read failed is counted in `failures` and excluded
 // from the queue, never silently treated as empty.
 func fetchQueue(repos []string, observers ...deskkit.RequestObserver) (sorted []item, failures []queryFailure) {
-	return fetchQueueMatching(repos, hasEscalationLabel, observers...)
+	return fetchQueueMatching(repos, labels, hasEscalationLabel, observers...)
 }
 
-func fetchQueueMatching(repos []string, matches func([]string) bool, observers ...deskkit.RequestObserver) (sorted []item, failures []queryFailure) {
-	for _, repo := range repos {
-		if strings.TrimSpace(repo) == "" {
+// fetchQueueMatching is fetchQueue for the issues that carry one of names and that matches keeps.
+// The repositories are read side by side; the answer does not depend on which one ends first.
+func fetchQueueMatching(repos, names []string, matches func([]string) bool, observers ...deskkit.RequestObserver) (sorted []item, failures []queryFailure) {
+	type listing struct {
+		forge  deskkit.Forge
+		repo   deskkit.ForgeRepo
+		issues []deskkit.IssueSummary
+		err    error
+	}
+	got := make([]listing, len(repos))
+	// One after the other: the first to ask for a token leaves it for the rest.
+	for i, repo := range repos {
+		if strings.TrimSpace(repo) != "" {
+			got[i].forge, got[i].repo, got[i].err = forgeFor(repo, observers...)
+		}
+	}
+	eachAtOnce(len(repos), func(i int) {
+		if l := &got[i]; l.forge != nil && l.err == nil {
+			l.issues, l.err = deskkit.OpenIssuesLabelled(l.forge, l.repo, names)
+		}
+	})
+	for i, repo := range repos {
+		if got[i].err != nil {
+			failures = append(failures, queryFailure{Repo: repo, Err: got[i].err})
 			continue
 		}
-		f, fr, ferr := forgeFor(repo, observers...)
-		if ferr != nil {
-			failures = append(failures, queryFailure{Repo: repo, Err: ferr})
-			continue
-		}
-		issues, lerr := f.ListOpenIssues(fr)
-		if lerr != nil {
-			failures = append(failures, queryFailure{Repo: repo, Err: lerr})
-			continue
-		}
-		for _, is := range issues {
+		for _, is := range got[i].issues {
 			if !matches(is.Labels) {
 				continue
 			}
@@ -124,4 +134,21 @@ func fetchQueueMatching(repos []string, matches func([]string) bool, observers .
 		return sorted[i].CreatedAt < sorted[j].CreatedAt
 	})
 	return sorted, failures
+}
+
+// eachAtOnce calls do for 0 to n-1, a few at a time, and returns when all are done. With the two
+// shared queries that a repository may have under way, a run keeps to eight requests at once:
+// GitHub allows a hundred, and all desks share them.
+func eachAtOnce(n int, do func(int)) {
+	const width = 4
+	slots := make(chan struct{}, width)
+	var wg sync.WaitGroup
+	for i := range n {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			do(i)
+		})
+	}
+	wg.Wait()
 }
