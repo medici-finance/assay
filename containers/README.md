@@ -206,7 +206,7 @@ some new ways of pulling in outside bytes go red too, wherever they are added:
   RUN command, by any path or quoting (`then curl`, `timeout 60 curl`,
   `/usr/bin/curl`, `env … curl`, `sh -c 'curl …'`, exec-form `["curl", …]`),
   unless it is exactly `curl -fsSL --proto '=https' --proto-redir '=https'
-  "<https URL>" -o <file>` writing one of the four checked files in the stage
+  --retry 5 --retry-all-errors "<https URL>" -o <file>` writing one of the four checked files in the stage
   that checks it (any other flag, such as `--output`, `-O`, `-oX` or `-K`, goes
   red, since it could write a second file or read more options);
 - an `ADD` of a URL or a git remote;

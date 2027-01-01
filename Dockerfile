@@ -152,7 +152,7 @@ ARG GIT_TARBALL_SHA256=f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd
 RUN set -eux; \
     apk add --no-cache ca-certificates curl build-base linux-headers curl-dev expat-dev pcre2-dev xz zlib-dev
 RUN set -eux; \
-    curl -fsSL --proto '=https' --proto-redir '=https' \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors \
         "https://www.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.xz" -o /tmp/git.txz; \
     echo "${GIT_TARBALL_SHA256}  /tmp/git.txz" | sha256sum -c -; \
     tar -C /tmp -xJf /tmp/git.txz; \

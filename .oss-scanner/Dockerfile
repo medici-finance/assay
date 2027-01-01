@@ -33,7 +33,7 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev libcurl4-gnutls-dev libexpat1-dev libpcre2-dev make xz-utils zlib1g-dev; \
     rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
-    curl -fsSL --proto '=https' --proto-redir '=https' \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors \
         "https://www.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.xz" -o /tmp/git.txz; \
     echo "${GIT_TARBALL_SHA256}  /tmp/git.txz" | sha256sum -c -; \
     tar -C /tmp -xJf /tmp/git.txz; \

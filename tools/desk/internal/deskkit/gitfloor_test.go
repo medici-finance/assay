@@ -444,7 +444,7 @@ const (
 	floorTestRemoteHTTP = "test -x /usr/local/libexec/git-core/git-remote-http"
 	floorLddGate        = "if ldd /usr/local/bin/git /usr/local/libexec/git-core/git-remote-http | grep 'not found'"
 	floorOwnerGate      = `if find /usr/local -xdev \( ! -user 0 -o ! -group 0 \) -print | grep .`
-	gitCurlHTTPSOnly    = "--proto '=https' --proto-redir '=https'"
+	gitCurlHTTPSOnly    = "--proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors"
 )
 
 // floorRunProblem returns why the final stage's floor RUN does not fail the
@@ -655,7 +655,7 @@ func TestBaseImageRunsGitFloor(t *testing.T) {
 	aptAnchor := "        libcurl3-gnutls \\\n"
 	volAnchor := "VOLUME /work\n"
 	testRemote := "    test -x /usr/local/libexec/git-core/git-remote-http; \\\n"
-	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' \\\n"
+	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors \\\n"
 	lddGate := "    if ldd /usr/local/bin/git /usr/local/libexec/git-core/git-remote-http | grep 'not found'; then \\\n" +
 		"        echo \"source-built git is missing a shared library\" >&2; \\\n        exit 1; \\\n    fi; \\\n"
 	ownerGate := "    if find /usr/local -xdev \\( ! -user 0 -o ! -group 0 \\) -print | grep .; then \\\n" +

@@ -95,7 +95,7 @@ RUN set -eux; \
         zlib1g-dev; \
     rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
-    curl -fsSL --proto '=https' --proto-redir '=https' \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors \
         "https://www.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.xz" -o /tmp/git.txz; \
     echo "${GIT_TARBALL_SHA256}  /tmp/git.txz" | sha256sum -c -; \
     tar -C /tmp -xJf /tmp/git.txz; \
@@ -180,7 +180,7 @@ RUN set -eux; \
         *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     url="https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz"; \
-    curl -fsSL --proto '=https' --proto-redir '=https' "$url" -o /tmp/go.tgz; \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors "$url" -o /tmp/go.tgz; \
     echo "${sha}  /tmp/go.tgz" | sha256sum -c -; \
     tar -C /usr/local --no-same-owner -xzf /tmp/go.tgz; \
     rm /tmp/go.tgz; \
@@ -196,7 +196,7 @@ RUN set -eux; \
     esac; \
     dir="gh_${GH_VERSION}_linux_${TARGETARCH}"; \
     url="https://github.com/cli/cli/releases/download/v${GH_VERSION}/${dir}.tar.gz"; \
-    curl -fsSL --proto '=https' --proto-redir '=https' "$url" -o /tmp/gh.tgz; \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors "$url" -o /tmp/gh.tgz; \
     echo "${sha}  /tmp/gh.tgz" | sha256sum -c -; \
     tar -C /tmp -xzf /tmp/gh.tgz; \
     install -m 0755 "/tmp/${dir}/bin/gh" /usr/local/bin/gh; \
@@ -215,7 +215,7 @@ RUN set -eux; \
     esac; \
     dir="node-v${NODE_VERSION}-linux-${narch}"; \
     url="https://nodejs.org/dist/v${NODE_VERSION}/${dir}.tar.xz"; \
-    curl -fsSL --proto '=https' --proto-redir '=https' "$url" -o /tmp/node.txz; \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors "$url" -o /tmp/node.txz; \
     echo "${sha}  /tmp/node.txz" | sha256sum -c -; \
     # --no-same-owner: the tarball's files belong to uid 1001; without it they
     # (and the /usr/local directories they land in, git's among them) would

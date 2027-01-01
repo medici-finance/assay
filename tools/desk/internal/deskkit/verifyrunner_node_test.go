@@ -277,7 +277,7 @@ func TestVerifyRunnerImageInstallsNode(t *testing.T) {
 	amdLine := "      amd64) node_arch=x64 node_sha=\"${NODE_AMD64_SHA256}\" ;; \\\n"
 	armLine := "      arm64) node_arch=arm64 node_sha=\"${NODE_ARM64_SHA256}\" ;; \\\n"
 	otherLine := "      *) echo \"verify-runner: no pinned node checksum for '${TARGETARCH:-}'\" >&2; exit 1 ;; \\\n"
-	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /tmp/node.txz \\\n"
+	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --tlsv1.2 -o /tmp/node.txz \\\n"
 	checkLine := "    echo \"${node_sha}  /tmp/node.txz\" | sha256sum -c -; \\\n"
 	mkdirLine := "    mkdir /tmp/node; \\\n"
 	npmLine := "    cp -R /tmp/node/lib/node_modules/npm /out/lib/nodejs/npm; \\\n"
