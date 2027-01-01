@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/67",
+  "at": "2026-12-31T05:50:17.702194Z",
+  "by": {
+    "login": "assay-issue-loop-app[bot]",
+    "uid": 306484374,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "3542e53722ab8dc9c79f243bca37a5f25d29aa60",
+    "new": "914fda342fb5dccc758a08892434e2c263436014",
+    "why": "The mutation spec moves to the new package, and the seven mutants cover what the ruling asks for, including a file that is not regular and a lane that still reads the configured verifier."
+  }
+}
