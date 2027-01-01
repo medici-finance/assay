@@ -648,7 +648,7 @@ func TestOnServer(t *testing.T) {
 		"https://forge.example/o/r.git": true, ssh + "forge.example:22/o/r": true, "git@" + scp("forge.example"): true, scp("forge.example"): true,
 		"https://[2001:db8::1]/r": true, "/a/b": false, "../b": false, "file:///a": false, "file://host/a": false, "ext::sh -c x": false,
 		"ext::https://forge.example/r": false, "fd::3": false, "https:///r": false, "http://localhost/r": false, ssh + "127.0.0.1/r": false,
-		"http://[::ffff:127.0.0.1]/r": false, "http://0/r": false, "http://2130706433/r": false, "http://0x7f.1/r": false, scp("127.1"): false,
+		"http://[::ffff:127.0.0.1]/r": false, "http://[::ffff:0.0.0.0]/r": false, "http://0/r": false, "http://2130706433/r": false, "http://0x7f.1/r": false, scp("127.1"): false,
 		"https://192.0.2.7/r": true, "https://10forge.example/r": true,
 		scp("localhost"): false, "http://[::1]/r": false, "c:/r": false, "./" + scp("a"): false, ".": false, "": false,
 	} {

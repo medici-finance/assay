@@ -1316,7 +1316,7 @@
       "new": "localName.MatchString(host)"
     },
     {
-      "name": "take a mapped loopback address for a server",
+      "name": "take a mapped address of this machine for a server",
       "file": "internal/cellscratch/gitproof.go",
       "old": "\t\tat = at.Unmap()\n",
       "new": ""
