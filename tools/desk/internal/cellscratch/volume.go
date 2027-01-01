@@ -59,16 +59,6 @@ func (v *volumeProbe) check(name string) error {
 	return nil
 }
 
-// mountedUnder returns the first of mounts that is dir or lies under it, "" if none does.
-func mountedUnder(mounts []string, dir string) string {
-	for _, m := range mounts {
-		if m == dir || strings.HasPrefix(m, dir+"/") {
-			return m
-		}
-	}
-	return ""
-}
-
 // mountedElsewhere returns the first of mounts that is no entry of the work dir, nor below
 // one: the task's directory, or the work dir itself.
 func mountedElsewhere(mounts []string, work string) string {

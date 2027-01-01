@@ -1132,8 +1132,8 @@
     {
       "name": "admit a pack Git cannot read",
       "file": "internal/cellscratch/gitcontents.go",
-      "old": "if err == nil && !seen {",
-      "new": "if false && err == nil && !seen {"
+      "old": "if err == nil && !indexed[pack] {",
+      "new": "if false && err == nil && !indexed[pack] {"
     },
     {
       "name": "admit an object Git cannot read",

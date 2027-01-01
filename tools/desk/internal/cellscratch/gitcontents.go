@@ -51,7 +51,8 @@ var refFile = regexp.MustCompile(`^(?:[0-9a-f]{40}(?:[0-9a-f]{24})?|ref: refs/\S
 // does not know. within is where dir lies in its repository's, "" for that one itself. It
 // returns how many hooks go with it.
 func gitContents(dir, within string, bare bool) (hooks int, err error) {
-	indexed := map[string]bool{} // packs, and whether their index was seen
+	var packs []string
+	indexed := map[string]bool{}
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -75,7 +76,7 @@ func gitContents(dir, within string, bare bool) (hooks int, err error) {
 			return keepf("%s holds something that could not be judged: %s", where, name)
 		}
 		if pack, ok := strings.CutSuffix(name, ".pack"); ok {
-			indexed[pack] = indexed[pack]
+			packs = append(packs, pack)
 		} else if pack, ok := strings.CutSuffix(name, ".idx"); ok {
 			indexed[pack] = true
 		}
@@ -91,8 +92,8 @@ func gitContents(dir, within string, bare bool) (hooks int, err error) {
 		}
 		return nil
 	})
-	for pack, seen := range indexed {
-		if err == nil && !seen {
+	for _, pack := range packs {
+		if err == nil && !indexed[pack] {
 			err = keepf("its Git directory holds objects that Git cannot read: %s.pack", pack)
 		}
 	}
