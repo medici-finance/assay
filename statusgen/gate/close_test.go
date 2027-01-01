@@ -512,6 +512,36 @@ func TestAYesThatFinishesNothing(t *testing.T) {
 	}
 }
 
+// A card asks for a yes that closes the brief, so a check with no run, no output, or nothing seen to fail
+// before the work raises no card and waits in no digest. With the witness there, both have it.
+// regression: #9457
+func TestNoCardWithoutAWitness(t *testing.T) {
+	for code, spoil := range map[string]func(*fact.Event){
+		"":               func(*fact.Event) {},
+		"check-not-run":  nil,
+		"no-witness":     func(e *fact.Event) { e.Run.Checks[0].Output = "" },
+		"not-fail-first": func(e *fact.Event) { e.Run.Checks[0].Base = fact.Unknown },
+	} {
+		w, b, old := closable()
+		delete(w.Forge.Issues, old.Number)
+		b.Events = b.Events[:len(b.Events)-1] // the passing run
+		if spoil != nil {
+			e := w.result(b, fact.Pass, w.Git.Head)
+			spoil(&e)
+			w.add(b, e, verifier)
+		}
+		w.fold()
+		g, due := New(w.Tree), 0
+		if code == "" {
+			due = 1
+		}
+		raised, waiting := len(cards.Plan(w.Tree, cards.Acceptance, "", g)), cards.Queue(w.Tree, g, w.Now, nil).Awaiting
+		if why := g.BeforeYes(b); raised != due || waiting != due || code != "" && !has(why, code) {
+			t.Errorf("%q: %d card(s), %d awaiting, want %d of each: %v", code, raised, waiting, due, why)
+		}
+	}
+}
+
 // Who said no waits for somebody else now, and is not asked again until they say yes or new work lands.
 func TestAfterANoNobodyWaitsForAYes(t *testing.T) {
 	for said, code := range map[string]string{
