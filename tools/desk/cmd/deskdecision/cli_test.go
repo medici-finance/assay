@@ -14,16 +14,15 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/clicontract"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // The CLI contract tests (the desktools-v2/47 shape). Help and version are exercised on the BUILT
@@ -32,34 +31,9 @@ import (
 // are proven in deskkit (decisionensure_test.go); TestEnsureBillsTheAuditByOutcome proves this
 // command's wiring of them, against a fake forge.
 
-var (
-	binOnce sync.Once
-	binPath string
-	binErr  error
-)
-
 func toolBinary(t *testing.T) string {
 	t.Helper()
-	binOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "deskdecision-bin-")
-		if err != nil {
-			binErr = err
-			return
-		}
-		out := filepath.Join(dir, "deskdecision")
-		if runtime.GOOS == "windows" {
-			out += ".exe"
-		}
-		if b, err := goquiet.Cmd(exec.Command("go", "build", "-o", out, ".")).CombinedOutput(); err != nil {
-			binErr = fmt.Errorf("go build: %v\n%s", err, b)
-			return
-		}
-		binPath = out
-	})
-	if binErr != nil {
-		t.Fatalf("building the binary under test: %v", binErr)
-	}
-	return binPath
+	return testbin.Build(t, "deskdecision")
 }
 
 func snapshotTree(dir string) string {

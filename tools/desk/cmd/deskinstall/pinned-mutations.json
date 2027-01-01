@@ -1,10 +1,10 @@
 {
-  "test": "go test ./cmd/deskinstall -count=1 -failfast -timeout 400s -run '^(TestPinned|TestReleasePins|TestApart|TestLock|TestSwapDirs|TestHTTPFetchLimits)'",
+  "test": "go test ./cmd/deskinstall -count=1 -failfast -timeout 400s -run '^(TestPinned|TestStage|TestReleasePins|TestApart|TestLock|TestSwapDirs|TestHTTPFetchLimits)'",
   "control": {
     "name": "CONTROL — the new directory is never exchanged with the installed one",
-    "file": "cmd/deskinstall/pinned.go",
-    "old": "return p.swap(next, p.bin)",
-    "new": "return nil"
+    "file": "cmd/deskinstall/stage.go",
+    "old": "err := p.swap(other, p.bin)",
+    "new": "err := error(nil)"
   },
   "mutations": [
     {
@@ -58,8 +58,8 @@
     {
       "name": "carries over what is not a regular file",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if _, err := p.sound(from); err != nil {",
-      "new": "if _, err := p.sound(from); err != nil && !strings.Contains(err.Error(), \"mode L\") {"
+      "old": "if err != nil {\n\t\t\treturn fmt.Errorf(\"%w: %w\", errKept",
+      "new": "if err != nil && !strings.Contains(err.Error(), \"mode L\") {\n\t\t\treturn fmt.Errorf(\"%w: %w\", errKept"
     },
     {
       "name": "leaves the second directory behind",
@@ -118,7 +118,7 @@
     {
       "name": "accepts other modes' flags beside --pinned",
       "file": "cmd/deskinstall/main.go",
-      "old": "if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot}) {",
+      "old": "if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot, assets: o.assets, commit: o.commit, back: o.back}) || o.back && (o.assets == \"\" || o.commit != \"\") || !o.back && (o.assets == \"\") != (o.commit == \"\") {",
       "new": "if false {"
     },
     {
@@ -190,8 +190,8 @@
     {
       "name": "gives the lock back at once",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "defer func() { _ = lock.Close() }()",
-      "new": "_ = lock.Close()"
+      "old": "defer func() { _ = lock.Close() }()\n\tif err := os.RemoveAll",
+      "new": "_ = lock.Close()\n\tif err := os.RemoveAll"
     },
     {
       "name": "opens the lock file through a link",
@@ -219,9 +219,9 @@
     },
     {
       "name": "exchanges the directories in two steps",
-      "file": "cmd/deskinstall/pinned.go",
-      "old": "return p.swap(next, p.bin)",
-      "new": "_ = os.RemoveAll(p.bin)\n\treturn os.Rename(next, p.bin)"
+      "file": "cmd/deskinstall/stage.go",
+      "old": "\terr := p.swap(other, p.bin)\n\tif errors.Is",
+      "new": "\terr := errors.Join(os.Rename(p.bin, p.bin+\".old\"), os.Rename(other, p.bin), os.Rename(p.bin+\".old\", other))\n\tif errors.Is"
     },
     {
       "name": "the one-step exchange is a plain rename",
@@ -274,8 +274,8 @@
     {
       "name": "keeps a program that others can change",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if _, err := p.sound(from); err != nil {",
-      "new": "if _, err := p.sound(from); false && err != nil {"
+      "old": "if err != nil {\n\t\t\treturn fmt.Errorf(\"%w: %w\", errKept",
+      "new": "if false && err != nil {\n\t\t\treturn fmt.Errorf(\"%w: %w\", errKept"
     },
     {
       "name": "no session of its own for the user's part",
@@ -352,7 +352,7 @@
     {
       "name": "takes the folder flags without --pinned",
       "file": "cmd/deskinstall/main.go",
-      "old": "if o.allowOlder || o.configDirs != \"\" || o.cellsRoot != \"\" {",
+      "old": "if o.allowOlder || o.configDirs != \"\" || o.cellsRoot != \"\" || o.assets != \"\" || o.commit != \"\" || o.back {",
       "new": "if o.allowOlder {"
     },
     {
@@ -590,6 +590,72 @@
       "new": "asked.Add(3 * userDelay)"
     },
     {
+      "name": "uses a staged file that is not the pinned one",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "err == nil && sha256Hex(b) == p.sha256 {",
+      "new": "err == nil {"
+    },
+    {
+      "name": "follows a link in the staged folder",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "if !fi.Mode().IsRegular() {\n\t\treturn nil, ",
+      "new": "if fi.IsDir() {\n\t\treturn nil, "
+    },
+    {
+      "name": "keeps the programs of an earlier check",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "if err := os.RemoveAll(bin); err != nil {",
+      "new": "if _, err := os.Stat(bin); err == nil {\n\t\treturn nil\n\t}\n\tif err := os.RemoveAll(bin); err != nil {"
+    },
+    {
+      "name": "installs over a release that does not say which it is",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "return \"\", fmt.Errorf(\"%s does not say which release it is",
+      "new": "return \"\", nil\n\treturn \"\", fmt.Errorf(\"%s does not say which release it is"
+    },
+    {
+      "name": "installs beside an installer that others can change",
+      "file": "internal/deskkit/hotfix.go",
+      "old": "err == nil && fi.Mode()&^0o755 == 0 && owner(file) == nil",
+      "new": "err == nil && fi != nil"
+    },
+    {
+      "name": "installs beside what others can write",
+      "file": "internal/deskkit/hotfix.go",
+      "old": "!fi.IsDir() || owner(dir) != nil",
+      "new": "!fi.IsDir()"
+    },
+    {
+      "name": "starts a program that others can change",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "err = p.owned(self)",
+      "new": "_ = self"
+    },
+    {
+      "name": "lets root install without an account and without staged files",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "p.uid == 0 && p.assets != \"\" && p.user == \"\"",
+      "new": "p.uid == 0 && p.user == \"\""
+    },
+    {
+      "name": "does not keep what an upgrade replaces",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "renameDir(next, before)",
+      "new": "errors.Join(os.RemoveAll(before), renameDir(next, before), os.RemoveAll(next), os.Mkdir(next, 0o755), renameDir(before, next), p.exchange(next), os.RemoveAll(next), os.Mkdir(before, 0o755), p.exchange(before))"
+    },
+    {
+      "name": "gives up on a folder that comes with an image",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "if errors.Is(err, syscall.EXDEV) { // it comes",
+      "new": "if errors.Is(err, syscall.EXDEV) && false { // it comes"
+    },
+    {
+      "name": "does not finish a rebuild that was cut off",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if err := finishRebuild(p.bin); err != nil {",
+      "new": "if err := error(nil); err != nil {"
+    },
+    {
       "name": "lets git ask for a login on a terminal that is not there",
       "file": "cmd/deskinstall/root_unix.go",
       "old": "export GIT_TERMINAL_PROMPT=0; ",
@@ -612,6 +678,126 @@
       "file": "cmd/deskinstall/pinned.go",
       "old": "&commit, p.stderr); errors.Is(err, errInterrupted) {",
       "new": "&commit, p.stderr); false {"
+    },
+    {
+      "name": "fetches main in root's step of an upgrade",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\tif p.assets != \"\" {\n\t\tif !reCommit",
+      "new": "\tif false {\n\t\tif !reCommit"
+    },
+    {
+      "name": "takes a name or a part of a hash for the commit of an upgrade",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if !reCommit.MatchString(p.commit) {",
+      "new": "if p.commit == \"\" {"
+    },
+    {
+      "name": "looks the branch up again in root's step of an upgrade",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\t\treturn p.commit, nil",
+      "new": "\t\treturn \"refs/remotes/origin/main\", nil"
+    },
+    {
+      "name": "lets an upgrade go without the commit",
+      "file": "cmd/deskinstall/main.go",
+      "old": " || !o.back && (o.assets == \"\") != (o.commit == \"\") {",
+      "new": " {"
+    },
+    {
+      "name": "takes a commit for the way back",
+      "file": "cmd/deskinstall/main.go",
+      "old": "(o.assets == \"\" || o.commit != \"\")",
+      "new": "o.assets == \"\""
+    },
+    {
+      "name": "never fetches main for the plain install",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\tif p.assets != \"\" {\n\t\tif !reCommit",
+      "new": "\tif p.commit = strings.Repeat(\"a\", 40); true {\n\t\tif !reCommit"
+    },
+    {
+      "name": "exchanges before the kept folder has its name",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\tif err := renameDir(next, before); err != nil {\n\t\treturn err\n\t}\n\tif err := p.exchange(before); err != nil {\n\t\treturn errors.Join(err, os.RemoveAll(before)) // it is the new one still\n\t}\n\treturn nil",
+      "new": "\treturn errors.Join(p.exchange(next), renameDir(next, before))"
+    },
+    {
+      "name": "takes a link for the folder",
+      "file": "internal/deskkit/hotfix.go",
+      "old": "if fi, err := os.Lstat(dir); err != nil || !fi",
+      "new": "if fi, err := os.Stat(dir); err != nil || !fi"
+    },
+    {
+      "name": "keeps the programs of an earlier upgrade when the folder is set aside",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "if dir == p.bin { //",
+      "new": "if false { //"
+    },
+    {
+      "name": "deletes behind a link to the parent folder",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "if dir == p.bin { //",
+      "new": "if true { //"
+    },
+    {
+      "name": "deletes what it sets aside",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "return move(dir, to)",
+      "new": "return os.RemoveAll(dir)"
+    },
+    {
+      "name": "sets a folder aside over an earlier one",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "if _, err := os.Lstat(to); errors.Is(err, os.ErrNotExist) {\n\t\t\t_, _ =",
+      "new": "if err := os.RemoveAll(to); err == nil {\n\t\t\t_, _ ="
+    },
+    {
+      "name": "puts back what others can change",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "if !deskkit.OwnToolsFolder(before, p.owned) {",
+      "new": "if _, err := os.Lstat(before); err != nil {"
+    },
+    {
+      "name": "sets folders aside on the way back",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "p.admit(nil)",
+      "new": "p.admit(func() error { return p.place(func() error { return nil }) })"
+    },
+    {
+      "name": "starts the installed program on the way back",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\t\tif place == nil {\n",
+      "new": "\t\tif place == nil && p.uid == -2 {\n"
+    },
+    {
+      "name": "asks no program in a folder of others for its release",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\t\t\treturn p.notBefore(pins[0].tag)",
+      "new": "\t\t\treturn nil"
+    },
+    {
+      "name": "asks it as root",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "_ = p.asUser(p.user, deskkit.ShellQuote(filepath.Join(p.bin, \"deskboot\"))",
+      "new": "_ = p.asUser(\"root\", deskkit.ShellQuote(filepath.Join(p.bin, \"deskboot\"))"
+    },
+    {
+      "name": "asks it where the person is root",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\tif p.user == \"root\" {\n\t\treturn nil",
+      "new": "\tif false {\n\t\treturn nil"
+    },
+    {
+      "name": "asks it when the folder is aside already",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "\t\t\tif err := may(); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n",
+      "new": "\t\t\tdefer func() { _ = may() }()\n"
+    },
+    {
+      "name": "forgets --allow-older for such a folder",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "err != nil || allowOlder {",
+      "new": "err != nil {"
     }
   ]
 }

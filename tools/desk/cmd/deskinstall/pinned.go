@@ -6,6 +6,7 @@ package main
 // through it as the user. What they answer is only a pin, which the checks of mode 1 then judge.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,11 +35,15 @@ type pinnedInstall struct {
 	swap                     func(a, b string) error
 	self                     func() (string, error) // the running program
 	configDirs, cellsRoot    string                 // the user's words, only ever passed on to his own sync
+	assets                   string                 // the folder of a staged release: this run is `cellctl upgrade`'s
+	commit                   string                 // the main that `cellctl upgrade` fetched
+	env                      []string               // of a caller that is root itself
 	stdout, stderr           io.Writer
 }
 
 func newPinnedInstall(stdout, stderr io.Writer) *pinnedInstall {
 	return &pinnedInstall{
+		env: os.Environ(),
 		bin: deskkit.DefaultDeskToolsBin, platform: detectPlatform(), installed: deskkit.ReleaseTagOrDev(),
 		uid: os.Geteuid(), user: os.Getenv("SUDO_USER"), owned: deskkit.HotfixRootOwned(),
 		asUser: loginShell, isolate: isolateEnv, swap: swapDirs, self: os.Executable, stdout: stdout, stderr: stderr,
@@ -63,8 +68,13 @@ const fetchHint = "If git printed a message, it is above. git runs as you, but i
 
 // exit runs the install that o asks for and returns the command's exit code.
 func (p *pinnedInstall) exit(o options) int {
-	p.configDirs, p.cellsRoot = o.configDirs, o.cellsRoot
-	err := p.run(o.pinned, o.allowOlder)
+	p.configDirs, p.cellsRoot, p.assets, p.commit = o.configDirs, o.cellsRoot, o.assets, o.commit
+	var err error
+	if o.back {
+		err = p.goBack()
+	} else {
+		err = p.run(o.pinned, o.allowOlder)
+	}
 	if err == nil {
 		return deskkit.ExitOK
 	}
@@ -75,61 +85,107 @@ func (p *pinnedInstall) exit(o options) int {
 	return deskkit.ExitRefused
 }
 
-func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
+// admit makes sure that root may install here, for whom, and that it is alone. place is nil on the way
+// back, which makes no folder and asks no program for its release: whoever asked for it does.
+func (p *pinnedInstall) admit(place func() error) (*os.File, error) {
 	if p.uid == 0 {
 		p.isolate()
 	}
-	if p.uid != 0 || p.user == "root" || !reUser.MatchString(p.user) {
-		return errors.New("run this with sudo from your own account")
+	if p.uid == 0 && p.assets != "" && p.user == "" {
+		// A container whose desks run as root has no other account to go back to.
+		p.user, p.asUser = "root", func(_, script string, stdout, stderr io.Writer) error { return asRoot(p.env, script, stdout, stderr) }
+	} else if p.uid != 0 || p.user == "root" || !reUser.MatchString(p.user) {
+		return nil, errors.New("run this with sudo from your own account")
+	}
+	if p.assets != "" && place != nil {
+		if err := place(); err != nil {
+			return nil, fmt.Errorf("nothing was installed: %w", err)
+		}
 	}
 	// The owner check looks at where a path leads; without links that is every folder in it.
 	if real, err := filepath.EvalSymlinks(p.bin); err != nil || real != p.bin {
-		return fmt.Errorf("the install directory %s must be there and be reached without a link (it leads to %q, error %v)", p.bin, real, err)
+		return nil, fmt.Errorf("the install directory %s must be there and be reached without a link (it leads to %q, error %v)", p.bin, real, err)
 	}
 	if err := p.owned(p.bin); err != nil {
-		return fmt.Errorf("the install directory is not safe to install into: %w", err)
+		return nil, fmt.Errorf("the install directory is not safe to install into: %w", err)
 	}
 	// Held to the end, the plugin sync included: two runs would share the new directory and the
 	// user's plugin files.
 	lock, err := lockInstall(p.bin)
 	if err != nil {
-		return fmt.Errorf("nothing was installed: %w", err)
+		return nil, fmt.Errorf("nothing was installed: %w", err)
+	}
+	if err := finishRebuild(p.bin); err != nil {
+		return nil, errors.Join(fmt.Errorf("nothing was installed: %w", err), lock.Close())
+	}
+	if err := p.isInstalled(); err != nil {
+		if p.assets == "" {
+			return nil, errors.Join(fmt.Errorf("nothing was installed: only the installed deskinstall does this, so start %s: %w", filepath.Join(p.bin, "deskinstall"), err), lock.Close())
+		}
+		// An upgrade starts the new program, from a place where root alone can change it.
+		self, err := p.self()
+		if err == nil {
+			err = p.owned(self)
+		}
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("nothing was installed: others can change this program: %w", err), lock.Close())
+		}
+		if place == nil {
+			return lock, nil
+		}
+		if p.installed, err = p.release(); err != nil {
+			return nil, errors.Join(fmt.Errorf("nothing was installed: %w", err), lock.Close())
+		}
+	}
+	return lock, nil
+}
+
+func (p *pinnedInstall) goBack() error {
+	lock, err := p.admit(nil)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = lock.Close() }()
-	if err := p.isInstalled(); err != nil {
-		return fmt.Errorf("nothing was installed: only the installed deskinstall does this, so start %s: %w", filepath.Join(p.bin, "deskinstall"), err)
-	}
-	if err := os.RemoveAll(p.bin + ".next"); err != nil { // of a run that was cut off
-		return fmt.Errorf("nothing was installed: %w", err)
-	}
-	checkout, err = filepath.Abs(checkout)
+	return p.back()
+}
+
+func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
+	checkout, err := filepath.Abs(checkout)
 	if err != nil {
 		return err
 	}
 	git := "git -C " + deskkit.ShellQuote(checkout) + " "
-	const main = "refs/remotes/origin/main"
-	var commit, body answer
-	if err := p.asUser(p.user, git+"fetch --quiet --no-tags origin +refs/heads/main:"+main+" >&2 && "+git+"rev-parse "+main, &commit, p.stderr); errors.Is(err, errInterrupted) {
-		return fmt.Errorf("nothing was installed: fetching main in %s: %w", checkout, err)
-	} else if err != nil {
-		return fmt.Errorf("nothing was installed: fetching main in %s: %w\n%s", checkout, err, fetchHint)
+	var at string
+	var pins []pin
+	read := func() (err error) { // once, whoever needs them first
+		if pins == nil {
+			at, pins, err = p.pins(checkout, git)
+		}
+		return err
 	}
-	// A login shell may print a greeting first; the answer is the last word.
-	words := strings.Fields(string(commit))
-	if len(words) == 0 || !reCommit.MatchString(words[len(words)-1]) {
-		return fmt.Errorf("nothing was installed: git named no commit for main in %s", checkout)
-	}
-	at := words[len(words)-1]
-	if err := p.asUser(p.user, git+"show "+at+":"+deskkit.AssayVersionsFile, &body, p.stderr); err != nil {
-		return fmt.Errorf("nothing was installed: reading %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
-	}
-	pins, err := releasePins(body, p.platform)
+	lock, err := p.admit(func() error {
+		return p.place(func() error {
+			if err := read(); err != nil || allowOlder {
+				return err
+			}
+			return p.notBefore(pins[0].tag)
+		})
+	})
 	if err != nil {
-		return fmt.Errorf("nothing was installed: %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if err := os.RemoveAll(p.bin + ".next"); err != nil { // of a run that was cut off
+		return fmt.Errorf("nothing was installed: %w", err)
+	}
+	if err := read(); err != nil {
+		return fmt.Errorf("nothing was installed: %w", err)
 	}
 	tag := pins[0].tag
-	_, _ = fmt.Fprintf(p.stdout, "installed: %s; pinned by main at %.12s: %s\n", p.installed, at, tag)
-	if order, ok := deskkit.CompareReleaseTags(tag, p.installed); tag != p.installed && !allowOlder {
+	if p.assets == "" {
+		_, _ = fmt.Fprintf(p.stdout, "installed: %s; pinned by main at %.12s: %s\n", cmp.Or(p.installed, "nothing"), at, tag)
+	}
+	if order, ok := deskkit.CompareReleaseTags(tag, p.installed); p.installed != "" && tag != p.installed && !allowOlder {
 		if !ok {
 			return fmt.Errorf("nothing was installed: %s has no place in the release order, so %s may be a step back; add --allow-older to install it anyway", p.installed, tag)
 		}
@@ -178,6 +234,68 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	return nil
 }
 
+// pins are what main says to install, and the commit that says it.
+func (p *pinnedInstall) pins(checkout, git string) (string, []pin, error) {
+	at, err := p.main(checkout, git)
+	if err != nil {
+		return "", nil, err
+	}
+	var body answer
+	if err := p.asUser(p.user, git+"show "+at+":"+deskkit.AssayVersionsFile, &body, p.stderr); err != nil {
+		return "", nil, fmt.Errorf("reading %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
+	}
+	pins, err := releasePins(body, p.platform)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
+	}
+	return at, pins, nil
+}
+
+// notBefore refuses tag when it is older than what the programs in the install directory say they are.
+// The user's own account asks them, never root, and their answer only ever refuses. Where that account
+// is root, nobody asks and their release counts as unknown.
+func (p *pinnedInstall) notBefore(tag string) error {
+	if p.user == "root" {
+		return nil
+	}
+	var said answer
+	_ = p.asUser(p.user, deskkit.ShellQuote(filepath.Join(p.bin, "deskboot"))+" --version", &said, io.Discard)
+	for _, w := range strings.Fields(string(said)) {
+		is, ok := strings.CutPrefix(w, "releaseTag=")
+		if order, known := deskkit.CompareReleaseTags(tag, is); ok && known && order < 0 {
+			return fmt.Errorf("the pin %s is older than %s, which the programs in %s say they are; add --allow-older if you mean to go back", tag, is, p.bin)
+		}
+	}
+	return nil
+}
+
+// main is the commit whose pins count. What root takes from the user is only which commit that is:
+// his account chooses the checkout and its origin, and git answers as him. The release itself has to
+// carry the hash of those pins and the release's signature, and must not be older than the installed one.
+// `cellctl upgrade` has fetched main as him, with a login that this session need not have, and names the
+// commit by its hash, so nothing is fetched here and no branch is looked up.
+func (p *pinnedInstall) main(checkout, git string) (string, error) {
+	if p.assets != "" {
+		if !reCommit.MatchString(p.commit) {
+			return "", fmt.Errorf("--commit takes the whole hash of a commit, not %q", p.commit)
+		}
+		return p.commit, nil
+	}
+	const main = "refs/remotes/origin/main"
+	var commit answer
+	if err := p.asUser(p.user, git+"fetch --quiet --no-tags origin +refs/heads/main:"+main+" >&2 && "+git+"rev-parse "+main, &commit, p.stderr); errors.Is(err, errInterrupted) {
+		return "", fmt.Errorf("fetching main in %s: %w", checkout, err)
+	} else if err != nil {
+		return "", fmt.Errorf("fetching main in %s: %w\n%s", checkout, err, fetchHint)
+	}
+	// A login shell may print a greeting first; the answer is the last word.
+	words := strings.Fields(string(commit))
+	if len(words) == 0 || !reCommit.MatchString(words[len(words)-1]) {
+		return "", fmt.Errorf("git named no commit for main in %s", checkout)
+	}
+	return words[len(words)-1], nil
+}
+
 // releasePins resolves the three assets of an install. They must be one release.
 func releasePins(body []byte, platform string) ([]pin, error) {
 	var pins []pin
@@ -205,9 +323,15 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(next) }() // the new one after a failure, the old one after success
-	_, _ = fmt.Fprintln(p.stdout, "downloading and checking it; this can take some minutes")
+	if p.assets == "" {
+		_, _ = fmt.Fprintln(p.stdout, "downloading and checking it; this can take some minutes")
+	}
 	// Its messages say "installed" about the new directory, which is not in place yet.
-	if err := installFn(Options{DestDir: next, Fetch: p.fetch, Out: io.Discard, TrustedRoot: p.trust, pins: pins, noHooks: true}); err != nil {
+	fetch := p.fetch
+	if p.assets != "" {
+		fetch = kept{dir: p.assets, pins: pins, get: p.fetch}.fetch
+	}
+	if err := installFn(Options{DestDir: next, Fetch: fetch, Out: io.Discard, TrustedRoot: p.trust, pins: pins, noHooks: true}); err != nil {
 		return err
 	}
 	if err := os.Chmod(next, 0o755); err != nil { // whatever the caller's umask
@@ -225,7 +349,14 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		if _, err := os.Lstat(to); err == nil {
 			continue
 		}
-		if _, err := p.sound(from); err != nil {
+		_, err := p.sound(from)
+		if err != nil && p.assets != "" {
+			if !e.IsDir() {
+				_, _ = fmt.Fprintf(p.stdout, "left out %s: %v; it is still in %s\n", e.Name(), err, p.bin+beforeExt)
+			}
+			continue
+		}
+		if err != nil {
 			return fmt.Errorf("%w: %w", errKept, err)
 		}
 		if err := os.Link(from, to); err != nil { // the same bytes, owner and mode
@@ -233,7 +364,21 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		}
 		_, _ = fmt.Fprintf(p.stdout, "kept %s, which this release does not ship\n", e.Name())
 	}
-	return p.swap(next, p.bin)
+	if p.assets == "" || len(entries) == 0 { // of an empty folder nothing is kept
+		return p.exchange(next)
+	}
+	// The new folder gets the name of the kept one first, so that the exchange, which is one step, ends it all.
+	before := p.bin + beforeExt
+	if err := os.RemoveAll(before); err != nil {
+		return err
+	}
+	if err := renameDir(next, before); err != nil {
+		return err
+	}
+	if err := p.exchange(before); err != nil {
+		return errors.Join(err, os.RemoveAll(before)) // it is the new one still
+	}
+	return nil
 }
 
 // starts checks that one program of each of the three assets in dir runs for the user and names tag.
@@ -365,6 +510,15 @@ func loginCommand(ctx context.Context, user, script string) *exec.Cmd {
 	cmd := su(ctx, "-l", user, "-c", script)
 	cmd.Dir, cmd.Env = "/", []string{"PATH=" + deskkit.DeskPath}
 	return cmd
+}
+
+// asRoot runs script for a caller who is root and nobody else, in the environment he had.
+func asRoot(env []string, script string, stdout, stderr io.Writer) error {
+	return runApart(func(ctx context.Context, line string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", line)
+		cmd.Dir, cmd.Env = "/", env
+		return cmd
+	}, script, stdout, stderr)
 }
 
 // isolateEnv leaves this process only what a download may need. Without HOME nothing it does,

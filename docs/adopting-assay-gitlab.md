@@ -118,6 +118,12 @@ replaced by it. And the human merge remains the outer gate it already is on this
 this control narrows what an accidental or bypassed merge can do, it does not remove the
 human from the loop.
 
+One request opens ready to merge and without this thread: the one of `cellctl upgrade`, from its own
+branch `assay-upgrade-<tag>` to `main`. No reviewer sees it, so nobody would lift the hold. The person
+who typed the command at a terminal looks at it and merges it, and its first lines say so. The check for
+a terminal stops accidents; it does not stop an agent that means to get past it. The merge is the
+decision, so merge such a request only if you started the upgrade yourself.
+
 ## 0.2 Group, not a personal namespace
 
 `create-fleet-gitlab.sh` provisions **group-owned** service accounts. A project under a
@@ -779,7 +785,8 @@ statusgen therefore does not update the anchors, and the pipeline keeps the olde
 behaviour. `statusgen --lint` and a re-run of `statusgen init` name each anchor that differs
 from the running statusgen's copy. Refresh them with
 `statusgen migrate gitlab-anchors --root .` (add `--dry-run` first to see which would change),
-then review `git diff .gitlab-ci.yml` and commit it. Only the two anchor blocks change. The
+then review `git diff .gitlab-ci.yml` and commit it. Only the two anchor blocks change;
+`cellctl upgrade` also brings the other lines that Assay wrote up to the new version. The
 command reads and writes only a regular file: a `.gitlab-ci.yml` that is a symbolic link is
 refused (exit 5) and nothing is written. A file scaffolded before the anchors existed (its
 `statusgen-regen` job carries the board push inline, with neither anchor key) has nothing to
@@ -1052,8 +1059,10 @@ offered it. The job reads no merge requests. It finds the `Brief:` line in the m
 project needs a merge commit template with `%{description}` in it. The provisioning script sets one
 when the project has none, and leaves one of your own as it is.
 
-**In a project that you have already**, change its `.gitlab-ci.yml` first. No tool does it for you, and
-with the template alone nothing is recorded.
+**In a project that you have already**, change its `.gitlab-ci.yml` first: with the template alone nothing is
+recorded. `cellctl upgrade` does it as long as the project's own changes are not in the same lines. It also asks
+for the roster's line where that lacks the `board-writer`, and at its end it says whether the template is still
+to do. By hand:
 
 - Before that, raise the `statusgen` pin in `.assay-versions` to a release later than v1.0.112. An older one
   does not read the number and the title of a GitLab merge, so it can take a part of a brief for the whole.
@@ -1065,6 +1074,11 @@ with the template alone nothing is recorded.
   whenever a commit was made, and the last check of `$refused`.
 - Then set the merge commit template: Settings > Merge requests, or run the provisioning script again. With
   the template and the older rule, a description that quotes `[skip-status-regen]` stops the board job.
+
+**No account for the board yet?** Run `deskfleet provision` or `deskgitlab create` again with the same `--group`
+and `--prefix` (§2): it makes the missing `board-writer` with its token and leaves the accounts that are there.
+When the token is in the config-home as `gitlab-board-writer.token`, `cellctl upgrade` says what to type for the
+roster.
 
 Good to know:
 
@@ -1193,6 +1207,49 @@ cause and re-run the same command with that flag. A role that failed during its 
 (a `glab` error or malformed output) may already have lost its old credential on the forge. The
 resume rotates that role's current active PAT again, or creates one if it has none, so it
 recovers without any hand work.
+
+## 2h. Upgrading — one command
+
+Type `cellctl upgrade` in the pod or on the machine where the cell runs. On a version that does not have the
+command yet, paste this line once:
+
+```
+f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/medici-finance/assay/main/scripts/upgrade.sh && sh "$f"
+```
+
+It asks one question, opens one merge request, waits until you have merged it and starts the desks on the
+new version ([`cellctl.md`](cellctl.md#cellctl-upgrade--a-cell-on-the-newest-release)). Two things of
+GitLab's own it tells you where they apply. The merge request that turns the briefs into records has one red check, because only a
+person may let that through; if the project has "Pipelines must succeed" switched on, switch it off for that
+merge; every run of the command then ends with a reminder until it is on again. And the variable `STATUSGEN_ROSTER_ENV` (§2e) is the pipeline's own copy of your roster: the end of
+the upgrade says when it is out of date.
+
+### Without a way to github.com
+
+If the pasted line ends with `Could not resolve host`, `Connection timed out` or `403`, the machine does not
+reach raw.githubusercontent.com. Let it through to raw.githubusercontent.com, github.com and
+release-assets.githubusercontent.com; that is all the upgrade needs.
+
+Where that is not possible, fetch these files, all but one of the
+[newest release](https://github.com/medici-finance/assay/releases/latest) on another machine and bring them
+over. For `vX.Y.Z` on Linux:
+
+| File | Goes into |
+|---|---|
+| `checksums.txt` | `~/.cache/assay/releases/`, under the name `vX.Y.Z.checksums.txt` |
+| `checksums.txt` of the release that you have now; the first version number in `.assay-versions` names it | the same folder, under that release's name, as in `v1.0.99.checksums.txt` |
+| `desk-tools-linux-amd64.tar.gz`, `statusgen-linux-amd64`, `qualgen-linux-amd64`, and the `.sigstore.json` file of each of the three | `~/.cache/assay/vX.Y.Z/assets/` |
+
+Then start the command from them:
+
+```
+(v=vX.Y.Z; cd ~/.cache/assay/$v/assets && grep ' desk-tools-linux-amd64.tar.gz$' ../../releases/$v.checksums.txt | sha256sum -c && cd .. && tar -xzf assets/desk-tools-linux-amd64.tar.gz ./cellctl ./deskinstall ./upgrade-assay && ./cellctl upgrade --to $v)
+```
+
+The first step compares the archive with its hash, and nothing in it starts unless it says `OK`. The same hash
+stands in [`paired-versions.yaml`](../plugins/assay/paired-versions.yaml). The command then checks the hashes
+and signatures of all files as always. Claude Code must be able to fetch the plugin from where it
+got it before.
 
 ## 3. By-hand table — what the script does, if you'd rather read the REST calls
 

@@ -115,6 +115,35 @@ func TestIdleGate_BlindNotIdle(t *testing.T) {
 	}
 }
 
+// `deskboard actions --out` writes the board before it exits 6, so a saved board can hold a PR whose
+// blessing was not read. It may be a PR that waits for review, so the board is not idle. A plain
+// quarantined row, whose blessing was read, blinds nothing.
+//
+// regression: #10207
+func TestIdleGate_UnreadBlessing(t *testing.T) {
+	const quarantined = `{"repo":"example-org/example-repo","number":82,"title":"t","author":"stranger"}`
+	const unread = `{"repo":"example-org/example-repo","number":80,"title":"t","author":"stranger","unread":"timeout"}`
+	for _, tc := range []struct {
+		external string
+		want     IdleState
+	}{
+		{quarantined, IdleYes},
+		{quarantined + "," + unread, IdleCouldNotCheck},
+	} {
+		b, err := ReadBoard([]byte(`{"asOf":"`+fixedNow+`","scope":{"count":1},"prPopulation":{"complete":true,"cap":100},"rows":[],"external":[`+tc.external+`]}`), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := Idle(b, at(t, fixedNow))
+		if v.State != tc.want {
+			t.Errorf("external [%s]: %s, want %s", tc.external, v, tc.want)
+		}
+		if tc.want == IdleCouldNotCheck && (!strings.Contains(v.String(), "example-org/example-repo#80") || strings.Contains(v.String(), "#82")) {
+			t.Errorf("%q must name #80, and not #82", v)
+		}
+	}
+}
+
 // TestIdleGate_BlindnessOutranksAQuietCount is the trap the #79 incident actually walked
 // into: a board that could not be fully read, whose VISIBLE rows happened to be quiet. The
 // counts are 0/0 and every visible row is benign — and the answer must still be

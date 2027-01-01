@@ -28,6 +28,7 @@ import (
 	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // defaultHost stands in for the real API host for this whole test binary. TestMain points both
@@ -63,7 +64,7 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("HOME", home)
 	_ = os.Setenv("USERPROFILE", home)
-	code := gitquiet.Run(m)
+	code := testbin.Run(func() int { return gitquiet.Run(m) })
 	_ = os.RemoveAll(home)
 	restore()
 	srv.Close()

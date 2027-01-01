@@ -85,8 +85,8 @@ type AuditEntry struct {
 	HeadSHA    *string
 }
 
-// AuditLoader reads the full audit history. Production points it at deskkit.LoadEntries
-// (adapted by loadHouseAuditEntries); a test injects a canned slice.
+// AuditLoader reads the full audit history. Production points it at deskkit.SelectEntries
+// (houseAuditProbe); a test injects a canned slice.
 type AuditLoader func() ([]AuditEntry, error)
 
 // NewAuditProbe returns an ObservableProbe over an audit trail: the newest entry
@@ -126,10 +126,24 @@ func NewAuditProbe(load AuditLoader) ObservableProbe {
 	}
 }
 
-// loadHouseAuditEntries adapts deskkit.LoadEntries to the AuditLoader shape HouseProbes
-// wires into NewAuditProbe.
-func loadHouseAuditEntries() ([]AuditEntry, error) {
-	entries, err := deskkit.LoadEntries()
+// houseAuditProbe is NewAuditProbe over the desk ledger. It loads only the lines that can be
+// attributed to the item and are recent enough; NewAuditProbe then judges each of them.
+func houseAuditProbe(it Item, since time.Time) (Observation, error) {
+	sessionTag := strings.TrimSpace(it.Payload[PayloadSessionTag])
+	repo := strings.TrimSpace(it.Payload[PayloadRepo])
+	headSHA := strings.TrimSpace(it.Payload[PayloadHeadSHA])
+	return NewAuditProbe(func() ([]AuditEntry, error) {
+		return loadHouseAuditEntries(func(l *deskkit.LedgerLine) bool {
+			return (sessionTag != "" && string(l.SessionTag) == sessionTag ||
+				repo != "" && string(l.Repo) == repo ||
+				headSHA != "" && string(l.HeadSHA) == headSHA) && !l.Before(since)
+		})
+	})(it, since)
+}
+
+// loadHouseAuditEntries adapts deskkit.SelectEntries to the AuditLoader shape.
+func loadHouseAuditEntries(want func(*deskkit.LedgerLine) bool) ([]AuditEntry, error) {
+	entries, err := deskkit.SelectEntries(want)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +350,7 @@ func housePRReader(repoSlug string, number int) (time.Time, bool, error) {
 // "BranchProbe's in-process memory" note.
 func HouseProbes() *ObservableProbes {
 	return &ObservableProbes{
-		AuditScan:   NewAuditProbe(loadHouseAuditEntries),
+		AuditScan:   houseAuditProbe,
 		BranchMoved: NewBranchProbe(houseBranchLister, NewMemBranchSHAStore()),
 		PRActivity:  NewPRProbe(housePRReader),
 	}

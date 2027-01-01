@@ -414,7 +414,10 @@ func (s *subject) credit(e *fact.Event, c fact.Check, r fact.CheckResult) []Reas
 		return why
 	}
 	personal := s.byPerson(e, c, r)
-	if s.flags.failsFirst(c) && r.Base != fact.Fail && !personal {
+	if s.flags.failsFirst(c) && !BaseFailed(c, r) && !personal {
+		if needs.ConsumerCheck(c.Run) && r.Base != fact.Pass {
+			return unknown("not-fail-first", "author", about+"a consumer report may refuse the range before checking any route; the parent result alone cannot prove a missing route")
+		}
 		if r.Base == fact.Pass {
 			return fail("proves-nothing", "author", about+"it also passes without the delivery")
 		} else if inCluster(c) {
@@ -794,6 +797,13 @@ func (s *subject) strongEnough(e *fact.Event, about string) []Reason {
 	return fail("weak-tier", "verifier", about+"it was dispatched as "+strconv.Quote(e.Run.Tier)+"; a guarded brief needs a strong one")
 }
 
+// BaseFailed is the evidence shared by the board and both credit paths.
+// Older records and pod replies have no assertion result for a consumer
+// range. Keep their historical result intact, but do not count a refusal.
+func BaseFailed(c fact.Check, r fact.CheckResult) bool {
+	return r.Base == fact.Fail && !needs.ConsumerCheck(c.Run)
+}
+
 // FailsFirst: a check that guards a risk must have been seen to fail without the delivery.
 func FailsFirst(b *tree.Brief, c fact.Check) bool { return flagsOf(b).failsFirst(c) }
 
@@ -1000,7 +1010,7 @@ func (s *subject) takenUnshown(e *fact.Event, c fact.Check, r fact.CheckResult, 
 	}{
 		{func(o fact.CheckResult) bool { return o.Result == fact.Fail }, "An earlier run failed. "},
 		{func(o fact.CheckResult) bool { return o.Base == fact.Pass }, "An earlier run passed without the work, so it showed nothing. "},
-		{func(o fact.CheckResult) bool { return o.Base == fact.Fail }, "An earlier run was seen to fail without the work, and this one lacks that proof. "},
+		{func(o fact.CheckResult) bool { return BaseFailed(c, o) }, "An earlier run was seen to fail without the work, and this one lacks that proof. "},
 	} {
 		if slices.ContainsFunc(s.runs(), func(e *fact.Event) bool {
 			return slices.ContainsFunc(e.Run.Checks, func(o fact.CheckResult) bool {
@@ -1072,7 +1082,7 @@ func (s *subject) unshown() []Reason {
 // fell: the command was seen to fail without the work, in the run whose pass counts.
 func (s *subject) fell(c fact.Check, e *fact.Event) bool {
 	return e != nil && isCommand(c) && c.Run != "" && slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool {
-		return r.ID == c.ID && r.Result == fact.Pass && r.Base == fact.Fail && (e.Basis != fact.Recorded || s.wentBack(e.Run.BaseCommit, c, r, "") == nil)
+		return r.ID == c.ID && r.Result == fact.Pass && BaseFailed(c, r) && (e.Basis != fact.Recorded || s.wentBack(e.Run.BaseCommit, c, r, "") == nil)
 	})
 }
 

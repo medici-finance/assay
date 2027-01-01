@@ -948,6 +948,11 @@ func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take 
 // Such a run is cut off somewhere, so it counts as a whole read that failed.
 const limitSpent = "rate limit is used up"
 
+// LimitSpent says whether one of the reads that failed did so because the limit is used up.
+func LimitSpent(down []string) bool {
+	return slices.ContainsFunc(down, func(why string) bool { return strings.Contains(why, limitSpent) })
+}
+
 // either: nothing told whether this is an issue or a pull request, so it is asked for as both.
 func (r *reader) either(n int) bool { return slices.Contains(r.Issues, n) && slices.Contains(r.PRs, n) }
 

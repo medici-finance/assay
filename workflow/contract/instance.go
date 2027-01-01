@@ -414,9 +414,10 @@ func decodeInstanceBody(raw []byte, schema *schemaNode) (inst workflowInstance, 
 }
 
 // instanceCredentialInMessage finds an authorization header inside a message, where it is not at
-// the start of the string. It is for redacting messages only: prose that mentions
-// "authorization:" is no finding. The forms themselves are the shared list of deskcore; an
-// instance carries references to credentials held elsewhere, never the material.
+// the start of the string. It is for redacting messages only: it also cuts prose that mentions
+// "authorization:", which is no finding. The forms that are findings, wherever they stand in a
+// value, are the shared list of deskcore; an instance carries references to credentials held
+// elsewhere, never the material.
 var instanceCredentialInMessage = regexp.MustCompile(`(?i)\bauthorization\s*:\s*[^"'\x60\n]*`)
 
 // instanceRedacted stands in for a credential-shaped value or key in any

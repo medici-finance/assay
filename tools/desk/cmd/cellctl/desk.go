@@ -32,6 +32,14 @@ const deskUsage = "cellctl desk <cell> <role> [--model <m>] [--set] [--provider 
 // roleLeaseWait bounds how long a launch waits for a sibling holding its role lease.
 const roleLeaseWait = 5 * time.Second
 
+// shortRole is a role as the sessions of a cell without stamped names carry it.
+func shortRole(role string) string {
+	if role == "the-desk" {
+		return role
+	}
+	return strings.TrimSuffix(role, "-desk")
+}
+
 // cmdDesk is the port of `cmd_desk`: one role window, in its own worktree, with the real HOME
 // and the cell's shims — or, on a scrubbed cell, in a fully COMPOSED environment.
 //
@@ -48,7 +56,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	// Before the first refusal, so that `up` can show each of them (launch_death.go).
-	if c.houseMechanics() && c.Env.Get("DRY_RUN") != "1" {
+	if (c.houseMechanics() || c.Kind == "k8s") && c.Env.Get("DRY_RUN") != "1" {
 		defer c.noteLaunchDeath(role)
 	}
 
@@ -189,12 +197,8 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// ONE name for both surfaces: the roster beacon (DESK_SESSION) and the session's display
 	// name (--name). A house or scrubbed cell stamps the boot time on: its windows are re-booted
 	// by hand across days, and the roster / claims should tell one boot from the next.
-	short := strings.TrimSuffix(role, "-desk")
-	if role == "the-desk" {
-		short = "the-desk"
-	}
 	wt := roleStatePath(filepath.Join(c.Dir, "worktrees"), role)
-	session := c.Name + "-" + short
+	session := c.Name + "-" + shortRole(role)
 	if c.houseMechanics() || c.Kind == "scrubbed" {
 		session = c.Name + "-" + role + "-" + utcStamp()
 	}

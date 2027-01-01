@@ -1,0 +1,3 @@
+### Changed
+- Commands that look something up in the audit log no longer decode all of it: `deskpost`, `deskreply`, `deskpr`, `deskfile`, `deskrelease`, `deskautolane`, `deskboard` and the loops now check every line but decode only the rows they ask for. On a log of 411 MB in 91 files one look-up takes about 0.4 s of processor time instead of 4 s. `deskboard` looks twice on each run. Answers and refusals are the same: a malformed line anywhere still refuses.
+- The write budget and the circuit breaker read the log from its end and fall back to all of it when one recent refusal has nothing older behind it. On the same log that takes about 1.1 s of processor time instead of 8.4 s.

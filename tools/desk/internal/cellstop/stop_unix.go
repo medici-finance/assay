@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,6 +26,30 @@ func inventory() (map[int]process, error) {
 		}
 	}
 	return all, nil
+}
+
+// AllMarked is MarkedProcesses, protecting none, for every cell that a live process of the invoking user
+// names in its marker.
+func AllMarked() (map[Marker][]Marked, error) {
+	all, err := inventoryAll()
+	if err != nil {
+		return nil, err
+	}
+	out := map[Marker][]Marked{}
+	for _, p := range all {
+		m := Marker{Cell: p.env[EnvCell], Dir: p.env[EnvCellDir]}
+		if _, done := out[m]; done || p.foreign || !m.carries(p) || !filepath.IsAbs(m.Dir) {
+			continue
+		}
+		listed, err := markedIn(all, m, ancestors(all), nil)
+		if err != nil {
+			return nil, err
+		}
+		if out[m], err = withKernelStart(listed); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // inventoryAll is every listed process of every uid. Processes of other uids carry no

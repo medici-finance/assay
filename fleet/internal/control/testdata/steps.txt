@@ -292,6 +292,17 @@ events attempt-wrong: attempt-wrong, >, worker of an attempt: check: 1: exit 3
 job | approved_by:  > ann | approved_sha:  > headN | updated_at: -60 min > +0 min
 events approved: approved, >, ann: headN
 
+## the owner sends it back
+attempts check | detail:  > candidate replaced | ended_at: none > +0 min | live: true > false | outcome:  > stopped
+bundles Ncheckpoint is gone
+candidates candN | verdict:  > stale
+effects approve_pr | done_at: none > +0 min | error: old error > sent back by the owner | state: wanted > dropped
+effects push | done_at: none > +0 min | error: old error > sent back by the owner | state: wanted > dropped
+job | approved_by: kim >  | approved_sha: headN >  | bounces: 1 > 0 | feedback: old feedback > The owner of the repository sent it back and says: Do it. | forge_sha: headN >  | losses: 1 > 0 | reason: old reason > sent back by the owner | state: ready > queued | updated_at: -60 min > +0 min
+events sent-back: sent-back, >, ann: headN
+Do it.
+events state: state, ready>queued, ann: sent back by the owner
+
 ## the owner releases
 effects open_pr is new | created_at: +0 min | kind: open_pr | not_before: +0 min | payload: {} | result: {} | runs: 0 | state: wanted
 effects push is new | created_at: +0 min | kind: push | not_before: +0 min | payload: {"sha":"headN"} | result: {} | runs: 0 | state: wanted
