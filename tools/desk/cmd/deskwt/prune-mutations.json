@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose|TestInertConfigKeys|TestRedirected|TestStartedInside|TestLinkedAdminDir|TestTargetGit|TestHolderReportForeignGitFile|TestCaseAlias'",
+  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose|TestInertConfigKeys|TestRedirected|TestStartedInside|TestLinkedAdminDir|TestTargetGit|TestHolderReportForeignGitFile|TestCaseAlias|TestStagedUnseen|TestReviewRetirementHolds|TestBeforeRemoveRuns'",
   "control": {
     "name": "CONTROL — invert the ancestor-set membership test (an unmerged worktree reads as merged and is deleted)",
     "file": "cmd/deskwt/prune.go",
@@ -136,14 +136,14 @@
     {
       "name": "the fresh-worktree guard holds an at-tip tree without ever checking its content (pristine reclaim residue is immortal again — the defect this change fixes)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(sc.commonDir, rt, &look); hold != \"\" {\n\t\t\tif atTip {",
-      "new": "\t\tif hold := looseHold(sc.commonDir, rt, &look); atTip || hold != \"\" {\n\t\t\tif atTip {"
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt, seen); hold != \"\" {\n\t\t\tif atTip {",
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt, seen); atTip || hold != \"\" {\n\t\t\tif atTip {"
     },
     {
       "name": "the loose-file gate is dropped where prune judges a tree (a dry run plans to delete a tree holding a note, and only the check before the delete is left)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(sc.commonDir, rt, &look); hold != \"\" {\n\t\t\tif atTip {",
-      "new": "\t\tif hold := looseHold(sc.commonDir, rt, &look); false && hold != \"\" {\n\t\t\tif atTip {"
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt, seen); hold != \"\" {\n\t\t\tif atTip {",
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt, seen); false && hold != \"\" {\n\t\t\tif atTip {"
     },
     {
       "name": "a cleared stale registration ALSO goes through the candidate loop (reported twice, and as a misleading unverifiable hold)",
@@ -554,34 +554,58 @@
       "new": "\t\tif false {"
     },
     {
-      "name": "an exact look lets a tree go whose own configuration could name a program",
+      "name": "with nothing beside the tracked files git is not asked at all (its own configuration may name a program, and git may have a reason to hold that the dry run must name)",
       "file": "cmd/deskwt/loosefiles.go",
-      "old": "\t\treturn looseFiles{}, worktreeConfigHold(common, admin)\n",
-      "new": "\t\treturn looseFiles{}, nil\n"
+      "old": "\t\t\tonly = []string{\"--\", \".git\"}\n",
+      "new": "\t\t\treturn l, nil\n"
     },
     {
       "name": "a look that settled nothing is taken for the whole inventory (a hidden edit, a submodule or a file as new as the index goes unasked)",
       "file": "cmd/deskwt/loosefiles.go",
-      "old": "exact := look != nil && look.Exact",
-      "new": "exact := look != nil"
+      "old": "exact := seen != nil && seen.look.Exact",
+      "new": "exact := seen != nil"
     },
     {
       "name": "the check before the delete takes over what was seen when the tree was judged",
       "file": "cmd/deskwt/prune.go",
       "old": "\t\tif hold := looseHold(sc.commonDir, rt, nil); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed",
-      "new": "\t\tif hold := looseHold(sc.commonDir, rt, &look); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed"
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt, seen); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed"
     },
     {
       "name": "a repository of its own is not looked for beside the tracked files after an exact look",
       "file": "cmd/deskwt/loosefiles.go",
-      "old": "\t\tif beside = look.Untracked; len(beside) <= looseNamesAsked {\n\t\t\tonly = append([]string{\"--\"}, beside...)\n\t\t}\n",
-      "new": "\t\tif beside = nil; len(look.Untracked) <= looseNamesAsked {\n\t\t\tonly = append([]string{\"--\"}, look.Untracked...)\n\t\t}\n"
+      "old": "nestedRepositories(rt, beside, judged)",
+      "new": "nestedRepositories(rt, nil, judged)"
     },
     {
       "name": "a name beside the tracked files is asked about as a pattern",
       "file": "cmd/deskwt/loosefiles.go",
       "old": "\"--literal-pathspecs\", ",
       "new": ""
+    },
+    {
+      "name": "what a before_remove hook wrote is not looked for",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\tif ran {\n\t\t\tif hold :=",
+      "new": "\t\tif false {\n\t\t\tif hold :="
+    },
+    {
+      "name": "git's word is taken for what is staged (the index may note a tree that is no longer true)",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "\tl.changed, err = stagedIn(seen, rt)\n",
+      "new": "\t_ = stagedIn\n"
+    },
+    {
+      "name": "review retirement takes git's word for what is staged",
+      "file": "cmd/deskwt/reviewretire.go",
+      "old": "} else if len(staged) > 0 {",
+      "new": "} else if false {"
+    },
+    {
+      "name": "a dry run does not ask whether git reads other objects than gitcore (replace refs)",
+      "file": "cmd/deskwt/prune.go",
+      "old": "some := out != \"\"",
+      "new": "some := out == \"never\""
     }
   ],
   "select": {

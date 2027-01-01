@@ -1,6 +1,6 @@
 {
   "build": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null .",
-  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=300s -run '^(TestTrackedWalk.*|TestPackReader.*)$' .",
+  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=300s -run '^(TestTrackedWalk.*|TestPackReader.*|TestStaged.*|TestIndexTrees.*)$' .",
   "control": {
     "name": "CONTROL no change in a file is seen",
     "file": "trackedwalk.go",
@@ -35,8 +35,8 @@
     {
       "name": "a file counts as there although the folder it is in is not listed (another spelling opens it)",
       "file": "trackedwalk.go",
-      "old": "if code == 0 || !w.folders[^w.names[parentFolder(e.name)]].listed {",
-      "new": "if code == 0 {"
+      "old": "if !w.seen[i] || !w.folders[^w.names[parentFolder(e.name)]].listed {",
+      "new": "if !w.seen[i] {"
     },
     {
       "name": "an assume-unchanged mark leaves the look exact",
@@ -57,22 +57,22 @@
       "new": "look := TrackedLook{Exact: !w.folders[0].skipped}"
     },
     {
-      "name": "git's note of a folder is believed whatever it was made from",
-      "file": "trackedwalk.go",
-      "old": "return ok && noted.tree == tree && noted.entries == to-from",
-      "new": "return ok && noted.tree == tree && from <= to"
+      "name": "a folder below the top is taken for HEAD's without a comparison",
+      "file": "stagedpaths.go",
+      "old": "if own, ok := d.trees[folder]; ok && own == id {",
+      "new": "if own, ok := d.trees[folder]; ok && (folder != \"\" || own == id) {"
     },
     {
       "name": "what is only in the index is not staged",
-      "file": "trackedwalk.go",
-      "old": "\t\t\td.found[w.idx.entries[i].name] = git.Added\n",
-      "new": "\t\t\t_ = i\n"
+      "file": "stagedpaths.go",
+      "old": "\t\t\td.found[e.name] = git.Added\n",
+      "new": "\t\t\t_ = e\n"
     },
     {
       "name": "a path removed from the index only is called deleted, which go-git calls it only where git ignores it",
       "file": "trackedwalk.go",
-      "old": "if _, err := os.Lstat(filepath.Join(d.top, filepath.FromSlash(name))); !os.IsNotExist(err) {",
-      "new": "if false {"
+      "old": "\tif !os.IsNotExist(err) {\n\t\treturn false\n\t}\n\tfor ;",
+      "new": "\t_ = err\n\tfor ;"
     },
     {
       "name": "an index written while the walk ran is answered from",
@@ -94,9 +94,9 @@
     },
     {
       "name": "a conflict or a path that is only to be added is an ordinary entry",
-      "file": "indexfile.go",
-      "old": "if flags&entryStage != 0 ||",
-      "new": "if"
+      "file": "trackedwalk.go",
+      "old": "taken || !e.settled() ||",
+      "new": "taken ||"
     },
     {
       "name": "an extension git may not skip is skipped (a split index)",
@@ -133,6 +133,30 @@
       "file": "packreader.go",
       "old": "\ttolerant.packs = p\n\treturn tolerant, p\n",
       "new": "\treturn tolerant, nil\n"
+    },
+    {
+      "name": "a side of a conflict, or a path that is only to be added, is not listed as staged",
+      "file": "stagedpaths.go",
+      "old": "if e := &entries[i]; !e.settled() {",
+      "new": "if e := &entries[i]; false {"
+    },
+    {
+      "name": "a folder with a conflict has a tree id",
+      "file": "stagedpaths.go",
+      "old": "ok = ok && e.settled()",
+      "new": "ok = ok && at >= 0"
+    },
+    {
+      "name": "the short look leaves out what is staged",
+      "file": "trackedwalk.go",
+      "old": "if len(staged) > 0 && anyChange {\n\t\treturn stagedStatus(staged), none, nil",
+      "new": "if len(staged) > 0 && anyChange {\n\t\treturn stagedStatus(nil), none, nil"
+    },
+    {
+      "name": "a file that no name opens is not a change to the short look",
+      "file": "trackedwalk.go",
+      "old": "code == 0 && !e.skipped {\n\t\t\t\tcode = git.Deleted // no name opens it\n",
+      "new": "code == 0 && !e.skipped {\n\t\t\t\treturn git.Status{}, none, nil\n"
     }
   ]
 }
