@@ -11,7 +11,7 @@ in for the one checked. Offline; reads only workflow text.
 Two runners execute it. The step itself runs it on the rest shard. The Go
 regression TestReleaseGoCache (tools/desk/internal/regression) discovers every
 tools/release/*_test.py, so the desk shards and the release workflow's
-desk-tools leg run it too. That second runner is the backstop for a step that
+desk-tools legs run it too. That second runner is the backstop for a step that
 stops running both suites, so its whole file is pinned here as well. Another
 file in that Go package (a TestMain, say) can still stop it from running; the
 pin does not read those.
@@ -195,8 +195,8 @@ class ReleaseContractStepTest(unittest.TestCase):
             'never-runs': ("        if: matrix.shard == 'rest'\n", "        if: false\n", rest),
             'rest-not-scheduled': ('shard: [rest, ', 'shard: [',
                                    'the rest shard must stay in the ' + JOB + ' matrix'),
-            'rest-excluded': ('        shard: [rest, desk-1, desk-2, desk-3, statusgen]\n',
-                              '        shard: [rest, desk-1, desk-2, desk-3, statusgen]\n'
+            'rest-excluded': ('        shard: [rest, desk-1, desk-2, desk-3, desk-4, desk-5, statusgen]\n',
+                              '        shard: [rest, desk-1, desk-2, desk-3, desk-4, desk-5, statusgen]\n'
                               '        exclude:\n          - shard: rest\n',
                               'the ' + JOB + ' matrix must not exclude a shard'),
             'continue-on-error': (deadline, deadline + '\n        continue-on-error: true',
@@ -253,8 +253,8 @@ class ReleaseContractStepTest(unittest.TestCase):
                                       "        if: matrix.shard == 'rest'\n        \"if\": false\n",
                                       unread + '"if": false'),
             'job-skipped': (job, header, header + '    if: false\n', rest),
-            'shard-excluded-quoted': (job, '        shard: [rest, desk-1, desk-2, desk-3, statusgen]\n',
-                                      '        shard: [rest, desk-1, desk-2, desk-3, statusgen]\n'
+            'shard-excluded-quoted': (job, '        shard: [rest, desk-1, desk-2, desk-3, desk-4, desk-5, statusgen]\n',
+                                      '        shard: [rest, desk-1, desk-2, desk-3, desk-4, desk-5, statusgen]\n'
                                       '        "exclude":\n          - shard: rest\n',
                                       unread + '"exclude":'),
         }

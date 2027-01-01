@@ -124,7 +124,7 @@ identity. Three desk-specific residues `deskboot` does not carry:
    **Arm BOTH watchers via `capability:durable-monitor` — each a durable, re-arming watcher that survives across turns** (check
    what is already armed first; never arm a second of either). The **event monitor** is the
    shipped `plugins/assay/scripts/pr-monitor.sh` — do NOT hand-write the poll. It reads each
-   repo's open PRs once (`gh pr list --state open --limit <N> --json
+   repo's open PRs once, and counts them once more when the list is empty or ends on a full page of 100 (`gh pr list --state open --limit <N> --json
    number,headRefOid,isDraft,state,mergeStateStatus`, the explicit `--limit` mandatory — bare
    `gh pr list` silently caps at 30, and a page returning `--limit` rows is truncated and
    degraded, not diffed), keeps a per-repo baseline so the first sight of a repo SEEDS silently

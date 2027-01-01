@@ -82,13 +82,25 @@ func (d claimDedupe) Claim(id string) (bool, error) {
 
 // queueQuarantine holds a message in the file backend and files its issue
 // through the Assay filer (commsqueue.Quarantine): the quarantine-filing port.
+// commsqueue.Quarantine never returns nil: a stored message comes back as
+// ErrQuarantined, also when only its issue failed to file (which it prints).
+// The port returns nil for a stored message, so only a failed hold is an error.
 type queueQuarantine struct {
 	root  string
 	filer IssueFiler
 }
 
 func (q queueQuarantine) Quarantine(env contract.Envelope, reason string, now time.Time) error {
-	return Quarantine(q.root, env, reason, now, q.filer)
+	if err := Quarantine(q.root, env, reason, now, q.filer); !errors.Is(err, ErrQuarantined) {
+		return err
+	}
+	return nil
+}
+
+// holdFailure is the report of a hold that could not be stored
+// (server.SendResult.HoldErr): the message is neither held nor sent.
+func holdFailure(id string, err error) error {
+	return fmt.Errorf("commsgw: hold of message %s failed: it could not be stored, so it is neither held nor sent: %w", id, err)
 }
 
 // proseFilter binds the outbound prose gate as the local ingress's Filter.

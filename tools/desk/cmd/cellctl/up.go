@@ -277,6 +277,7 @@ func (ctl *upControl) emit(c *Cell, started time.Time, rows []upRow) {
 }
 
 func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
+	dropInheritedScratchID()
 	// A peer cell runs its custody rows before any window opens (#5877).
 	c.requirePeerCustody("up")
 	if c.Kind == "container" || c.Kind == "scrubbed" {

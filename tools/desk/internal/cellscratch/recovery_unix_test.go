@@ -39,6 +39,7 @@ func TestScratchCrashFixture(t *testing.T) {
 }
 func TestScratchCrashRecovery(t *testing.T) {
 	s := scratchStore(t)
+	s.sys = liveSystem()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestScratchCrashFixture$")
 	cmd.Env = append(os.Environ(), "SCRATCH_CRASH_FIXTURE="+s.Path)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
