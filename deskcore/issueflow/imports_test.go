@@ -83,7 +83,7 @@ func TestHandoffModuleImports(t *testing.T) {
 	for _, c := range []struct{ path, imp, call string }{
 		{"statusgen/intake/scan.go", "github.com/medici-finance/assay/deskcore/issueflow", "Select"},
 		{"tools/desk/internal/issueflow/selection.go", "github.com/medici-finance/assay/deskcore/issueflow", "Select"},
-		{"tools/desk/cmd/issueboard/board.go", "github.com/medici-finance/assay/tools/desk/internal/issueflow", "Select"},
+		{"tools/desk/cmd/issueboard/readahead.go", "github.com/medici-finance/assay/tools/desk/internal/issueflow", "Select"},
 		{"tools/desk/cmd/deskinbox/query.go", "github.com/medici-finance/assay/tools/desk/internal/issueflow", "InboxRank"},
 		{"tools/desk/cmd/fanoutloop/adapter.go", "github.com/medici-finance/assay/deskcore/issueflow", "Select"},
 	} {
