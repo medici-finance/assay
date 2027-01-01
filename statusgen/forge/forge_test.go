@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -930,6 +931,44 @@ func TestNeedOfReadsTheIssueOfAPlaceholderThatLeaves(t *testing.T) {
 		c.now.Base = c.was
 		if n := NeedOf(c.now, nil); !slices.Equal(n.Ended, c.want) || !slices.Equal(n.Labels, c.want) {
 			t.Errorf("%s: %v, labels %v", name, n.Ended, n.Labels)
+		}
+	}
+}
+
+// The archive is long and rarely moves: it is asked about only where a change touches it, or a command names a brief.
+func TestNeedOfTheArchive(t *testing.T) {
+	brief := func(id fact.ID, pr int, st fact.Status) *tree.Brief {
+		return &tree.Brief{ID: id, Archived: true, Gates: []fact.Edge{{Ref: "#" + strconv.Itoa(pr+100)}}, State: fact.State{Status: st},
+			Events: []fact.Event{{Kind: fact.KDelivery, Delivery: &fact.Delivery{PR: pr}}}}
+	}
+	gone, open, shelved, waits := brief("y/1", 1, fact.Done), brief("y/2", 2, fact.Todo), brief("x/3", 3, fact.Done), brief("x/4", 4, fact.Todo)
+	tr := &tree.Tree{Repo: "acme/app", Streams: []*tree.Stream{{Name: "x", Briefs: []*tree.Brief{waits}}}, Archived: []*tree.Stream{{Name: "y", Briefs: []*tree.Brief{gone, open}}},
+		ByID: map[fact.ID]*tree.Brief{gone.ID: gone, open.ID: open, shelved.ID: shelved, waits.ID: waits}}
+	touched := func(bs ...*tree.Brief) func(*tree.Brief) bool {
+		return func(b *tree.Brief) bool { return slices.Contains(bs, b) }
+	}
+	for name, c := range map[string]struct {
+		change bool
+		about  func(*tree.Brief) bool
+		named  []*tree.Brief
+		want   []int
+		issues []int
+	}{
+		"the board":                         {want: []int{4}, issues: []int{104}},
+		"a job on main":                     {about: func(*tree.Brief) bool { return true }, want: []int{4}, issues: []int{104}},
+		"a change of none":                  {change: true, about: touched(), issues: []int{104}},
+		"a change of a finished one":        {change: true, about: touched(gone), want: []int{1}, issues: []int{104, 101}},
+		"a change of one that was open":     {change: true, about: touched(open), want: []int{2}, issues: []int{104, 102}},
+		"a change of one in done/":          {change: true, about: touched(shelved), want: []int{3}, issues: []int{104, 103}},
+		"a command that names one":          {about: touched(gone), named: []*tree.Brief{gone}, want: []int{1}, issues: []int{104, 101}},
+		"a command that names one in done/": {about: touched(shelved), named: []*tree.Brief{shelved}, want: []int{3}, issues: []int{104, 103}},
+	} {
+		at := *tr
+		if c.change {
+			at.Base = &tree.Tree{Repo: "acme/app"}
+		}
+		if n := NeedOf(&at, c.about, c.named...); !slices.Equal(n.Merges, c.want) || !slices.Equal(n.Issues, c.issues) || !slices.Equal(n.Told, c.want) && c.change {
+			t.Errorf("%s: pull requests %v (heard %v), issues %v; want %v and %v", name, n.Merges, n.Told, n.Issues, c.want, c.issues)
 		}
 	}
 }

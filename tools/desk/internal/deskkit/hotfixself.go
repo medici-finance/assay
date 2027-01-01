@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -141,7 +140,7 @@ func evaluateHotfixSelf(in hotfixSelfInput) hotfixSelfVerdict {
 // refuse any path that is not exactly the overlay's tool binary. Only the manifest, entry,
 // digest, stamp and source-rule checks are skipped for it: the owner checks on the overlay, its
 // bin and the file itself, and expiry, ceiling and pin, still apply.
-var stagingNameRE = regexp.MustCompile(`^\.[A-Za-z0-9_-]+\.staging-[0-9]+$`)
+var stagingNameRE = lazyRegexp(`^\.[A-Za-z0-9_-]+\.staging-[0-9]+$`)
 
 func isHotfixStagingFile(in hotfixSelfInput) bool {
 	return filepath.Dir(in.Exe) == filepath.Join(in.Overlay, "bin") && stagingNameRE.MatchString(filepath.Base(in.Exe))

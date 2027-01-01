@@ -2,7 +2,6 @@ package deskkit
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -15,16 +14,16 @@ import (
 // not a complete exfiltration defence — a deliberately encoding adversary can evade
 // pattern filters. There is NO override flag anywhere.
 var (
-	reGitHubToken = regexp.MustCompile(`(ghp_|github_pat_|ghs_|gho_|ghu_|ghr_)[A-Za-z0-9_]+`)
-	reAWSKeyID    = regexp.MustCompile(`AKIA[0-9A-Z]{16}`)
+	reGitHubToken = lazyRegexp(`(ghp_|github_pat_|ghs_|gho_|ghu_|ghr_)[A-Za-z0-9_]+`)
+	reAWSKeyID    = lazyRegexp(`AKIA[0-9A-Z]{16}`)
 	// reGitLabToken is a GitLab personal/project/group access token: the `glpat-` prefix
 	// and a 20+ char body (#1642). The body is under runThreshold, so the entropy loop
 	// never saw one; this arm is a TIGHTENING, not part of #1642's loosening.
-	reGitLabToken = regexp.MustCompile(`glpat-[0-9A-Za-z_-]{20,}`)
-	reJWT         = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
-	reBase64ish   = regexp.MustCompile(`[A-Za-z0-9+/=]{32,}`)
-	reLowerHex    = regexp.MustCompile(`^[0-9a-f]+$`)
-	reUpperHex    = regexp.MustCompile(`^[0-9A-F]+$`)
+	reGitLabToken = lazyRegexp(`glpat-[0-9A-Za-z_-]{20,}`)
+	reJWT         = lazyRegexp(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
+	reBase64ish   = lazyRegexp(`[A-Za-z0-9+/=]{32,}`)
+	reLowerHex    = lazyRegexp(`^[0-9a-f]+$`)
+	reUpperHex    = lazyRegexp(`^[0-9A-F]+$`)
 
 	// rePGPFingerprintAnchor recognises a sops PGP-recipient field IMMEDIATELY before a
 	// high-entropy run: a `pgp:` or `fp:` key (optionally JSON-quoted) followed only by the
@@ -35,7 +34,7 @@ var (
 	// requires. It exempts NOTHING on its own: a bare uppercase-hex run with no recipient key
 	// in front of it never matches, and the run's own shape is still checked by
 	// isPGPFingerprint (exactly 40 UPPERCASE hex) before the anchor is even consulted.
-	rePGPFingerprintAnchor = regexp.MustCompile(`(?is)(?:^|[\s"'{,\[-])(?:pgp|fp)"?\s*:[\s>|"'\[\],-]*(?:[0-9A-F]{40}[\s,"']+)*$`)
+	rePGPFingerprintAnchor = lazyRegexp(`(?is)(?:^|[\s"'{,\[-])(?:pgp|fp)"?\s*:[\s>|"'\[\],-]*(?:[0-9A-F]{40}[\s,"']+)*$`)
 
 	// rePGPFingerprintLineTag is the SAME-LINE annotation arm of Rule 3 (#1161): one of the
 	// words `fingerprint`, `fpr`, `pgp` or `gpg`, case-insensitively, standing at the start
@@ -45,7 +44,7 @@ var (
 	// line the run sits on, never the surrounding surface, and it admits nothing on its
 	// own: isPGPFingerprint has already required the run to be EXACTLY 40 UPPERCASE hex
 	// before this is consulted.
-	rePGPFingerprintLineTag = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:fingerprint|fpr|pgp|gpg)`)
+	rePGPFingerprintLineTag = lazyRegexp(`(?i)(?:^|[^a-z0-9])(?:fingerprint|fpr|pgp|gpg)`)
 
 	// rePGPFingerprintAssignment is the assignment-glued form of the same arm: `=` is in
 	// reBase64ish's class, so `FPR=<fingerprint>` reaches the loop as ONE run of 44 chars
@@ -53,19 +52,19 @@ var (
 	// run is admitted only when the WHOLE of it is exactly one annotation word, one `=`,
 	// and exactly 40 uppercase hex — `keyfpr=<hex>` (a glued word) and `fpr=<39 hex>` both
 	// fail the anchors and keep the loop's own verdict.
-	rePGPFingerprintAssignment = regexp.MustCompile(`^(?i:fingerprint|fpr|pgp|gpg)=[0-9A-F]{40}$`)
+	rePGPFingerprintAssignment = lazyRegexp(`^(?i:fingerprint|fpr|pgp|gpg)=[0-9A-F]{40}$`)
 
 	// reDocExtension matches a DOC-file extension immediately after a run — the ".md",
 	// ".txt", ".json", ".yaml" or ".yml" a doc PATH ends on, bounded so ".md" matches but
 	// ".mdx"/".markdown" do not. It is the forward half of isDocPathHexSegment (Rule 1's
 	// doc-extension arm): a 32-hex filename STEM followed by one of these is a doc path
 	// segment, not a bare MD5-shaped token.
-	reDocExtension = regexp.MustCompile(`^\.(md|txt|json|yaml|yml)([^A-Za-z0-9]|$)`)
+	reDocExtension = lazyRegexp(`^\.(md|txt|json|yaml|yml)([^A-Za-z0-9]|$)`)
 
 	// rePEMBegin captures the LABEL of a PEM / ASCII-armor BEGIN line so the scanner can
 	// tell an UNENCRYPTED key block (which it must refuse) from an ENCRYPTED one (which is
 	// ciphertext, safe to commit at rest — see encryptedArmorLabels).
-	rePEMBegin = regexp.MustCompile(`-----BEGIN ([A-Z0-9 ]+?)-----`)
+	rePEMBegin = lazyRegexp(`-----BEGIN ([A-Z0-9 ]+?)-----`)
 
 	// reK8sSecretKind identifies a Kubernetes Secret manifest and reK8sSecretData the
 	// `data:`/`stringData:` mapping that carries its values. A Secret whose values are
@@ -89,13 +88,13 @@ var (
 	// bare unquoted key silently missed BOTH. Measured before this tolerance was added:
 	// the trailing-comment form and both JSON forms carrying the same plaintext value
 	// were ADMITTED while the bare YAML form refused.
-	reK8sSecretKind = regexp.MustCompile(`(?m)^[+-]?\s*"?kind"?\s*:\s*["']?Secret["']?\s*,?\s*(#.*)?$`)
-	reK8sSecretData = regexp.MustCompile(`(?m)^[+-]?(\s*)"?(data|stringData)"?\s*:\s*\{?\s*$`)
+	reK8sSecretKind = lazyRegexp(`(?m)^[+-]?\s*"?kind"?\s*:\s*["']?Secret["']?\s*,?\s*(#.*)?$`)
+	reK8sSecretData = lazyRegexp(`(?m)^[+-]?(\s*)"?(data|stringData)"?\s*:\s*\{?\s*$`)
 	// reK8sSecretEntry matches one `key: value` entry of such a mapping; group 1 is the
 	// indent (used to tell an entry from the dedented line that ends the mapping),
 	// group 2 the key, group 3 the scalar value (empty for a block scalar). The optional
 	// quotes on the key cover the JSON form of the same mapping.
-	reK8sSecretEntry = regexp.MustCompile(`^[+-]?(\s*)"?([A-Za-z0-9_.\-]+)"?\s*:[ \t]*(.*)$`)
+	reK8sSecretEntry = lazyRegexp(`^[+-]?(\s*)"?([A-Za-z0-9_.\-]+)"?\s*:[ \t]*(.*)$`)
 
 	// The sops-DOCUMENT signature. These no longer drive a refusal ARM of ScanSurface —
 	// #778 removed the blanket "contains a sops block" refusal, because ciphertext
@@ -121,9 +120,9 @@ var (
 	// anchored marker drives neutraliseSopsMarkers (structured.go), a length-preserving rename
 	// over an already-recognised sanctioned document; its replacement carries the `data:` tail
 	// so the rename keeps the surface byte-for-byte the same length.
-	reSopsEncVal = regexp.MustCompile(`ENC\[AES256_GCM,data:`)
-	reSopsKey    = regexp.MustCompile(`(?m)^\s*"?sops"?\s*:`)
-	reSopsField  = regexp.MustCompile(`(?m)^\s*"?(mac|lastmodified|unencrypted_suffix|kms|gcp_kms|azure_kv|pgp|age)"?\s*:`)
+	reSopsEncVal = lazyRegexp(`ENC\[AES256_GCM,data:`)
+	reSopsKey    = lazyRegexp(`(?m)^\s*"?sops"?\s*:`)
+	reSopsField  = lazyRegexp(`(?m)^\s*"?(mac|lastmodified|unencrypted_suffix|kms|gcp_kms|azure_kv|pgp|age)"?\s*:`)
 )
 
 // encryptedArmorLabels are the ASCII-armor BEGIN labels whose body is CIPHERTEXT rather
@@ -619,7 +618,7 @@ func userinfoResume(s string, m []int, bad int) int {
 }
 
 // reShellExpansion is a whole-value shell expansion: $NAME, $1, ${…} or $(…).
-var reShellExpansion = regexp.MustCompile(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]|\{[^}]*\}|\([^)]*\))$`)
+var reShellExpansion = lazyRegexp(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]|\{[^}]*\}|\([^)]*\))$`)
 
 // isUserinfoPlaceholder reports whether a userinfo password is a stand-in rather than a
 // secret (see urlUserinfoAt for the forms).
@@ -961,7 +960,7 @@ func isArgDelim(c byte) bool {
 // regexFinding builds the explain ScanFinding for a literal-marker arm: the rule id, the
 // 1-based line of the first match, its length and a redacted shape. It never carries the
 // matched bytes — redactShape keeps only the two ends and the character class.
-func regexFinding(rule, s string, re *regexp.Regexp) *ScanFinding {
+func regexFinding(rule, s string, re matcher) *ScanFinding {
 	loc := re.FindStringIndex(s)
 	if loc == nil {
 		return &ScanFinding{Rule: rule}
@@ -1123,7 +1122,7 @@ func isEnumSlashList(run string) bool {
 // starting with a letter, immediately at the end of the surface preceding a hyphen a hex
 // segment sits behind. It is applied to the surface BEFORE the run (so it ends on `$`),
 // the same anchoring shape rePGPFingerprintAnchor uses for Rule 3.
-var reK8sNamePrefix = regexp.MustCompile(`([a-z][a-z0-9]*)-$`)
+var reK8sNamePrefix = lazyRegexp(`([a-z][a-z0-9]*)-$`)
 
 // isK8sUIDHexSegment is Rule 6 (#966). It admits a run that is EXACTLY 32 lowercase hex
 // characters when it is immediately preceded, in the surrounding surface, by a hyphen and
@@ -1730,7 +1729,7 @@ func isDigestKeyAssign(raw string, start int, run string) bool {
 // TOOL is one or more ALL-CAPS words joined by `_`; ARCH is one of archPinArches. Anything
 // else on the line before the `=` fails the match, a diff's `+` or `-` included: the diff
 // readers (DiffLineIndex, AddedLinesByFile) strip that marker before they scan.
-var reArchPinHead = regexp.MustCompile(
+var reArchPinHead = lazyRegexp(
 	`^[ \t]*(?:(?:ARG|ENV)[ \t]+)?([A-Z][A-Z0-9]*(?:_[A-Z][A-Z0-9]*)*)_SHA256_(` +
 		strings.Join(archPinArches, "|") + `)$`)
 

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/01",
+  "at": "2026-12-28T03:06:32.365858Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "94b51f3505755675205238c418c2637df28ecc15",
+    "new": "13eab1ff8d592dcd13cdd28f1b519303844ef407",
+    "why": "The words that must not appear are looked for in the whole output now, with standard error. The command builds the program itself, because each check starts from a clean copy."
+  }
+}

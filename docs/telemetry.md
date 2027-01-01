@@ -262,10 +262,18 @@ the budget whichever schema recorded it. Its rules:
   stamped with the same tag stay two rows. Both JSON fields are omitted when unset; every
   other release-row field is unchanged.
 
-Never recorded: argv, flag values, repo, PR or issue numbers, branch, path, title, body,
-error text, session tag, environment values, hostname, user name, or tokens. A test plants a
-repo slug, a PR number, a branch, an absolute path, a session tag and a token-shaped
-environment value, and asserts none of them appears in the written bytes.
+Never recorded while no profile is selected, which is the default: argv, flag values, repo,
+PR or issue numbers, branch, path, title, body, error text, session tag, environment values,
+hostname, user name, or tokens. A test plants a repo slug, a PR number, a branch, an absolute
+path, a session tag and a token-shaped environment value, and asserts none of them appears in
+the written bytes.
+
+One setting changes that list. With `ASSAY_TELEMETRY=1` and also
+`ASSAY_PERF_PROFILE=workflow` (or `--perf-profile workflow`), a record may carry the
+repository, the brief id or issue number, the forge's host name (such as `github.com`),
+session, agent and parent ids, and the assigned role. The `tool` profile adds none
+of these. Both settings are off by default, and the files stay on the local machine either way. See
+[Local perf-v3 profiles](#local-perf-v3-profiles--19-october-2026).
 
 The perf history is not the desk audit ledger and never reads or writes it. It also holds no
 agent usage: per-invocation tokens and cost belong to the agent runner's own usage record.

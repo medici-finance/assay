@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "apps-installer/01",
+  "at": "2026-12-28T03:06:11.722422Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "3a7a54f62a233813456e12f027829e299c18f813",
+    "new": "c0de159153d8195d49aa3db2418ee4c693c870b5",
+    "why": "Two commits on main belong to this brief: the one that wrote it and the one that built it. statusgen asks which one is meant, and the command names the one that built it now. The claims are read as they stood in that commit, because the text asks about the delivery. The summary has to name the figures, so a claim that nobody checked no longer passes."
+  }
+}

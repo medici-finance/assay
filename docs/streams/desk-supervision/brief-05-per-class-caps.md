@@ -26,8 +26,8 @@ sources:
 consumers:
   - "tools/desk/internal/deskkit/width.go / widthstore.go: fixed-here (a reservation is stored beside the width, bounded by the same policy, and decays on the same TTL)"
   - "tools/desk/cmd/fanoutloop/main.go plan: fixed-here (the plan output states the reservation and the per-class counts)"
-  - "tools/desk/cmd/deskroster/main.go width: fixed-here (`width --role L --reserve resume=N,rework=M` sets it; `width --role L` prints it)"
-  - "tools/desk/cmd/deskboard/main.go throughput (uses width as the depth/slot denominator): fixed-here (the denominator is unchanged; the reservation is reported as an extra column, not subtracted)"
+  - "tools/desk/cmd/deskroster/width.go: fixed-here (`width --role L --reserve resume=N,rework=M` sets it; `width --role L` prints it)"
+  - "tools/desk/cmd/deskboard/throughput.go (uses width as the depth/slot denominator): fixed-here (the denominator is unchanged; the reservation is reported as an extra column, not subtracted)"
   - "plugins/assay/skills/worker-desk/SKILL.md §The pool: follow-up desk-supervision/05 (the prose keeps the rule and points at the reservation as its enforcement, edited in the implementation PR)"
 version: 1
 id: 80ee2e96-602b-4831-a70e-c188b85f3944
@@ -49,22 +49,22 @@ checks:
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationCapsFreshWhenResumeWaits -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestPlanReservationCapsFreshWhenResumeWaits'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlanReservationCapsFreshWhenResumeWaits \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestPlanReservationCapsFreshWhenResumeWaits`'
   - id: "3"
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run TestPlanReservationNeverIdlesASlot -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestPlanReservationNeverIdlesASlot'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPlanReservationNeverIdlesASlot \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestPlanReservationNeverIdlesASlot`'
   - id: "4"
     class: host
     run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestReserveRefusedWhenItSwallowsWidth -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestReserveRefusedWhenItSwallowsWidth'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReserveRefusedWhenItSwallowsWidth \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestReserveRefusedWhenItSwallowsWidth`'
   - id: "5"
     class: host
@@ -82,10 +82,21 @@ checks:
     text: exit 0; output contains `reservation`
   - id: "7"
     class: host
-    run: statusgen --root . --consumers --brief desk-supervision/05
+    run: |-
+      D=c2863cd5374228ab71e0e72acae29a4ea99ce69e
+      P=docs/streams/desk-supervision/brief-05-per-class-caps.md
+      git cat-file -e "$D^{commit}" || exit 3
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git clone -q --shared --no-checkout . "$T/r" && git -C "$T/r" checkout -q --detach "$D" && cp "$P" "$T/r/$P" || exit 3
+      git -C "$T/r" -c user.name=check -c user.email=check@example.invalid -c commit.gpgsign=false commit -q --amend --no-edit "$P" || exit 3
+      statusgen --root "$T/r" --consumers --brief desk-supervision/05 --delivery "$(git -C "$T/r" rev-parse HEAD)"
     expect:
-      - {kind: stdout, op: excludes, value: DISPROVED}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: exit, op: unknown, value: '3'}
+      - {kind: lines, op: contains, value: 'summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: output, op: excludes, value: DISPROVED}
     text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
 ---
 

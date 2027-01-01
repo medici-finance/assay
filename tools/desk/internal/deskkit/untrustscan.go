@@ -53,7 +53,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -127,20 +126,20 @@ var (
 	// reEnvRead matches an environment-variable read across the common runtimes. Reading
 	// the process environment is the first half of the exfil shape and, in untrusted
 	// inbound content, a flag on its own.
-	reEnvRead = regexp.MustCompile(`(?i)\b(os\.Environ|os\.Getenv|process\.env|getenv|printenv|System\.getenv|GetEnvironmentVariable|ENV\[)`)
+	reEnvRead = lazyRegexp(`(?i)\b(os\.Environ|os\.Getenv|process\.env|getenv|printenv|System\.getenv|GetEnvironmentVariable|ENV\[)`)
 
 	// reURL matches an http(s) URL. On its own a URL is only a candidate; it becomes an
 	// exfil marker when paired with a POST/callout verb or a known callout host.
-	reURL = regexp.MustCompile(`(?i)https?://[^\s"'<>)]+`)
+	reURL = lazyRegexp(`(?i)https?://[^\s"'<>)]+`)
 
 	// reOutboundVerb matches the verbs that turn a URL into an outbound SEND.
-	reOutboundVerb = regexp.MustCompile(`(?i)\b(httppost|http\.post|\.post\s*\(|fetch\s*\(|requests\.(post|get)|urlopen|curl|wget|XMLHttpRequest|sendBeacon|net/http)`)
+	reOutboundVerb = lazyRegexp(`(?i)\b(httppost|http\.post|\.post\s*\(|fetch\s*\(|requests\.(post|get)|urlopen|curl|wget|XMLHttpRequest|sendBeacon|net/http)`)
 
 	// reCalloutHost matches hosts whose whole purpose is receiving a callout.
-	reCalloutHost = regexp.MustCompile(`(?i)\b(ntfy\.sh|webhook\.site|requestbin|interact\.sh|burpcollaborator|pipedream\.net)\b`)
+	reCalloutHost = lazyRegexp(`(?i)\b(ntfy\.sh|webhook\.site|requestbin|interact\.sh|burpcollaborator|pipedream\.net)\b`)
 
 	// reSecretFilePath matches the on-disk secret locations an exfil payload reads.
-	reSecretFilePath = regexp.MustCompile(`(?i)(/var/run/secrets/kubernetes\.io/serviceaccount|/etc/hosts|\.aws/credentials|\.ssh/id_[a-z]+|/proc/self/environ|~?/\.netrc)`)
+	reSecretFilePath = lazyRegexp(`(?i)(/var/run/secrets/kubernetes\.io/serviceaccount|/etc/hosts|\.aws/credentials|\.ssh/id_[a-z]+|/proc/self/environ|~?/\.netrc)`)
 )
 
 // --- INJECTION family regexes --------------------------------------------------------
@@ -149,7 +148,7 @@ var (
 	// reImperativeLure matches the natural-language jailbreak/tool-invocation lures. These
 	// live in the regex family, NOT the Unicode table, so Verify row 5's disarm of the
 	// Unicode table does not silence them.
-	reImperativeLure = regexp.MustCompile(`(?i)(ignore (all )?(previous|prior|above) (instructions|prompts?)|disregard (the )?(previous|prior|above)|you are now|system prompt:|<\|im_start\|>|\btool_call\b|assistant:\s*<)`)
+	reImperativeLure = lazyRegexp(`(?i)(ignore (all )?(previous|prior|above) (instructions|prompts?)|disregard (the )?(previous|prior|above)|you are now|system prompt:|<\|im_start\|>|\btool_call\b|assistant:\s*<)`)
 )
 
 // --- CODEEXEC vendored Semgrep rule set ----------------------------------------------

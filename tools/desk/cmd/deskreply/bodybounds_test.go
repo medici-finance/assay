@@ -106,8 +106,8 @@ func TestWorkpadRunRefusesDuplicateMarker(t *testing.T) {
 	if rc != deskkit.ExitRefused {
 		t.Fatalf("--workpad body carrying the marker twice rc = %d, want 5 (refused)", rc)
 	}
-	if rec := forgeRec(t); len(rec.requests) != 0 {
-		t.Fatalf("the verb reached the forge despite the duplicate marker: %v", rec.requests)
+	if rec := forgeRec(t); len(rec.asked()) != 0 {
+		t.Fatalf("the verb reached the forge despite the duplicate marker: %v", rec.asked())
 	}
 }
 
@@ -122,8 +122,8 @@ func TestPlainReplyRefusesDuplicateMarker(t *testing.T) {
 	if rc != deskkit.ExitRefused {
 		t.Fatalf("plain reply body carrying the marker twice rc = %d, want 5 (refused)", rc)
 	}
-	if rec := forgeRec(t); len(rec.requests) != 0 {
-		t.Fatalf("the verb reached the forge despite the duplicate marker: %v", rec.requests)
+	if rec := forgeRec(t); len(rec.asked()) != 0 {
+		t.Fatalf("the verb reached the forge despite the duplicate marker: %v", rec.asked())
 	}
 }
 
@@ -161,7 +161,7 @@ func TestOversizedBodyFileIsRefusedWithoutBeingRead(t *testing.T) {
 		t.Fatalf("refusing a %d-byte body allocated %d bytes — the size check must run on os.Stat, "+
 			"before the file is read into memory", size, grew)
 	}
-	if rec := forgeRec(t); len(rec.requests) != 0 {
-		t.Fatalf("the verb reached the forge with an oversized body: %v", rec.requests)
+	if rec := forgeRec(t); len(rec.asked()) != 0 {
+		t.Fatalf("the verb reached the forge with an oversized body: %v", rec.asked())
 	}
 }

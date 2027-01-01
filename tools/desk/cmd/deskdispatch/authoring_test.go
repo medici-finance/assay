@@ -293,3 +293,17 @@ func TestPhantomAuthoringShapeAdmitted(t *testing.T) {
 		t.Fatalf("the field authoring shape must not block example-port/11, got exit %d: %v", deskkit.ExitCodeOf(err), err)
 	}
 }
+
+// The change that put an issue on the board carries its link too, and is no delivery.
+func TestAnIssueIsFreshAfterItsIntake(t *testing.T) {
+	intake := deskkit.ChangedFile{Filename: "docs/streams/issue-loop/issue-7.md", Status: "added"}
+	withRepresentedWindow(t, func(string) ([]deskkit.PRRef, bool, error) {
+		return []deskkit.PRRef{{Number: 19, State: "MERGED", Body: "Issue: #7"}}, false, nil
+	})
+	for name, files := range map[string][]deskkit.ChangedFile{"intake": {intake}, "delivery": {intake, {Filename: "app.py", Status: "added"}}} {
+		withPRFiles(t, filesByPR(t, map[int][]deskkit.ChangedFile{19: files}))
+		if _, err := phantomCheck(dispatchOpts{item: "issue-7", kit: "worker"}, allowedRepo); (err != nil) != (name == "delivery") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

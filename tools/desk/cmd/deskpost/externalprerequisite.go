@@ -41,26 +41,27 @@ type externalPrereqOutcome struct {
 }
 
 // clearedByExternalPrereq evaluates the same-head external-prerequisite exemption for the
-// standing CHANGES_REQUESTED at head. It returns declared=false when no reviewer CR at
-// head carries the External-Prereq-Only declaration (the caller then keeps its ordinary
-// refusal, unchanged). When declared, decision.Cleared says whether the block clears.
+// standing CHANGES_REQUESTED at head: the LAST one, in either lane. It returns
+// declared=false when that CR does not carry the External-Prereq-Only declaration (the
+// caller then keeps its ordinary refusal, unchanged) — so a later rejection that declares
+// no prerequisite cancels an earlier declaration. When declared, decision.Cleared says
+// whether the block clears. The board's reduction (reviewflow.ReduceReviews) reads the
+// declaration from the same CR.
 //
 // securityFail is the caller's already-computed standing security verdict — passed in
 // rather than re-derived so the two gates cannot disagree about the same retraction.
 func clearedByExternalPrereq(reviews []reviewInfo, head string, securityFail bool) externalPrereqOutcome {
-	// The standing CR at head that DECLARES the exemption. Reviews arrive in ascending
-	// submitted order, so the last declaring CR at head is the standing one.
+	// Reviews arrive in ascending submitted order, so the last CR at head is the standing
+	// one. Its own body decides whether the exemption is declared; an earlier one's does not.
 	var cr *reviewInfo
 	for i := range reviews {
 		r := &reviews[i]
 		if !isReviewerBot(r.User.Login) || r.CommitID != head || r.State != "CHANGES_REQUESTED" {
 			continue
 		}
-		if deskkit.ExternalPrereqOnlyDeclared(r.Body) {
-			cr = r
-		}
+		cr = r
 	}
-	if cr == nil {
+	if cr == nil || !deskkit.ExternalPrereqOnlyDeclared(cr.Body) {
 		return externalPrereqOutcome{declared: false}
 	}
 

@@ -1,0 +1,91 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/46",
+  "at": "2026-12-30T22:12:08Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "5f2e5e3cf723c9d94779ecfd42d3702be89df9e4",
+  "basis": "recorded",
+  "run": {
+    "tree": "22810d21e47748f45c5af2fc270fa8669ab55844",
+    "main": "ac5ed03ec17bb3d4e31f2d5397c304421e6c01e5",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "7299856b2ec4c9184b425f6f961e96a12fb601fc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2a3423f117c05f159c0a15de592dd4933930647e77ded696b5cd408eaf2cb962",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "90a02ffc0607b516e9bef4d04168051719a76061",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2f85ce6ee9c783791cfb0a435d46bb0deec53703fa81aedbdf8f36d3530d94b9",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "22b762117c56afb3a5a4632281743020e359e334",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:89372f1cea3cde777d3b651a00fda5d4bfa6ad639ffda78d55a416467466dff4",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "c155058b7a02fc537148916c2a481638466258a5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1985662ad005821c710b7be1c8e70a6214388f421b5961f614bcb7a8a0951769",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "63ebd37c53d4b6342a9dee96e7f6fff81fdecb5e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:00e8711ea68a283b71e42feb582964a4b2acf1fe145f2f6e9d4e69c4289f51c9",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "7",
+        "hash": "171da41409e8cf074bf61a5e841e72dcc22f9da5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d888eb06857fa154b3d6caf9daf82a9ff33eae0b7a1b920fe627735c770e7827",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "F1",
+        "hash": "2f60f4beb9f0036e3200319691bb184edbd57fbf",
+        "result": "pass",
+        "answer": {
+          "asked": "a073ce2d56a9c1e8ae2db409719575675cb22cdb",
+          "path": "forgeread/mirror/kernel_test.go",
+          "lines": "183-280",
+          "reason": "Each named fault was planted alone in a throwaway copy; its check failed for that reason and passed when restored. In forgeread/mirror: 1 kernel_test.go:197 (query), conformance.go:36 (store); 2 kernel_test.go:493 (hold), :256 (complete, watermark, absence), :260 (rows deleted); 3 kernel_test.go:311, :390; 4 conformance.go:165 and :229 (hold), :36 (admission), kernel_test.go:396 (watermark). Limit: store-watermark is two edits; either edit alone is not caught."
+        }
+      }
+    ],
+    "started": "2026-12-30T22:07:08Z",
+    "verdict": "pass",
+    "base_commit": "2a796ec43b59f4fa4bf97c5ebfedac869beffb00",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/01",
+  "at": "2026-12-31T14:13:46Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "60a404efff0d818071c1ad3980ba40c7656f70ba",
+  "basis": "recorded",
+  "run": {
+    "tree": "13f266fa7f633fd530bc9e41b59b6516e3ca13d9",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "7bc9c065aba1820e4ab18231d78690e246d3ef27",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a244dcf8d168732afcf6b788762d57540ff0e8302d451bae41dde5d839c5b999",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "7ae66a04829a251d7ee8d3377273c52c2921f0a6",
+        "result": "fail",
+        "exit": 0,
+        "output": "sha256:88cc0d9160f494fea4957bcb39dd51ebbfb104fbdd4194d4ae47d589087fd9f8",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "b90b19e747bc80e98b92a30627193baaf8292e4c",
+        "result": "unknown",
+        "exit": 127,
+        "output": "sha256:dd082d6d8ac34dbc2edc9583b9e7e0ecaababefb29e1b29706755e514b3da99a",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "blocker": {
+          "kind": "environment",
+          "ref": "the shell could not run the command (exit 127): /bin/bash: line 1: ./desksupervise: No such file or directory"
+        }
+      },
+      {
+        "id": "4",
+        "hash": "13eab1ff8d592dcd13cdd28f1b519303844ef407",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a89fc78cf0bd2e4c1bbdb17b3c0a5913dbf09feaa2fead516d19f55f091f3172",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "e3ccfb81cbca8635f1266653fa9216a8777f83dd",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:09c8dbd84cc9cb95a192ab910055bbd097cd4475625edabd1a1e25df8ebff3a3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "a1cc4f664bd6963eacef92ba3bf34d1aa8e8eae8",
+        "result": "unknown",
+        "exit": 127,
+        "output": "sha256:dd082d6d8ac34dbc2edc9583b9e7e0ecaababefb29e1b29706755e514b3da99a",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "blocker": {
+          "kind": "environment",
+          "ref": "the shell could not run the command (exit 127): /bin/bash: line 1: ./desksupervise: No such file or directory"
+        }
+      },
+      {
+        "id": "7",
+        "hash": "f3f7731d32ab7ff7784d653b3b2fd2f3fc716306",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dcf5cca0a2ba7154f0ab30e026fefc9831bd095eb714c1d8e0d0a399c206c32a",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "8",
+        "hash": "700bc8171fe8db4d691837805bef096314957f66",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:06e9d52c1720fca412803e3b07c4b228ff113e303f4c7ab94665319d832bbfb7",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "9",
+        "hash": "3a0b68e62fa90ebd63fb2b39ac975ab655a82dd7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "10",
+        "hash": "87297122d8cbb1cd18f3e7c6e583c49752d243f2",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7cb2e986a154bef4c7417f9063130eb568e48d6157f6d7d5d5af5f4e4122a28d",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      }
+    ],
+    "started": "2026-12-31T13:49:04Z",
+    "verdict": "fail",
+    "blocker": {
+      "kind": "environment",
+      "ref": "3: the shell could not run the command (exit 127): /bin/bash: line 1: ./desksupervise: No such file or directory"
+    },
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

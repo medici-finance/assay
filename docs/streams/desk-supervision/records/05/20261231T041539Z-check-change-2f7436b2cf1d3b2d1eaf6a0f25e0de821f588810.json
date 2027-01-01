@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/05",
+  "at": "2026-12-31T04:15:39.32166Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "8e5bac3e9e2818812214685ae94f14fd0c1f477e",
+    "new": "4d3f41c1b7d18eddb1c9d55b4b10c88728b50605",
+    "why": "The command read the list of consumers as it stood in the delivery, where two entries are wrong, so on main it could never pass. It judges the list as it reads now against the commit that delivered the brief. The summary has to name the figures, and the words that must not appear are looked for in the whole output."
+  }
+}
