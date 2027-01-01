@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -46,8 +48,8 @@ func provisionedReviews(t *testing.T, work, repo, stream string, n int) (homes [
 // otherService is an origin for which deskwt provisions no transport.
 const otherService = "https://example.invalid:444/example-org/tracker.git"
 
-// However many checkouts a sweep compares with their base, it reads the base's config once. The
-// next sweep reads it again.
+// However many checkouts a sweep compares with their base, it works the transport out once, and
+// reads the origin their claims were taken in once. The next sweep does it again.
 func TestSweepReadsABaseOnce(t *testing.T) {
 	work := newRepo(t)
 	calls := withEnv(t, work)
@@ -84,21 +86,78 @@ func TestSweepKeepsBasesApart(t *testing.T) {
 	mustGit(t, other, "remote", "set-url", "origin", "https://github.com/example-org/other.git")
 	sc := newSweepCtx(work)
 	for range 2 {
-		if _, slug, err := sc.originOf(work); err != nil || slug != "example-org/tracker" {
-			t.Errorf("origin of the first base is %q (%v)", slug, err)
-		}
-		if _, slug, err := sc.originOf(other); err != nil || slug != "example-org/other" {
-			t.Errorf("origin of the second base is %q (%v)", slug, err)
-		}
-		mine, err := sc.roleTransport(work)
-		if err != nil || mine.helperKey != "" {
+		if mine, err := sc.roleTransport(work); err != nil || mine.helperKey != "" {
 			t.Errorf("the first base's transport names %q (%v), want no helper", mine.helperKey, err)
 		}
-		theirs, err := sc.roleTransport(other)
-		if err != nil || theirs.helperKey != roleHelperKey("github.com") {
+		if theirs, err := sc.roleTransport(other); err != nil || theirs.helperKey != roleHelperKey("github.com") {
 			t.Errorf("the second base's transport names %q (%v)", theirs.helperKey, err)
 		}
 	}
+}
+
+// The last check of a review checkout before its removal looks at the base's config as it is then.
+// Here it changes while the check before that one is still running.
+func TestReviewRetirementLastCheckIsLive(t *testing.T) {
+	for name, set := range map[string][]string{
+		"origin":    {"remote.origin.url", otherService},
+		"insteadOf": {"url.https://example.invalid:444/.insteadOf", ""}, // the fixture's origin, filled in below
+	} {
+		t.Run(name, func(t *testing.T) {
+			work := newRepo(t)
+			withEnv(t, work)
+			home := provisionedReviews(t, work, "example-org/tracker", "tracker", 1)[0]
+			config := filepath.Join(mustGit(t, home, "rev-parse", "--absolute-git-dir"), "config.worktree")
+			before, err := os.ReadFile(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value := set[1]
+			if value == "" {
+				value = originBare(t, work)
+			}
+			real, statuses := execCommand, 0
+			execCommand = func(name string, args ...string) *exec.Cmd {
+				if slices.Contains(args, "status") {
+					if statuses++; statuses == 2 {
+						mustGit(t, work, "config", set[0], value)
+					}
+				}
+				return real(name, args...)
+			}
+			t.Cleanup(func() { execCommand = real })
+			plan := pruneOK(t, "--no-singleton", "--no-branches")
+			if statuses < 2 {
+				t.Fatalf("the checkout was looked at %d times, the case tests nothing:\n%s", statuses, plan)
+			}
+			if !strings.Contains(plan, "provisions from this checkout base cannot be derived") || !strings.Contains(plan, "review_retired=0 review_backlog=1") {
+				t.Errorf("a checkout went on what its base's config said before:\n%s", plan)
+			}
+			assertExists(t, home)
+			if after, err := os.ReadFile(config); err != nil || string(after) != string(before) {
+				t.Errorf("the held checkout's config.worktree is %q (%v), want it back as it was", after, err)
+			}
+		})
+	}
+}
+
+// listInOrder makes `git worktree list --porcelain` name the given worktrees last, in this order.
+func listInOrder(t *testing.T, work string, homes ...string) {
+	t.Helper()
+	real, file := execCommand, filepath.Join(t.TempDir(), "list")
+	execCommand = func(name string, args ...string) *exec.Cmd {
+		if !slices.Equal(args, []string{"worktree", "list", "--porcelain"}) {
+			return real(name, args...)
+		}
+		place := func(entry string) int {
+			path, _, _ := strings.Cut(strings.TrimPrefix(entry, "worktree "), "\n")
+			return slices.Index(homes, resolvePath(path))
+		}
+		entries := strings.Split(mustGit(t, work, args...), "\n\n")
+		slices.SortStableFunc(entries, func(a, b string) int { return place(a) - place(b) })
+		writeFile(t, file, strings.Join(entries, "\n\n")+"\n\n")
+		return exec.Command("cat", file)
+	}
+	t.Cleanup(func() { execCommand = real })
 }
 
 // The operator's hook runs between the first check of a finished review and its removal. What it
@@ -118,27 +177,49 @@ func TestReviewRetirementSeesWhatTheHookChanged(t *testing.T) {
 	}
 }
 
-// The hook of each ordinary removal is told the base's repository as it is then.
-func TestPruneHookIsToldTheRepositoryOfNow(t *testing.T) {
+// What the hook of an ordinary removal changed counts for the review checkouts after it.
+func TestSweepForgetsTheTransportAfterAHook(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the order of the worktrees is given by cat")
+	}
 	work := newRepo(t)
-	calls := withEnv(t, work)
-	for _, name := range []string{"one", "two", "three"} {
-		addWorktree(t, name)
+	withEnv(t, work)
+	plain := addWorktree(t, "plain")
+	homes := provisionedReviews(t, work, "other-org/tracking", "tracking", 2)
+	trackingRepo(t, work)
+	rewrite := "url.https://example.invalid:444/.insteadOf"
+	mustGit(t, work, "config", rewrite, originBare(t, work))
+	listInOrder(t, work, homes[0], resolvePath(plain), homes[1])
+	plantHooks(t, "before_remove: git -C '"+work+"' config --unset "+rewrite+" || true\n")
+	plan := pruneOK(t, "--no-singleton", "--no-branches")
+	if !strings.Contains(plan, "removed 1 merged") || !strings.Contains(plan, "review_retired=1 review_backlog=1") {
+		t.Errorf("want the first review held, the second retired after the hook mended the base:\n%s", plan)
 	}
+	assertExists(t, homes[0])
+}
+
+// A repository whose config is a link that leads out of .git is one go-git refuses to open. The
+// sweep then knows nothing of any worktree or branch, and keeps them all.
+func TestSweepKeepsAllWhenTheConfigLeadsAway(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	home := addWorktree(t, "done")
 	landOnMain(t, work, "next.txt", "moved on\n")
-	log := filepath.Join(t.TempDir(), "log")
-	_, parsed := countBaseReads(t, calls)
-	before := parsed()
-	if plan := pruneOK(t, "--dry-run"); !strings.Contains(plan, "would remove 3 merged") || parsed() != before {
-		t.Fatalf("a dry run parsed the config %d times for hooks it does not run:\n%s", parsed()-before, plan)
+	mustGit(t, work, "branch", "merged", "main~1")
+	config, away := filepath.Join(work, ".git", "config"), filepath.Join(t.TempDir(), "config")
+	if err := os.Rename(config, away); err != nil {
+		t.Fatal(err)
 	}
-	plantHooks(t, "before_remove: echo \"$ASSAY_REPO\" >> '"+log+"'; git -C '"+work+"' remote set-url origin https://github.com/example-org/renamed.git\n")
-	if plan := pruneOK(t, "--no-singleton"); !strings.Contains(plan, "removed 3 merged") {
-		t.Fatal(plan)
+	if err := os.Symlink(away, config); err != nil {
+		t.Skipf("no links here: %v", err)
 	}
-	got, err := os.ReadFile(log)
-	if want := "example-org/tracker\nexample-org/renamed\nexample-org/renamed\n"; err != nil || string(got) != want {
-		t.Errorf("the hooks were told %q (%v), want %q", got, err, want)
+	plan := pruneOK(t, "--no-singleton", "--reap-dead-sessions")
+	if !strings.Contains(plan, "refs/remotes/origin/main history unreadable") || !strings.Contains(plan, "removed 0 merged") {
+		t.Errorf("the sweep went on with a config go-git refuses:\n%s", plan)
+	}
+	assertExists(t, home)
+	if !branchExists(t, work, "merged") {
+		t.Error("a branch was collected")
 	}
 }
 

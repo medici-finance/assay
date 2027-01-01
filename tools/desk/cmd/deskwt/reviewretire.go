@@ -267,7 +267,9 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 	if opts.dryRun {
 		return ""
 	}
-	if _, err := runLifecycleHook(deskkit.HookBeforeRemove, deskkit.HookEnv{RunKey: r.Key, Worktree: rt, Repo: r.Repo}); err != nil {
+	_, err = runLifecycleHook(deskkit.HookBeforeRemove, deskkit.HookEnv{RunKey: r.Key, Worktree: rt, Repo: r.Repo})
+	sc.forgetTransports() // the hook may have changed the base's config
+	if err != nil {
 		return "before_remove: " + err.Error()
 	}
 	if why := claimStillFree(dir, claim.remote, r.Key); why != "" {
@@ -280,7 +282,6 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 	if why := admissionHoldReason(admissions, rt, time.Now()); why != "" {
 		return why
 	}
-	sc.forgetBases() // the hook may have changed the base's config, and the last check reads it live
 	if why := verify(); why != "" {
 		return why
 	}

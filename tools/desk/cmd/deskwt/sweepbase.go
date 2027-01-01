@@ -1,24 +1,14 @@
 package main
 
-// sweepbase.go — what a sweep asks of a checkout base's own config, asked once.
+// sweepbase.go — the transport a review checkout is compared with, worked out once per sweep.
 //
-// The answers below depend on the base alone, yet every review checkout and every dispatched
-// home needs one, and each costs several parses of the config all worktrees share. That file
-// keeps a section for every branch that ever had an upstream, so it grows with the repository.
+// It depends on the checkout base alone, yet every review checkout needs it, and it costs a git
+// process and several parses of the config all worktrees share. That file keeps a section for
+// every branch that ever had an upstream, so it grows with the repository.
 //
-// An answer, an error included, is good until the sweep ends or something the sweep itself ran
-// may have changed the file (forgetBases). The last check before a removal reads anew.
-
-// baseOrigin holds the answers for one checkout base. A nil one has not been asked yet.
-type baseOrigin struct {
-	origin    *originAnswer
-	transport *transportAnswer
-}
-
-type originAnswer struct {
-	url, slug string
-	err       error
-}
+// An answer, an error included, is good until the sweep ends or a hook the sweep ran may have
+// changed the file. It may hold a checkout, or let one through to the checks that follow; each
+// check after the hook of a removal, and the last one before the removal, works it out anew.
 
 type transportAnswer struct {
 	want provisionedTransport
@@ -28,38 +18,19 @@ type transportAnswer struct {
 // readOrigin is where a sweep parses a base's config: a variable so that a test can count it.
 var readOrigin = currentOrigin
 
-func (sc *sweepCtx) base(dir string) *baseOrigin {
-	b := sc.bases[dir]
-	if b == nil {
-		b = &baseOrigin{}
-		if sc.bases == nil {
-			sc.bases = map[string]*baseOrigin{}
-		}
-		sc.bases[dir] = b
-	}
-	return b
-}
-
-// originOf is currentOrigin, the URL of dir's origin and the owner/name it names.
-func (sc *sweepCtx) originOf(dir string) (url, slug string, err error) {
-	b := sc.base(dir)
-	if b.origin == nil {
-		url, slug, err := readOrigin(dir)
-		b.origin = &originAnswer{url, slug, err}
-	}
-	return b.origin.url, b.origin.slug, b.origin.err
-}
-
 // roleTransport is expectedRoleTransport. The caller only reads the maps in it.
 func (sc *sweepCtx) roleTransport(dir string) (provisionedTransport, error) {
-	b := sc.base(dir)
-	if b.transport == nil {
-		want, err := expectedRoleTransport(sc, dir)
-		b.transport = &transportAnswer{want, err}
+	a := sc.transports[dir]
+	if a == nil {
+		want, err := expectedRoleTransport(dir)
+		a = &transportAnswer{want, err}
+		if sc.transports == nil {
+			sc.transports = map[string]*transportAnswer{}
+		}
+		sc.transports[dir] = a
 	}
-	return b.transport.want, b.transport.err
+	return a.want, a.err
 }
 
-// forgetBases drops every answer. It is called after the sweep runs something that may write
-// the shared config (an operator's hook, `git branch -d`), and before a removal's last check.
-func (sc *sweepCtx) forgetBases() { sc.bases = nil }
+// forgetTransports drops every answer.
+func (sc *sweepCtx) forgetTransports() { sc.transports = nil }

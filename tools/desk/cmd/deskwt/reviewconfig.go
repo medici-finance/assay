@@ -28,7 +28,7 @@ type provisionedTransport struct {
 // inputs wireRoleTransport used: origin's resolved fetch URL and the base's repository slug.
 // A base whose view cannot be read, or differs from what provisioning saw, yields values that
 // do not match, so the checkout is held. A sweep asks through sc.roleTransport, once per base.
-func expectedRoleTransport(sc *sweepCtx, dir string) (provisionedTransport, error) {
+func expectedRoleTransport(dir string) (provisionedTransport, error) {
 	fetch, err := originURLs(dir, false)
 	if err != nil {
 		return provisionedTransport{}, err
@@ -44,7 +44,7 @@ func expectedRoleTransport(sc *sweepCtx, dir string) (provisionedTransport, erro
 	if !networked {
 		return p, nil
 	}
-	_, repo, err := sc.originOf(dir)
+	_, repo, err := readOrigin(dir)
 	if err != nil {
 		return provisionedTransport{}, err
 	}
@@ -155,6 +155,7 @@ func setAsideReviewConfig(sc *sweepCtx, dir, rt, admin string) (restore func(), 
 	} else if err != nil {
 		return nil, "cannot set aside per-worktree configuration before removal"
 	}
+	sc.forgetTransports()                           // the last check before the removal takes nothing from an earlier one
 	restore = func() { _ = os.Rename(aside, path) } // a failed restore leaves the checkout held: its stamp is gone
 	if why := reviewConfigFileHold(sc, dir, rt, aside); why != "" {
 		restore()
