@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 240s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpgradeNamesKeptStrays|TestKeptHelperIsNamedAfterApply|TestEndedGroupMemberKeepsNoRecordAlive|TestUpgradeNamesLateLoopOnce|TestSparedOrphanComesBeforeKeptStrays)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpgradeNamesKeptStrays|TestKeptHelperIsNamedAfterApply|TestKeptStrayHoldsItsDesksScratch|TestUnreadableKeptStraysHoldTheirRole|TestKeptStraysAreNamedBeforeEndedDesks|TestEndedGroupMemberKeepsNoRecordAlive|TestUpgradeNamesLateLoopOnce|TestSparedOrphanComesBeforeKeptStrays)$'",
   "control": {
     "name": "CONTROL - nothing kept is ever read",
     "file": "cmd/cellctl/strays.go",
@@ -78,6 +78,36 @@
       "file": "cmd/cellctl/strays.go",
       "old": "if !listed && !u.Ended() {",
       "new": "if !listed {"
+    },
+    {
+      "name": "record a desk as ended while what it left runs",
+      "file": "cmd/cellctl/scratch_maintain.go",
+      "old": "\ts.Watched(c.stillWatched)\n\tids, err",
+      "new": "\tids, err"
+    },
+    {
+      "name": "sweep the work of a desk while what it left runs",
+      "file": "cmd/cellctl/scratch.go",
+      "old": "\ts.Watched(c.stillWatched)\n",
+      "new": ""
+    },
+    {
+      "name": "forget what runs once a launch has named it",
+      "file": "cmd/cellctl/strays.go",
+      "old": "if c.keptTold[p] && c.shelveKept(p) {",
+      "new": "if c.keptTold[p] {"
+    },
+    {
+      "name": "take a record that cannot be read for none",
+      "file": "cmd/cellctl/strays.go",
+      "old": "\t\tif err != nil {\n\t\t\treturn \"could-not-check what its desk",
+      "new": "\t\tif false {\n\t\t\treturn \"could-not-check what its desk"
+    },
+    {
+      "name": "record the ended desks before naming what is left",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\ttell() // what",
+      "new": "\t// what"
     }
   ]
 }

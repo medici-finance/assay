@@ -115,6 +115,7 @@ func (c *Cell) deferredScratchSweep(ctx context.Context, role string, interval t
 	}
 	s.Label(c.Name, role)
 	s.NeighbourRoots(c.scratchNeighbours()...)
+	s.Watched(c.stillWatched)
 	rep, ran, err = s.SweepIfDue(p, interval, true)
 	return ran, errors.Join(err, s.Close())
 }
@@ -150,6 +151,7 @@ func (c *Cell) recogniseEndedDesks(ctx context.Context, role string, log io.Writ
 		return nil, err
 	}
 	s.Label(c.Name, role)
+	s.Watched(c.stillWatched)
 	ids, err = s.RecogniseEnded()
 	return ids, errors.Join(err, s.Close())
 }

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
@@ -572,7 +573,8 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 	// Said at the end: the steps below may still stop some of it, and the last look may find what
 	// the first could not.
 	say := c.stopKept(plan, out)
-	defer func() { say(last) }()
+	tell := sync.OnceFunc(func() { say(last) })
+	defer tell()
 	if len(plan.Watched) > 0 {
 		next := c.reconcileInventory(roles, comms)
 		next.spare, next.keepStops = plan.spare, plan.keepStops
@@ -627,6 +629,7 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 	if last = c.reconcileInventory(roles, comms); last.actionable() {
 		return fmt.Errorf("stale state remains after recovery")
 	}
+	tell() // what still runs, before the desks that have ended: its own is not one of them
 	// The same finding for the desks' scratch tasks. It is judged on the tasks' own
 	// evidence, not on this inventory's, and a failure is no reason to refuse the launch:
 	// the started desk looks again.

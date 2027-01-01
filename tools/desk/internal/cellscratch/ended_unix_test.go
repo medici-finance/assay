@@ -755,3 +755,38 @@ func TestScratchRootFaultFailsClosed(t *testing.T) {
 		t.Fatalf("a replaced root was swept: %v %+v", err, rep)
 	}
 }
+
+// What a desk's supervisor saw start and still runs holds its task in every state that has not been
+// reaped, whatever the process list shows.
+func TestScratchWatchedHolds(t *testing.T) {
+	s := scratchStore(t)
+	quietSystem(s)
+	killed, acked, left := deadDesk(t, s), deadDesk(t, s), scratchRun(t, s)
+	acknowledge(t, acked)
+	must(t, left.Started(deadChild))
+	must(t, left.Finish(1, false)) // something was left running
+	must(t, left.Close())
+	rec, err := s.record(left.Record.ID)
+	must(t, err)
+	rec.Created, rec.Finished = rec.Created.Add(-2*HandoffGrace), rec.Finished.Add(-2*HandoffGrace)
+	must(t, s.save(rec))
+	why := "a process that its desk started still runs: pid 7"
+	s.Watched(func(Record) string { return why })
+	if ids, err := s.RecogniseEnded(); err != nil || len(ids) != 0 {
+		t.Fatalf("recognised %v, %v", ids, err)
+	}
+	for _, r := range []*Run{killed, acked, left} {
+		if row := rowOf(t, s, r, true); row.Action != "keep" || !strings.Contains(row.Reason, why) {
+			t.Errorf("%+v", row)
+		}
+	}
+	why = ""
+	if ids, err := s.RecogniseEnded(); err != nil || len(ids) != 1 {
+		t.Fatalf("recognised %v, %v", ids, err)
+	}
+	for _, r := range []*Run{acked, left} {
+		if row := rowOf(t, s, r, false); row.Action == "keep" {
+			t.Errorf("held by nothing: %+v", row)
+		}
+	}
+}

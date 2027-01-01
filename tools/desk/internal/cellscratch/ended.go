@@ -225,11 +225,22 @@ func (s *Store) groupEnded(r Record, p *processes) (bool, string) {
 	return false, fmt.Sprintf("a process is still running in its process group %d", child)
 }
 
-// unused proves that no live process is left of r's desk: none carries the task's id, none
+// Watched gives the store what supervisors wrote down about the processes of their desks. still
+// answers for one run what of it still runs, or why that cannot be told, and "" for nothing. Such a
+// process may carry no id and use no file of the task.
+func (s *Store) Watched(still func(Record) string) { s.watched = still }
+
+// unused proves that no live process is left of r's desk: its supervisor saw none start that
+// still runs, none carries the task's id, none
 // has its directory, program or an open file inside the task, and none that hides both
 // could be a leftover (a stray: see cellstop.ScratchUse). A stray is excused only by
 // evidence that it started before the desk or after its end was recognised, never by age.
 func (s *Store) unused(r Record) (bool, string) {
+	if s.watched != nil {
+		if why := s.watched(r); why != "" {
+			return false, why
+		}
+	}
 	use, err := s.holders()
 	if err != nil {
 		return false, "could-not-check: the process list: " + err.Error()

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/loopadmin/procstate"
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -962,6 +963,132 @@ func TestUpgradeNamesLateLoopOnce(t *testing.T) {
 	loop := strconv.Itoa(pids[0])
 	if out := <-said; strings.Count(out, "I wait for this") != 1 || !strings.Contains(out, "kill "+loop+"\n") || !strings.Contains(out, "pid "+loop+", since ") {
 		t.Errorf("said:\n%s", out)
+	}
+}
+
+// keptOfDead is keptOf with the scratch task of that desk, which still says "running".
+func keptOfDead(t *testing.T, c *Cell, script string, programs ...string) (id string, pids []int) {
+	t.Helper()
+	root := filepath.Join(c.Dir, "run", "scratch")
+	must(t, os.MkdirAll(root, 0o700))
+	id, pids = plantDeadDesk(t, root), keptOf(t, c, script, programs...)
+	kept := c.keptStraysPath("worker-desk")
+	b, err := os.ReadFile(kept)
+	must(t, err)
+	must(t, os.WriteFile(kept, bytes.Replace(b, []byte("task-killed"), []byte(id), 1), 0o600))
+	return id, pids
+}
+
+const keptLoop = `while :; do sleep 0.2; done`
+
+// A process that only the kept record proves names no task and uses no file of one. Its desk is not
+// recorded as ended while it runs, and a released task is not swept: not before the next launch
+// has named it, and not after that launch has put the record away.
+func TestKeptStrayHoldsItsDesksScratch(t *testing.T) {
+	c := reconcileCell(t)
+	id, pids := keptOfDead(t, c, keptLoop, "/bin/bash")
+	root := filepath.Join(c.Dir, "run", "scratch")
+	holds := func(when, want string) {
+		t.Helper()
+		_, err := c.recogniseEndedDesks(t.Context(), "review-desk", nil)
+		must(t, err)
+		if got := scratchState(t, root, id); got != want {
+			t.Fatalf("%s: the desk is %s, want %s", when, got, want)
+		}
+	}
+	holds("before the next launch", "running")
+	lease, err := cellcadence.Acquire(c.cadenceDir("worker-desk"))
+	must(t, err)
+	t.Cleanup(func() { _ = lease.Close() })
+	c.cadenceLease = lease
+	c.told(c.keptStraysPath("worker-desk")) // as the question of that launch does
+	next := exec.Command("sleep", "60")
+	must(t, next.Start())
+	t.Cleanup(func() { _, _ = next.Process.Kill(), next.Wait() })
+	l := &scratchLaunch{run: &cellscratch.Run{Record: cellscratch.Record{ID: "task-next", Task: "worker-desk"}}}
+	c.watchStrays(l, next.Process.Pid)
+	t.Cleanup(func() { _ = l.strays.watch.StopStrays(c.liveLeaseHolders, nil) })
+	holds("after it", "running")
+	s, err := cellscratch.Open(root)
+	must(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+	must(t, s.Acknowledge(id, "forge.example/pr/1#evidence", false))
+	rep, err := c.sweepScratch(s, cellscratch.DefaultPolicy(), true)
+	must(t, err)
+	if !scratchExists(t, filepath.Join(root, id, "work")) {
+		t.Fatalf("its work went while the loop ran: %+v", rep.Entries)
+	}
+	_ = syscall.Kill(pids[0], syscall.SIGKILL)
+	for deadline := time.Now().Add(10 * time.Second); scratchExists(t, filepath.Join(root, id, "work")); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("kept after the loop had ended")
+		}
+		_, err = c.sweepScratch(s, cellscratch.DefaultPolicy(), true)
+		must(t, err)
+	}
+}
+
+// A record that cannot be read may be about any run of its role, and about none of another.
+func TestUnreadableKeptStraysHoldTheirRole(t *testing.T) {
+	c := reconcileCell(t)
+	id, pids := keptOfDead(t, c, keptLoop, "/bin/bash")
+	_ = syscall.Kill(pids[0], syscall.SIGKILL)
+	kept := c.keptStraysPath("worker-desk")
+	must(t, os.WriteFile(kept, []byte(`{"nonce":`), 0o600))
+	run := cellscratch.Record{ID: id, Task: "worker-desk"}
+	if why := c.stillWatched(run); !strings.Contains(why, "could-not-check") {
+		t.Errorf("said %q of a run of the role", why)
+	}
+	if run.Task = "review-desk"; c.stillWatched(run) != "" {
+		t.Errorf("held another role: %s", c.stillWatched(run))
+	}
+	must(t, os.Remove(kept))
+	if run.Task = "worker-desk"; c.stillWatched(run) != "" {
+		t.Errorf("held without a record: %s", c.stillWatched(run))
+	}
+}
+
+// What is left is named first. Then the desks that have ended are recorded, and its own is not one.
+func TestKeptStraysAreNamedBeforeEndedDesks(t *testing.T) {
+	c := reconcileCell(t)
+	id, pids := keptOfDead(t, c, keptLoop, "/bin/bash")
+	root := filepath.Join(c.Dir, "run", "scratch")
+	other := plantDeadDesk(t, root)
+	plan := c.reconcileInventory([]string{"worker-desk"}, nil)
+	plan.spare = func(cellstop.Marked) bool { return true }
+	var out bytes.Buffer
+	must(t, c.reconcileApply(plan, []string{"worker-desk"}, nil, &out))
+	named, recorded := strings.Index(out.String(), "(pid "+strconv.Itoa(pids[0])+")"), strings.Index(out.String(), "ended desks recorded ("+other+")")
+	if named < 0 || recorded < named || scratchState(t, root, id) != "running" {
+		t.Errorf("named at %d, recorded at %d, its desk is %s\n%s", named, recorded, scratchState(t, root, id), out.String())
+	}
+	// Once it is stopped, the same answer records its desk too.
+	writeStale(t, c, "worker-desk", deadPID(t), "1.000000", deadPID(t), "2.000000")
+	out.Reset()
+	must(t, c.reconcileApply(c.reconcileInventory([]string{"worker-desk"}, nil), []string{"worker-desk"}, nil, &out))
+	if strayRunning(pids[0]) || scratchState(t, root, id) != "recovered" {
+		t.Errorf("it runs %v, its desk is %s\n%s", strayRunning(pids[0]), scratchState(t, root, id), out.String())
+	}
+}
+
+// A helper that is marked to outlive its desk still carries that desk's scratch id, and may use its
+// files: a killed desk's are kept until it ends. Without the id it holds nothing.
+func TestMarkedHelperHoldsAKilledDesksScratch(t *testing.T) {
+	c := reconcileCell(t)
+	root := filepath.Join(c.Dir, "run", "scratch")
+	must(t, os.MkdirAll(root, 0o700))
+	with, without := plantDeadDesk(t, root), plantDeadDesk(t, root)
+	for _, env := range [][]string{{cellstop.EnvScratchID + "=" + with, cellstop.EnvOutlivesDesk + "=1"}, {cellstop.EnvOutlivesDesk + "=1"}} {
+		helper := exec.Command("sleep", "60")
+		helper.Env = env
+		must(t, helper.Start())
+		t.Cleanup(func() { _, _ = helper.Process.Kill(), helper.Wait() })
+	}
+	time.Sleep(200 * time.Millisecond) // past exec
+	_, err := c.recogniseEndedDesks(t.Context(), "review-desk", nil)
+	must(t, err)
+	if a, b := scratchState(t, root, with), scratchState(t, root, without); a != "running" || b != "recovered" {
+		t.Errorf("with its id %s, without %s", a, b)
 	}
 }
 

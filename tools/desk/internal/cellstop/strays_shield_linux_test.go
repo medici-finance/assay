@@ -548,3 +548,33 @@ func TestStopStraysSurvivesAPanic(t *testing.T) {
 		t.Errorf("report %+v", r)
 	}
 }
+
+// The question who takes in orphans is asked from no folder of a desk, where it would count as a
+// process that still uses that desk's files.
+func TestAdopterProbeUsesNoDesksFolder(t *testing.T) {
+	const id = "task-00000000000fade7"
+	dir := filepath.Join(t.TempDir(), id)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	hold, release, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Close() }()
+	out, err := adopterProbe(t.Context(), hold).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	use, err := ScratchHolders(t.Context())
+	_ = release.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range use.Users[id] {
+		if u.PID == atoi(strings.TrimSpace(string(out))) {
+			t.Errorf("it counts as a user: %+v", u)
+		}
+	}
+}

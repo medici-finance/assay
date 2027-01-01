@@ -675,6 +675,41 @@ func KeptStrays(path, role string, ours func(id string) error, protect []int) ([
 	return out, Report{Left: topmost(left), all: left}
 }
 
+// KeptRun is the id of the run that path is about, or "" when that cannot be read.
+func KeptRun(path string) (id string) {
+	_, _ = openKept(path, func(run string) error { id = run; return nil })
+	return id
+}
+
+var errOtherRun = errors.New("it is about another run")
+
+// KeptHolds says what of the run id still runs, by the record its supervisor kept in path: "" for
+// nothing, or when path is about another run. A helper known by name and one that is marked to
+// outlive its desk do not count, as at a desk's own end. An error is could-not-check.
+func KeptHolds(path, id string, protect []int) (string, error) {
+	strays, rep := KeptStrays(path, "", func(run string) error {
+		if run != id {
+			return errOtherRun
+		}
+		return nil
+	}, protect)
+	if errors.Is(rep.Err, errOtherRun) {
+		return "", nil
+	}
+	if rep.Err != nil {
+		return "", rep.Err
+	}
+	for _, l := range rep.Left {
+		if l.Holds() {
+			return fmt.Sprintf("pid %d (%q)", l.PID, l.Name), nil
+		}
+	}
+	for _, m := range strays {
+		return fmt.Sprintf("pid %d (%q)", m.PID, m.Identity), nil
+	}
+	return "", nil
+}
+
 // unchecked names each process of a run that can no longer be checked, without more than the same
 // pid, start time and boot to go by.
 func (w *Watch) unchecked(err error) Report {
@@ -730,11 +765,7 @@ func findAdopter() ID {
 	defer func() { _ = release.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), probeLimit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", "(read -r end) <&3 >/dev/null 2>&1 & echo $!")
-	cmd.Env = []string{"PATH=/usr/bin:/bin"}
-	cmd.ExtraFiles = []*os.File{hold}
-	cmd.WaitDelay = probeLimit
-	ownGroup(cmd)
+	cmd := adopterProbe(ctx, hold)
 	out, err := cmd.Output()
 	_ = hold.Close()
 	pid := atoi(strings.TrimSpace(string(out)))
@@ -755,6 +786,16 @@ func findAdopter() ID {
 		}
 	}
 	return ID{}
+}
+
+func adopterProbe(ctx context.Context, hold *os.File) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", "(read -r end) <&3 >/dev/null 2>&1 & echo $!")
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	cmd.Dir = "/" // in a folder of an earlier desk it would count as one that still uses it
+	cmd.ExtraFiles = []*os.File{hold}
+	cmd.WaitDelay = probeLimit
+	ownGroup(cmd)
+	return cmd
 }
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }

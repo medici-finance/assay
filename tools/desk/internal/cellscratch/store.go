@@ -69,6 +69,8 @@ type Store struct {
 	useErr error
 	// neighbours are the scratch roots of other cells (NeighbourRoots).
 	neighbours []string
+	// watched says what of a run its supervisor saw start and still runs (Watched).
+	watched func(Record) string
 	// servers is set only by AskServers; redirects caches redirected for one sweep.
 	servers   *serverAsker
 	redirects map[string]bool

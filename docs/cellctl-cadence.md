@@ -257,7 +257,8 @@ nothing is asked about it at all; it is named and left. What a stop would leave 
 cases, and so is a file that cannot be used: one that is damaged, is not a plain file, or is not
 about a run of the role. When that run's scratch record is gone, the run can no longer be
 checked: what still runs is then named, and not stopped. The file goes when the
-desk starts, once all it proves has been named. When that could not be done, for example because
+desk starts, once all it proves has been named. If something of it still runs then, the file moves
+to the run's scratch task, which is not recorded as ended or swept before that process ends. When that could not be done, for example because
 `ps` does not run, the launch says so and the file is put aside as `strays-unread-<time>.json`
 for the next one.
 

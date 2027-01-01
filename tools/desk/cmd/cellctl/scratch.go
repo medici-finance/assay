@@ -159,5 +159,6 @@ func scratchJSON(v any) {
 // (scratch_maintain.go); neither runs on the launch or completion path.
 func (c *Cell) sweepScratch(s *cellscratch.Store, p cellscratch.Policy, apply bool) (cellscratch.Report, error) {
 	s.NeighbourRoots(c.scratchNeighbours()...)
+	s.Watched(c.stillWatched)
 	return s.Sweep(p, apply)
 }

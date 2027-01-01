@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable|TestScan|TestOrphanMissed)'",
+  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable|TestScan|TestOrphanMissed|TestAdopterProbe)'",
   "control": {
     "name": "CONTROL - nothing is ever proven",
     "file": "internal/cellstop/strays.go",
@@ -324,6 +324,12 @@
       "file": "internal/cellstop/marked.go",
       "old": "\tif errors.Is(err, errNotOrphan) {",
       "new": "\tif false {"
+    },
+    {
+      "name": "ask who takes in orphans from a desk's folder",
+      "file": "internal/cellstop/watch.go",
+      "old": "\tcmd.Dir = \"/\" //",
+      "new": "\t//"
     }
   ]
 }

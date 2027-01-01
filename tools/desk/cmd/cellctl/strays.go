@@ -66,7 +66,7 @@ func (c *Cell) watchStrays(scratch *scratchLaunch, pid int) {
 		}
 		// Only what has been named goes. The rest is put aside for the next launch to read.
 		for _, p := range c.keptFiles(role) {
-			if c.keptTold[p] {
+			if c.keptTold[p] && c.shelveKept(p) {
 				_ = os.Remove(p)
 			} else if p == path {
 				_ = os.Rename(p, filepath.Join(c.cadenceDir(role), fmt.Sprintf("strays-unread-%d.json", time.Now().UnixNano())))
@@ -113,6 +113,42 @@ func (c *Cell) keptFiles(role string) []string {
 		files = append(files, p)
 	}
 	return files
+}
+
+// shelveKept puts a record about something that still runs beside the scratch record of its run: no
+// launch names it again, but that run has not ended. It reports that path may go.
+func (c *Cell) shelveKept(path string) bool {
+	id := cellstop.KeptRun(path)
+	if id == "" || id != filepath.Base(id) {
+		return true
+	}
+	if why, err := cellstop.KeptHolds(path, id, c.liveLeaseHolders()); why == "" && err == nil {
+		return true
+	}
+	err := os.Rename(path, c.shelvedKept(id))
+	return err == nil || errors.Is(err, os.ErrNotExist) // its scratch is gone
+}
+
+func (c *Cell) shelvedKept(id string) string {
+	return filepath.Join(c.Dir, "run", "scratch", id, "strays.json")
+}
+
+// stillWatched says what of a desk's run still runs by the record its supervisor kept, or why that
+// cannot be told. A record that names no run may be about any run of its role.
+func (c *Cell) stillWatched(r cellscratch.Record) string {
+	if !valueIn(r.Task, knownRoles) {
+		return ""
+	}
+	for _, path := range append(c.keptFiles(r.Task), c.shelvedKept(r.ID)) { // in the order in which one moves
+		what, err := cellstop.KeptHolds(path, r.ID, c.liveLeaseHolders())
+		if err != nil {
+			return "could-not-check what its desk left running: " + err.Error()
+		}
+		if what != "" {
+			return "a process that its desk started still runs: " + what
+		}
+	}
+	return ""
 }
 
 // told notes that all a kept file can say has been said, so it may go.

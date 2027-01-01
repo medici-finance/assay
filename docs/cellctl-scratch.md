@@ -325,7 +325,8 @@ itself a repository. The record, diagnostics and output tail stay. The report ro
 action is `reclaim-work`.
 
 A finished task that was not recorded as cleaned up (`reaped` is false, as after a closed
-terminal) is also kept while a process carries its id or uses its files, or when its
+terminal, or while something the desk started was left running) is also kept while a process
+carries its id or uses its files, while what its supervisor saw start still runs, or when its
 desk ran where it cannot be seen from here. Before, an empty process group was enough.
 
 ### Dead desks
@@ -345,9 +346,14 @@ once all of this is proved:
   it now has. It belongs when the task's id is in its environment; it uses the files when its
   working or root directory, its program, an open or mapped file, or a path among its
   arguments lies in the task;
+- no process that the desk's supervisor saw start still runs, even one that carries no id and
+  uses no file of the task. The supervisor keeps them in `strays.json`
+  ([what a desk leaves running](cellctl-cadence.md#what-a-desk-leaves-running)); a shared helper
+  known by name does not count, and a file that cannot be read keeps every task of its role
+  until the next launch of that role has named it;
 - no live process could be a leftover without showing it: see "When it cannot be told".
 
-The last two are checked again right before anything is removed, also when a person
+The last three are checked again right before anything is removed, also when a person
 acknowledged the dead desk.
 
 A restart of the same machine since then proves all of it at once. The boot is compared
@@ -593,7 +599,8 @@ When something cannot be told, the files stay and the row says what is missing:
   be one that opens the task's files only now and then. It keeps the task until it ends.
   One of the same kind that sits anywhere else is not noticed.
 - A window or tmux server that was started from inside a desk carries that desk's id for
-  as long as it runs, and keeps its task.
+  as long as it runs, and keeps its task. So does a helper marked `ASSAY_OUTLIVES_DESK` that
+  was started from a desk that was then killed: it may still use the desk's files.
 - On a disk with no space at all, the end of a desk cannot be recorded. Each check tries
   again; other tasks are still reclaimed.
 
