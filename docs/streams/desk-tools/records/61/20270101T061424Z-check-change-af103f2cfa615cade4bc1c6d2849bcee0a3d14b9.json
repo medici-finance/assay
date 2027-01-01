@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/61",
+  "at": "2027-01-01T06:14:24.635394Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "e3b83e24f4207e5cc7df4d111d1eb6ffe445e36d",
+    "new": "58fbf79dbc6c2e54bb671b7b7854b887bfc14d96",
+    "why": "It builds the scanner from before the registry, and that tree asks for Go module versions which the go.sum files of main no longer name. The runner hands a check only the modules of the commit under test, offline, so the build failed on every commit after the modules moved. The old tree now gets the go.mod and go.sum files of the commit under test; the old scanner, the golden test and the recorded verdicts are the same as before. It also passed without the delivery, which proves nothing for a brief with a risk, so it now asks first that the registry file is there."
+  }
+}

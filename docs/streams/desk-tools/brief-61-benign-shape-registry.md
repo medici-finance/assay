@@ -73,7 +73,7 @@ checks:
   - id: "2"
     class: ci
     tags: [flow]
-    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && git archive --format=tar 96cdf390cda823c874e601c286520c72563c07a4 > "$d/base.tar" && mkdir "$d/b" && tar -x -C "$d/b" -f "$d/base.tar" && git show 48c66ff67:tools/desk/internal/deskkit/benigngolden_test.go > "$d/b/tools/desk/internal/deskkit/benigngolden_test.go" && git show 48c66ff67:tools/desk/internal/deskkit/testdata/benign-golden.txt > "$d/b/tools/desk/internal/deskkit/testdata/benign-golden.txt" && cd "$d/b/tools/desk" && go test ./internal/deskkit/ -run ''^TestBenignGoldenVerdicts$'' -count=1 -v > "$d/golden.log" 2>&1 && grep -F -e ''--- PASS: TestBenignGoldenVerdicts '' "$d/golden.log"'
+    run: 'test -f tools/desk/internal/deskkit/benignshapes.go && d=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && git archive --format=tar 96cdf390cda823c874e601c286520c72563c07a4 > "$d/base.tar" && mkdir "$d/b" && tar -x -C "$d/b" -f "$d/base.tar" && git archive --format=tar HEAD '':(glob)**/go.mod'' '':(glob)**/go.sum'' > "$d/mods.tar" && tar -x -C "$d/b" -f "$d/mods.tar" && git show 48c66ff67:tools/desk/internal/deskkit/benigngolden_test.go > "$d/b/tools/desk/internal/deskkit/benigngolden_test.go" && git show 48c66ff67:tools/desk/internal/deskkit/testdata/benign-golden.txt > "$d/b/tools/desk/internal/deskkit/testdata/benign-golden.txt" && cd "$d/b/tools/desk" && go test ./internal/deskkit/ -run ''^TestBenignGoldenVerdicts$'' -count=1 -v > "$d/golden.log" 2>&1 && grep -F -e ''--- PASS: TestBenignGoldenVerdicts '' "$d/golden.log"'
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: '`ok`. The golden test from head passes on the pre-migration tree, so the golden is the old scanner''s behaviour and row 1 proves the new scanner gives the same verdict on every input'
@@ -104,14 +104,15 @@ checks:
   - id: "4"
     class: ci
     tags: [neighbour]
-    run: 'cd tools/desk && go test ./internal/deskkit/ -count=1 -v > "${TMPDIR:-/tmp}/dt61-all.log" 2>&1 && grep -F -e ''--- PASS: TestBodycheckCorpus '' "${TMPDIR:-/tmp}/dt61-all.log" && grep -F -e ''--- PASS: TestBenignRegistryComplete '' "${TMPDIR:-/tmp}/dt61-all.log" && ! grep -F -e ''--- FAIL'' "${TMPDIR:-/tmp}/dt61-all.log"'
+    run: 'cd tools/desk && go test ./internal/deskkit/ -count=1 -timeout 1500s -v > "${TMPDIR:-/tmp}/dt61-all.log" 2>&1 && grep -F -e ''--- PASS: TestBodycheckCorpus '' "${TMPDIR:-/tmp}/dt61-all.log" && grep -F -e ''--- PASS: TestBenignRegistryComplete '' "${TMPDIR:-/tmp}/dt61-all.log" && ! grep -F -e ''--- FAIL'' "${TMPDIR:-/tmp}/dt61-all.log"'
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: every existing scan, corpus and explain test passes unedited beside the registry tests
+    timeout: 30m
   - id: "5"
     class: host
     tags: [flow]
-    run: test -n "$(git diff --name-only 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit/benignshapes.go)" && git diff --quiet 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit/testdata/corpus ':(exclude)tools/desk/internal/deskkit/testdata/corpus/README.md' && o=$(mktemp) && trap 'rm -f "$o"' 0 && git diff --name-only 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit > "$o" && ! grep -v -x -e 'tools/desk/internal/deskkit/corpus_test.go' -e 'tools/desk/internal/deskkit/benignshapes_test.go' -e 'tools/desk/internal/deskkit/benigngolden_test.go' -e 'tools/desk/internal/deskkit/testdata/benign-golden.txt' -e 'tools/desk/internal/deskkit/benignshapes.go' -e 'tools/desk/internal/deskkit/bodycheck.go' -e 'tools/desk/internal/deskkit/structured.go' -e 'tools/desk/internal/deskkit/explain.go' -e 'tools/desk/internal/deskkit/mutations.json' -e 'tools/desk/internal/deskkit/testdata/corpus/README.md' "$o"
+    run: test -f tools/desk/internal/deskkit/benignshapes.go && test -n "$(git diff --name-only 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit/benignshapes.go)" && git diff --quiet 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit/testdata/corpus ':(exclude)tools/desk/internal/deskkit/testdata/corpus/README.md' && o=$(mktemp) && trap 'rm -f "$o"' 0 && git diff --name-only 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit > "$o" && ! grep -v -x -e 'tools/desk/internal/deskkit/corpus_test.go' -e 'tools/desk/internal/deskkit/benignshapes_test.go' -e 'tools/desk/internal/deskkit/benigngolden_test.go' -e 'tools/desk/internal/deskkit/testdata/benign-golden.txt' -e 'tools/desk/internal/deskkit/benignshapes.go' -e 'tools/desk/internal/deskkit/bodycheck.go' -e 'tools/desk/internal/deskkit/structured.go' -e 'tools/desk/internal/deskkit/explain.go' -e 'tools/desk/internal/deskkit/mutations.json' -e 'tools/desk/internal/deskkit/testdata/corpus/README.md' "$o"
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: no corpus fixture changed (the corpus README may, for task 9), and no other deskkit test or source file changed

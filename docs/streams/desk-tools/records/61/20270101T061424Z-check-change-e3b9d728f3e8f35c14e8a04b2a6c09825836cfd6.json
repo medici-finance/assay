@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/61",
+  "at": "2027-01-01T06:14:24.635398Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "26619d257473cade3a4833fa9f0113fa12431748",
+    "new": "97ce41fa67c2e22c9dde76a596ff8f14e8704564",
+    "why": "The same tests with the same expectations, and more time. The whole package took 429 seconds in the verify-runner image and more than 600 on a busy host, where the default limit of go test stopped it with no failed test. The limit is now 1500 seconds, and the check may take 30 minutes."
+  }
+}
