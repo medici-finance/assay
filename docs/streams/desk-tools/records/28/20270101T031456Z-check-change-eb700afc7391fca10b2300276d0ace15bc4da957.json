@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/28",
+  "at": "2027-01-01T03:14:56.91169Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "6bf86c039a759e0052612ed6f9f7588029c82bde",
+    "new": "67d8f6d64d79a058658215ca04a2fb3f8344ce64",
+    "why": "The command named test files that are gone, so it ran no test. It now runs the tests of both lanes by name where they live, and fails when one is missing. The missing cases are written, so it no longer waits. The cases of signed scan-delta lists went with check 3."
+  }
+}
