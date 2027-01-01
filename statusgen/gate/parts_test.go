@@ -167,15 +167,15 @@ func TestThePartsCountTogether(t *testing.T) {
 			if v.Result != c.want || c.says != "" && !strings.Contains(v.Reasons[0].Detail, c.says) {
 				t.Errorf("%s %+v, want %s, %s", v.Result, v.Reasons, c.want, c.says)
 			}
-			got, _, detail := New(w.Tree).Handed(b)
+			got := New(w.Tree).Handed(b)
 			want := c.want
 			if want == fact.Pass && len(w.There) > 0 {
 				want = fact.Unknown
 			} else if want == fact.Held {
 				want = fact.Fail
 			}
-			if got != want {
-				t.Errorf("who builds on it hears %s (%s), want %s", got, detail, want)
+			if got.Result != want {
+				t.Errorf("who builds on it hears %s (%s), want %s", got.Result, got.Detail, want)
 			}
 		})
 	}

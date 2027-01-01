@@ -237,14 +237,19 @@ the producer's own Verify table and the consumer to list the producer in its own
 under brief-v1 the key is a parse PROBLEM. The handoff is an extra satisfaction path for that
 one `depends:` edge, not a new edge type and not a new lifecycle state.
 
-The evaluator decides the edge from the caller's receipt observation (`EligibilityInput.Receipts`),
-never from the forge. A valid `consumer-receipt-v1` receipt satisfies the edge; a hold carries
-exactly one code and owner; no observation is `could-not-check` with the reason
-`receipt-unavailable-offline`. Every other `depends:` edge, every `gates:` entry, a human gate,
-milestone holds and every release gate are evaluated exactly as before — a receipt satisfies
-none of them. `flow.go` starts a receipt-satisfied edge's clock at the producer's first
-delivered transition, and the drive frontier reads the same verdict, so lead time and the
-frontier agree with the board.
+The evaluator decides the edge from the records of the producer and from what was read of the
+history and the forge. A valid receipt satisfies the edge; a hold carries exactly one code and
+owner. When the forge was not asked and the answer depends on it, the edge is `could-not-check`
+with the reason `receipt-unavailable-offline`. Every other `depends:` edge, every `gates:` entry,
+a human gate, milestone holds and every release gate are evaluated exactly as before: a receipt
+satisfies none of them. Next-up, the drives and `statusgen --eligibility` read the same verdict.
+
+`statusgen --eligibility --json` gives each receipt with the producer's version
+(`producer_version`), the landing commit on the default branch (`landing_commit`), what that commit
+stood on (`first_parent`), the delivering pull request (`pr`), the contract result (`result`) and
+the record that says it (`source`), and a `digest` over these. `main_head` is the head it was worked
+out against; the digest leaves that out, so that an unrelated commit does not change a receipt.
+Every handoff, held or not, also has its `next` act, and the board shows it.
 
 A receipt is `receipt-stale` when the producer's `version:` changed after landing, when its
 contract row ran against an earlier delivery, or when main undoes the delivery after landing.

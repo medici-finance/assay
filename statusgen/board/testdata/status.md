@@ -53,9 +53,9 @@ _Nothing can start: every open brief is held._
 
 ## Waiting on a delivery
 
-| Consumer | Producer | Hold | Owner |
-|---|---|---|---|
-| b/04 | b/03 | awaiting-delivery | producer's worker |
+| Consumer | Producer | Receipt or hold | Owner | Next act |
+|---|---|---|---|---|
+| b/04 | b/03 | awaiting-delivery | producer's worker | land the producer's delivery |
 
 ## Drive: `go`
 

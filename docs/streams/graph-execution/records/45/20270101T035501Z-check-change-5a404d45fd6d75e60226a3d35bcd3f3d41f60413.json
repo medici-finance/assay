@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "graph-execution/45",
+  "at": "2027-01-01T03:55:01.148685Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "2bbf71f29072738b368e10345da9bb1325c99a8c",
+    "new": "c18b56aa5850a0d478835fe7f302e9fc0186a442",
+    "why": "The receipt states the first parent of the landing commit again, with the pull request, the record of the contract result and the head of main. The test that the check names is there again, so a builder has nothing left to mend."
+  }
+}

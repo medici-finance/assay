@@ -286,29 +286,35 @@ func strs[K ~string](in []K) []string {
 	return out
 }
 
-type deliveryWait struct {
-	d *Decision
-	r Reason
-}
-
+// deliveryWaits shows each brief that is to start from what another delivered: what holds it, or the
+// receipt that lets it start and the commit to start from.
 func deliveryWaits(b *Board, w *md) {
-	var rows []deliveryWait
+	var rows []Transfer
 	for _, d := range b.Decisions {
-		for _, r := range d.Reasons {
-			if r.Code == Handoff && d.brief.State.Status == fact.Todo {
-				rows = append(rows, deliveryWait{d, r})
-			}
+		if d.brief.State.Status == fact.Todo {
+			rows = append(rows, b.Transfers(d)...)
 		}
 	}
 	if len(rows) == 0 {
 		return
 	}
 	w.heading(2, "Waiting on a delivery")
-	table(w, []column[deliveryWait]{
-		{"Consumer", func(x deliveryWait) string { return string(x.d.ID) }},
-		{"Producer", func(x deliveryWait) string { return x.r.Ref }},
-		{"Hold", func(x deliveryWait) string { return x.r.Detail }},
-		{"Owner", func(x deliveryWait) string { return x.r.Owner }},
+	table(w, []column[Transfer]{
+		{"Consumer", func(x Transfer) string { return x.Consumer }},
+		{"Producer", func(x Transfer) string { return x.Producer }},
+		{"Receipt or hold", func(x Transfer) string {
+			if x.Digest == "" {
+				return x.Reason
+			}
+			return fmt.Sprintf("receipt `%s` @ `%.12s` (check %s %s)", x.Digest, x.Landing, x.Contract, x.Result)
+		}},
+		{"Owner", func(x Transfer) string {
+			if x.Digest != "" {
+				return "consumer's worker"
+			}
+			return x.Owner
+		}},
+		{"Next act", func(x Transfer) string { return x.Next }},
 	}, rows)
 }
 

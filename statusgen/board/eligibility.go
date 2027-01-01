@@ -1,12 +1,14 @@
 package board
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"slices"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/gate"
 )
 
 // Eligibility is what a brief's own edges say of it, in the words the desk tools read.
@@ -27,7 +29,7 @@ type Edge struct {
 }
 
 // Transfer is an edge that lets Consumer start before Producer is verified. A satisfied one names
-// the commit to start from; the desks keep Digest, which changes when any of the other facts do.
+// the commit to start from; the desks keep Digest, which changes when any of the facts above Main do.
 type Transfer struct {
 	Repo     string `json:"repo,omitempty"`
 	Producer string `json:"producer"`
@@ -41,6 +43,23 @@ type Transfer struct {
 	Landing  string `json:"landing_commit,omitempty"`
 	Result   string `json:"result,omitempty"`
 	Digest   string `json:"digest,omitempty"`
+	Parent   string `json:"first_parent,omitempty"` // of Landing: what the delivery is compared with
+	PR       int    `json:"pr,omitempty"`           // that delivered it
+	Source   string `json:"source,omitempty"`       // the record that says Result
+	Version  int    `json:"producer_version,omitempty"`
+	Main     string `json:"main_head,omitempty"` // what this was worked out against; not in Digest, or every commit would change that
+	Next     string `json:"next,omitempty"`      // what Owner does now, or the consumer's worker with a receipt; advice, so not in Digest
+}
+
+// nextAct says for the reason of a handoff what to do about it. The empty reason is that of a receipt.
+var nextAct = map[string]string{
+	"":                             "pick up; the first consumer test runs against the landing commit",
+	"awaiting-delivery":            "land the producer's delivery",
+	"awaiting-contract-run":        "record the contract row at the landing commit or a later commit on main's first-parent chain",
+	"contract-failed":              "repair the producer through the verifier blocker route",
+	"contract-waits-for-a-builder": "deliver what the contract check waits for, then take away its waits:",
+	"receipt-stale":                "re-derive after the version bump, revert or later delivery",
+	gate.Unobserved:                "derive receipts with --consumer-receipts --forge",
 }
 
 // stateWord names an edge state in the words the desk tools compare with.
@@ -51,7 +70,8 @@ func (b *Board) Transfers(d *Decision) (out []Transfer) {
 		if r.Code != Handoff {
 			continue
 		}
-		h := Transfer{Producer: r.Ref, Consumer: string(d.ID), State: stateWord[r.State], Owner: r.Owner, Reason: r.Detail}
+		h := Transfer{Producer: r.Ref, Consumer: string(d.ID), State: stateWord[r.State], Owner: r.Owner, Reason: r.Detail,
+			Next: cmp.Or(nextAct[r.Detail], "fix the named reason, then derive the receipt again")}
 		if r.State != fact.Unknown {
 			h.Hold = r.Detail
 		}
@@ -77,10 +97,16 @@ func (b *Board) Transfers(d *Decision) (out []Transfer) {
 		if x == nil || startable(p) {
 			continue
 		}
+		from := b.gate.Handed(row)
+		if from.Landing == nil { // the edge would not be satisfied
+			continue
+		}
+		run := p.State.ByCheck[x.Contract]
 		h := Transfer{Producer: dep, Consumer: string(d.ID), Needs: x.Needs, Contract: x.Contract, State: stateWord[fact.Pass],
-			Landing: p.State.Delivery.Delivery.Merge, Result: "pass"}
-		sum := sha256.Sum256(fmt.Appendf(nil, "%q %q %d", h, p.State.Result[x.Contract].Hash, p.State.ByCheck[x.Contract].At.Unix()))
-		h.Digest = "cr1-" + hex.EncodeToString(sum[:12])
+			Landing: from.Landing.Hash, Result: "pass", Parent: from.Landing.Parents[0], PR: from.PR, Source: run.File(), Version: max(row.Revision, 1)}
+		sum := sha256.Sum256(fmt.Appendf(nil, "%+v %q %d", h, p.State.Result[x.Contract].Hash, run.At.Unix()))
+		h.Digest, h.Main = "cr1-"+hex.EncodeToString(sum[:12]), b.t.Landed().Head
+		h.Next = nextAct[h.Reason]
 		out = append(out, h)
 	}
 	return out

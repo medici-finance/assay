@@ -75,7 +75,6 @@ checks:
     run: '(cd statusgen && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestConsumerReceiptDerive$'' ./... > "$o" && grep -q -- ''--- PASS: TestConsumerReceiptDerive'' "$o")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The receipt of a handoff no longer states the parent of the landed commit.
     text: A fixture repository with a merge commit yields one receipt naming the landing commit, its first parent, the delivering PR and the contract result with its source. Comparing the landing commit without its first parent makes the test fail.
   - id: "2"
     class: ci
@@ -125,8 +124,7 @@ checks:
     run: '(cd statusgen && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestEligibilityHandoffEdge$'' ./... > "$o" && grep -q -- ''--- PASS: TestEligibilityHandoffEdge'' "$o")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: No test shows that a drive gives the same answer about a handoff as the board, and the report that the rest of the check is about was dropped.
-    text: An edge without a handoff still waits for verified. An edge with a valid receipt observation is satisfied, and the flow and frontier readers agree. With no observation the edge is could-not-check with reason `receipt-unavailable-offline` and unsatisfied. A second unsatisfied edge, a `gates:` entry or an undecided human gate still hold the consumer. Letting a receipt satisfy a release gate makes the test fail.
+    text: An edge without a handoff still waits for verified. An edge with a valid receipt observation is satisfied, and Next-up, a drive and `--eligibility` agree. With no observation the edge is could-not-check with reason `receipt-unavailable-offline` and unsatisfied. A second unsatisfied edge, a `gates:` entry or an undecided human gate still hold the consumer. Letting a receipt satisfy a release gate makes the test fail.
   - id: "4"
     class: ci
     tags: [flow, mutation]
@@ -140,7 +138,6 @@ checks:
     run: '(cd statusgen && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestBoardDeliveryWaits$'' ./... > "$o" && grep -q -- ''--- PASS: TestBoardDeliveryWaits'' "$o")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The board lists only handoffs that still wait, not the accepted ones with their receipt.
     text: The golden STATUS.md shows each waiting consumer with either the receipt digest and landing commit or the hold code and owner. A tree without `handoffs:` renders byte-identically to the pre-change golden.
   - id: "6"
     class: host

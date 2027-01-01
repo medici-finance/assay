@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "graph-execution/45",
+  "at": "2027-01-01T03:55:01.148686Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "bb436ae2075971514c7a3c9bf997239ecda6b6e5",
+    "new": "59ac984b9ef7b325535f4f14a3f0a7d709f14c57",
+    "why": "The test that the check names is there again. The report on how long a brief could have started was dropped, so that reader cannot agree with anything; the check now names the readers that are left: Next-up, a drive and --eligibility. The rest is asked as before."
+  }
+}
