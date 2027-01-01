@@ -2,6 +2,7 @@ package control
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -54,6 +56,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 		return fmt.Errorf("%w: outcome %q", ErrBad, r.Outcome)
 	}
 	var hold, idle, risk string
+	var files []heldFile
 	if kind == "check" && r.Outcome == "ok" {
 		idle = strings.TrimSpace(brief.Idle(checks, r.Idle) + " " + r.Notes)
 		r.Detail = strings.TrimSpace(r.Detail + " " + idle)
@@ -61,7 +64,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	switch kind {
 	case "build":
 		if r.Outcome == "ok" {
-			if hold, err = c.takeBundle(ctx, job, attempt, base, own, text, &r); err != nil {
+			if hold, files, err = c.takeBundle(ctx, job, attempt, base, own, text, &r); err != nil {
 				return err
 			}
 			if risk, err = c.risk(ctx, base, r.Head, text); err != nil {
@@ -151,7 +154,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			}
 			alone := ""
 			if c.Reviewer == nil {
-				alone = "No reviewer account is set up that could approve this, so it waits for you."
+				alone = noReviewer
 				if _, err := tx.Exec(ctx, `UPDATE jobs SET gate='human' WHERE id=$1`, job); err != nil {
 					return err
 				}
@@ -171,23 +174,45 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 		if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1 AND kind='checkpoint'`, job); err != nil {
 			return err
 		}
-		if hold = clean(hold); hold != "" {
-			seen, err := letThrough(ctx, tx, job, hold)
-			if err != nil {
+		var ask []heldFile
+		if hold != "" {
+			if ask, err = notYetLetGo(ctx, tx, job, files); err != nil {
 				return err
 			}
-			if !seen {
-				return store.Move(ctx, tx, job, state, "held", "controller", hold)
-			}
-			risk = strings.TrimSuffix(hold+"; "+risk, "; ") // what is in them may be new, so the owner is told before it lands
+			risk = strings.TrimSuffix(hold+"; "+risk, "; ") // also when nobody is asked now: the owner is told before it lands
 		}
 		if risk != "" {
 			if _, err := tx.Exec(ctx, `UPDATE jobs SET gate='human' WHERE id=$1`, job); err != nil {
 				return err
 			}
-			if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "not-low-risk", Actor: "controller", Detail: risk}); err != nil {
+			if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "not-low-risk", Actor: "controller", Detail: clean(risk)}); err != nil {
 				return err
 			}
+		}
+		if len(ask) > 0 {
+			if len(ask) < len(files) {
+				var names []string
+				for _, f := range ask {
+					names = append(names, f.name)
+				}
+				risk = "still to look at, the rest is as you let it go on: " + strings.Join(names, ", ") + "; " + risk
+			}
+			shown := clean(risk)
+			if err := store.Move(ctx, tx, job, state, "held", "controller", shown); err != nil {
+				return err
+			}
+			// A release only covers what the owner saw. Count the whole reason, including the list of new files.
+			if shown != risk || utf8.RuneCountInString(shown) > store.DetailLimit {
+				return nil
+			}
+			for _, f := range ask { // after the move: a release that comes next is about these
+				if f.once && clean(f.said) == f.said && utf8.RuneCountInString(f.said) <= store.DetailLimit {
+					if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "held-file", Actor: "controller", Detail: f.said}); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
 		}
 		return c.publish(ctx, tx, job, state, r.Head)
 	})
@@ -195,21 +220,31 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 
 var digits = regexp.MustCompile(`[0-9]+`)
 
-// askAgain: a person is asked each time, since what such a file holds can act or loosen a check before anybody looks at the merge, or since the
-// text does not name all that it is about. What stays are fixtures under testdata, and files that the brief does not name.
-func askAgain(hold string) bool {
-	return regexp.MustCompile(`\(|\bmore$|\bmore;|makes links|cannot be read|no files list`).MatchString(strings.ReplaceAll(hold, " (a golden fixture)", ""))
+// heldFile is one file for which a job is held.
+type heldFile struct {
+	name string // as it is shown
+	said string // mode and content, then why it is asked about: all that a person who lets the job go on has agreed to
+	once bool   // who let exactly this go on is not asked again
 }
 
-// letThrough: this job was held for exactly the same before, and a person let it go on. Without this, every try after a review would wait anew.
-func letThrough(ctx context.Context, tx pgx.Tx, job int64, hold string) (yes bool, err error) {
-	if askAgain(hold) {
-		return false, nil
+// notYetLetGo leaves out the files that this job was held for before, with the same content and for the same reason, when a person let it go
+// on from there. Without this, every try after a review would wait anew.
+func notYetLetGo(ctx context.Context, tx pgx.Tx, job int64, files []heldFile) (ask []heldFile, err error) {
+	rows, err := tx.Query(ctx, `SELECT h.detail FROM events h WHERE h.job_id=$1 AND h.kind='held-file'
+		AND (SELECT n.kind FROM events n WHERE n.job_id=$1 AND n.id>h.id AND n.kind IN ('state','released') ORDER BY n.id LIMIT 1)='released'`, job)
+	if err != nil {
+		return nil, err
 	}
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM events h WHERE h.job_id=$1 AND h.kind='state' AND h.from_state='building' AND h.to_state='held' AND h.detail=$2
-		AND (SELECT n.kind FROM events n WHERE n.job_id=$1 AND n.id>h.id AND n.kind IN ('state','released') ORDER BY n.id LIMIT 1)='released')`, job, hold).Scan(&yes)
-	return yes, err
+	known, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	for _, f := range files {
+		if !f.once || !slices.Contains(known, f.said) {
+			ask = append(ask, f)
+		}
+	}
+	return ask, err
 }
+
+const noReviewer = "No reviewer account is set up that could approve this, so it waits for you."
 
 var shaRE = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
 
@@ -264,50 +299,80 @@ func (c *Controller) sendBack(ctx context.Context, tx pgx.Tx, job int64, from st
 }
 
 // takeBundle imports a build's commits and checks that they are what the worker says.
-func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, own, text string, r *api.Result) (hold string, err error) {
+func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, own, text string, r *api.Result) (hold string, files []heldFile, err error) {
 	c.git.Lock()
 	defer c.git.Unlock()
 	head, err := c.Mirror.Unbundle(ctx, r.Bundle, headRef(job)+"-new")
 	if err != nil {
-		return "", c.unread(ctx, base, r.Bundle, err)
+		return "", nil, c.unread(ctx, base, r.Bundle, err)
 	}
 	if head != r.Head {
-		return "", fmt.Errorf("%w: bundle holds %s, not %s", ErrBad, head, r.Head)
+		return "", nil, fmt.Errorf("%w: bundle holds %s, not %s", ErrBad, head, r.Head)
 	}
 	// Exactly one commit on the base. Any other parent could carry changes that a diff against the base does not show.
 	p, err := c.Mirror.Parents(ctx, head)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if len(p) != 1 || p[0] != base {
-		return "", fmt.Errorf("%w: %s must be one commit on %s, not on %v", ErrBad, head, base, p)
+		return "", nil, fmt.Errorf("%w: %s must be one commit on %s, not on %v", ErrBad, head, base, p)
 	}
 	changed, err := c.Mirror.Changed(ctx, base, head)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if len(changed) == 0 {
-		return "", fmt.Errorf("%w: nothing changed", ErrBad)
+		return "", nil, fmt.Errorf("%w: nothing changed", ErrBad)
 	}
 	if err := c.signed(ctx, job, head); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := c.Mirror.SetRef(ctx, headRef(job), head); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	existing, err := c.Mirror.Existing(ctx, base, changed)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	links, err := c.Mirror.Links(ctx, head, changed)
+	at, err := c.Mirror.Entries(ctx, head, changed)
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	var links []string
+	for _, p := range changed {
+		if strings.HasPrefix(at[p], "120000 ") || strings.HasPrefix(at[p], "160000 ") { // a link can point at the very answer that a check compares with
+			links = append(links, p)
+		}
 	}
 	why := []string{c.Cfg.Protected(changed, own), c.Cfg.Scope(text, changed, existing)}
-	if len(links) > 0 { // a link can point at the very answer that a check compares with
-		why = append(why, "the change makes links, not files: "+strings.Join(links, ", "))
+	if len(links) > 0 {
+		why = append(why, "the change makes links, not files: "+brief.Names(links))
 	}
-	return strings.Join(slices.DeleteFunc(why, func(s string) bool { return s == "" }), "; "), nil
+	if hold = strings.Join(slices.DeleteFunc(why, func(s string) bool { return s == "" }), "; "); hold == "" {
+		return "", nil, nil
+	}
+	protected, unnamed := 0, 0
+	for _, p := range changed { // each alone, so that nothing has to be read out of a text about several
+		one := []string{p}
+		a, b, link := c.Cfg.Protected(one, own), c.Cfg.Scope(text, one, existing), slices.Contains(links, p)
+		if a == "" && b == "" && !link {
+			continue
+		}
+		if a != "" {
+			protected++
+		}
+		if b != "" {
+			unnamed++
+		}
+		files = append(files, heldFile{brief.Names(one), cmp.Or(at[p], "gone") + ": " + a + "; " + b, !link && brief.OnceIsEnough(p, a, b)})
+	}
+	if len(files) == 0 || max(protected, unnamed) > brief.MostNamed { // the text does not name them all
+		for i := range files {
+			files[i].once = false
+		}
+		files = append(files, heldFile{name: "more"})
+	}
+	return hold, files, nil
 }
 
 // signed compares what a build's commit says of itself with what the worker writes there (snapshot and build in internal/worker): the change
@@ -340,18 +405,23 @@ func words(ctx context.Context, r gitx.Repo, sha string) (author, committer, mes
 		return "", "", "", fmt.Errorf("git cat-file: %w: %s", err, strings.TrimSpace(errb.String()))
 	}
 	head, message, _ := strings.Cut(out.String(), "\n\n")
+	had := map[string]bool{}
 	for l := range strings.SplitSeq(head, "\n") {
 		what, who, _ := strings.Cut(l, " ")
 		who = who[:strings.LastIndexByte(who, '>')+1] // the date follows
-		switch what {                                 // all that a worker's commit has, each once: a second one or any other makes the author one that nobody is
-		case "tree", "parent":
-		case "author":
-			author += who
-		case "committer":
-			committer += who
+		switch {                                      // all that a worker's commit has, each once and the parent before the author: anything else makes the author one that nobody is
+		case what == "parent" && !had["author"]: // how many there are is looked at elsewhere
+		case had[what]:
+			author += "\n" + l
+		case what == "tree":
+		case what == "author":
+			author = who + author
+		case what == "committer":
+			committer = who
 		default:
-			author += l
+			author += "\n" + l
 		}
+		had[what] = true
 	}
 	return author, committer, message, nil
 }

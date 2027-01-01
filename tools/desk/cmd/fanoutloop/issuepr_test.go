@@ -42,3 +42,35 @@ func TestPlanNamesIssuePR(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The change that put an issue on the board carries its link too, and is no delivery.
+func TestPlanOffersAnIssueAfterItsIntake(t *testing.T) {
+	setupDeskHome(t)
+	for name, files := range map[string][]string{"intake": {"docs/streams/issue-loop/issue-7.md"}, "delivery": {"docs/streams/issue-loop/issue-7.md", "app.py"}} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "docs", "streams", "issue-loop")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "issue-7.md"), []byte("---\nschema: placeholder-v1\nbrief: issue-loop/issue-7\nrepo: example-org/example\nissue: 7\n---\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		withPlanTransports(t, []deskkit.PRRef{{Number: 19, State: "MERGED", Body: "Issue: #7"}}, func(string, int) (out []deskkit.ChangedFile, err error) {
+			for _, f := range files {
+				out = append(out, deskkit.ChangedFile{Filename: f, Status: "added"})
+			}
+			return out, nil
+		})
+		held := func(f *FanoutLoop) bool {
+			why, _ := f.issueIndex.PlaceholderHold(root, "example-org/example", "issue-loop/issue-7")
+			return why != ""
+		}
+		f := &FanoutLoop{issueIndex: &deskkit.IssuePRIndex{}}
+		if _, err := representedSourceFor("example-org/example", func() ([]string, error) { return nil, nil }, nil, f.issueIndex)(); err != nil {
+			t.Fatal(err)
+		}
+		if held(f) != (name == "delivery") {
+			t.Errorf("%s: held %v by the index of the plan", name, held(f))
+		}
+	}
+}

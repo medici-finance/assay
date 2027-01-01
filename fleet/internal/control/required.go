@@ -18,7 +18,7 @@ import (
 const Overdue = `jobs.state='ready' AND NOT jobs.built AND jobs.forge_sha=jobs.head_sha AND NOT jobs.forge_ok AND coalesce(jobs.forge_since<now()-interval '1 hour',false)`
 
 // mayLand: nobody has to agree any more. For a query over jobs j and control. Without a person the reviewer's approval of this very commit has
-// to be posted; where there is no reviewer, Accept has marked the job for a person.
+// to be posted; where there is no reviewer, Accept or the train has marked the job for a person.
 const mayLand = `(j.approved_sha=j.head_sha OR (control.merge_mode='auto' AND j.gate='model'
 	AND NOT EXISTS (SELECT 1 FROM effects a WHERE a.job_id=j.id AND a.kind='approve_pr' AND a.state<>'done' AND a.payload->>'sha'=j.head_sha)))`
 
