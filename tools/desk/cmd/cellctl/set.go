@@ -317,7 +317,11 @@ func shadowedPinNotices(envfile string, kvs []string, namespaceChosen bool) []st
 		}
 		if c == nil {
 			e := bootCellEnv(envfile)
-			c = &Cell{Dir: filepath.Dir(envfile), Env: e, Kind: e.GetOr("CELL_KIND", "k8s"), Harness: e.GetOr("CELL_HARNESS", "claude")}
+			kind := e.GetOr("CELL_KIND", "k8s")
+			if kind == "scrubbed" {
+				e.dropLaunchingShell(scrubbedOwnKeys) // as loadCell does, before the harness is read
+			}
+			c = &Cell{Dir: filepath.Dir(envfile), Env: e, Kind: kind, Harness: e.GetOr("CELL_HARNESS", "claude")}
 			var policy *ModelPolicy
 			policy, policySource, policyErr = c.cellModelPolicy()
 			if policyErr == nil && policy == nil {

@@ -25,7 +25,8 @@
 #      missing/empty token file — is MONITOR-DEGRADED (could-not-check) for THAT
 #      repo, with no `gh` call at all: it never reads as an empty result and
 #      NEVER falls back to the ambient `gh` login. It never writes to the forge:
-#      it only ever shells `gh pr list`.
+#      it only ever shells `gh pr list` and, to confirm a doubtful list, one
+#      `gh api graphql` count query (see B).
 #
 #   B. PER-SOURCE STATE WITH RETENTION. State is one file per repo. A repo whose
 #      read FAILS RETAINS its previous lines and emits a MONITOR-DEGRADED line
@@ -36,9 +37,18 @@
 #      the next good cycle diffs against the real baseline and the outage is
 #      absorbed — zero phantom PR-EVENT lines.
 #
+#      AN EMPTY LIST IS CONFIRMED. GitHub can refuse a GraphQL request with HTTP 200
+#      and only a message; `gh pr list` then prints [] (or just the pages it already
+#      had) and exits 0, exactly like a repo with no open PR. So a list that could be
+#      such an answer — empty, or ending on a full page of 100 — is checked with one
+#      more request, the number of open PRs under the same token. `gh api` fails on
+#      that refusal. A count that fails or differs makes the read a FAILED read, with
+#      the stop-on-limit rule below; any other list costs no extra request.
+#
 #      (Unlike the issue monitor there is NO zero-where-it-had-some guard: an open
 #      PR queue draining to zero is a normal steady state for a review desk, and a
-#      PR leaving the set is reported as a `closed` PR-EVENT, not a degradation.)
+#      PR leaving the set is reported as a `closed` PR-EVENT, not a degradation,
+#      once the count confirms the empty list.)
 #
 #   C. PACING — the property the issue poll does not need but the PR poll does.
 #      One review loop wrote a 16-repo tight-loop poller that tripped the forge's
@@ -111,6 +121,9 @@ It never silently goes blind:
     its previous state — could-not-check, never an empty result;
   · a repo whose read fails RETAINS its previous state and prints
     `MONITOR-DEGRADED: <slug> ...`;
+  · an empty list (or one ending on a full page of 100) is confirmed with one more
+    request, the count of open PRs, because `gh pr list` also prints an empty list
+    when GitHub refuses the request; a count that fails or differs is a failed read;
   · a read that comes back AT the --limit is TRUNCATED (gh gives no truncation
     signal of its own), so it is treated as could-not-check: retain + go loud.
 
@@ -459,6 +472,21 @@ is_ratelimit() {
   grep -qiE 'secondary rate limit|(http )?429|too many requests' "$TMP_ERR"
 }
 
+# count_confirms <owner/name> <rows> -- ask GitHub how many PRs are open and compare.
+# Returns 0 only when it names that very number. Otherwise returns 1 with the reason in
+# $TMP_ERR, as a failed read leaves it: `gh`'s own words when the count was refused, so
+# is_ratelimit sees a limit. The counted number is never put there (a "429" would read as one).
+count_confirms() {
+  local total
+  # shellcheck disable=SC2016 # $owner and $name belong to GraphQL, not to the shell
+  total=$(GH_TOKEN="$MINT_TOK" gh api graphql -f owner="${1%%/*}" -f name="${1#*/}" \
+    -f query='query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN){totalCount}}}' \
+    --jq '.data.repository.pullRequests.totalCount' 2>"$TMP_ERR") || return 1
+  [[ "$total" == "$2" ]] && return 0
+  printf 'the list held %s open PR(s), which the count of open PRs does not confirm' "$2" > "$TMP_ERR"
+  return 1
+}
+
 # ---- select this cycle's slice (the cap + cursor) --------------------------
 nrepos=${#REPOS[@]}
 start=0
@@ -537,6 +565,14 @@ while [[ "$idx" -lt "$proc_n" ]]; do
     if hits=$(GH_TOKEN="$MINT_TOK" gh pr list --repo "$repo" --state open --limit "$LIMIT" \
         --json number,headRefOid,isDraft,state,mergeStateStatus 2>"$TMP_ERR"); then
       read_ok=1
+      # A refused request reads as an empty list, or as one that stops after a full
+      # page: confirm those with the count. A list at the --limit is could-not-check
+      # already, and any other list is GitHub's own answer.
+      rows=$(printf '%s' "${hits:-[]}" | jq 'if type == "array" then length else error("not a list") end' 2>/dev/null)
+      [[ "$rows" =~ ^[0-9]+$ ]] || rows=0
+      if [[ "$((rows % 100))" -eq 0 && ( "$rows" -eq 0 || "$rows" -lt "$LIMIT" ) ]]; then
+        count_confirms "$repo" "$rows" || read_ok=0
+      fi
     else
       read_ok=0
     fi

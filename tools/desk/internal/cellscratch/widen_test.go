@@ -19,7 +19,7 @@ func abandonedRuns(t *testing.T, s *Store, n int) []*Run {
 	for i := 0; i < n; i++ {
 		r := scratchRun(t, s)
 		plantBuild(t, r)
-		// Never finished: a crashed session, so the build-only rule applies.
+		// Neither finished nor proved ended, so the build-only rule applies.
 		must(t, r.Close())
 		backdate(t, s, r, DefaultPolicy().MaxAge+time.Duration(n-i)*time.Hour)
 		runs = append(runs, r)
@@ -73,6 +73,9 @@ func TestScratchBuildGitEntry(t *testing.T) {
 func TestScratchBuildRecheck(t *testing.T) {
 	for _, kind := range []string{"git", "unreadable"} {
 		t.Run(kind, func(t *testing.T) {
+			if kind == "unreadable" {
+				modesBind(t)
+			}
 			s := scratchStore(t)
 			runs := abandonedRuns(t, s, 2)
 			later := runs[1]
@@ -357,5 +360,15 @@ func TestScratchRetryBackoff(t *testing.T) {
 	}
 	if exists(t, attempt) || !exists(t, filepath.Join(s.Path, maintenanceStampName)) {
 		t.Fatal("finished sweep did not replace the failed attempt with the stamp")
+	}
+}
+
+// modesBind skips where directory modes do not bind this process (root).
+func modesBind(t *testing.T) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "closed")
+	must(t, os.Mkdir(dir, 0))
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("directory modes do not bind this user")
 	}
 }

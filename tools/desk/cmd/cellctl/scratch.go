@@ -22,6 +22,9 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		die("scratch: %v", policyErr)
 	}
 	apply := v.Bool("apply")
+	if v.Bool("ask-servers") && action != "sweep" {
+		die("scratch %s does not take --ask-servers; it belongs to sweep", action)
+	}
 	maxAge, maxBytes := defaults.MaxAge, defaults.MaxBytes
 	if v.IsSet("max-age") {
 		maxAge = v.Duration("max-age")
@@ -56,7 +59,13 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		if len(command) != 0 {
 			die("scratch sweep takes no command")
 		}
-		report, err := sweepScratch(s, policy, apply)
+		if v.Bool("ask-servers") {
+			ctx, stop := cellrunner.NotifyContext(context.Background())
+			defer stop()
+			s.Bind(ctx)
+			s.AskServers()
+		}
+		report, err := c.sweepScratch(s, policy, apply)
 		scratchJSON(report)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -99,6 +108,7 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		if runErr == nil && len(inputs) > 0 {
 			runErr = r.Inputs(abs, inputs, snapshotBytes)
 		}
+		r.Worktree = abs
 		tail := r.Tail()
 		if runErr == nil {
 			env := c.telemetryEnv(os.Environ())
@@ -108,6 +118,7 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 				env = envSet(env, k, v)
 			}
 			fmt.Fprintf(os.Stderr, "[scratch] id=%s work=%s source=%s revision=%s; evidence pending\n", r.Record.ID, r.Work(), abs, sha)
+			r.Environment(env)
 			code, uncertain, runErr = cellrunner.RunObserved(ctx, command, env, r.Work(), io.MultiWriter(os.Stdout, tail), io.MultiWriter(os.Stderr, tail), r.Started)
 		}
 		if runErr != nil {
@@ -146,6 +157,7 @@ func scratchJSON(v any) {
 // This explicit maintenance boundary is cellctl's only direct caller of Sweep. The
 // other route to reclamation is the supervisor's periodic SweepIfDue
 // (scratch_maintain.go); neither runs on the launch or completion path.
-func sweepScratch(s *cellscratch.Store, p cellscratch.Policy, apply bool) (cellscratch.Report, error) {
+func (c *Cell) sweepScratch(s *cellscratch.Store, p cellscratch.Policy, apply bool) (cellscratch.Report, error) {
+	s.NeighbourRoots(c.scratchNeighbours()...)
 	return s.Sweep(p, apply)
 }
