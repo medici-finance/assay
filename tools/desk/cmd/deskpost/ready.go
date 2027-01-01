@@ -419,7 +419,7 @@ func correctnessVerdict(client postBackend, repo string, pr int, head string, re
 		// an undeclared CR keeps the ordinary refusal verbatim.
 		out := clearedByExternalPrereq(grantReviews, head, securityVerdictStanding(grantReviews, head) == secFail)
 		if out.declared && out.decision.Cleared {
-			fmt.Fprintln(stderr, "deskpost: external-prerequisite exemption cleared the standing "+
+			_, _ = fmt.Fprintln(stderr, "deskpost: external-prerequisite exemption cleared the standing "+
 				"CHANGES_REQUESTED at "+short(head)+" — "+out.decision.Reason)
 			state, noOpApproval = "APPROVED", false
 		} else {

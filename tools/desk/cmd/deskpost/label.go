@@ -105,22 +105,22 @@ const labelStripes = 8
 func labelVerdict(client postBackend, repo string, pr, reportedFiles int) {
 	dir, err := deskDir()
 	if err != nil {
-		fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): cannot resolve the desk state directory: "+err.Error())
+		_, _ = fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): cannot resolve the desk state directory: "+err.Error())
 		return
 	}
 	stripe := deskkit.Sha256Hex([]byte(fmt.Sprintf("%s#%d", repo, pr)))[0] % labelStripes
 	release, ok := takeStateLock(dir, fmt.Sprintf("deskpost-labels-%d.lock", stripe),
 		deskkit.LockSpec{Name: "deskpost verdict labels", Wait: lockWait})
 	if !ok {
-		fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): another run is still labeling; no label was changed")
+		_, _ = fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): another run is still labeling; no label was changed")
 		return
 	}
 	defer release()
 	files := func() ([]prFile, error) { return client.listFiles(pr) }
 	if lo, lerr := client.verdictLabels(pr, reportedFiles, files); lerr != nil {
-		fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): "+lerr.Error())
+		_, _ = fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): "+lerr.Error())
 	} else if s := lo.String(); s != "no label change" {
-		fmt.Fprintln(stderr, "deskpost: verdict-time labels: "+s)
+		_, _ = fmt.Fprintln(stderr, "deskpost: verdict-time labels: "+s)
 	}
 }
 

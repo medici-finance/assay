@@ -383,7 +383,7 @@ func houseRefuse(w OutboundWrite, field, digest, kind, detail string, said callo
 	}
 	_ = report(func() error {
 		for _, l := range lines {
-			fmt.Fprintln(outboundWriter(), l)
+			_, _ = fmt.Fprintln(outboundWriter(), l)
 		}
 		// The audit row: rule id, outcome class, kind, field NAME and the content digest.
 		_ = Log(Entry{

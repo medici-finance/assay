@@ -99,7 +99,7 @@ func (e *evidence) begin(key string, read func(postBackend) (any, error)) *evide
 			return
 		}
 		e.mu.Unlock()
-		b, err := e.postBackend.fork()
+		b, err := e.fork()
 		if err != nil {
 			r.err = err
 			return
