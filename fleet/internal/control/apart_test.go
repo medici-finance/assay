@@ -68,6 +68,7 @@ func TestAStepOnOneJobTouchesNoOther(t *testing.T) {
 	}{
 		{"cancel", "reviewing", "review", "cancelled", "close_pr", func(j int64) error { return c.Cancel(ctx, "kim", j) }},
 		{"approve", "ready", "check", "ready", all, func(j int64) error { return c.Approve(ctx, "kim", j, "h") }},
+		{"send back", "ready", "check", "queued", "land claim unclaim", func(j int64) error { return c.SendBack(ctx, "kim", j, "h", "no") }},
 		{"release", "held", "", "publishing", "push open_pr approve_pr land claim unclaim push open_pr", func(j int64) error { return c.Release(ctx, "kim", j) }},
 		{"release of a failed job", "failed", "", "queued", all, func(j int64) error { return c.Release(ctx, "kim", j) }},
 		{"release of work that is there", "held", "", "ready", all, func(j int64) error {

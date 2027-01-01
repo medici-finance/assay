@@ -22,6 +22,7 @@ import (
 	"github.com/medici-finance/assay/perfrec"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 	q "github.com/medici-finance/assay/tools/desk/internal/reviewtest"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // qualifiedTools are the command test binaries build compiles when a caller
@@ -36,11 +37,7 @@ var binaries struct {
 }
 
 func TestMain(m *testing.M) {
-	code := gitquiet.Run(m)
-	if binaries.dir != "" {
-		_ = os.RemoveAll(binaries.dir)
-	}
-	os.Exit(code)
+	os.Exit(testbin.Run(func() int { return gitquiet.Run(m) }))
 }
 
 func moduleRoot(t *testing.T) string {
@@ -70,7 +67,7 @@ func build(t *testing.T, tools ...string) string {
 	binaries.Lock()
 	defer binaries.Unlock()
 	if binaries.dir == "" && binaries.err == nil {
-		binaries.dir, binaries.err = os.MkdirTemp("", "review-qualification-")
+		binaries.dir, binaries.err = testbin.Dir("review-qualification-")
 		binaries.built = map[string]error{}
 	}
 	if binaries.err != nil {

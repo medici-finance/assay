@@ -129,6 +129,7 @@ tear a cell's session down, or stop only the named roles
 ```
   --cockpit                  string   cockpit surface (auto|tmux|herdr|orca)
   --keep-deskd                        leave the cell's deskd running
+  --only-desks                        leave the other tabs and terminals that are open beside the desks (herdr, orca)
 ```
 
 ## `cellctl drain <cell> [role...]`
@@ -247,6 +248,7 @@ managed task scratch and evidence handoff
 
 ```
   --apply                             apply cleanup; default is dry-run
+  --ask-servers                       sweep: ask each kept clone's own server, read-only, which commits it has; nothing else uses the network
   --id                       string   owned task id
   --input                    stringArray explicit extra source-relative file needed by this task; repeatable
   --max-age                  duration diagnostic retention age (default from the cell's scratch policy)
@@ -328,6 +330,16 @@ converge the cell: open a window for every role that is not already up
   --set                               persist every override given into cell.env
   --tick-budget              string   per-pass tick budget (a duration)
   --with-the-desk                     open the the-desk window (the default; accepted for compatibility)
+```
+
+## `cellctl upgrade [cell]`
+
+upgrade a cell to the newest release, with one command
+
+```
+  --back                              go back to the version before the last upgrade
+  --json                              with --plan: print the report as cell-op-v1 JSON
+  --plan                              only say what would be done; changes nothing and works off a terminal
 ```
 
 ## `cellctl version`

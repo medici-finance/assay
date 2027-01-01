@@ -58,7 +58,9 @@ func TestScratchAbandonedBuild(t *testing.T) {
 		must(t, os.MkdirAll(filepath.Dir(path), 0700))
 		must(t, os.WriteFile(path, []byte("ordinary work"), 0600))
 	}
-	// Never finished: a crashed session keeps everything but its build output.
+	// Not finished and not proved ended either: its supervisor is this live process. Such
+	// a task keeps everything but its build output. A crashed desk is no longer one of
+	// these: once proved dead it loses its work past the grace (ended_unix_test.go).
 	must(t, old.Close())
 	backdate(t, s, old, p.MaxAge+time.Hour)
 	fresh := scratchRun(t, s)

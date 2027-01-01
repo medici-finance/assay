@@ -43,6 +43,18 @@ func hubIssue(n int, more obj) obj {
 		"createdAt": at(1), "updatedAt": at(2), "closedAt": nil, "lastEditedAt": nil, "author": who("person", 7), "labels": []any{obj{"name": "bug"}}, "comments": remarks(2, bot("some-app", 8)),
 		"timelineItems": []any{}, "closedByPullRequestsReferences": []any{}}
 	maps.Copy(x, more)
+	// A label that an issue has was put on, and its history says so.
+	put := []any{}
+	for _, l := range x["labels"].([]any) {
+		name := l.(obj)["name"].(string)
+		if !slices.ContainsFunc(x["timelineItems"].([]any), func(e any) bool {
+			of, _ := e.(obj)["label"].(obj)
+			return of != nil && of["name"] == name
+		}) {
+			put = append(put, labelled("LabeledEvent", name, name, at(2), who("person", 7), nil))
+		}
+	}
+	x["timelineItems"] = append(put, x["timelineItems"].([]any)...)
 	return x
 }
 
@@ -103,7 +115,7 @@ func oddItems(h *fakeHub) {
 		{"state": "CLOSED", "timelineItems": []any{closing("ClosedEvent", nil, "COMPLETED")}},
 		{"timelineItems": []any{closing("ClosedEvent", who("first", 1), "COMPLETED"), closing("ReopenedEvent", who("second", 2), nil)}},
 		{"closedByPullRequestsReferences": []any{obj{"__typename": "PullRequest", "number": 5, "state": "MERGED", "merged": true, "repository": own, "author": who("person", 7)}}},
-		{"timelineItems": []any{labelled("LabeledEvent", "bug", "bug", at(2), who("person", 7), nil), labelled("UnlabeledEvent", "bug", "bug", at(2), who("person", 7), "some-app")}},
+		{"labels": []any{}, "timelineItems": []any{labelled("LabeledEvent", "bug", "bug", at(2), who("person", 7), nil), labelled("UnlabeledEvent", "bug", "bug", at(2), who("person", 7), "some-app")}},
 		{"timelineItems": []any{labelled("LabeledEvent", "risk:high", "harmless", at(40), who("person", 7), nil)}},
 		{"timelineItems": []any{labelled("LabeledEvent", "bug", "bug", at(2), nil, nil)}},
 		{"lastEditedAt": at(9), "timelineItems": func() (all []any) {
@@ -179,9 +191,9 @@ func TestRecordAnswersLikeItsKinds(t *testing.T) {
 			flag, parts = "--change", deskkit.ItemChangeRecord.Parts()
 		}
 		nums := slices.Sorted(maps.Keys(all))
-		untold := []int{} // a label that was changed since, somebody the forge no longer names, and more than a page
+		untold := []int{} // a label that was changed since, somebody the forge no longer names, more than a page, and nothing at all
 		if kind == "issue-record" {
-			untold = nums[len(nums)-3:]
+			untold = append(nums[len(nums)-3:], 104, 108)
 		}
 		h.reset()
 		got, partial := readCI(t, kind, flag, nums...)
@@ -244,6 +256,7 @@ func TestARecordNamesTheKindItDidNotGet(t *testing.T) {
 		"an entry is null":          {after: func(a obj) { in(a, "a1")["timelineItems"].(obj)["nodes"] = []any{nil} }, want: map[string]string{"issue-states": "missing"}},
 		"an error about a list":     {after: fault("comments", "nodes", 0), want: map[string]string{"comments": "internal"}},
 		"an error about the labels": {after: fault("marks", "nodes", 0, "label"), untold: true},
+		"no label events at all":    {after: func(a obj) { in(a, "a1")["marks"].(obj)["nodes"] = []any{} }, untold: true},
 		"an error about the item":   {after: fault("author"), all: true},
 		"the item is null":          {after: func(a obj) { a["data"].(obj)["repository"].(obj)["a1"] = nil }, all: true},
 		"the item is another":       {after: func(a obj) { in(a, "a1")["number"] = 303 }, all: true},
@@ -368,6 +381,10 @@ func TestBatchNamesWhatItDidNotGet(t *testing.T) {
 		}, lost: []int{301, 302, 303}, why: "rate limit is used up"},
 		"the second limit": {before: func(w http.ResponseWriter, _ string, _ obj) bool {
 			refuse(w, http.StatusTooManyRequests, "slow down")
+			return true
+		}, lost: []int{301, 302, 303}, why: "rate limit is used up"},
+		"the second limit, with status 200": {before: func(w http.ResponseWriter, _ string, _ obj) bool {
+			refuse(w, http.StatusOK, "You have exceeded a secondary rate limit.")
 			return true
 		}, lost: []int{301, 302, 303}, why: "rate limit is used up"},
 		"not allowed": {before: func(w http.ResponseWriter, _ string, _ obj) bool {

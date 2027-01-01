@@ -114,3 +114,19 @@ func TestCIPushSkipCoverageGuardFires(t *testing.T) {
 		}
 	}
 }
+
+// Push runs of ci share one group, so that after a row of merges the newest commit waits for one
+// run and not for one of each merge. They must not cancel a run that has started: steady merging
+// would then leave main without any result. Runs of a pull request never share the group of main.
+func TestCIMainRunsOneAtATime(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("../../../..", ".github/workflows/ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "\nconcurrency:\n" +
+		"  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}\n" +
+		"  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
+	if !strings.Contains(string(raw), want) {
+		t.Errorf("ci.yml does not queue the runs of main behind one another, want:%s", want)
+	}
+}

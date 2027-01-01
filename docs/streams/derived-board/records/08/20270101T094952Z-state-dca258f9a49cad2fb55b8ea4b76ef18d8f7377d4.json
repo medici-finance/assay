@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "derived-board/08",
+  "at": "2027-01-01T09:49:52.746474Z",
+  "by": {
+    "login": "assay-issue-loop-app[bot]",
+    "uid": 306484374,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "state": {
+    "to": "withdrawn",
+    "from": "todo",
+    "why": "statusgen was rebuilt: its reconcile asks for at most the 500 merged pull requests that changed last and takes their file lists from local Git, so the cost no longer grows with the history and no ledger is needed"
+  }
+}

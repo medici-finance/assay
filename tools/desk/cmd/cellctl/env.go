@@ -29,10 +29,11 @@ var scrubbedEnvKeys = []string{
 // may set the key. loadCell drops a value only the launching shell supplied, because Env also
 // holds the process environment and the launch would otherwise inherit it.
 //
-// CELL_PATH and DESK_TOOLS_BIN are parts of PATH; CELL_ROOTS is DESK_ROOTS; the CELL_DB_ pair is
+// CELL_PATH and DESK_TOOLS_BIN are parts of PATH; CELL_HARNESS picks the harness whose directory is
+// a part of PATH and whose config home is exported; CELL_ROOTS is DESK_ROOTS; the CELL_DB_ pair is
 // the database pointer. A key a composed value newly reads belongs here too, unless
 // docs/cellctl.md names the launching shell as one of its sources.
-var scrubbedOwnKeys = []string{"CELL_PATH", "DESK_TOOLS_BIN", "CELL_ROOTS", "CELL_DB_DSN", "CELL_DB_PASSFILE"}
+var scrubbedOwnKeys = []string{"CELL_PATH", "DESK_TOOLS_BIN", "CELL_HARNESS", "CELL_ROOTS", "CELL_DB_DSN", "CELL_DB_PASSFILE"}
 
 // scrubbedHarnessPath resolves the harness binary ONCE, on the PARENT shell's PATH — the one
 // parent-derived element the composed PATH keeps, named and pinned, never a bare inherited PATH.

@@ -36,7 +36,8 @@
     "mode": "identical"
   },
   "assay-statusgen.yml": {
-    "mode": "identical"
+    "mode": "pending",
+    "reason": "model-autoflip says could-not-check when the forge was not read, and no longer calls it a possible crash (#10690); pending maintainer promotion (README Contents)."
   },
   "verify-gate-open.yml": {
     "mode": "identical"

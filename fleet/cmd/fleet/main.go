@@ -43,6 +43,7 @@ fleet stop [--db]                halt every worker now; --db writes the database
 fleet resume | status            turn the stop off | show the fleet
 fleet submit FILE                queue jobs from a JSON file
 fleet approve JOB HEAD           let this exact commit land
+fleet sendback JOB HEAD TEXT     have this exact commit of a ready or held job done again; TEXT says what must be put right
 fleet release JOB | cancel JOB   let a held or failed job go on | end a job
 fleet set NAME=VALUE...          max_workers, writes_per_hour, daily_usd_cap, intake (off|on), repairs (off|on):
                                  build work again that is on main and fails its checks there, and merge_mode: what may
@@ -121,6 +122,13 @@ func main() {
 			body, _ = json.Marshal(map[string]string{"head": args[1]})
 		}
 		err = call(ctx, "POST", "/api/jobs/"+args[0]+"/"+cmd, body)
+	case "sendback":
+		if len(args) != 3 {
+			err = errors.New("sendback needs the job, its commit and one text in quotes")
+			break
+		}
+		body, _ := json.Marshal(map[string]string{"head": args[1], "text": args[2]})
+		err = call(ctx, "POST", "/api/jobs/"+args[0]+"/sendback", body)
 	case "set":
 		m := map[string]any{}
 		for _, a := range args {

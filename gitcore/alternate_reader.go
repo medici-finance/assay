@@ -22,7 +22,8 @@ type alternateReader struct {
 	children []*alternateReader
 }
 
-func (r *alternateReader) lookup(h plumbing.Hash, seen map[string]bool) (plumbing.EncodedObject, error) {
+// holder is the store that itself holds h: this one or one it borrows from.
+func (r *alternateReader) holder(h plumbing.Hash, seen map[string]bool) (*filesystem.ObjectStorage, error) {
 	root := r.dir.Fs().Root()
 	if seen[root] {
 		return nil, plumbing.ErrObjectNotFound
@@ -30,9 +31,7 @@ func (r *alternateReader) lookup(h plumbing.Hash, seen map[string]bool) (plumbin
 	seen[root] = true
 	err := r.objects.HasEncodedObject(h)
 	if err == nil {
-		// AnyObject prevents a type mismatch from invoking go-git's alternate
-		// fallback. The caller checks the requested type after the lookup.
-		return r.objects.EncodedObject(plumbing.AnyObject, h)
+		return r.objects, nil
 	}
 	if !errors.Is(err, plumbing.ErrObjectNotFound) {
 		return nil, err
@@ -52,9 +51,9 @@ func (r *alternateReader) lookup(h plumbing.Hash, seen map[string]bool) (plumbin
 		}
 	}
 	for _, child := range r.children {
-		obj, err := child.lookup(h, seen)
+		held, err := child.holder(h, seen)
 		if err == nil {
-			return obj, nil
+			return held, nil
 		}
 		if !errors.Is(err, plumbing.ErrObjectNotFound) {
 			return nil, err
@@ -64,14 +63,22 @@ func (r *alternateReader) lookup(h plumbing.Hash, seen map[string]bool) (plumbin
 }
 
 // All writes, refs, config and transport custody still go to the original
-// storer. Only object reads are routed through persistent alternate readers.
+// storer. Every read of an object by its hash goes through holder, because
+// go-git's own storage looks in alternates for the contents only: its size and
+// existence reads call a borrowed object missing.
 type alternateStorer struct {
 	storage.Storer
 	reader *alternateReader
 }
 
 func (s alternateStorer) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
-	obj, err := s.reader.lookup(h, make(map[string]bool))
+	held, err := s.reader.holder(h, make(map[string]bool))
+	if err != nil {
+		return nil, err
+	}
+	// AnyObject prevents a type mismatch from invoking go-git's alternate
+	// fallback. The requested type is checked after the read.
+	obj, err := held.EncodedObject(plumbing.AnyObject, h)
 	if err != nil {
 		return nil, err
 	}
@@ -79,4 +86,17 @@ func (s alternateStorer) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (
 		return nil, plumbing.ErrObjectNotFound
 	}
 	return obj, nil
+}
+
+func (s alternateStorer) EncodedObjectSize(h plumbing.Hash) (int64, error) {
+	held, err := s.reader.holder(h, make(map[string]bool))
+	if err != nil {
+		return 0, err
+	}
+	return held.EncodedObjectSize(h)
+}
+
+func (s alternateStorer) HasEncodedObject(h plumbing.Hash) error {
+	_, err := s.reader.holder(h, make(map[string]bool))
+	return err
 }

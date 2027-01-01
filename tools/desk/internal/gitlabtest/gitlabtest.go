@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -28,6 +29,8 @@ type User struct {
 	Email        string
 	Bot          bool
 	Unread, Mute bool
+	Private      bool // Email is shown to the account alone, as GitLab does with a service account's
+	Level        int  // its role in the project, 0 when it is no member
 }
 
 // Note is a comment, or with System a line that GitLab writes itself. Updated is Created unless the
@@ -114,6 +117,11 @@ type Server struct {
 	ResetOnPush bool
 	// Labels are the labels of the project.
 	Labels []string
+	// Head answers which commit a branch has, for a new merge request; Settings are fields of the
+	// project's record that differ from those here.
+	Head     func(branch string) string
+	Settings map[string]any
+	Version  string // what it says of itself; "" and it does not
 	// Lookups counts the reads of each account's record.
 	Lookups map[int64]int
 	// Unknown are the requests that nothing here answers, except a project, issue or merge request
@@ -279,6 +287,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.account(w, r, me, rest)
 		return
 	}
+	if path == "/version" && s.Version != "" {
+		send(w, obj{"version": s.Version, "revision": "0"})
+		return
+	}
 	rest, ok := strings.CutPrefix(path, "/projects/"+s.Project)
 	if !ok {
 		if rest, ok = strings.CutPrefix(path, "/projects/"+strconv.Itoa(projectID)); !ok {
@@ -289,12 +301,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.project(w, r, rest)
 }
 
-// write is what the desk tools write on an issue: a new one, a comment, labels, and that it is closed.
+// write is what the desk tools write on an issue: a new one, a comment, labels, and that it is closed;
+// and on a merge request: a new one, its title, and that it is closed.
 // GitLab drops the line break at the end of a text.
 func (s *Server) write(w http.ResponseWriter, r *http.Request, me int64, path string) {
 	var in struct {
 		Title, Description, Body, Name string
 		StateEvent                     string `json:"state_event"`
+		Source                         string `json:"source_branch"`
+		Target                         string `json:"target_branch"`
 		AddLabels                      string `json:"add_labels"`
 		RemoveLabels                   string `json:"remove_labels"`
 	}
@@ -307,6 +322,30 @@ func (s *Server) write(w http.ResponseWriter, r *http.Request, me int64, path st
 		s.Labels = append(s.Labels, in.Name)
 		w.WriteHeader(http.StatusCreated)
 		send(w, obj{"id": len(s.Labels), "name": in.Name, "color": "#000000", "description": ""})
+		return
+	} else if m != nil && m[1] == "merge_requests" && m[3] == "" {
+		n, _ := strconv.Atoi(m[2])
+		c := s.Changes[n]
+		if r.Method == http.MethodPost && m[2] == "" && in.Source != "" {
+			n = len(s.Issues) + len(s.Changes) + 1
+			c = &Change{Issue: Issue{IID: n, Author: me, Body: in.Description, State: "opened", Created: now}, Source: in.Source, Target: in.Target}
+			s.Changes[n] = c
+			if s.Head != nil {
+				c.SHA = s.Head(in.Source)
+			}
+			w.WriteHeader(http.StatusCreated)
+		} else if r.Method != http.MethodPut || c == nil {
+			s.lost(w, r)
+			return
+		}
+		if in.Title != "" { // the title is what makes a draft
+			c.Title, c.Draft = in.Title, strings.HasPrefix(in.Title, "Draft: ")
+		}
+		if in.StateEvent == "close" && c.State == "opened" { // a merged one stays merged
+			c.State, c.Closed, c.ClosedBy = "closed", now, me
+		}
+		c.Updated = now
+		send(w, s.change(c, true))
 		return
 	} else if m == nil || m[1] != "issues" {
 		s.lost(w, r)
@@ -400,7 +439,7 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request, me int64, rest 
 	case rest == "s":
 		var out []any
 		for _, u := range s.Users {
-			if q := r.URL.Query().Get("search"); q != "" && u.Email != "" && strings.EqualFold(u.Email, q) {
+			if q := r.URL.Query().Get("search"); q != "" && u.Email != "" && !u.Private && strings.EqualFold(u.Email, q) {
 				b := s.basic(u.ID).(obj)
 				b["public_email"] = u.Email
 				out = append(out, b)
@@ -425,6 +464,12 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request, me int64, rest 
 	}
 	out := s.basic(id).(obj)
 	out["created_at"], out["public_email"] = "2029-01-01T00:00:00.000Z", u.Email
+	if rest == "" {
+		out["email"] = u.Email
+	}
+	if u.Private {
+		out["public_email"] = ""
+	}
 	if out["bot"] = u.Bot; u.Mute {
 		delete(out, "bot")
 	}
@@ -454,12 +499,23 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request, rest string) {
 		}
 		return
 	}
+	if id, ok := strings.CutPrefix(rest, "/members/all/"); ok {
+		at := slices.IndexFunc(s.Users, func(u User) bool { return strconv.FormatInt(u.ID, 10) == id && u.Level > 0 })
+		if at < 0 {
+			fail(w, http.StatusNotFound, "404 Not found")
+			return
+		}
+		send(w, obj{"id": s.Users[at].ID, "username": s.Users[at].Username, "access_level": s.Users[at].Level})
+		return
+	}
 	sha, more, _ := strings.Cut(strings.TrimPrefix(rest, "/repository/commits/"), "/")
 	c, known := s.Commits[sha]
 	switch {
 	case rest == "":
-		send(w, obj{"id": projectID, "name": "app", "path_with_namespace": s.Project, "default_branch": s.DefaultBranch, "visibility": "private",
-			"web_url": s.URL + "/" + s.Project, "merge_method": "merge"})
+		out := obj{"id": projectID, "name": "app", "path_with_namespace": s.Project, "default_branch": s.DefaultBranch, "visibility": "private",
+			"web_url": s.URL + "/" + s.Project, "merge_method": "merge", "squash_option": "default_off"}
+		maps.Copy(out, s.Settings)
+		send(w, out)
 	case rest == "/labels":
 		var out []any
 		for i, name := range s.Labels {

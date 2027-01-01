@@ -7,9 +7,16 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"golang.org/x/sys/unix"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 )
+
+// ownSession gives a program no terminal, and with it nothing that the person has opened there.
+func ownSession(c *exec.Cmd) { c.SysProcAttr = &unix.SysProcAttr{Setsid: true} }
+
+// endSession ends it with all that it started there.
+func endSession(c *exec.Cmd) { _ = unix.Kill(-c.Process.Pid, unix.SIGTERM) }
 
 var maintenanceAdmissions []*os.File
 

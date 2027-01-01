@@ -59,6 +59,35 @@ func TestStopMarkedRechecksKernelStart(t *testing.T) {
 	}
 }
 
+// AllMarked finds the processes of a cell that the caller cannot name.
+func TestAllMarkedNamesTheirCells(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	want := map[Marker]int{}
+	for _, m := range []Marker{{Cell: "one", Dir: dir}, {Cell: "two", Dir: dir}, {Cell: "three", Dir: "not/absolute"}} {
+		cmd := exec.Command(exe)
+		cmd.Env = append(append(os.Environ(), "CELL_STOP_FIXTURE=1"), m.Env("worker-desk")...)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = cmd.Process.Kill(), cmd.Wait() })
+		want[m] = cmd.Process.Pid
+	}
+	all, err := AllMarked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for m, pid := range want {
+		got := all[m]
+		if known := m.Cell != "three"; known != (len(got) == 1) || known && (got[0].PID != pid || got[0].Role != "worker-desk" || got[0].Orphan) {
+			t.Errorf("%v: got %v, want %d", m, got, pid)
+		}
+	}
+}
+
 // regression: #2880 (security round 2, S2) — the shield is re-proved immediately before each
 // signal: a live target that a fresh listing no longer names as the same orphan (a window opened
 // beneath it while the prompt waited) is never signalled, and the run stops.

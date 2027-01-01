@@ -227,6 +227,8 @@ func (o Order) impossible(asked Ordered, res fact.CheckResult) string {
 	answered := res.Result == fact.Pass || res.Result == fact.Fail
 	kinds := []string{BlockDefinition, BlockEnvironment, BlockHuman}
 	switch {
+	case res.Base == fact.Fail && needs.ConsumerCheck(c.Run):
+		return "the pod cannot establish a consumer defect from the parent exit alone"
 	case res.ID != c.ID:
 		return fmt.Sprintf("the pod's file has %.40q in its place", res.ID)
 	case res.Hash != c.Hash():

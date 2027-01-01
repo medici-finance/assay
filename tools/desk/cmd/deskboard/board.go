@@ -761,7 +761,8 @@ func gitlabBodyEditedAt(repo string, num int) (time.Time, error) {
 // content added/edited after the authority's latest comment voids the blessing. Called ONLY
 // after deskkit.TrustedAuthor(author) returned false (bounded API growth). An
 // incomplete payload (any connection past first:100) is NOT blessed — fail closed to
-// quarantine; a fetch/parse error is Unverifiable (exit 6).
+// quarantine. A fetch/parse error is returned as Unverifiable; a sweep lists that one change as
+// could-not-check (trustUnread) and goes on.
 func prBlessed(repo string, num int) (bool, error) {
 	f, fr, ferr := forgeFor(repo)
 	if ferr != nil {
@@ -1493,6 +1494,24 @@ type externalRow struct {
 	Number int    `json:"number"`
 	Title  string `json:"title"`
 	Author string `json:"author"`
+	// Unread is why the blessing could not be read; empty when it was read and there is none.
+	Unread string `json:"unread,omitempty"`
+}
+
+// anyUnread reports whether a blessing could not be read, so the full board still exits could-not-check.
+func anyUnread(external []externalRow) bool {
+	return slices.ContainsFunc(external, func(e externalRow) bool { return e.Unread != "" })
+}
+
+// trustUnread turns a failed blessing read into the reason its externalRow carries, and warns on
+// stderr. The caller quarantines the row: an unread blessing never admits.
+func trustUnread(repo string, num int, err error) string {
+	if err == nil {
+		return ""
+	}
+	reason := deskkit.StripControl(err.Error())
+	_, _ = fmt.Fprintf(os.Stderr, "deskboard: WARNING %s#%d — %s\n", repo, num, reason)
+	return reason
 }
 
 func sortExternal(rows []externalRow) {
@@ -1520,6 +1539,9 @@ func renderExternal(w io.Writer, kind string, rows []externalRow) {
 			author = "(unknown)"
 		}
 		fmt.Fprintf(w, "%-11s #%-5d %-28s %s\n", shortRepo(r.Repo), r.Number, inert(author, 26), inert(r.Title, 50))
+		if r.Unread != "" {
+			_, _ = fmt.Fprintf(w, "%-18s COULD-NOT-CHECK whether it is blessed: %s\n", "", inert(r.Unread, 200))
+		}
 	}
 }
 
@@ -1563,6 +1585,7 @@ type prsPartial struct {
 // changed; only where the decision is expressed.
 func sweepPRsRepo(repo string, now time.Time) (prsPartial, error) {
 	var part prsPartial
+	// repo-level: the list of the repo's open PRs; without it there is no row to degrade.
 	prs, truncated, err := fetchOpenPRs(repo)
 	if err != nil {
 		// A watched repo OUTSIDE this App installation is a per-repo could-not-check,
@@ -1583,12 +1606,11 @@ func sweepPRsRepo(repo string, now time.Time) (prsPartial, error) {
 		// Trust gate: untrusted author → the bounded blessing read; unblessed →
 		// quarantine (visible, excluded from the actionable list and the open= set).
 		if !deskkit.TrustedAuthor(p.Author.Login) {
+			// change-level: this PR's blessing. Unread is not blessed: the row is quarantined
+			// with the reason and the sweep goes on.
 			blessed, berr := prBlessed(repo, p.Number)
-			if berr != nil {
-				return prsPartial{}, berr
-			}
-			if !blessed {
-				part.external = append(part.external, externalRow{Repo: repo, Number: p.Number, Title: p.Title, Author: p.Author.Login})
+			if berr != nil || !blessed {
+				part.external = append(part.external, externalRow{Repo: repo, Number: p.Number, Title: p.Title, Author: p.Author.Login, Unread: trustUnread(repo, p.Number, berr)})
 				continue
 			}
 		}
@@ -1664,7 +1686,7 @@ func cmdPRs(hdr Header) (*Report, error) {
 	if len(coverage.Unreadable) > 0 {
 		rep.Header.RepoCoverage = coverage
 	}
-	return &Report{value: rep, detail: openDetail(open) + externalDetail(rep.External), render: func(w io.Writer) {
+	return &Report{value: rep, unread: anyUnread(rep.External), detail: openDetail(open) + externalDetail(rep.External), render: func(w io.Writer) {
 		fmt.Fprintf(w, "asOf %s\n", hdr.AsOf)
 		renderScopeLine(w, rep.Header.Scope)
 		renderCoverageLine(w, rep.Header.RepoCoverage)
@@ -1897,9 +1919,8 @@ type reviewSweepOptions struct {
 // is safe because each PR is classified from independent reads with no shared mutable
 // state. The reads now go through the typed Forge seam (no forge subprocess), so concurrent
 // reads are bounded by the two worker-pool limits together (repo-level × PR-level), not by
-// any global semaphore. It fails CLOSED exactly as the old serial body did: any read/parse
-// error is wrapped-and-repo/PR-named and propagates to fail the whole run, deterministically
-// (lowest-index PR first).
+// any global semaphore. A failed read of the repo's queue fails the whole run, naming the repo; a
+// failed read about one PR degrades or quarantines that PR (classifyPRFrom).
 func sweepActionsRepo(repo string, briefScore map[string]int, knownBriefs []string, redBases map[string]bool, now time.Time, opts ...reviewSweepOptions) (actionsPartial, error) {
 	var part actionsPartial
 	var mode reviewSweepOptions
@@ -1949,7 +1970,7 @@ func sweepActionsRepo(repo string, briefScore map[string]int, knownBriefs []stri
 
 // classifyPR does the per-PR reads and classification for one open PR. It is pure of any
 // shared mutable state — it returns a prOutcome — so it is safe to run for many PRs at
-// once. All gh reads inside it fail CLOSED, naming the repo/PR.
+// once. A read that fails degrades or quarantines this PR, never the sweep.
 func classifyPR(repo string, p prBase, ciRequired bool, briefScore map[string]int, knownBriefs []string, redBases map[string]bool, now time.Time) (prOutcome, error) {
 	return classifyPRFrom(repo, p, nil, false, ciRequired, briefScore, knownBriefs, redBases, now, nil)
 }
@@ -1962,6 +1983,9 @@ func classifyPR(repo string, p prBase, ciRequired bool, briefScore map[string]in
 //
 // facts (#2421) supplies the previous sweep's per-PR read results for reuse when this PR's
 // head, updatedAt, base and check rollup are unchanged; nil reads everything fresh.
+//
+// Every read in it is about one PR, so a failed one degrades or quarantines that PR. Return no
+// error for it: that ends the sweep for every other PR.
 func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews bool, ciRequired bool, briefScore map[string]int, knownBriefs []string, redBases map[string]bool, now time.Time, facts *prFactStore) (prOutcome, error) {
 	id := fmt.Sprintf("%s#%d", repo, p.Number)
 
@@ -1987,12 +2011,11 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 	// still cannot flip past a failing Security-Review, and still cannot merge itself in.
 	authorTrusted := deskkit.TrustedAuthor(p.Author.Login)
 	if !authorTrusted {
+		// change-level: this PR's blessing. Unread is not blessed: the row is quarantined with
+		// the reason and the sweep goes on.
 		blessed, berr := prBlessed(repo, p.Number)
-		if berr != nil {
-			return prOutcome{}, berr
-		}
-		if !blessed {
-			return prOutcome{id: id, external: &externalRow{Repo: repo, Number: p.Number, Title: p.Title, Author: p.Author.Login}}, nil
+		if berr != nil || !blessed {
+			return prOutcome{id: id, external: &externalRow{Repo: repo, Number: p.Number, Title: p.Title, Author: p.Author.Login, Unread: trustUnread(repo, p.Number, berr)}}, nil
 		}
 	}
 
@@ -2220,6 +2243,8 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 	in.riskReason = riskReason
 	in.declarationHold = declarationHold(p, reviews)
 	if in.declarationHold == "" {
+		// change-level: the pulls this PR's Hold-until line names. One that cannot be read is
+		// itself the reason to hold.
 		in.declarationHold = holdUntilReason(repo, p.Body)
 	}
 
@@ -2510,7 +2535,7 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	cost := boardMeter.snapshot()
 	rep.Header.Cost = &cost
 
-	return &Report{value: rep, detail: detail, render: func(w io.Writer) {
+	return &Report{value: rep, unread: anyUnread(rep.External), detail: detail, render: func(w io.Writer) {
 		fmt.Fprintf(w, "asOf %s\n", hdr.AsOf)
 		// #295: branch health prints FIRST — above tombstones, decay and MERGE-NOW —
 		// because a red default branch outranks a merge onto it. Policy drift (#442
@@ -2611,11 +2636,13 @@ func tombstonesFor(currentOpen map[string]bool, scope []string, truncated ...str
 	if len(scope) == 0 {
 		return nil
 	}
-	entries, err := deskkit.LoadEntries()
+	cutoff := time.Now().Add(-time.Hour)
+	entries, err := deskkit.SelectEntries(func(l *deskkit.LedgerLine) bool {
+		return (string(l.Verb) == "prs" || string(l.Verb) == "actions") && !l.Before(cutoff)
+	})
 	if err != nil {
 		return nil
 	}
-	cutoff := time.Now().Add(-time.Hour)
 	priorOpen := map[string]bool{}
 	for _, e := range entries {
 		if e.Verb != "prs" && e.Verb != "actions" {
@@ -2791,7 +2818,7 @@ func cmdQueue(hdr Header) (*Report, error) {
 		if ferr != nil {
 			return nil, ferr
 		}
-		// ListOpenIssues returns every OPEN issue (never a change) exhaustively — no page cap
+		// repo-level: ListOpenIssues returns every OPEN issue (never a change) exhaustively — no page cap
 		// hides a verify-gate item past the thirtieth — and the verify-gate filter is applied
 		// client-side over the returned labels.
 		issues, err := f.ListOpenIssues(fr)
@@ -2805,12 +2832,11 @@ func cmdQueue(hdr Header) (*Report, error) {
 			// Trust gate: the summary carries login AND numeric id — both must match the
 			// compiled-in identity (TrustedAuthorID, recycled-login defense).
 			if !deskkit.TrustedAuthorID(is.Author.Login, is.Author.ID) {
+				// change-level: this issue's blessing. Unread is not blessed: the row is
+				// quarantined with the reason and the sweep goes on.
 				blessed, berr := issueBlessed(repo, is.Number)
-				if berr != nil {
-					return nil, berr
-				}
-				if !blessed {
-					rep.External = append(rep.External, externalRow{Repo: repo, Number: is.Number, Title: is.Title, Author: is.Author.Login})
+				if berr != nil || !blessed {
+					rep.External = append(rep.External, externalRow{Repo: repo, Number: is.Number, Title: is.Title, Author: is.Author.Login, Unread: trustUnread(repo, is.Number, berr)})
 					continue
 				}
 			}
@@ -2820,7 +2846,7 @@ func cmdQueue(hdr Header) (*Report, error) {
 		}
 	}
 	sortExternal(rep.External)
-	return &Report{value: rep, render: func(w io.Writer) {
+	return &Report{value: rep, unread: anyUnread(rep.External), render: func(w io.Writer) {
 		fmt.Fprintf(w, "asOf %s  (label: %s)\n", hdr.AsOf, verifyGateLabel)
 		renderScopeLine(w, rep.Header.Scope)
 		fmt.Fprintf(w, "%-11s %-6s %s\n", "REPO", "ISSUE", "TITLE")

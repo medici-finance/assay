@@ -3,9 +3,12 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -71,12 +74,45 @@ func (c *Cell) noteLaunchDeath(role string) {
 	if r == nil {
 		return
 	}
-	if ec, ok := r.(exitCode); ok && ec.code != 0 && ec.why != "" && !c.roleChildStarted && !c.launchDeathNoted {
+	ec, ok := r.(exitCode)
+	if ok && ec.why == "" && c.Kind == "k8s" { // it has no lease that would show that its program ran
+		ec.why = fmt.Sprintf("the desk's program ended, with exit code %d. What it said is in its window: %s", ec.code, c.windowOf(c.deskCockpit(), role))
+	} else if ec.code == 0 {
+		ec.why = ""
+	}
+	if ok && ec.why != "" && !c.roleChildStarted && !c.launchDeathNoted {
 		c.launchDeathNoted = true
 		_ = writeLaunchDeath(c.cadenceDir(role), launchDeath{Role: role, At: time.Now().UTC(), Line: oneErrorLine(ec.why)})
 		launchDeathWritten()
 	}
 	panic(r)
+}
+
+// deskCockpit is where the desks of the cell have their windows now, "" when nothing says it.
+func (c *Cell) deskCockpit() string {
+	for _, role := range knownRoles {
+		if rec, err := readSurfaceReceipt(c.cadenceDir(role)); err == nil && rec != nil {
+			return rec.Cockpit
+		}
+	}
+	if exec.Command("tmux", "has-session", "-t", tmuxTarget(c.Session)).Run() == nil {
+		return "tmux"
+	}
+	if _, err := os.Lstat(filepath.Join(c.herdrDir(), "workspace.json")); err == nil {
+		return "herdr"
+	}
+	return ""
+}
+
+// windowOf says how to look at the window of a role.
+func (c *Cell) windowOf(cockpit, role string) string {
+	switch cockpit {
+	case "tmux":
+		return "tmux attach -t " + paneShellFor(runtime.GOOS, "tmux").quote(tmuxWindowTarget(c.Session, surfaceName(c.Name, role)))
+	case "herdr":
+		return "the tab " + role + " of the workspace " + c.Name + " in Herdr"
+	}
+	return "the terminal " + surfaceName(c.Name, role)
 }
 
 // launchDeathWritten is the test seam right after the record is written. Production code never

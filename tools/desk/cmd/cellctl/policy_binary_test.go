@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // This file exercises the BUILT cellctl binary end to end (assay#1390's ask: "Go tests that
@@ -41,7 +42,7 @@ func cellctlBinary(t *testing.T) string {
 			return
 		}
 		moduleRoot := filepath.Join(wd, "..", "..")
-		tmp, err := os.MkdirTemp("", "cellctl-bin-")
+		tmp, err := testbin.Dir("cellctl-bin-")
 		if err != nil {
 			buildErr = err
 			return

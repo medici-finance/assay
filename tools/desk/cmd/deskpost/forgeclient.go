@@ -33,6 +33,8 @@ type postBackend interface {
 	deskkit.RepoInfoFetcher
 
 	slug() (owner, name string)
+	// fork returns a handle for one more simultaneous read (evidence.go).
+	fork() (postBackend, error)
 	getPR(pr int) (*prInfo, error)
 	getIssue(n int) (*issueInfo, error)
 	// getIssueTyped is getIssue for a caller that has STATED which kind `n` names (#1091 /
@@ -46,7 +48,10 @@ type postBackend interface {
 	getIssueTyped(n int, kind deskkit.TargetKind) (*issueInfo, error)
 	listReviews(pr int) ([]reviewInfo, error)
 	listFiles(pr int) ([]prFile, error)
-	stampTimeline(pr int) (deskkit.StampTimeline, error)
+	// listLabelEvents and listLabels are the two halves stampTimeline pairs: who applied and
+	// removed each label, and which labels are on the change now.
+	listLabelEvents(pr int) ([]deskkit.LabelEvent, error)
+	listLabels(pr int) ([]string, error)
 	claimLiveness(repo string, pr int) deskkit.ClaimLiveness
 	headCommitAuthor(sha string) (string, error)
 	// headCommittedAt returns the commit's COMMITTER date as the forge reports it (RFC3339,
@@ -95,7 +100,8 @@ type postBackend interface {
 	// verdictLabels applies the mechanical, ADVISORY verdict-time labels (size + surface). It
 	// is post-write and gates nothing; a backend that cannot compute them returns a note, not
 	// an error (see forgeBackend.verdictLabels).
-	verdictLabels(pr, reportedFiles int) (verdictLabelOutcome, error)
+	// files returns the change's files; the caller usually holds them already.
+	verdictLabels(pr, reportedFiles int, files func() ([]prFile, error)) (verdictLabelOutcome, error)
 }
 
 var (
@@ -124,9 +130,20 @@ var forgeForReviewer = func(repo deskkit.ForgeRepo) (deskkit.Forge, error) {
 func newPostBackend(owner, name string) (postBackend, error) {
 	res, err := deskkit.ForgeKindFor(deskkit.ForgeRepo{Owner: owner, Name: name})
 	if err == nil && res.Kind != deskkit.ForgeGitHub {
-		return newForgeBackend(owner, name, string(res.Kind))
+		return asPostBackend(newForgeBackend(owner, name, string(res.Kind)))
 	}
-	return newGHClient(owner, name)
+	return asPostBackend(newGHClient(owner, name))
+}
+
+// asPostBackend turns a constructor's result into the interface the verb bodies hold. A failed
+// constructor returns a nil pointer, and a nil pointer stored in an interface is not nil: a caller
+// that asks "is there a backend?" would hear yes and read through it. So a failure becomes a plain
+// nil here, the one place a concrete backend turns into a postBackend.
+func asPostBackend[B postBackend](b B, err error) (postBackend, error) {
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 // forgeBackend adapts the typed deskkit.Forge to the postBackend surface the verb bodies drive.
@@ -245,18 +262,23 @@ func (b *forgeBackend) listReviews(pr int) ([]reviewInfo, error) {
 	return out, nil
 }
 
-func (b *forgeBackend) stampTimeline(pr int) (deskkit.StampTimeline, error) {
-	// Present labels come from the change read; the applier-aware event stream from the
-	// label-events read — the same two halves ghClient.stampTimeline pairs.
+// fork builds a second backend: a typed Forge value caches its client and what it looked up in
+// plain maps, so two reads must not share one. Building it reads the custody file and makes no
+// request.
+func (b *forgeBackend) fork() (postBackend, error) {
+	return asPostBackend(newForgeBackend(b.owner, b.name, b.kind))
+}
+
+func (b *forgeBackend) listLabelEvents(pr int) ([]deskkit.LabelEvent, error) {
+	return b.fg.ListLabelEvents(b.repo, pr)
+}
+
+func (b *forgeBackend) listLabels(pr int) ([]string, error) {
 	p, err := b.fg.GetPullRequest(b.repo, pr)
 	if err != nil {
-		return deskkit.StampTimeline{}, err
+		return nil, err
 	}
-	events, err := b.fg.ListLabelEvents(b.repo, pr)
-	if err != nil {
-		return deskkit.StampTimeline{}, err
-	}
-	return deskkit.StampTimeline{Present: p.Labels, Events: events}, nil
+	return p.Labels, nil
 }
 
 func (b *forgeBackend) claimLiveness(repo string, pr int) deskkit.ClaimLiveness {
@@ -388,7 +410,7 @@ func (b *forgeBackend) RepoVisibility(owner, repo string) (string, error) {
 	return b.fg.RepoVisibility(deskkit.ForgeRepo{Owner: owner, Name: repo})
 }
 
-func (b *forgeBackend) verdictLabels(pr, reportedFiles int) (verdictLabelOutcome, error) {
+func (b *forgeBackend) verdictLabels(pr, reportedFiles int, _ func() ([]prFile, error)) (verdictLabelOutcome, error) {
 	// The size/surface labels are a mechanical, advisory merge-queue triage aid that GATES
 	// NOTHING (label.go), and their GitHub form leans on the go-gh files/contents reads and the
 	// timeline. Rather than fork that ghClient-shaped machinery onto every forge, the non-GitHub

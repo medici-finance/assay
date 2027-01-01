@@ -7,6 +7,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // TestMain stops git's automatic background maintenance in every repository these tests
@@ -22,5 +23,5 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv(deskkit.EnvConfigEcho, "full"); err != nil {
 		panic(err)
 	}
-	os.Exit(gitquiet.Run(m))
+	os.Exit(testbin.Run(func() int { return gitquiet.Run(m) }))
 }

@@ -195,6 +195,11 @@ func effectiveCellEnv(envfile string, kvs []string) *Env {
 			boot.putFrom(k, v, layerCellEnv)
 		}
 	}
+	return fileLayers(boot)
+}
+
+// fileLayers is what the two files set, without the process environment.
+func fileLayers(boot *Env) *Env {
 	e := &Env{vals: map[string]string{}, set: map[string]bool{}}
 	for k, layer := range boot.src {
 		if layer == layerDefaults || layer == layerCellEnv {
@@ -210,14 +215,19 @@ func effectiveCellEnv(envfile string, kvs []string) *Env {
 // shadowedPinNotices keeps all of it, because where the shared model files live is a process
 // setting (CELLS_ROOT) as much as a file one.
 func bootCellEnv(envfile string) *Env {
-	boot := newEnvFromProcess()
-	if _, _, err := overlayCellDefaults(boot, cellDefaultsFor(envfile)); err != nil {
-		die("set: %v; nothing written", err)
-	}
-	if err := parseCellEnv(boot, envfile); err != nil {
+	boot, err := readCellEnv(envfile)
+	if err != nil {
 		die("set: %v", err)
 	}
 	return boot
+}
+
+func readCellEnv(envfile string) (*Env, error) {
+	boot := newEnvFromProcess()
+	if _, _, err := overlayCellDefaults(boot, cellDefaultsFor(envfile)); err != nil {
+		return nil, fmt.Errorf("%w; nothing written", err)
+	}
+	return boot, parseCellEnv(boot, envfile)
 }
 
 func splitKV(kv string) (string, string, bool) {
@@ -307,7 +317,11 @@ func shadowedPinNotices(envfile string, kvs []string, namespaceChosen bool) []st
 		}
 		if c == nil {
 			e := bootCellEnv(envfile)
-			c = &Cell{Dir: filepath.Dir(envfile), Env: e, Kind: e.GetOr("CELL_KIND", "k8s"), Harness: e.GetOr("CELL_HARNESS", "claude")}
+			kind := e.GetOr("CELL_KIND", "k8s")
+			if kind == "scrubbed" {
+				e.dropLaunchingShell(scrubbedOwnKeys) // as loadCell does, before the harness is read
+			}
+			c = &Cell{Dir: filepath.Dir(envfile), Env: e, Kind: kind, Harness: e.GetOr("CELL_HARNESS", "claude")}
 			var policy *ModelPolicy
 			policy, policySource, policyErr = c.cellModelPolicy()
 			if policyErr == nil && policy == nil {

@@ -21,11 +21,11 @@ const (
 // on a named row — the same three statusgen preserves across a regen.
 var lifecycleColumns = []string{"Status", "Verified", "Reviewed"}
 
-// tableRowKey returns the first cell of a markdown table LINE (trimmed) and whether
+// TableRowKey returns the first cell of a markdown table LINE (trimmed) and whether
 // the line is a genuine keyed data row. The header row keys on "#" and the
 // separator row's first cell starts with "---"; neither is a data row, so neither
 // can ever be named by --row.
-func tableRowKey(line string) (key string, isDataRow bool) {
+func TableRowKey(line string) (key string, isDataRow bool) {
 	t := strings.TrimSpace(line)
 	if !strings.HasPrefix(t, "|") {
 		return "", false
@@ -111,7 +111,7 @@ func ParseBriefsTable(content []byte) (t BriefsTable, found, ok bool) {
 				continue
 			}
 		}
-		if key, isRow := tableRowKey(ln); isRow {
+		if key, isRow := TableRowKey(ln); isRow {
 			seen[key]++
 			t.Keyed[key] = i
 		}

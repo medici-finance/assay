@@ -1,2 +1,0 @@
-### Fixed
-- `statusgen` no longer reads a comment as a refusal of a brief because it holds a word such as "not" and the full id of a commit, as the notice does that `deskflip` posts when it cannot check the merge verdict. This holds on pull requests and for what an app writes. What a person writes on the decision issue or the sign-off card is about the brief, as before, and rulings and design records are read by the same rule. A line that names the brief, or a digest that is no known commit, still refuses.
