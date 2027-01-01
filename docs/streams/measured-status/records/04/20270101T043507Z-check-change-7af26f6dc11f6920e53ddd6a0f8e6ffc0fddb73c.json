@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "measured-status/04",
+  "at": "2027-01-01T04:35:07.55946Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "71117eb24a19d5b50f9845f2e391b7b36fb92b6f",
+    "new": "514596f61a1e0244b815e2b161cf3f95835d610b",
+    "why": "On main the lint tells a missing sign-off card from a question nobody asked since 335a37fb98, so nothing is left to wait for. The folders it listed went with the old statusgen. It now asks that the test of each state passes, and of a fourth one, a history that is cut off; a folder that no test reads proves nothing."
+  }
+}

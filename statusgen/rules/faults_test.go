@@ -397,6 +397,13 @@ var everySayingOfStates = []saying{
 		t.Git.Commits = []*tree.Commit{{Hash: "d", Subject: "count again (#120)", At: ago(1), Code: true}, {Hash: "c", Subject: "tell of #12", At: ago(1)}, {Hash: "bbb", Subject: "mend #12", At: ago(2), Code: true}}
 	}), "decision-unfiled alpha/03 decision-issue | on 2026-10-28 and bbb changed"},
 	{"a failure in a cut history", false, both(forAPerson("alpha/03", failedAt(4, "x/a.go")), func(t *tree.Tree) { t.Git.Shallow = true }), "decision-unfiled alpha/03 decision-issue | is not known"},
+	{"a cut commit that names the issue", false, cutHistory(&tree.Commit{Hash: "bbb", Subject: "mend #12", At: ago(1), Code: true}), "decision-unfiled alpha/03 decision-issue | is not known"},
+	{"work above the cut", false, cutHistory(&tree.Commit{Hash: "ccc", Parents: []string{"bbb"}, At: ago(1), Files: []string{"x/a.go"}}), "decision-unfiled alpha/03 decision-issue | and ccc changed"},
+	{"work above the cut and older than it", false, cutHistory(&tree.Commit{Hash: "bbb", At: ago(1), Files: []string{"x/a.go"}}, &tree.Commit{Hash: "ccc", Parents: []string{"aaa"}, At: ago(2), Files: []string{"x/a.go"}}), "decision-unfiled alpha/03 decision-issue | and ccc changed"},
+	{"a delivery at the cut", false, both(cutHistory(&tree.Commit{Hash: "bbb", At: ago(1)}), broughtIn(0, 0)), "decision-unfiled alpha/03 decision-issue | and bbb changed"},
+	{"a merge that brings a cut in", false, both(cutHistory(&tree.Commit{Hash: "ccc", Parents: []string{"aaa", "bbb"}, At: ago(1)}, &tree.Commit{Hash: "bbb", At: ago(9)}), broughtIn(0, 0, 1)), "decision-unfiled alpha/03 decision-issue | is not known"},
+	{"a merge that brings a cut in and names the brief", false, both(cutHistory(&tree.Commit{Hash: "ccc", Parents: []string{"aaa", "bbb"}, At: ago(1), Briefs: []fact.ID{"alpha/03"}}, &tree.Commit{Hash: "bbb", At: ago(9)}), broughtIn(0, 0, 1)), "decision-unfiled alpha/03 decision-issue | and ccc changed"},
+	{"a delivery above the cut", false, both(cutHistory(&tree.Commit{Hash: "ccc", Parents: []string{"bbb"}, At: ago(1)}, &tree.Commit{Hash: "bbb", At: ago(9)}), broughtIn(0, 0)), "decision-unfiled alpha/03 decision-issue | and ccc changed"},
 	{"a question that was asked", false, on1("alpha/01", func(b *tree.Brief) { b.Gate, b.DecisionIssue = "human", 4 }), ""},
 	{"in the wave of finished work", false, on1("alpha/01", func(b *tree.Brief) { b.Depends = []string{"alpha/04"} }), ""},
 	{"a part of its own", false, part("05b", "", as), ""},
@@ -411,6 +418,30 @@ var everySayingOfStates = []saying{
 	{"a part that is stricter", false, part("01b", "", func(b *tree.Brief) { b.Risk.Customer, b.Risk.Irreversible, b.Risk.SensitiveData = true, true, true }), ""},
 	{"a part of itself", false, part("05", "alpha/05", as), "split-flags alpha/05 split-from | itself"},
 	{"a part of what is gone", false, part("05", "alpha/66", as), "split-flags alpha/05 split-from | is gone"},
+}
+
+// cutHistory is a failure that stands for a person, in a shallow clone with these commits, newest first.
+// regression: #10705
+func cutHistory(commits ...*tree.Commit) func(*tree.Tree) {
+	return both(forAPerson("alpha/03", failedAt(4, "x/a.go")), on1("alpha/03", func(b *tree.Brief) { b.Issues = []string{"12"} }), func(t *tree.Tree) {
+		t.Git.Shallow, t.Git.Commits, t.Git.Touched = true, commits, map[string]*tree.Commit{}
+		for _, c := range slices.Backward(commits) {
+			for _, f := range c.Files {
+				t.Git.Touched[f] = c
+			}
+		}
+	})
+}
+
+// broughtIn: the commit at this place delivered the brief, and brought these in.
+func broughtIn(at int, brought ...int) func(*tree.Tree) {
+	return func(t *tree.Tree) {
+		m := t.Git.Commits[at]
+		t.Git.Delivered["alpha/03"], t.Git.Landing = []*tree.Commit{m}, map[*tree.Commit]*tree.Commit{}
+		for _, i := range brought {
+			t.Git.Landing[t.Git.Commits[i]] = m
+		}
+	}
 }
 
 func TestAllThatIsSaid(t *testing.T) {

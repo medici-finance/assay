@@ -34,27 +34,29 @@ files:
 checks:
   - id: "1"
     class: host
-    run: cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1
+    run: cd statusgen && GOWORK=off go test ./cli -run '^TestStaleFailVsMissingCard$' -count=1 -v
     expect:
-      - {kind: stdout, op: contains, value: ok}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s'}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestStaleFailVsMissingCard \('}
       - {kind: exit, op: ==, value: "0"}
-    waits: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.
-    text: exit 0; output contains "ok"
+    text: 'The named test runs and passes: for a brief that a person decides, the lint tells a failure that later work overtook, a missing sign-off card and a failure that stands from each other, and only the last asks to open an issue'
   - id: "2"
     class: host
-    run: 'cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 | grep -c ''^--- PASS: TestStaleFailVsMissingCard'''
+    run: 'cd statusgen && GOWORK=off go test ./cli -run ''^TestStaleFailVsMissingCard$'' -count=1 -v 2>&1 | grep -c ''^--- PASS: TestStaleFailVsMissingCard '''
     expect:
       - {kind: stdout, op: ==, value: "1"}
       - {kind: exit, op: ==, value: "0"}
-    waits: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.
-    text: prints `1`, exit 0 (the test's own `--- PASS:` line is present, so all three fixture-state assertions ran and passed and a renamed or missing test cannot pass vacuously). `grep -c` reads the whole stream, so the row holds under `pipefail`, where the earlier `grep -q` closed the pipe early and `go test` took SIGPIPE (exit 141). Re-baselined 2026-10-16
+    text: prints `1`, exit 0 (the test's own `--- PASS:` line is present, so the assertions of every state ran and passed and a renamed or missing test cannot pass vacuously). `grep -c` reads the whole stream, so the row holds under `pipefail`, where the earlier `grep -q` closed the pipe early and `go test` took SIGPIPE (exit 141). Re-baselined 2026-10-16
   - id: "3"
     class: host
-    run: ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1
+    run: cd statusgen && GOWORK=off go test ./cli -run '^TestStaleFailVsMissingCard$' -count=1 -v
     expect:
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestStaleFailVsMissingCard/stale-fail \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestStaleFailVsMissingCard/missing-card \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestStaleFailVsMissingCard/current-fail \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestStaleFailVsMissingCard/history-is-cut \('}
       - {kind: exit, op: ==, value: "0"}
-    waits: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.
-    text: (a fixture tree exists per state)
+    text: 'There is a repository with a history for each state, and its own test reads it and passes: a stale failure, a missing card, a failure that stands, and a history that is cut off'
   - id: "4"
     class: host
     run: 'o=$(mktemp) || exit 1; trap ''rm -f "$o"'' 0; (cd statusgen && GOWORK=off go test ./rules -run ''^(TestAllThatIsSaid|TestPlantedDefects)$/^(failed-then-changed)?$'' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 25 "$o"; test $s -eq 0 && grep -q -e ''^--- PASS: TestAllThatIsSaid '' "$o" && for t in failed,_then_changed failed,_then_repaired_by_other_work; do grep -q -e "^ *--- PASS: TestPlantedDefects/failed-then-changed/$t " "$o" || exit 1; done'
@@ -64,11 +66,13 @@ checks:
   - id: "5"
     class: host
     tags: [mutation]
-    run: cd statusgen && bash testdata/stalefail-mutation.sh
+    run: cd statusgen && GOWORK=off go test ./cli -run '^TestOneRouteAsksForAnIssue$' -count=1 -v
     expect:
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOneRouteAsksForAnIssue \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOneRouteAsksForAnIssue/planted_in_the_old_words \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOneRouteAsksForAnIssue/planted_in_the_new_words \('}
       - {kind: exit, op: ==, value: "0"}
-    waits: The test that looked for a second place asking for a decision issue is gone.
-    text: planted second route is detected
+    text: 'One place asks for a decision issue for a brief that waits, and every other place that speaks of opening one is known by name. A second one, planted in a copy of the sources, is named by the test'
 ---
 
 # Brief 04 — Derive the stale-FAIL vs missing-card lint state

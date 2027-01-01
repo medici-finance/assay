@@ -131,7 +131,11 @@ func changedAfter(t *tree.Tree, b *tree.Brief, run *fact.Event) (newest *tree.Co
 	if t.Git == nil || run.At.IsZero() {
 		return nil, false
 	}
-	changes := slices.Clone(t.Git.Delivered[b.ID])
+	changes := slices.DeleteFunc(slices.Clone(t.Git.Delivered[b.ID]), func(m *tree.Commit) bool {
+		return !slices.Contains(m.Briefs, b.ID) && slices.ContainsFunc(t.Git.Commits, func(c *tree.Commit) bool {
+			return cutAt(t.Git, c) && c != m && t.Git.Landing[c] == m // what it seems to bring in may have been on the branch before
+		})
+	})
 	for _, f := range b.Files {
 		if c := lastWork(t.Git, f); c != nil {
 			changes = append(changes, c)
@@ -141,7 +145,7 @@ func changedAfter(t *tree.Tree, b *tree.Brief, run *fact.Event) (newest *tree.Co
 	for _, ref := range named {
 		n := cmp.Or(t.Issue(ref), t.Issue("#"+ref)) // a number alone is an issue here
 		for _, c := range t.Git.Commits {
-			if n > 0 && c.Code && fact.HasWord(c.Subject, "#"+strconv.Itoa(n)) {
+			if n > 0 && c.Code && !cutAt(t.Git, c) && fact.HasWord(c.Subject, "#"+strconv.Itoa(n)) {
 				changes = append(changes, c)
 			}
 		}
@@ -158,18 +162,21 @@ func changedAfter(t *tree.Tree, b *tree.Brief, run *fact.Event) (newest *tree.Co
 	return newest, len(b.Files)+len(b.Issues)+len(changes) > 0 && t.Git.Err == nil && !t.Git.Shallow
 }
 
-// lastWork is the newest commit that changed the file, but for the one that converted the
-// repository: that writes the same things another way, and does no work.
+// cutAt: a shallow clone begins at this commit, which then seems to have written every file there is.
+func cutAt(g *tree.Git, c *tree.Commit) bool { return g.Shallow && len(c.Parents) == 0 }
+
+// lastWork is the newest commit that changed the file, but for those at which a shallow clone begins
+// and the one that converted the repository: that writes the same things another way, and does no work.
 func lastWork(g *tree.Git, f string) *tree.Commit {
 	c := g.Touched[f]
-	converts := func(c *tree.Commit) bool {
-		return strings.HasPrefix(f, "docs/") && slices.ContainsFunc(c.Files, func(p string) bool { return strings.HasSuffix(p, "/import.jsonl") })
+	none := func(c *tree.Commit) bool {
+		return cutAt(g, c) || strings.HasPrefix(f, "docs/") && slices.ContainsFunc(c.Files, func(p string) bool { return strings.HasSuffix(p, "/import.jsonl") })
 	}
-	if c == nil || !converts(c) {
+	if c == nil || !none(c) {
 		return c
 	}
 	for _, c := range g.Commits {
-		if !converts(c) && slices.Contains(c.Files, f) {
+		if !none(c) && slices.Contains(c.Files, f) {
 			return c
 		}
 	}
