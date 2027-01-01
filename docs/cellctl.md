@@ -2797,6 +2797,10 @@ the ones it leaves. `CELL_STOP_STRAYS=off` turns this off, and `ASSAY_OUTLIVES_D
 helper's environment keeps that one helper. See
 [What a desk leaves running](cellctl-cadence.md#what-a-desk-leaves-running).
 
+After a `kill -9` of the desk's own cellctl, the question of the next launch, the plan of `up --plan`
+and the question of `cellctl upgrade` name what it left. Your yes, or the apply, ends only those, with
+what they start after that.
+
 ## `cellctl upgrade` — a cell on the newest release
 
 ```

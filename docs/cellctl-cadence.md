@@ -250,7 +250,9 @@ lives it keeps the processes it watches in `run/cadence/<role>/strays.json` (pid
 and boot), and once more just before it starts to stop them. The preflight below reads that
 file at the next launch. The file also stays when something was left running, a helper known by name aside. What only that
 file proves never stands in the way of a launch: it is stopped with the rest on a `y`, and what
-cannot be stopped, or cannot be proved any more, is named. When no record has to be cleared,
+cannot be stopped, or cannot be proved any more, is named. A `y` is for the processes that the
+question lists, with what they start after that. One that is first found later is left and named, and so is one that
+the question said would stay. When no record has to be cleared,
 nothing is asked about it at all; it is named and left. What a stop would leave is named in both
 cases, and so is a file that cannot be used: one that is damaged, is not a plain file, or is not
 about a run of the role. When that run's scratch record is gone, the run can no longer be

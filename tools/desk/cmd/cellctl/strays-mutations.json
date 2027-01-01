@@ -60,18 +60,6 @@
       "file": "cmd/cellctl/upgrade_ended.go",
       "old": "orphans := plan.stoppable()",
       "new": "orphans := plan.Orphans"
-    },
-    {
-      "name": "wait for one of them in an upgrade",
-      "file": "cmd/cellctl/upgrade_ended.go",
-      "old": "!may[l.key()] && !l.Watched {",
-      "new": "!may[l.key()] {"
-    },
-    {
-      "name": "not name in an upgrade what stays",
-      "file": "cmd/cellctl/upgrade_ended.go",
-      "old": "\tif len(stays) > 0 {",
-      "new": "\tif false {"
     }
   ]
 }

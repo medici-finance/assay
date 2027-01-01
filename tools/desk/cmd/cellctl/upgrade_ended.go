@@ -169,7 +169,7 @@ func (u *upgrade) tellLeftovers() {
 	}
 }
 
-// late are the programs that run without their desk and that no yes was for. may are those one was for.
+// late are the programs that run without their desk and that no yes was for.
 func (u *upgrade) late() (late []leftover, may map[string]bool) {
 	may = map[string]bool{}
 	for range u.left {
@@ -179,24 +179,11 @@ func (u *upgrade) late() (late []leftover, may map[string]bool) {
 		}
 	}
 	for _, l := range u.left {
-		if !may[l.key()] && !l.Watched { // that one is left: see tellStays
+		if !may[l.key()] {
 			late = append(late, l)
 		}
 	}
 	return late, may
-}
-
-// tellStays names once what only a killed desk's record proves and no yes was for. Nothing waits for it.
-func (u *upgrade) tellStays(may map[string]bool) {
-	var stays []leftover
-	for _, l := range u.left {
-		if l.Watched && !may[l.key()] && !slices.Contains(u.toldLate, l.key()) {
-			stays, u.toldLate = append(stays, l), append(u.toldLate, l.key())
-		}
-	}
-	if len(stays) > 0 {
-		say("I leave these running, because your yes was not for them. Their desk is gone. To end them, type: kill %s%s", pids(stays), lines(stays))
-	}
 }
 
 // newLate: one of them is not told yet.
@@ -277,8 +264,7 @@ func (u *upgrade) clearEnded() (late bool, err error) {
 		}
 		return true, nil
 	}
-	u.tellStays(may)
-	if len(u.ended) == 0 && !slices.ContainsFunc(plan.stoppable(), func(o cellstop.Marked) bool { return may[leftover{Marked: o}.key()] }) {
+	if len(u.ended) == 0 && len(plan.stoppable()) == 0 {
 		return false, nil
 	}
 	u.tellEnded()

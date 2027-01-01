@@ -826,8 +826,8 @@ func TestUpPlanNamesKeptStrays(t *testing.T) {
 	runsAndNamed(t, pids, said, "cleared")
 }
 
-// What only the record proves is in the question of an upgrade. One that no yes was for is named
-// once, and nothing waits for it.
+// What only the record proves is in the question of an upgrade. One that no yes was for is waited
+// for and not ended, as any other program there.
 func TestUpgradeNamesKeptStrays(t *testing.T) {
 	a := cellstop.Marked{PID: 1 << 29, Start: "1", Role: "worker-desk", Orphan: true, Watched: true}
 	b := a
@@ -839,12 +839,8 @@ func TestUpgradeNamesKeptStrays(t *testing.T) {
 	}
 	u.st.Ends = []string{u.left[0].key()}
 	late, may := u.late()
-	if len(late) != 0 || !may[u.left[0].key()] || may[u.left[1].key()] {
+	if len(late) != 1 || late[0].PID != b.PID || !may[u.left[0].key()] || may[late[0].key()] {
 		t.Errorf("late %v, may %v", late, may)
-	}
-	said := captureStdout(t, func() { u.tellStays(may); u.tellStays(may) })
-	if strings.Count(said, "kill "+strconv.Itoa(b.PID)) != 1 || strings.Contains(said, strconv.Itoa(a.PID)) {
-		t.Errorf("said:\n%s", said)
 	}
 }
 
