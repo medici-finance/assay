@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/73",
+  "at": "2027-01-01T07:51:44.573023Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "00740f76181c081a403d3e975d48d02cb21bf1b1",
+    "new": "a113cd4f651e821a769c3240590d9e6b10ebc6e1",
+    "why": "The runner and go test each stop after 10 minutes by default, and the deskkit suite can take more than twice that on a busy machine. The check also named nothing that the work delivered. It now also asks for the PASS line of a test that #4102 added. The packages stay as they are."
+  }
+}

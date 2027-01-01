@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/73",
+  "at": "2027-01-01T07:51:44.574023Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "3d8efc42b3353b6a65430e7884d4a34bfaf93e23",
+    "new": "1ba10b8246d6890235e6a94797576abd9a123e5b",
+    "why": "The gate takes a run only when its before commit is the parent of the recorded delivery, #4102, and that parent already holds the main work, #4075, so the check passed there. It now also asks for the sentence that #4102 wrote into the published page, on which Evidence sections the pre-check refuses."
+  }
+}

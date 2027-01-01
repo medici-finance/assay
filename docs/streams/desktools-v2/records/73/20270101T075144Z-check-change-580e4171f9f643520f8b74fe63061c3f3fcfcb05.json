@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/73",
+  "at": "2027-01-01T07:51:44.576023Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "cd70238e6c84880e01ceaf652e063a90e5f538f7",
+    "new": "5487607107ddb678ca1928b1792083ebb4a3ae76",
+    "why": "The gate takes a run only when its before commit is the parent of the recorded delivery, #4102, and that parent already holds the main work, #4075, so the check passed there. At the parent of #4075 it answered unknown, because the commit that it names is not in the history there. It now first asks for the part of the stamper that #4102 added."
+  }
+}
