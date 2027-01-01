@@ -22,8 +22,9 @@ func handed(to ...string) *tree.Brief {
 	return p
 }
 
-// regression: nothing showed that Next-up and a drive go by the answer that the verdict gives about a handoff,
+// Nothing showed that Next-up and a drive go by the answer that the verdict gives about a handoff,
 // and a board that had not asked the forge did not say so in the word that the desks look for.
+// regression: #8982
 func TestEligibilityHandoffEdge(t *testing.T) {
 	gated := func(on string) func(*tree.Brief) {
 		return func(b *tree.Brief) { b.Gates = append(b.Gates, fact.Edge{Ref: on, Type: "release-gate"}) }
@@ -87,7 +88,8 @@ func TestEligibilityHandoffEdge(t *testing.T) {
 	}
 }
 
-// regression: the board listed the handoffs that still wait and dropped the ones that somebody can pick up.
+// The board listed the handoffs that still wait and dropped the ones that somebody can pick up.
+// regression: #8982
 func TestBoardDeliveryWaits(t *testing.T) {
 	page := func(with bool) string {
 		q := brief("a/05", fact.Implemented, 5)

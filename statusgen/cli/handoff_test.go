@@ -7,8 +7,9 @@ import (
 	"testing"
 )
 
-// regression: a receipt named the landing and not what stood there before it, nor the pull request and the
+// A receipt named the landing and not what stood there before it, nor the pull request and the
 // record that say so, and a desk that had not asked the forge could not tell that from any other unknown.
+// regression: #8982
 func TestConsumerReceiptDerive(t *testing.T) {
 	r := newRepo(t)
 	jobRoster(t)

@@ -71,6 +71,7 @@ func TestHandedInParts(t *testing.T) {
 
 // A receipt names the commit that the default branch got, and what that stood on: a converted record may
 // name the head of the merged branch, whose parent is another one.
+// regression: #8982
 func TestHandedLanding(t *testing.T) {
 	for name, c := range map[string]struct {
 		tip   bool // the record names the head of the branch
