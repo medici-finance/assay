@@ -29,7 +29,7 @@
       "name": "keep a last line that had no newline yet (what was written behind it is lost)",
       "file": "internal/deskkit/auditreread.go",
       "old": "f.wholeRows = kept + len(rows) - partial",
-      "new": "f.wholeRows = kept + len(rows)"
+      "new": "f.wholeRows = kept + len(rows) - 0*partial"
     },
     {
       "name": "write the new rows over the ones an earlier read handed out",
