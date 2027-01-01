@@ -88,7 +88,7 @@ func inspectGate(a inboxAction, root, repo, head, body string, packet acceptance
 	if err != nil {
 		return a.next("unknown", "reader", "Could not open the local "+repo+" checkout this reader resolved from DESK_ROOTS or the working directory.")
 	}
-	if why := gateCheckout(reader, repo, head, packet.Source); why != "" {
+	if why := gateCheckout(reader, repo, head, packet.Source, firstLook(root, head)); why != "" {
 		return a.next("unknown", "reader", why)
 	}
 	// Compare against the same generator as the opening workflow rather than
@@ -135,7 +135,7 @@ func inspectGate(a inboxAction, root, repo, head, body string, packet acceptance
 			}
 			return a.next("unknown", "verifier", "Could not run the close preflight: "+reason)
 		}
-		if why := gateCheckout(reader, repo, head, packet.Source); why != "" {
+		if why := gateCheckout(reader, repo, head, packet.Source, readDirty); why != "" {
 			return a.next("unknown", "reader", why)
 		}
 		a.Evidence = cleanText(packet.SourceURL) + " (verification " + cleanText(packet.Run) + ")"
@@ -149,8 +149,8 @@ func inspectGate(a inboxAction, root, repo, head, body string, packet acceptance
 // working directory), because that is the one that must move: syncing any other
 // checkout, the verifier's own included, leaves this state unchanged. A card
 // recorded at an older revision is reported as stale, with a re-verify act,
-// only once this checkout is at the observed head.
-func gateCheckout(repo *gitcore.Repo, slug, head, recorded string) string {
+// only once this checkout is at the observed head. dirty is called after HEAD is read.
+func gateCheckout(repo *gitcore.Repo, slug, head, recorded string, dirty func(*gitcore.Repo) (string, error)) string {
 	got, err := repo.HeadID()
 	if err != nil {
 		return "Could not read HEAD of the local " + slug + " checkout this reader resolved from DESK_ROOTS or the working directory."
@@ -158,8 +158,7 @@ func gateCheckout(repo *gitcore.Repo, slug, head, recorded string) string {
 	if got != head {
 		return "Check out " + shortRev(head) + " (default-branch head) in the local " + slug + " checkout this reader resolved from DESK_ROOTS or the working directory; it is at " + shortRev(got) + ". The card records " + shortRev(recorded) + "."
 	}
-	dirty, err := repo.DirtyPorcelain()
-	if err != nil || dirty != "" {
+	if changed, err := dirty(repo); err != nil || changed != "" {
 		return "Clean the local " + slug + " checkout this reader resolved from DESK_ROOTS or the working directory; it must be an unmodified " + shortRev(head) + "."
 	}
 	return ""
