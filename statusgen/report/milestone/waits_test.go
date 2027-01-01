@@ -40,6 +40,10 @@ func place(t *testing.T, dir, self string, lines ...string) {
 			}
 		}
 		work, mile := strings.Join(works, ", "), strings.Join(miles, ", ")
+		covers := strings.NewReplacer(`"`, "", "[]", "").Replace(work)
+		if covers == "" {
+			covers = "—"
+		}
 		if at, status, isBrief := strings.Cut(head, " "); isBrief {
 			stream, num, _ := strings.Cut(at, "/")
 			rows[stream] += fmt.Sprintf("| %s | x | 1 | M | %s | | |\n", num, status)
@@ -49,7 +53,7 @@ func place(t *testing.T, dir, self string, lines ...string) {
 			rows[stream] += ""
 			pages["docs/streams/"+stream+"/milestones/"+num+"-v"+version+".md"] = "---\nschema: milestone-v1\nmilestone: c:" + self + ":" + stream + ":" + num + "\ncontract-version: " + version +
 				"\ntitle: It works\nowner: ann\nsources: [docs/spec.md]\ncontributes: [" + work + "]\nrequires-milestones: [" + mile + "]\n---\n" +
-				"## Outcome\nx\n## Supported scope\nx\n## Acceptance\n| ID | Condition |\n|---|---|\n| C01 | x |\n## Coverage\n| Criterion | Contributors | Evidence |\n|---|---|---|\n| C01 | — | — |\n## Prerequisites\nx\n## Acceptance authority\nx\n## Change and open decisions\nx\n"
+				"## Outcome\nx\n## Supported scope\nx\n## Acceptance\n| ID | Condition |\n|---|---|\n| C01 | x |\n## Coverage\n| Criterion | Contributors | Evidence |\n|---|---|---|\n| C01 | " + covers + " | — |\n## Prerequisites\nx\n## Acceptance authority\nx\n## Change and open decisions\nx\n"
 		} else {
 			rows[head], silent[head] = "", true
 		}
@@ -144,6 +148,32 @@ func TestMilestonesNextDoor(t *testing.T) {
 		is, why = w.Look(c.ref)
 		if got := is.String() + " " + why; got != c.lint {
 			t.Errorf("%s: the lint says %q, want %q", name, got, c.lint)
+		}
+	}
+}
+
+// An acceptance counts for the full reference alone. Next door it does not let work start yet: that repository is
+// read without the list of its files, so nobody knows whether the sources of its milestone are there.
+// regression: #6114
+func TestAcceptedNextDoor(t *testing.T) {
+	const two = "c:two:b:m-01@1"
+	for name, c := range map[string]struct {
+		one, two       []string
+		accepted, want string
+	}{
+		"accepted":                {nil, []string{"b/01 done", "b:m-01@1 < b:01"}, two, `unknown the records of two:b:m-01@1 could not all be read: milestones/m-01-v1.md: source "docs/spec.md": repository tree unavailable; provenance unknown`},
+		"and its work is open":    {nil, []string{"b/01 todo", "b:m-01@1 < b:01"}, two, "fail two:b/01 is todo"},
+		"only the one here was":   {[]string{"b:m-01@1"}, []string{"b:m-01@1"}, "c:one:b:m-01@1", "unknown whether two:b:m-01@1 was accepted could not be checked"},
+		"it needs one that isn't": {[]string{"a:m-01@1"}, []string{"b:m-01@1 < one:a:m-01@1"}, two, "unknown whether a:m-01@1 was accepted could not be checked"},
+	} {
+		dir := t.TempDir()
+		place(t, filepath.Join(dir, "one"), "one", c.one...)
+		place(t, filepath.Join(dir, "two"), "two", c.two...)
+		w := waitsOf(t, filepath.Join(dir, "one"), open)
+		w.Accepted = map[string]Acceptance{c.accepted: {State: "accepted"}}
+		is, why := w.State("two:b:m-01@1")
+		if got := is.String() + " " + why; got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
 }

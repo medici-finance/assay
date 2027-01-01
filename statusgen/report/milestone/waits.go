@@ -12,9 +12,13 @@ import (
 )
 
 // Waits says for the board and the lint what a milestone waits for, here and in the repositories checked out
-// next to this one. No milestone counts as reached: only a receipt proves that one was accepted, and nothing
-// installed reads one. It is not for several callers at once.
+// next to this one. One counts as reached when its work is done, what it needs is reached, and Accepted says that
+// it was accepted. It is not for several callers at once.
 type Waits struct {
+	// Accepted is what was decided, by full reference with the version. Whoever fills it has read the receipts;
+	// a milestone that is not in it could not be checked. Set it before the first question.
+	Accepted map[string]Acceptance
+
 	own    *root
 	next   map[string]*root // the other repositories, by the alias each has for itself
 	states map[point]state
@@ -220,8 +224,8 @@ func (w *Waits) circular(p point) bool {
 	})
 }
 
-// State is what holds the work that waits for ref: Fail while something is known to be left, and otherwise
-// Unknown.
+// State is what holds the work that waits for ref: Fail while something is known to be left, Pass once it is
+// reached, and otherwise Unknown.
 func (w *Waits) State(ref string) (fact.Result, string) {
 	p, why := w.milestone(ref)
 	if why != "" {
@@ -251,15 +255,30 @@ func (w *Waits) state(p point) (fact.Result, string) {
 	}
 	to, lost := w.needs(p)
 	s := state{fact.Unknown, "whether " + p.String() + " was accepted could not be checked"}
-	if len(lost) > 0 {
-		s.why = lost[0]
+	switch is, why := accepted(w.Accepted, r.ref()); is {
+	case satisfied:
+		s = state{is: fact.Pass}
+		stream, _, _ := strings.Cut(p.ref.Milestone, ":")
+		pl := p.in.plans[stream]
+		for _, u := range pl.unknown {
+			// What is open about another milestone's record is no matter here; a page that is no record may hide one.
+			if !slices.ContainsFunc(pl.records, func(o record) bool { return o.path == u.path && o.path != r.path }) {
+				s = state{fact.Unknown, "the records of " + p.String() + " could not all be read: " + u.path + ": " + u.why}
+				break
+			}
+		}
+	case unsatisfied:
+		s = state{fact.Fail, p.String() + ": " + why}
+	}
+	if len(lost) > 0 && s.is != fact.Fail {
+		s = state{fact.Unknown, lost[0]}
 	}
 	for _, q := range slices.Backward(to) { // the first that is left is named
 		if q.ref.Milestone == "" {
 			if at := q.in.t.ByID[q.ref.ID].State.Status; at != fact.Done {
 				s = state{fact.Fail, q.String() + " is " + string(at)}
 			}
-		} else if is, why := w.state(q); is == fact.Fail || s.is != fact.Fail {
+		} else if is, why := w.state(q); is == fact.Fail || is != fact.Pass && s.is != fact.Fail {
 			s = state{is, why}
 		}
 	}

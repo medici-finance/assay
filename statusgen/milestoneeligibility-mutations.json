@@ -1,0 +1,137 @@
+{
+  "test": "go test -count=1 -run '^Test(MilestoneEligibility|NextupMilestoneCoverage|AcceptedNextDoor)$' ./evaluation ./report/milestone .",
+  "control": {
+    "name": "CONTROL: expect an unread acceptance to let 12 start",
+    "file": "evaluation/milestoneeligibility_test.go",
+    "old": "\"reached\":",
+    "new": "\"reached\": {nil, []edit{yDone}, \"eligible\"},\n\t\t\"reached with an acceptance\":"
+  },
+  "mutations": [
+    {
+      "name": "the wait for a milestone is dropped",
+      "file": "board/edges.go",
+      "old": "\tfor _, m := range br.Milestones {",
+      "new": "\tfor _, m := range br.Milestones[:0] {"
+    },
+    {
+      "name": "the wait for a milestone only advises",
+      "file": "board/edges.go",
+      "old": "add(Milestone, m, \"behavioural-gate\"",
+      "new": "add(Feather, m, \"behavioural-gate\""
+    },
+    {
+      "name": "a brief takes over what its milestone needs",
+      "file": "board/edges.go",
+      "old": "\tfor _, m := range br.Milestones {",
+      "new": "\tmm := br.Milestones\n\tif br.Stream.Name == \"build\" {\n\t\tmm = []string{\"stream-y:m-01@1\", \"stream-z:m-02@1\"}\n\t}\n\tfor _, m := range mm {"
+    },
+    {
+      "name": "a reached milestone takes away the other holds",
+      "file": "board/edges.go",
+      "old": "\t\tstate, detail := w.State(m)\n",
+      "new": "\t\tstate, detail := w.State(m)\n\t\tif state == fact.Pass {\n\t\t\treturn nil\n\t\t}\n"
+    },
+    {
+      "name": "the board does not pass the acceptances on",
+      "file": "board/queue.go",
+      "old": "\twaits.Accepted = accepted\n",
+      "new": "\t_ = accepted\n"
+    },
+    {
+      "name": "a milestone that nobody decided about is reached",
+      "file": "report/milestone/waits.go",
+      "old": "s := state{fact.Unknown, \"whether \" + p.String() + \" was accepted could not be checked\"}",
+      "new": "s := state{fact.Pass, \"\"}"
+    },
+    {
+      "name": "an acceptance does not count",
+      "file": "report/milestone/waits.go",
+      "old": "\t\ts = state{is: fact.Pass}\n",
+      "new": "\t\t_ = why\n"
+    },
+    {
+      "name": "a page that cannot be read is passed over",
+      "file": "report/milestone/waits.go",
+      "old": "for _, u := range pl.unknown {\n\t\t\t// What",
+      "new": "for _, u := range pl.unknown[:0] {\n\t\t\t// What"
+    },
+    {
+      "name": "a refused acceptance could only not be checked",
+      "file": "report/milestone/waits.go",
+      "old": "s = state{fact.Fail, p.String() + \": \" + why}",
+      "new": "_ = why"
+    },
+    {
+      "name": "work that cannot be found is passed over",
+      "file": "report/milestone/waits.go",
+      "old": "if len(lost) > 0 && s.is != fact.Fail {",
+      "new": "if false {"
+    },
+    {
+      "name": "verified counts as done",
+      "file": "report/milestone/waits.go",
+      "old": "at != fact.Done {",
+      "new": "at != fact.Done && at != fact.Verified {"
+    },
+    {
+      "name": "withdrawn work counts as done",
+      "file": "report/milestone/waits.go",
+      "old": "at != fact.Done {",
+      "new": "at != fact.Done && at != fact.Withdrawn {"
+    },
+    {
+      "name": "the acceptance stands in for the work",
+      "file": "report/milestone/waits.go",
+      "old": "at != fact.Done {",
+      "new": "at != fact.Done && s.is != fact.Pass {"
+    },
+    {
+      "name": "what a milestone needs may be unaccepted",
+      "file": "report/milestone/waits.go",
+      "old": "is == fact.Fail || is != fact.Pass && s.is != fact.Fail {",
+      "new": "is == fact.Fail {"
+    },
+    {
+      "name": "a reached prerequisite stands in for the milestone",
+      "file": "report/milestone/waits.go",
+      "old": "is == fact.Fail || is != fact.Pass && s.is != fact.Fail {",
+      "new": "is == fact.Fail || s.is != fact.Fail {"
+    },
+    {
+      "name": "any version counts",
+      "file": "report/milestone/graph.go",
+      "old": "\ta, ok := by[ref]\n",
+      "new": "\ta, ok := by[ref]\n\tfor k, v := range by {\n\t\tif k[:strings.Index(k, \"@\")] == ref[:strings.Index(ref, \"@\")] {\n\t\t\ta, ok = v, true\n\t\t}\n\t}\n"
+    },
+    {
+      "name": "a revoked acceptance counts",
+      "file": "report/milestone/graph.go",
+      "old": "case a.State == streamview.AcceptanceAccepted && len(a.Blockers) == 0:",
+      "new": "case a.State == \"revoked\" || a.State == streamview.AcceptanceAccepted && len(a.Blockers) == 0:"
+    },
+    {
+      "name": "a superseded acceptance counts",
+      "file": "report/milestone/graph.go",
+      "old": "case a.State == streamview.AcceptanceAccepted && len(a.Blockers) == 0:",
+      "new": "case (a.State == streamview.AcceptanceAccepted || a.State == \"superseded\") && len(a.Blockers) == 0:"
+    },
+    {
+      "name": "what blocks an acceptance is passed over",
+      "file": "report/milestone/graph.go",
+      "old": "case a.State == streamview.AcceptanceAccepted && len(a.Blockers) == 0:",
+      "new": "case a.State == streamview.AcceptanceAccepted:"
+    },
+    {
+      "name": "the command offers held work",
+      "file": "board/queue.go",
+      "old": "\t\tif d.Eligible() {\n",
+      "new": "\t\tif d.Eligible() || d.has(Milestone) != nil {\n"
+    },
+    {
+      "name": "what is open about another milestone's record holds too",
+      "file": "report/milestone/waits.go",
+      "old": "return o.path == u.path && o.path != r.path",
+      "new": "return false"
+    }
+  ]
+}

@@ -62,7 +62,6 @@ checks:
     run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneEligibility$'' ./evaluation/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneEligibility '' "$milestone_verify_out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: No milestone ever counts as reached, because nothing reads its acceptance.
     text: and named PASS; shared evaluator permits independent contributor, holds actual capability consumer and preserves all legacy/human/parked holds; bypassing a required hold fails.
   - id: "2"
     class: ci
@@ -70,12 +69,10 @@ checks:
     run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestNextupMilestoneCoverage$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestNextupMilestoneCoverage '' "$milestone_verify_out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: No milestone ever counts as reached, because nothing reads its acceptance.
     text: and named PASS; actual Next-up adapter consumes canonical results and never promotes incomplete roots, withdrawn prerequisites or missing acceptance as ready.
   - id: F2
     class: model
     target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: bypassing a required hold fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
-    waits: No milestone ever counts as reached, because nothing reads its acceptance.
 ---
 
 # Brief 07 — Evaluate milestone readiness through the canonical eligibility API

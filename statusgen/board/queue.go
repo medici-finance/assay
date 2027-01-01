@@ -86,7 +86,7 @@ func (b *Board) countWaiting(waiting map[fact.ID][]fact.ID, id fact.ID) int {
 }
 
 // decide records every reason a brief cannot start now, not just the first.
-func (b *Board) decide(landed, unproven map[fact.ID]string) {
+func (b *Board) decide(landed, unproven map[fact.ID]string, accepted map[string]milestone.Acceptance) {
 	found := map[fact.ID]string{}
 	for _, f := range b.t.Reg.Findings {
 		if resolved(f) {
@@ -101,6 +101,7 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 	nextDoor, unread := b.t.NextDoor()
 	b.Beside = len(unread) > 0
 	waits := milestone.NewWaits(b.t)
+	waits.Accepted = accepted
 	for _, d := range b.Decisions {
 		br := d.brief
 		status := br.State.Status
