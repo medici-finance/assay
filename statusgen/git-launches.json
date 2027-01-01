@@ -1,7 +1,7 @@
 {
  "direct_ceiling": 3,
  "dynamic_ceiling": 3,
- "seam_ceiling": 83,
+ "seam_ceiling": 81,
  "reasons": {
   "cli-consumers-method": {
    "operation": "see whether a commit is in the history of this checkout, or has landed",
@@ -141,11 +141,6 @@
   "tree-history-files": {
    "operation": "compare the commits of the history with their parents",
    "why": "that takes git most of the time of a load, so several do it, each for a thousand commits",
-   "owner": "statusgen/tree"
-  },
-  "tree-load-load": {
-   "operation": "read the address of origin",
-   "why": "the repository says who it is",
    "owner": "statusgen/tree"
   },
   "tree-owners": {
@@ -715,19 +710,13 @@
    "reason": "tree-history"
   },
   {
-   "key": "tree/load.go::Load::seam#1",
-   "expression": "git(ctx, root, \"config\", \"--local\", \"--get\", \"remote.origin.url\")",
-   "disposition": "retained",
-   "reason": "tree-load-load"
-  },
-  {
    "key": "tree/load.go::method.Unlogged::seam#1",
    "expression": "git(ctx, t.Root, args...)",
    "disposition": "retained",
    "reason": "tree-load-method"
   },
   {
-   "key": "tree/origin.go::Origin::seam#1",
+   "key": "tree/origin.go::originAddress::seam#1",
    "expression": "git(ctx, root, \"config\", \"--local\", \"--get\", \"remote.origin.url\")",
    "disposition": "retained",
    "reason": "tree-origin-Origin"
@@ -841,14 +830,8 @@
    "reason": "tree-there-mainof"
   },
   {
-   "key": "tree/there.go::method.Clone::seam#1",
+   "key": "tree/there.go::cloneOf::seam#1",
    "expression": "git(ctx, dir, \"rev-parse\", \"--show-prefix\")",
-   "disposition": "retained",
-   "reason": "tree-there-method-clone"
-  },
-  {
-   "key": "tree/there.go::method.Clone::seam#2",
-   "expression": "git(ctx, dir, \"config\", \"--local\", \"--get\", \"remote.origin.url\")",
    "disposition": "retained",
    "reason": "tree-there-method-clone"
   },

@@ -2256,6 +2256,14 @@ there was no way to say which stage that was — nor any value to move once you 
   nothing re-parses the board, so the ratio always describes the queue those desks really work.
   **SLOTS is capacity, not live occupancy**: nothing in the tree counts in-flight agents, and a
   guessed occupancy would look precise while being a guess.
+- **The bound on a run — `--deadline`.** A run waits at most this long for its reads (default
+  `2m`; `0` waits for every one), then prints what it has and exits 0. The reads go in the
+  order standing orders, stream roots, verify, dispatch, review. A stage not read in time is
+  `could-not-check` with no depth. A review sweep cut short reports the count from the
+  repositories that finished as a lower bound and names the others, so no widening is advised.
+  A read left behind is not cancelled: its result is dropped, and a `statusgen` already started
+  runs to its own end. Throughput does not read default-branch health or policy drift, which it
+  never printed.
 - **The knob — `deskroster set --role <loop> --width N`**, read back with
   `deskroster width --role <loop>`. Keyed by canonical LOOP name (`worker-desk`,
   `review-desk`, `verify-desk`, `intake-desk`, `the-desk`) through the same equivalence class
@@ -2291,7 +2299,10 @@ there was no way to say which stage that was — nor any value to move once you 
     reserve → item-claim → release: a crash before the item claim leaks no slot (the item claim is
     the durable occupancy; the lease is TTL-bounded) and the item-claim CAS makes a resume
     idempotent, so no worker is duplicated. Unreadable occupancy/demand is a visible
-    could-not-check (exit 6), never a fabricated free slot. **Limits:** it enforces the rework
+    could-not-check (exit 6), never a fabricated free slot; one unreadable line in a repair log is
+    enough, and the refusal names its file and line. `fanoutloop plan` prints the same evaluator's
+    answer as `admission preview`, with the gate on or off: HOLD or ADMIT for a fresh item and for a
+    repair, with the first waiting repair named. The preview holds nothing. **Limits:** it enforces the rework
     floor only (the resume floor's orphan-PR demand is a forge read outside the gate's offline
     envelope and stays the planner's advisory line); occupancy is the target repo's claim
     namespace (a multi-repo pool is counted per namespace, over-counting toward HOLD, the safe
@@ -2543,6 +2554,26 @@ check the item again, its act is offered again as `changed` or its withdrawal
 is sent. The verified events are still delivered under the receipt. Only a poll in which no repository could be listed
 exits 6 and preserves the cursor. Acknowledgement uses local state and requires
 no new forge read.
+
+On GitHub a poll reads its issues together: one query answers for up to a hundred
+issues of a repository, with their comments and the time of the last edit, and the
+default branch, the briefs that the replies name and the sign-off cards are read once
+per repository. The queue itself is one list of the issues that carry any of the labels, a
+hundred to a request; where GitHub does not give that list, or it is not proven whole, all open
+issues are listed as before. A repository whose label names go on past a hundred pages is could-not-check. Every poll judges what the forge says at that time; nothing
+that a poll read is kept for the next one. Issues that the shared query does not give whole
+are asked for again in smaller queries, for as long as each round gives at least half of them, and
+then each on its own, however many they are. When the text of an issue is read again and has
+changed, so is the time of its last edit. When GitHub's limit for queries is used up, no more queries are sent;
+the issue itself is still read on its own, which GitHub counts against another limit, and an issue
+that cannot be judged without its history is could-not-check. A used-up limit for those reads ends
+them for that repository, even one that soon passes: its other lost issues are not read on their
+own again in that poll. On
+GitLab every issue is read on its own, and a refused read costs that issue alone.
+`deskinbox html` reads its issues together too, but goes on with its single reads after such a
+refusal. Its Flow section comes from `statusgen` and `deskboard`, whose own reads are not part of
+this.
+
 A corrupt cursor error names its file in the desk state directory under
 `inbox-changes/<scope>/cursor.json`. To recover, pause that consumer, move the
 named file aside for inspection and resume polling. The next complete poll
@@ -3757,7 +3788,11 @@ wrote, with exactly the values it wrote for a checkout cut from this checkout ba
 `https://<host>:443/<repo>.git`, plus the single App helper under
 `credential.https://<host>.helper`. That helper's credential file is resolved at
 provisioning, so retirement checks only that the value is the fixed helper command for
-the role username and one absolute file path. Any other value, a second value, or a key
+the role username and one absolute file path. One inherited form is also accepted: the same
+key spelled with the default port, `credential.https://<host>:443.helper`, holding one empty
+value and then exactly the helper found under the port-less key. `git worktree add` copies the
+`config.worktree` of the worktree it is run in, so a home that carries that pair passes it to
+every checkout cut from it. Any other value, a second value, or a key
 such as `core.fsmonitor`, `core.sshCommand`, `core.attributesFile`, a `filter.<driver>`
 program or `include.path` keeps the checkout until the file is corrected. Just before
 the removal, retirement moves `config.worktree` aside in the administration directory,
@@ -6190,11 +6225,25 @@ write does not trust its reads: in `enterWriteWindow`, after the audit lock and 
 budget, every input the write relies on is re-read through the uncached forge and a change
 refuses with nothing written. These are the admission (attestation, trust, labels, the home and
 tracking checkouts), the local evidence input (pinned by SHA-256 at preparation), visibility,
-the on-behalf-of principal, the board and the decision-gate verdict; on the outcome path, the
+the on-behalf-of principal, the board and what the decision-gate verdict rests on; on the outcome path, the
 record bytes, the join facts and their redaction, visibility, the principal and (for a
 branch-tip binding) the Evidence and observation bindings. The expensive staged gates (the
 statusgen PROBLEM-diff, verdict and sidecar checks) stay in preparation, their inputs pinned
-by those re-reads (`prepwindow_test.go`). A run that ends before its write window (refusal, noop, dry-run)
+by those re-reads (`prepwindow_test.go`).
+
+**The decision gate is judged once, in preparation** (#10475). It reads the whole board at two
+commits, which takes more than a minute on a large tree and a busy computer, so it has its own limit
+there of 5 minutes (`decisionGateLimit`), while nobody waits for the audit lock. A run that is still going
+then is killed and is could-not-check. A clean run leaves what it was judged on: every answer of the forge, the
+roster, origin, and the clones and boards beside the landing home. To that `deskevidence` adds a digest of the write, the file it
+replaces, the branch's board files, the records that land with it, and the home's commit. The write window compares
+all of it (`statusgen gate-inputs`) and does not judge again. Something that changed refuses, and something that
+cannot be compared is could-not-check: run the landing again, and preparation judges what is there then.
+On a repository where pull requests or the clones beside the home change all the time, a landing can
+be refused for a change that would not have altered the verdict. `deskevidence` needs the `statusgen` of its own release for this
+(`gateinputs_test.go`).
+
+A run that ends before its write window (refusal, noop, dry-run)
 takes the audit lock only for its one audit append. `TestBudgetOnlyInWriteWindow` fails any
 budget spend or audit-lock acquisition outside that window. The two locks share ONE 60s wait
 budget per run, so a refusal never waits twice: a run whose write-window lock (or preparation
@@ -6221,23 +6270,19 @@ Two limits, so the guarantee is not read as more than it is:
   do not serialise against each other. Each also writes its own `~/.config/assay/
   audit.jsonl`, so the rate-limit ledger they are protecting is per-host too — the lock is
   exactly as wide as the thing it guards, and no wider.
-- **The holder's in-process forge requests are bounded; the decision-gate child is bounded once #6747 lands.**
+- **The holder's in-process forge requests and its decision-gate child are bounded.**
   Every forge request in the write window runs inside the critical section: the window
   rechecks' re-reads through the uncached forge (the re-admission, the board re-read, the
   visibility read and, on the outcome path, the join-fact and delivery-PR re-reads and, for a
-  branch-tip binding, the Evidence and observation binding re-reads), the decision-gate
-  judge's re-run on the re-read board, then the forge write and the attribution read. Each
+  branch-tip binding, the Evidence and observation binding re-reads), the comparison
+  of what the decision gate was judged on, then the forge write and the attribution read. Each
   in-process request gives up after 30 seconds (`deskkit.ForgeRequestTimeout`): the GitHub
   backend's REST client and its diff read, the GitLab client, and the clients `deskpost` and
   `deskrelease` use for their own forge calls all carry that per-request bound, and a client a
-  caller injects with its own non-zero timeout keeps it. The judge re-run is not an
-  in-process request: it is a `statusgen --decision-gate` child process, run twice, that reads
-  from the forge who wrote each ruling. Until #6747 lands, that child is started with
-  `context.Background()` and nothing in this process bounds it, so a hung forge connection
-  inside it can pin the *shared* `audit.lock` until the child exits, and no other desk writer
-  that needs the lock, `deskpost` and `deskrelease` included, can take it meanwhile. #6747
-  runs the child under the write-window bound, `lockWait` (60s), kills it at that deadline and
-  reads the kill as could-not-check. `TestNoUnboundedForgeClient`
+  caller injects with its own non-zero timeout keeps it. The comparison is
+  not an in-process request: it is a `statusgen gate-inputs` child process that asks the forge
+  again. It is killed after 28 seconds, and with the drain of its output that is half of `lockWait`
+  (60s), the longest that another desk writer waits for the lock. The kill is could-not-check. `TestNoUnboundedForgeClient`
   (`internal/deskkit/forgetimeout_test.go`) is a source guard behind the shared helpers: a
   pattern scan of the forge library, the credential package and the lock-holding tools for
   the common deadline-free client shapes and for an `io.ReadAll` whose error is not checked,
@@ -6484,6 +6529,15 @@ so there is nothing for a pin to pin. It calls `gitcore`'s go-git fetch directly
   `TestEveryFetchLeavesUpdatesToGitcore` fails on any go-git
   `FetchOptions`/`PullOptions` literal under `tools/desk` that is not `Force: true` or that
   sets `Prune`, with a planted positive control (`TestFetchUpdateGuardFlagsPlant`).
+- **Refs are removed and written under git's own locks** (`gitcore/reflock.go`). go-git rewrites
+  `packed-refs` without `packed-refs.lock`, so a branch that a concurrent `git pack-refs` packed in
+  between was lost (#10457). `gitcore` takes `<ref>.lock` and `packed-refs.lock` as git does, removes
+  all refs of a fetch in one rewrite, and keeps a ref whose value changed. A lock that stays held is
+  never broken: the ref stays, and the fetch exits with an error that names the lock file. A process
+  stopped by a signal in the few milliseconds that it holds a lock leaves the file. Delete it by
+  hand once no git and no desk command runs in the repository; until then git refuses as well. A
+  fetch that has nothing to remove from `packed-refs` succeeds all the same, after 5 seconds, and
+  prints a warning that names the file.
 - **A local origin tolerates local-only commits.** A checkout routinely holds commits its
   origin has never seen; the client offers them as "haves", and the local in-process session
   drops any have the origin cannot resolve before the server walks them — as `git
@@ -8640,7 +8694,7 @@ is the default, the real filing sink is the human-gated cutover), keyed by (repo
 receipt, failing rows) so a duplicate delivery or a lost acknowledgement reconciles to the SAME
 obligation via `deskkit.ReconcileObligations`. `fanoutloop` reads the reconciled obligations across
 the configured roots and surfaces the ASSIGNABLE ones (actionable, unresolved, awaiting-assignment or
-dead-lease) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
+dead-lease; a log line it cannot read is exit 6, never a skipped repair) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
 obligation id so a replacement worker resumes the SAME obligation after a dead lease. The
 load-bearing invariant (`deskkit.RepairObligation.Resolve`): worker completion, issue closure and a
 merge ALONE never resolve an implementation obligation — a merge WAKES independent reverification, and

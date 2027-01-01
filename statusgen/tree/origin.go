@@ -18,14 +18,20 @@ var (
 	authority = regexp.MustCompile(`^(?:[^@/?#%\[\]\s]+@)?([A-Za-z0-9.-]+)(?::([0-9]+))?$`)
 )
 
+// originAddress is the address of origin as this repository itself has it.
+func originAddress(ctx context.Context, root string) (string, error) {
+	raw, err := git(ctx, root, "config", "--local", "--get", "remote.origin.url")
+	return string(raw), err
+}
+
 // Origin is the repository that the origin of root names, on the forge of this machine's roster.
 func Origin(ctx context.Context, root string) (string, error) {
-	raw, err := git(ctx, root, "config", "--local", "--get", "remote.origin.url")
+	raw, err := originAddress(ctx, root)
 	if err != nil {
 		return "", err
 	}
 	c, _ := readConfig(nil)
-	repo := c.repoOf(string(raw))
+	repo := c.repoOf(raw)
 	if repo == "" {
 		return "", errors.New("the origin remote names no repository on the forge of the roster")
 	}

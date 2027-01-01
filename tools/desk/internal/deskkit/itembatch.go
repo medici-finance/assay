@@ -50,6 +50,9 @@ const (
 	ItemChangeCommits  ItemKind = "change commits"
 	ItemIssueRecord    ItemKind = "issue record"
 	ItemChangeRecord   ItemKind = "change record"
+	// ItemIssueThread is what a reader of the text needs, without the history of states or labels. Where
+	// no shared query is answered, its own reads are left to the caller, who may not need them all.
+	ItemIssueThread ItemKind = "issue thread"
 )
 
 // Parts are the kinds that a record holds, so that one query asks for all of them. Any other kind
@@ -58,6 +61,8 @@ func (k ItemKind) Parts() []ItemKind {
 	switch k {
 	case ItemIssueRecord:
 		return []ItemKind{ItemIssue, ItemIssueComments, ItemIssueStates, ItemIssueEdit, ItemLabelMarks}
+	case ItemIssueThread:
+		return []ItemKind{ItemIssue, ItemIssueComments, ItemIssueEdit}
 	case ItemChangeRecord:
 		return []ItemKind{ItemChange, ItemChangeComments, ItemReviews, ItemChangeEdit}
 	}
@@ -327,6 +332,7 @@ func (g *GitHubForge) ownRead(repo ForgeRepo, part ItemKind, n int, limits map[I
 // is too much for the forge costs only itself. n items take at most 2n-1 requests, plus the own read
 // of each item that a shared answer does not hold. The wide requests go first: one answer shows that the forge is up.
 // When the forge refuses the shared query itself, every item is read alone, unless the first three get no answer either.
+// The caller makes those last own reads of an ItemIssueThread.
 func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) map[int]ItemRead {
 	if g.onlyRepo != "" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {
 		return itemFailures(numbers, Refused("this read serves only "+g.onlyRepo+"; "+repo.Slug()+" is another repository"))
@@ -375,9 +381,11 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 		var again errAsk
 		var refused errAlone
 		switch {
-		case errors.As(err, &refused):
+		case errors.As(err, &refused) && kind != ItemIssueThread:
 			alone(slices.Concat(append([][]int{group}, queue...)...))
 			queue = nil
+		case errors.As(err, &again) && len(group) == 1 && kind == ItemIssueThread:
+			maps.Copy(out, itemFailures(group, err))
 		case errors.As(err, &again) && len(group) == 1:
 			alone(group)
 		case errors.As(err, &again) && (answered || sent < itemBatchTries):
@@ -427,6 +435,32 @@ func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]Ite
 		}
 		out[n] = read
 	}
+}
+
+// proveText reads the edit time of a record again when its text is not the one in the shared answer
+// raw. The edit time proves a text only when it is read with the text or after it, and a text that
+// was read alone may have been edited since the answer.
+func (g *GitHubForge) proveText(repo ForgeRepo, n int, raw json.RawMessage, read *ItemRead) {
+	edit, text := ItemIssueEdit, ""
+	switch {
+	case read.Issue != nil:
+		text = read.Issue.Body
+	case read.Change != nil:
+		edit, text = ItemChangeEdit, read.Change.Body
+	default:
+		return
+	}
+	var in struct{ Body *string }
+	if json.Unmarshal(raw, &in) == nil && in.Body != nil && *in.Body == text {
+		return
+	}
+	one := ItemRead{Err: read.spent()}
+	if one.Err == nil {
+		one = g.readAlone(repo, edit, n)
+	}
+	read.Trust = nil
+	delete(read.Failed, edit)
+	read.take(edit, one)
 }
 
 // itemGroup sends one query. An error is about all of the items.
@@ -531,6 +565,9 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, li
 			} else {
 				read.take(part, one)
 			}
+		}
+		if kind.record() {
+			g.proveText(repo, n, raw, &read)
 		}
 		out[n] = read
 	}
