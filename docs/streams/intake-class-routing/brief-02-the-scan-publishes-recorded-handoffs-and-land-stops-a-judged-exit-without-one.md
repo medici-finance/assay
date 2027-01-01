@@ -97,11 +97,15 @@ checks:
     class: ci
     tags: [dereference]
     env: tree
-    run: '(cd statusgen && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestScanHandoffAdmission$'' . > "$o" && grep -q -- ''--- PASS: TestScanHandoffAdmission '' "$o" && GOWORK=off go test -count=1 -v -run ''^TestScanPublishPublicAllowlist$'' . > "$o" && grep -q -- ''--- PASS: TestScanPublishPublicAllowlist '' "$o")'
+    run: (cd statusgen && GOWORK=off go test ./cli -run '^(TestWhichJudgedIssuesAreWork|TestAnIssueIsWorkOnceItIsJudged|TestAJudgmentLeavesTheExitsAlone)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./intake -run '^(TestRetireAndReopen|TestPublicScanNamesField)$' -count=1 -v)
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
-    text: and both named PASS lines; the existing admission behaviour still holds, and a publishing scan of a public root publishes a fully typed judgment and withholds, naming the field, one that carries free prose in a role, tier, successor or verification-source field, or overlong evidence
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestWhichJudgedIssuesAreWork \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAnIssueIsWorkOnceItIsJudged \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAJudgmentLeavesTheExitsAlone \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestRetireAndReopen \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPublicScanNamesField \('}
+    text: exit 0 and all five named PASS lines; the existing admission behaviour still holds, and a publishing scan of a public root publishes a fully typed judgment and withholds, naming the field, one that carries free prose in a role, tier, successor or verification-source field, or overlong evidence
   - id: "6"
     class: ci
     env: tree
