@@ -1413,6 +1413,9 @@ type Header struct {
 	UnreviewedAgeUnknownCount int                 `json:"unreviewedAgeUnknownCount,omitempty"`
 	UnreviewedAgeUnknownPRs   []string            `json:"unreviewedAgeUnknownPRs,omitempty"`
 	MainHealth                *branchHealthReport `json:"mainHealth,omitempty"`
+	// CellFaults names this desk's own cell storage limits that are crossed or unreadable
+	// (cellFaults). Absent = both are fine, or the board runs outside a desk session.
+	CellFaults []string `json:"cellFaults,omitempty"`
 	// PolicyDrift (#442 review) rides in-band on `actions`
 	// the same way MainHealth does: the tracker#1543 visibility-drift check, periodic here
 	// rather than a standalone cron nobody yet runs.

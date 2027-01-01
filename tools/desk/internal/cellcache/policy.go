@@ -304,6 +304,25 @@ func FromEnv(env []string) (*Policy, error) {
 	return &p, p.Validate()
 }
 
+// MinFree is the free-space floor in force: override (the value of DESK_MIN_FREE_BYTES)
+// when it is set, else the policy's Floor, else none (0).
+func MinFree(p *Policy, override string, set bool) (uint64, error) {
+	if set {
+		floor, err := strconv.ParseUint(override, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("DESK_MIN_FREE_BYTES must be a nonnegative byte count: %w", err)
+		}
+		return floor, nil
+	}
+	if p == nil {
+		return 0, nil
+	}
+	return p.Floor, nil
+}
+
+// DiskFree is the space an unprivileged writer has left on the volume holding path.
+func DiskFree(path string) (uint64, error) { return diskFree(path) }
+
 // Deferred is a retryable storage hold, never an empty queue. No claim or work
 // is created by Check. Retry the same dispatch after space returns; the existing
 // dispatch claim remains the duplicate-dispatch authority.

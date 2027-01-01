@@ -109,6 +109,8 @@ func buildEnvKeys() []envKey {
 			desc: "Size budget of one cell's managed Go cache, in bytes (8 GiB)."},
 		{key: "CELL_GO_CACHE_MIN_FREE", class: envMachine, group: envGroupCache, def: "10737418240",
 			desc: "Free space the managed Go cache leaves on its volume, in bytes (10 GiB)."},
+		{key: "DESK_MIN_FREE_BYTES", class: envMachine, group: envGroupCache,
+			desc: "Free-space floor in bytes that dispatch admits work against and `check` reports; 0 turns it off. Unset by default: CELL_GO_CACHE_MIN_FREE applies when the managed Go cache is on."},
 		{key: "CELL_GO_CACHE_BUILD_MAX_AGE", class: envMachine, group: envGroupCache, def: "24h",
 			desc: "Age past which compiler-cache entries are trimmed whenever a trim runs, even with live consumers, as a duration of at least 2h."},
 		{key: "CELL_GO_CACHE_LOW_WATER_PERCENT", class: envMachine, group: envGroupCache, def: "60",

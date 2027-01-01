@@ -34,6 +34,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 )
@@ -120,6 +121,10 @@ func installFixtureRoster() (cleanup func(), err error) {
 }
 
 func TestMain(m *testing.M) {
+	// A run started from a desk session inherits its cell: clear the storage variables so no
+	// test reads that cell's cache policy or scratch root.
+	cachequiet.Isolate()
+	_ = os.Unsetenv("ASSAY_SCRATCH_ROOT")
 	cleanup, err := installFixtureRoster()
 	if err != nil {
 		panic("cannot install the test-fixture roster: " + err.Error())

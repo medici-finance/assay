@@ -577,6 +577,14 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			}
 		}()
 	}
+	// Registered after the stamp's defer so it runs first: a failed sweep's attempt record
+	// is then newer than the outcome. A stopped sweep records nothing.
+	measured := false
+	defer func() {
+		if apply && measured && s.stopped() == nil {
+			err = errors.Join(err, s.recordOutcome(rep, p.MaxBytes))
+		}
+	}()
 	lock, err := s.sweepLock()
 	if err != nil {
 		return rep, err
@@ -910,6 +918,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 	} else {
 		rep.OverBudget = remaining > p.MaxBytes
 	}
+	measured = true
 	return rep, errors.Join(errs...)
 }
 func (s *Store) measure(name string) (int64, bool, error) {

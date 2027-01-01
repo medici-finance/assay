@@ -242,6 +242,40 @@ For a scratch root listing wider than the default, explicitly raise the maintena
 
 The default entry budget covers the representative fixture with 150,000 compiler-cache entries and 75,000 module-cache entries. The override remains finite; it is a maintenance resource budget, not a launch-policy or retention override.
 
+## Storage faults
+
+An over-budget scratch root and a nearly full disk are reported where a person or a
+desk reads them, not only in the maintenance log. Reporting them reclaims nothing.
+
+Every applied sweep that reaches its accounting, periodic or `sweep --apply`, records
+what it measured in `maintenance.stamp.outcome` in the scratch root. A dry run and a
+stopped sweep record nothing. `cellctl check <cell>` reads that record once the cell
+has a scratch root:
+
+| Row | When |
+|---|---|
+| `FAULT scratch over budget` | the recorded sweep ended over its budget, however much it reclaimed |
+| `FAULT low disk` | the volume holding the scratch root has less free space than the floor |
+| `? could-not-check` | no sweep has recorded a measurement, the latest periodic sweep did not finish, or the record or the volume cannot be read |
+
+The budget is the one the recorded sweep ran with, so a `sweep --apply --max-bytes`
+override is what the row compares against until the next sweep. The floor is the one
+`deskdispatch` admits work against: `DESK_MIN_FREE_BYTES` when set, else the managed
+Go cache's `CELL_GO_CACHE_MIN_FREE`. With neither there is no floor and the disk row
+reads `n/a`. `check` sees `DESK_MIN_FREE_BYTES` from `cell.env`, `defaults.env` or the
+shell that runs it, so a value set only inside a desk session is not seen by it.
+
+A `FAULT` row does not change the exit code of `check`: `up --automate` reads it, and
+a full scratch root must not stop every scheduled run. The summary line counts the
+rows instead of reporting all preconditions met.
+
+Inside a launched desk session, `deskboard` finds the same cell through
+`ASSAY_SCRATCH_ROOT` and prints a `CELL-FAULT:` or `CELL-UNKNOWN:` line with its
+banners; JSON reports that carry the board header list them in `cellFaults`.
+
+The default budget of 256 MiB is small beside a working desk's build output, so a
+busy cell can read `FAULT` until its budget is set to what it is expected to keep.
+
 ## Periodic maintenance
 
 A desk launched by `cellctl` runs the scratch sweep itself while its supervisor is
