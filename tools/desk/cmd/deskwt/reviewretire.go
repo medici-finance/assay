@@ -261,7 +261,7 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 		if err != nil {
 			return err.Error()
 		}
-		if staged, err := repo.StagedPaths(); err != nil {
+		if staged, err := stagedPaths(guard.commonDir, admin, rt, repo); err != nil {
 			return err.Error()
 		} else if len(staged) > 0 {
 			return "tracked, untracked or ignored files require handoff"

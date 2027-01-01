@@ -398,7 +398,7 @@ func (l scanCarrierPRLane) carry(req LaneRequest) (LaneOutcome, error) {
 				out.Steps = append(out.Steps, "# zero delta: the scan wrote nothing under "+deskkit.ScanDir+
 					" — no commit and no carrier")
 			}
-			if err := removeScanWorktree(step, req); err != nil {
+			if err := removeScanWorktree(capture, step, req); err != nil {
 				out.warn("cleanup: could not remove worktree " + req.Worktree + ": " + err.Error() +
 					" — worktree retained for diagnosis; nothing was committed or published")
 				releaseRetainedBranch(&out, step, req)
@@ -499,7 +499,7 @@ func (l scanCarrierPRLane) carry(req LaneRequest) (LaneOutcome, error) {
 	// exit ledger report "nothing landed" and the leak check name the item as un-exited while its
 	// carrier PR sat open. So the artifact stands as the item's exit and the failure is reported
 	// on its own line. The worktree is RETAINED for diagnosis: no --force, no other deletion.
-	if err := removeScanWorktree(step, req); err != nil {
+	if err := removeScanWorktree(capture, step, req); err != nil {
 		out.warn("cleanup: could not remove worktree " + req.Worktree + ": " + err.Error() +
 			" — worktree retained for diagnosis; the carrier " + out.Artifact + " is published and stands as this item's exit")
 		releaseRetainedBranch(&out, step, req)
@@ -512,13 +512,13 @@ func (l scanCarrierPRLane) carry(req LaneRequest) (LaneOutcome, error) {
 // removeScanWorktree is git's own removal, which refuses a tree that holds anything. It takes the word
 // of the index for what is staged, though, and a program that stages a file can leave that wrong
 // (gitcore.StagedPaths): so the entries are compared first. A tree that is not there is git's to judge.
-func removeScanWorktree(step func(dir, name string, args ...string) error, req LaneRequest) error {
+func removeScanWorktree(capture func(dir, name string, args ...string) (string, error), step func(dir, name string, args ...string) error, req LaneRequest) error {
 	if _, err := os.Lstat(filepath.Join(req.Worktree, ".git")); err == nil && !req.DryRun {
 		repo, err := gitcore.Open(req.Worktree)
 		if err != nil {
 			return err
 		}
-		staged, err := repo.StagedPaths()
+		staged, err := repo.StagedPaths(func() (string, error) { return capture(req.Worktree, "git", "ls-files", "--stage", "-z") })
 		if err != nil {
 			return err
 		}

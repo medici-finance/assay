@@ -281,7 +281,7 @@ func readLooseFiles(common, rt string, seen *judgedTree) (looseFiles, error) {
 		return l, err
 	}
 	// Git found nothing, but it takes the word of the index for what is staged (stagedIn).
-	l.changed, err = stagedIn(seen, rt)
+	l.changed, err = stagedIn(common, admin, rt, seen)
 	return l, err
 }
 
@@ -291,15 +291,26 @@ func readLooseFiles(common, rt string, seen *judgedTree) (looseFiles, error) {
 // looks no further. GitPython stages a file and leaves the old notes in place, so git status calls
 // the tree clean, and so does the check of its own that `git worktree remove` makes. The entry is
 // then the only thing that leads to the content, if the file on disk was changed or deleted since.
-func stagedIn(seen *judgedTree, rt string) ([]string, error) {
+func stagedIn(common, admin, rt string, seen *judgedTree) ([]string, error) {
 	if seen != nil {
-		return seen.repo.StagedPaths()
+		return stagedPaths(common, admin, rt, seen.repo)
 	}
 	repo, err := gitcore.Open(rt)
 	if err != nil {
 		return nil, err
 	}
-	return repo.StagedPaths()
+	return stagedPaths(common, admin, rt, repo)
+}
+
+// stagedPaths is repo.StagedPaths. Git lists the entries of an index that gitcore does not read.
+func stagedPaths(common, admin, rt string, repo *gitcore.Repo) ([]string, error) {
+	return repo.StagedPaths(func() (string, error) {
+		rows, err := looseGit(common, admin, rt, "ls-files", "--stage", "-z")
+		if len(rows) > 0 {
+			rows = append(rows, "") // the NUL after the last
+		}
+		return strings.Join(rows, "\x00"), err
+	})
 }
 
 // looseNamesAsked bounds the names git is asked about one by one. A command line has a limit, and

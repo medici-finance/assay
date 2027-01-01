@@ -1,6 +1,7 @@
 package gitcore
 
 import (
+	"errors"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -14,6 +15,13 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/medici-finance/assay/gitcore/gittest"
 )
+
+// noListing is for an index that is read here.
+func noListing() (string, error) { return "", errors.New("git was asked") }
+
+func listingOf(f *gittest.Fixture) func() (string, error) {
+	return func() (string, error) { return f.Git("ls-files", "--stage", "-z") }
+}
 
 // stagedByListing is StagedPaths by two listings of git that take no note on trust.
 func stagedByListing(t *testing.T, f *gittest.Fixture) []string {
@@ -143,7 +151,7 @@ func TestStagedUnderAStaleTreeNote(t *testing.T) {
 				if staged, err := r.HasStagedChanges(); err != nil || staged != (c.dirty != "") {
 					t.Errorf("%s: staged %v, %v", how, staged, err)
 				}
-				if paths, err := r.StagedPaths(); err != nil || strings.Join(paths, " ") != c.staged {
+				if paths, err := r.StagedPaths(noListing); err != nil || strings.Join(paths, " ") != c.staged {
 					t.Errorf("%s: paths %q, %v; want %q", how, paths, err, c.staged)
 				}
 			}
@@ -194,12 +202,25 @@ func TestStagedPathsRandom(t *testing.T) {
 						fooled++
 					}
 				}
-				got, err := r.StagedPaths()
+				got, err := r.StagedPaths(noListing)
 				if err != nil || !slices.Equal(got, want) {
 					t.Fatalf("seed %d, stale %v: %q, %v\nwant %q", seed, stale, got, err, want)
 				}
 				asked++
 			}
+			// Two forms of the same index: one without a checksum, and one that is not read here.
+			mustGitOutput(t, f, "-c", "index.skipHash=true", "update-index", "--force-write-index")
+			if got, err := r.StagedPaths(noListing); err != nil || !slices.Equal(got, want) {
+				t.Fatalf("seed %d, no checksum: %q, %v\nwant %q", seed, got, err, want)
+			}
+			mustGitOutput(t, f, "update-index", "--split-index")
+			if got, err := r.StagedPaths(listingOf(f)); err != nil || !slices.Equal(got, want) {
+				t.Fatalf("seed %d, split: %q, %v\nwant %q", seed, got, err, want)
+			}
+			if _, err := r.StagedPaths(noListing); err == nil {
+				t.Fatal("control: a split index is read here")
+			}
+			mustGitOutput(t, f, "update-index", "--no-split-index", "--force-write-index")
 			if len(want) > 0 {
 				staged++
 			}
@@ -211,14 +232,27 @@ func TestStagedPathsRandom(t *testing.T) {
 	}
 }
 
-// What cannot be read is an error, never an empty list.
+// What cannot be read is an error, never an empty list, and git is not asked to make up for it: it
+// reads a damaged index without a word.
 func TestStagedPathsUnreadable(t *testing.T) {
+	index := func(f *gittest.Fixture) string { return filepath.Join(f.Dir, ".git", "index") }
 	for name, spoil := range map[string]func(*testing.T, *gittest.Fixture){
-		"no index": func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(filepath.Join(f.Dir, ".git", "index")) },
-		"cut short": func(t *testing.T, f *gittest.Fixture) {
-			_ = os.Truncate(filepath.Join(f.Dir, ".git", "index"), 200)
+		"no index":  func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(index(f)) },
+		"cut short": func(t *testing.T, f *gittest.Fixture) { _ = os.Truncate(index(f), 200) },
+		"checksum of something else": func(t *testing.T, f *gittest.Fixture) {
+			raw, err := os.ReadFile(index(f))
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw[len(raw)-1] ^= 1
+			if err := os.WriteFile(index(f), raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			mustGitOutput(t, f, "status") // control: no error
+			if err := os.WriteFile(index(f), raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
 		},
-		"split": func(t *testing.T, f *gittest.Fixture) { mustGitOutput(t, f, "update-index", "--split-index") },
 		"lost folder that it has to compare": func(t *testing.T, f *gittest.Fixture) {
 			putFile(t, f.Dir, "a/b/three", "x\n")
 			mustGitOutput(t, f, "add", "-A")
@@ -230,10 +264,25 @@ func TestStagedPathsUnreadable(t *testing.T) {
 			f := walkFixture(t)
 			r := openRepo(t, f.Dir)
 			spoil(t, f)
-			if got, err := r.StagedPaths(); err == nil || got != nil {
+			if got, err := r.StagedPaths(listingOf(f)); err == nil || got != nil {
 				t.Fatal(got, err)
 			}
 		})
+	}
+	f := walkFixture(t)
+	mustGitOutput(t, f, "update-index", "--split-index")
+	id := strings.Repeat("1", 40)
+	good := "100644 " + id + " 0\ta\x00100644 " + id + " 0\tb\x00"
+	if got, err := openRepo(t, f.Dir).StagedPaths(func() (string, error) { return good, nil }); err != nil || len(got) != 9 {
+		t.Fatalf("control: %q, %v", got, err) // 7 gone and 2 new
+	}
+	for _, bad := range []string{
+		good[:len(good)-1], good[:60], good + "x\x00", good + "\x00", "100644 " + id + "\ta\x00", "100644 " + id[:39] + " 0\ta\x00",
+		"100644 " + id + " 4\ta\x00", "mode " + id + " 0\ta\x00", "100644 " + id + " 0\t\x00", good + good, // not in order
+	} {
+		if got, err := openRepo(t, f.Dir).StagedPaths(func() (string, error) { return bad, nil }); err == nil {
+			t.Errorf("%q is read as %q", bad, got)
+		}
 	}
 }
 
@@ -263,7 +312,7 @@ index.write()
 				t.Logf("git status sees it: %q", got) // another version of GitPython
 			}
 			r := openRepo(t, f.Dir)
-			if got, err := r.StagedPaths(); err != nil || strings.Join(got, " ") != want {
+			if got, err := r.StagedPaths(noListing); err != nil || strings.Join(got, " ") != want {
 				t.Errorf("%q, %v", got, err)
 			}
 			if look, err := r.LookTracked(); err != nil || look.Changed == "" || look.Exact {
@@ -285,7 +334,7 @@ func TestStagedPathsConflictWithOneSide(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if got, err := openRepo(t, f.Dir).StagedPaths(); err != nil || !slices.Equal(got, []string{"a/b/three"}) {
+	if got, err := openRepo(t, f.Dir).StagedPaths(noListing); err != nil || !slices.Equal(got, []string{"a/b/three"}) {
 		t.Fatal(got, err)
 	}
 }

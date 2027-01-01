@@ -99,6 +99,56 @@ func TestReviewRetirementHoldsStagedUnseenByGit(t *testing.T) {
 	assertExists(t, filepath.Join(r.Home, "docs", "guide"))
 }
 
+// indexForms are forms of an index, and whether a clean tree with it may go. Git status finds nothing
+// in any of them.
+var indexForms = map[string]struct {
+	make func(t *testing.T, rt string)
+	goes bool
+}{
+	"no checksum": {func(t *testing.T, rt string) {
+		mustGit(t, rt, "-c", "index.skipHash=true", "update-index", "--force-write-index")
+	}, true},
+	"split": {func(t *testing.T, rt string) { mustGit(t, rt, "update-index", "--split-index") }, true},
+	"damaged": {func(t *testing.T, rt string) {
+		file := mustGit(t, rt, "rev-parse", "--path-format=absolute", "--git-path", "index")
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw[len(raw)-1] ^= 1
+		if err := os.WriteFile(file, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}, false},
+}
+
+// The comparison of the entries holds no clean tree for the form of its index, and none goes whose
+// entries could not be read.
+func TestStagedUnseenIndexForms(t *testing.T) {
+	for name, form := range indexForms {
+		t.Run(name, func(t *testing.T) {
+			work := docsRepo(t)
+			r, admin := finishedReviewIn(t, work, "example-org/tracker", "tracker--pr-42")
+			if err := r.Acknowledge(admin); err != nil {
+				t.Fatal(err)
+			}
+			settle(t, r.Home)
+			form.make(t, r.Home)
+			if got := mustGit(t, r.Home, "--no-optional-locks", "status", "--porcelain"); got != "" {
+				t.Fatalf("control: git status lists %q", got)
+			}
+			if hold := holdOf(r.Home); (hold == "") != form.goes || !form.goes && !strings.Contains(hold, "could-not-check") {
+				t.Errorf("the loose-file check holds it with %q, want it to go: %v", hold, form.goes)
+			}
+			plan := pruneOK(t, "--no-singleton")
+			_, err := os.Stat(r.Home)
+			if os.IsNotExist(err) != form.goes || !form.goes && !strings.Contains(plan, "index is damaged") {
+				t.Errorf("retired: %v, want %v:\n%s", os.IsNotExist(err), form.goes, plan)
+			}
+		})
+	}
+}
+
 // A dry run holds what the live run holds, in the same words, where git has a reason of its own that
 // has nothing to do with the tree. No hook runs for a tree that is kept.
 func TestPruneDryRunHoldsWhatTheLiveRunHolds(t *testing.T) {

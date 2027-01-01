@@ -400,7 +400,7 @@ func TestTrackedWalkSpecialCases(t *testing.T) {
 				t.Errorf("exact %v with %q beside, want %v with %q", look.Exact, look.Untracked, exact, c.beside)
 			}
 			answer, err := r.LookTracked()
-			if said(answer.Changed, err) != strings.Replace(said(want, wantErr), "| gitcore: status: ", "| ", 1) {
+			if said(answer.Changed, err) != said(want, wantErr) {
 				t.Errorf("LookTracked: %s, want %s", said(answer.Changed, err), said(want, wantErr))
 			}
 			staged, err := walkedStaged(r)
@@ -445,19 +445,19 @@ func TestTrackedWalkDamagedIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 		whole := &indexFile{}
-		if !whole.decode(raw) || len(whole.entries) != 7 {
+		if whole.decode(raw) != nil || len(whole.entries) != 7 {
 			t.Fatalf("version %s: %+v", version, whole)
 		}
 		body := raw[:len(raw)-20]
-		if !(&indexFile{}).decode(sealed(append(bytes.Clone(body), "NOTE\x00\x00\x00\x01x"...))) {
+		if (&indexFile{}).decode(sealed(append(bytes.Clone(body), "NOTE\x00\x00\x00\x01x"...))) != nil {
 			t.Error("an extension that may be skipped is not")
 		}
-		if (&indexFile{}).decode(sealed(append(bytes.Clone(body), "link\x00\x00\x00\x01x"...))) {
+		if (&indexFile{}).decode(sealed(append(bytes.Clone(body), "link\x00\x00\x00\x01x"...))) == nil {
 			t.Error("an extension that may not be skipped is")
 		}
 		for i := range raw {
 			for _, bad := range [][]byte{raw[:i], slices.Concat(raw[:i], []byte{raw[i] ^ 1}, raw[i+1:])} {
-				if (&indexFile{}).decode(bad) {
+				if (&indexFile{}).decode(bad) == nil {
 					t.Fatalf("version %s: read with byte %d changed or gone", version, i)
 				}
 			}
@@ -468,7 +468,7 @@ func TestTrackedWalkDamagedIndex(t *testing.T) {
 					body[i] ^= bit
 				}
 				x := &indexFile{}
-				if x.decode(sealed(body)) && len(x.entries) > int(binary.BigEndian.Uint32(body[8:])) {
+				if x.decode(sealed(body)) == nil && len(x.entries) > int(binary.BigEndian.Uint32(body[8:])) {
 					t.Fatal("more entries than it says")
 				}
 			}

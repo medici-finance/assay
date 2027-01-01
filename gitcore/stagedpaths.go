@@ -20,13 +20,24 @@ import (
 // themselves, so it also sees what git status does not: git believes the tree ids that the index
 // notes of its folders, and GitPython leaves the old ones there when it stages a file.
 //
-// An index it cannot read in full is an error, and so is a part of HEAD that it needs and cannot
-// read. Ask this before deleting a checkout on git's word.
-func (r *Repo) StagedPaths() ([]string, error) {
+// Some indexes are in a form that is not read here, such as a split one. For those list is asked. It is
+// to return what `git ls-files --stage -z` prints in the checkout: git gives the entries as they are,
+// whatever the index notes of them. An index that is damaged or not there is an error, and so is a part
+// of HEAD that is needed and cannot be read. Ask this before deleting a checkout on git's word.
+func (r *Repo) StagedPaths(list func() (string, error)) ([]string, error) {
 	if r.gitDir == "" {
 		return nil, errors.New("gitcore: staged paths: not opened from a checkout")
 	}
+	var entries []indexEntry
 	idx, err := readIndexFile(filepath.Join(r.gitDir, "index"))
+	if err == nil {
+		entries = idx.entries
+	} else if errors.Is(err, errIndexUnknown) {
+		var out string
+		if out, err = list(); err == nil {
+			entries, err = listedEntries(out)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: staged paths: cannot read the index: %w", err)
 	}
@@ -36,7 +47,7 @@ func (r *Repo) StagedPaths() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: staged paths: %w", err)
 	}
-	found, err := stagedEntries(idx.entries, store, head.TreeHash)
+	found, err := stagedEntries(entries, store, head.TreeHash)
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: staged paths: %w", r.incompleteErr("a folder of HEAD", err))
 	}
@@ -46,6 +57,33 @@ func (r *Repo) StagedPaths() ([]string, error) {
 	}
 	sort.Strings(paths)
 	return paths, nil
+}
+
+// listedEntries reads what git ls-files --stage -z prints: mode, id, stage, a tab and the name.
+func listedEntries(out string) ([]indexEntry, error) {
+	unread := errors.New("git ls-files printed a list that is cut short or has another form")
+	if out != "" && !strings.HasSuffix(out, "\x00") {
+		return nil, unread
+	}
+	var entries []indexEntry
+	before := indexEntry{}
+	for line := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		if out == "" {
+			break
+		}
+		meta, name, ok := strings.Cut(line, "\t")
+		f := strings.Fields(meta)
+		if !ok || name == "" || len(f) != 3 || !plumbing.IsHash(f[1]) || len(f[2]) != 1 || f[2] < "0" || f[2] > "3" {
+			return nil, unread
+		}
+		mode, err := filemode.New(f[0])
+		e := indexEntry{name: name, mode: mode, hash: plumbing.NewHash(f[1]), stage: f[2][0] - '0'}
+		if err != nil || !e.after(&before) {
+			return nil, unread
+		}
+		entries, before = append(entries, e), e
+	}
+	return entries, nil
 }
 
 // stagedEntries is what differs between the entries of an index and the tree with the id head. An

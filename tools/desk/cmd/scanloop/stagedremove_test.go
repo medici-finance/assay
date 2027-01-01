@@ -32,7 +32,8 @@ func TestScanWorktreeWithStagedFileIsKept(t *testing.T) {
 	var ran []string
 	remove := func(dry bool) error {
 		ran = nil
-		return removeScanWorktree(func(dir, name string, args ...string) error {
+		capture := func(dir, _ string, args ...string) (string, error) { return scanGit(t, dir, args...), nil }
+		return removeScanWorktree(capture, func(dir, name string, args ...string) error {
 			ran = append(ran, name+" "+strings.Join(args, " "))
 			scanGit(t, dir, args...)
 			return nil
@@ -49,6 +50,35 @@ func TestScanWorktreeWithStagedFileIsKept(t *testing.T) {
 	}
 	write(held, "guide\n")
 	scanGit(t, held, "add", "docs") // `git reset --hard` believes the note too, and leaves the entry
+	// Entries that could not be read are no reason to believe git, which reads a damaged index without
+	// a word.
+	file := strings.TrimSpace(scanGit(t, held, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+	good, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := append([]byte(nil), good...)
+	bad[len(bad)-1] ^= 1
+	if err := os.WriteFile(file, bad, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := remove(false); err == nil || !strings.Contains(err.Error(), "damaged") || ran != nil {
+		t.Fatalf("%v, ran %q", err, ran)
+	}
+	if err := os.WriteFile(file, good, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// No form of a clean index keeps the tree.
+	for _, form := range [][]string{{"-c", "index.skipHash=true", "update-index", "--force-write-index"}, {"update-index", "--split-index"}} {
+		scanGit(t, held, form...)
+		if err := remove(false); err != nil || len(ran) != 1 {
+			t.Fatalf("%q: %v, ran %q", form, err, ran)
+		}
+		if _, err := os.Stat(held); !os.IsNotExist(err) {
+			t.Fatal("the clean tree is still there", err)
+		}
+		scanGit(t, root, "worktree", "add", "--detach", held)
+	}
 	if err := remove(false); err != nil || len(ran) != 1 {
 		t.Fatalf("%v, ran %q", err, ran)
 	}

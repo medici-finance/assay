@@ -21,7 +21,7 @@ import (
 // understand, as they were before their change. So nothing in it is believed about anything else in
 // it:
 //
-//   - The checksum only says that the file is whole.
+//   - The checksum only says that the file is whole. One of zeros says nothing, as git has it.
 //   - An entry's mode, id, stage and marks are believed: they are what is staged.
 //   - An entry's size and times are believed as git and go-git believe them: a file that still has
 //     all of them was not written since, unless it is as new as the index (trackedWalk.look). They
@@ -37,10 +37,15 @@ import (
 // errIndexUnknown is an index, or a checkout, that the walk leaves to go-git.
 var errIndexUnknown = errors.New("gitcore: not for the tracked-files walk")
 
+// errIndexDamaged is a file that is no whole index.
+var errIndexDamaged = errors.New("the index is damaged")
+
 // indexFile is a git index with its entries in order.
 type indexFile struct {
 	entries []indexEntry
 	stat    os.FileInfo
+	// unsealed: written without its checksum (index.skipHash). Git reads such a file, go-git does not.
+	unsealed bool
 }
 
 type indexEntry struct {
@@ -53,6 +58,11 @@ type indexEntry struct {
 	assumed, skipped bool  // assume-unchanged, skip-worktree
 	toAdd            bool  // only to be added (git add -N)
 	stage            uint8 // not 0: a side of a conflict
+}
+
+// after reports whether e may follow before: by name, and a path in conflict once for each side.
+func (e *indexEntry) after(before *indexEntry) bool {
+	return e.name > before.name || e.name == before.name && before.stage != 0 && e.stage > before.stage
 }
 
 // settled reports whether the entry is what a commit would take.
@@ -84,35 +94,39 @@ func readIndexFile(file string) (*indexFile, error) {
 		return nil, err
 	}
 	idx := &indexFile{stat: stat}
-	if !idx.decode(raw) {
-		return nil, errIndexUnknown
+	if err := idx.decode(raw); err != nil {
+		return nil, err
 	}
 	return idx, nil
 }
 
-func (x *indexFile) decode(raw []byte) bool {
+func (x *indexFile) decode(raw []byte) error {
 	if len(raw) < indexHeader+sha1.Size || string(raw[:4]) != "DIRC" {
-		return false
+		return errIndexDamaged
 	}
 	body, sum := raw[:len(raw)-sha1.Size], raw[len(raw)-sha1.Size:]
-	if got := sha1.Sum(body); !bytes.Equal(got[:], sum) { //nolint:gosec // as above
-		return false
+	x.unsealed = bytes.Equal(sum, make([]byte, sha1.Size))
+	if got := sha1.Sum(body); !x.unsealed && !bytes.Equal(got[:], sum) { //nolint:gosec // as above
+		return errIndexDamaged
 	}
 	version, count := binary.BigEndian.Uint32(raw[4:]), int(binary.BigEndian.Uint32(raw[8:]))
 	if version < 2 || version > 4 || count > len(body)/entryHeader {
-		return false
+		return errIndexUnknown
 	}
 	x.entries = make([]indexEntry, count)
 	rest, before := body[indexHeader:], indexEntry{}
 	for i := range x.entries {
 		e := &x.entries[i]
 		n := e.decode(rest, version, before.name)
-		if n == 0 || e.name < before.name || e.name == before.name && (e.stage <= before.stage || before.stage == 0) {
-			return false
+		if n == 0 || !e.after(&before) {
+			return errIndexUnknown
 		}
 		rest, before = rest[n:], *e
 	}
-	return skippable(rest)
+	if !skippable(rest) {
+		return errIndexUnknown
+	}
+	return nil
 }
 
 // decode reads one entry and returns how many bytes it took, or 0 for one it does not know, such as a

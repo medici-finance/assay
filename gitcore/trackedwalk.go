@@ -2,6 +2,7 @@ package gitcore
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -58,7 +59,7 @@ func (r *Repo) LookUntilChanged() (TrackedLook, error) { return r.lookTracked(tr
 func (r *Repo) lookTracked(anyChange bool) (TrackedLook, error) {
 	st, look, err := r.trackedStatus(anyChange)
 	if err != nil {
-		return TrackedLook{}, err
+		return TrackedLook{}, fmt.Errorf("gitcore: status: %w", err)
 	}
 	look.Changed = trackedPorcelain(st)
 	return look, nil
@@ -111,6 +112,9 @@ func (r *Repo) walkTracked(anyChange bool) (git.Status, TrackedLook, error) {
 	idx, err := readIndexFile(indexPath)
 	if err != nil {
 		return nil, none, err
+	}
+	if idx.unsealed {
+		return nil, none, errIndexUnknown
 	}
 	w := &trackedWalk{top: wt.Filesystem.Root(), disk: wt.Filesystem, idx: idx, names: make(map[string]int, len(idx.entries)*5/4)}
 	// go-git reads the submodules from this file, whatever the index says.
