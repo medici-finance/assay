@@ -297,7 +297,7 @@ case_env_scrub(){
   # Every key a PATH element could come from is planted in the launching shell, as is the
   # stream-root map: the cell's own cell.env is the only source each of them has.
   (
-    CELL_PATH="$T/canary" DESK_TOOLS_BIN="$T/canary" CELL_ROOTS="example-org/canary=$T/canary" \
+    CELL_HARNESS=codex CELL_PATH="$T/canary" DESK_TOOLS_BIN="$T/canary" CELL_ROOTS="example-org/canary=$T/canary" \
     GH_TOKEN=canary-parent SSH_AUTH_SOCK=/nonexistent ANTHROPIC_API_KEY=canary CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
     PATH="$T/canary:$PATH" TERM="${TERM:-xterm-256color}" LANG="${LANG:-en_US.UTF-8}" \
     "$CELLCTL" desk "$cell" worker-desk </dev/null >"$T/env-scrub-desk.out" 2>&1
@@ -321,11 +321,16 @@ case_env_scrub(){
   # The same exports against a cell whose cell.env sets none of the keys: each falls back to its
   # default. A dry run is enough, since the plan prints the environment the launch composes.
   local bare="case-env-scrub-bare" plan
+  local bare_home="$CELLS_ROOT/$bare/home"
   "$CELLCTL" new "$bare" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
-  plan="$(CELL_PATH="$T/canary" DESK_TOOLS_BIN="$T/canary" CELL_ROOTS="example-org/canary=$T/canary" \
+  # `new` writes a CELL_HARNESS line; a cell.env without one is what the exported value could fill.
+  grep -v '^CELL_HARNESS=' "$CELLS_ROOT/$bare/cell.env" > "$T/bare.env"; cat "$T/bare.env" > "$CELLS_ROOT/$bare/cell.env"
+  plan="$(CELL_HARNESS=codex CELL_PATH="$T/canary" DESK_TOOLS_BIN="$T/canary" CELL_ROOTS="example-org/canary=$T/canary" \
     DRY_RUN=1 "$CELLCTL" desk "$bare" worker-desk 2>&1)"
   assert "env-scrub: with none of the keys in cell.env, PATH is the defaults and not the shell's values" \
     'grep -qxF "[plan] env PATH=$CELLS_ROOT/$bare/shim:/opt/desk-tools/bin:$T/bin:/usr/bin:/bin:/usr/sbin:/sbin" <<<"$plan"'
+  assert "env-scrub: with no CELL_HARNESS in cell.env, the default harness is planned and not the shell's" \
+    'grep -qxF "[plan] env CLAUDE_CONFIG_DIR=$bare_home/.claude" <<<"$plan" && ! grep -q "^\[plan\] env CODEX_HOME=" <<<"$plan"'
   assert "env-scrub: with no CELL_ROOTS in cell.env, the shell's reaches no DESK_ROOTS" '! grep -q "^\[plan\] env DESK_ROOTS=" <<<"$plan"'
 }
 

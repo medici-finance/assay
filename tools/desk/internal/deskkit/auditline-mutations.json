@@ -1,0 +1,41 @@
+{
+  "test": "go test ./internal/deskkit/ -count=1 -run 'TestLedgerLine|TestSelectEntries|TestBackup'",
+  "control": {
+    "name": "CONTROL — no row is ever selected",
+    "file": "internal/deskkit/audit.go",
+    "old": "\t\tif parsed && !want(&row) {",
+    "new": "\t\tif parsed {"
+  },
+  "mutations": [
+    {
+      "name": "take an escape JSON does not have (a malformed line anywhere no longer refuses the ledger)",
+      "file": "internal/deskkit/auditline.go",
+      "old": "'b', 'f', 'n', 'r', 't':",
+      "new": "'b', 'f', 'n', 'r', 't', 'x':"
+    },
+    {
+      "name": "take a control character inside a string (encoding/json refuses the line)",
+      "file": "internal/deskkit/auditline.go",
+      "old": "\t\tcase c < 0x20:\n\t\t\treturn 0, false, false\n",
+      "new": "\t\tcase c < 0x20:\n\t\t\ti++\n"
+    },
+    {
+      "name": "take a field that comes twice (encoding/json uses the last one, a selection may see another)",
+      "file": "internal/deskkit/auditline.go",
+      "old": "\t\tif seen&bit != 0 {",
+      "new": "\t\tif false && seen&bit != 0 {"
+    },
+    {
+      "name": "select by an escaped value as it is spelled (the row is missed)",
+      "file": "internal/deskkit/auditline.go",
+      "old": "\t\t\tif !ok || escaped && field != nil {",
+      "new": "\t\t\tif !ok || false && escaped && field != nil {"
+    },
+    {
+      "name": "decode every line that is not selected as well (the read costs what it did)",
+      "file": "internal/deskkit/audit.go",
+      "old": "\t\tparsed := want != nil && row.parse(raw)",
+      "new": "\t\tparsed := false && row.parse(raw)"
+    }
+  ]
+}

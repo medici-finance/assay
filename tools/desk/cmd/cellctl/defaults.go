@@ -33,8 +33,8 @@ import (
 // The file applies to every cell kind. It adds no variable to a scrubbed or container launch:
 // both kinds compose their child environment from a fixed list of keys (scrubbedEnvKeys,
 // containerRun), each read through the same Env this file is overlaid onto. A scrubbed cell takes
-// CELL_PATH and DESK_TOOLS_BIN from this file or its cell.env, never from the launching shell
-// (scrubbedOwnKeys). And the per-kind refusals of host model policy still hold whichever layer
+// CELL_PATH, DESK_TOOLS_BIN and CELL_HARNESS from this file or its cell.env, never from the
+// launching shell (scrubbedOwnKeys). And the per-kind refusals of host model policy still hold whichever layer
 // set the key.
 const cellDefaultsFile = "defaults.env"
 
