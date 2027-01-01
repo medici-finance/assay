@@ -114,6 +114,46 @@ func TestAnAuthorIsNotTheOnlyVerifier(t *testing.T) {
 	}
 }
 
+// An edit is no run. Once somebody else verified a brief, its author may correct the title or add a remark
+// without becoming its verifier. The same edit makes nobody else the verifier of what the author alone ran.
+//
+// regression: #1116
+func TestAnAuthorsEditIsNoRun(t *testing.T) {
+	title := func(w *world, b *tree.Brief) {
+		b.Title = "The same work, in better words"
+		w.push(ada, b.Path)
+	}
+	remark := func(w *world, b *tree.Brief) {
+		w.add(b, fact.Event{Kind: fact.KNote, By: ada, Note: "One thing that the run did not look at."}, ada)
+	}
+	for name, edit := range map[string]func(*world, *tree.Brief){
+		"nothing":          func(*world, *tree.Brief) {},
+		"the title":        title,
+		"a remark":         remark,
+		"both":             func(w *world, b *tree.Brief) { title(w, b); remark(w, b) },
+		"in another order": func(w *world, b *tree.Brief) { remark(w, b); title(w, b) },
+	} {
+		for _, by := range []fact.Actor{verifier, ada} {
+			t.Run(name+" after a run by "+by.Login, func(t *testing.T) {
+				w, b := writtenBy(ada)
+				w.ran(b, by, "1", "2")
+				edit(w, b)
+				if allowed(t, w, "x/02", fact.Verified); by == ada { // a brief that others verified stays as it is
+					refused(t, w, b.ID, fact.Verified, "own-brief")
+					return
+				}
+				allowed(t, w, b.ID, fact.Verified)
+				w.state(b, fact.Verified)
+				edit(w, b)
+				allowed(t, w, b.ID, fact.Verified)
+				if fs := append(ByAuthorAlone(w.Tree), Unplaced(w.Tree)...); len(fs) != 0 {
+					t.Errorf("somebody else verified it: %v", fs)
+				}
+			})
+		}
+	}
+}
+
 func TestAPersonAcceptsTheAuthorsOwnRuns(t *testing.T) {
 	const why = "no other verifier has the device; it is one step, and I watched it."
 	line := func(w *world, b *tree.Brief) string {
