@@ -16,7 +16,7 @@ gate-why: >-
   The change makes a check that guards public writes refuse less. What is once published cannot be
   taken back, and what the check protects is a person's login name or a private host name. The person
   confirms the three shapes that will pass, and the five kinds of real name that will then slip
-  through: a login of one letter, a login with a space when the line breaks at that space, a login in
+  through: a login of one letter, a login with a space when the text seems to end at that space, a login in
   some home folders that are sorted by first letter, a server path that is escaped by half and has
   only names in n, r or t, and a server name inside a search pattern of one exact form.
 decision-trigger: "creation"
@@ -107,10 +107,10 @@ checks:
   - id: "8"
     class: ci
     tags: [mutation]
-    run: '(cd tools/desk && s=internal/deskkit/machinepath-mutations.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -ge 16 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    run: '(cd tools/desk && s=internal/deskkit/machinepath-mutations.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -ge 18 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'muhar catches every plant: any name counts as a placeholder; a home name is cut at a space; a home name is cut at an apostrophe with a letter behind it; the folders behind a one-letter home are not read; they are read only up to a space; two dots behind a one-letter home are allowed; an escape run is skipped when only its host looks like an escape; unequal separator runs count as an escape run; the escape rule stops at the end of the match; the escape rule stops at an apostrophe inside a folder name; a pattern is skipped whatever its lead is; a pattern is skipped on its class letter alone, without the quantifier; the scan resumes after the whole skipped span; the letter-or-digit rule applies inside a skipped span; the grid ignores an unknown arm; a failed refresh of the base empties the range'
+    text: 'muhar catches every plant: any name counts as a placeholder; a home name is cut at a space; a home name is cut at an apostrophe with a letter behind it; a home name is cut at an escaped apostrophe or space; a quote ends a home name when no such quote stands in front of it; the folders behind a one-letter home are not read; they are read only up to a space; two dots behind a one-letter home are allowed; an escape run is skipped when only its host looks like an escape; unequal separator runs count as an escape run; the escape rule stops at the end of the match; the escape rule stops at an apostrophe inside a folder name; a pattern is skipped whatever its lead is; a pattern is skipped on its class letter alone, without the quantifier; the scan resumes after the whole skipped span; the letter-or-digit rule applies inside a skipped span; the grid ignores an unknown arm; a failed refresh of the base empties the range'
 ---
 
 # Brief 88 — Judge a machine path by what it resolves to
@@ -119,10 +119,12 @@ This brief describes shapes in words and never spells them: the check that it ch
 file. Below, a *home root* is the folder that holds the home folders on macOS, Linux or Windows, and a
 *segment* is what stands between two separators. The *lead* of a candidate is what stands in front of
 its first name: for a server path the run of separators in front of the host, for a home path the home
-root with its last separator and, on Windows, the drive letter. A *closing quote* is a quote of any of
-the three kinds that has no letter or digit right behind it, when the same kind of quote also stands on
-the same line in front of the candidate. An apostrophe inside a name is therefore no closing quote.
-Letters and digits are those of every script here, not only ASCII.
+root with its last separator and, on Windows, the drive letter. A quote, of any of the three kinds, is
+*part of a name* when a letter or a digit follows it. When more quotes and backslashes follow it, the
+character behind the last quote of that run counts, so an apostrophe that is doubled, or put in by
+closing and reopening the quotes, is part of a name too. A *closing quote* is a quote that is not part
+of a name, when the same kind of quote also stands on the same line in front of the candidate. Letters
+and digits are those of every script here, not only ASCII.
 
 ## Context
 
@@ -153,6 +155,9 @@ facts (all read or run on b3d530ca01, 2027-01-01):
     a space (plain or escaped) and a surname, a login with an apostrophe, a comma or a bracket right
     behind its first letter, and a home folder that is sorted by first letter when a folder behind the
     letter begins with that letter, also when a folder between them has a space in its name.
+  - The same logins and folder names in an escaped spelling: an apostrophe that is doubled, put in by
+    closing and reopening the quotes, or written with a backslash or as an escape code; a space behind
+    a backslash or a backtick, or as an escape code; and a letter with an accent as an escape code.
   - A real host and share, plain or doubled for a quoted string, with forward or mixed separators, and
     a host whose name looks like an escape (`x86`, `x64`, `u0041`).
   - A real host whose share is a class letter with a star or a question mark, plain or doubled, with or
@@ -166,10 +171,13 @@ facts (all read or run on b3d530ca01, 2027-01-01):
   `selfcontain_regexescape_test.go` holds part of this list.
 - **A trial** with the rules of steps 1 to 3 passed the four shapes of the table (6556 is not a shape),
   both lines of 8417 included, and kept every kind of text in the list above refused. The existing
-  self-containment tests stayed green. Over the 2,181,966 lines of the tree, 375 are refused today and
+  self-containment tests stayed green. Over the 2.18 million lines of the tree, 375 are refused today and
   39 of them then pass: 29 hold escaped line breaks, 10 hold a one-letter home folder, and none holds a
   real name. In 1,500,000 random texts that were built from separators, roots, hosts and logins, nothing
-  was newly refused, and every text that then passed is one of the three shapes. The trial also showed
+  was newly refused, and every text that then passed is one of the three shapes. A cross of fourteen
+  spellings of an apostrophe or a space with the roots, the quotes around the path and what follows it
+  gave 14,896 texts that are refused today; the only ones that passed are the second loss of the
+  decision section. The trial also showed
   why step 1 speaks of the letter-or-digit rule: `notUNCLead` drops a candidate whose lead stands
   behind a letter or a digit, so a real host glued to the end of a skipped pattern was lost.
 - **Passes today and has to go on passing:** a web address that stands inside another one or has a
@@ -215,8 +223,10 @@ The proposal lets three kinds of text pass:
 This has a price. Five kinds of real name are refused today and would then be published:
 
 - **From the first: a user whose login is one letter.**
-- **From the first: a login with a space in it, when the line breaks exactly at that space** and only
-  one letter stands in front of it. The check then sees the one letter alone.
+- **From the first: a login with a space in it, when only one letter stands in front of the space and
+  the text seems to end there.** That is so when the line breaks at the space. It is also so when a
+  quote or a backtick stands right in front of the space and the same sign stands earlier on the line,
+  as some command lines write a space. The check then sees the one letter alone.
 - **From the first: some sorted home folders.** Some shared servers put home folders into a folder for
   each letter. The full login behind the letter would pass when no folder there begins with that letter,
   for example when the folders are sorted by surname and the login begins with the first name.
@@ -225,9 +235,9 @@ This has a price. Five kinds of real name are refused today and would then be pu
 - **From the third: a real server name inside a search pattern of that exact form**, for example in a
   script that looks for links to that server.
 
-All other spellings that we tried stay refused. That includes a login with a space in it on one
-line, a login with an apostrophe in it, a server path in its normal spelling or escaped in full, and a
-server path with a star in it.
+All other spellings that we tried stay refused. That includes a login with a plain space in it on one
+line, a login with an apostrophe in it, also when the apostrophe is escaped, a server path in its
+normal spelling or escaped in full, and a server path with a star in it.
 
 Options:
 1. **Accept all three** — the known wrong refusals end. All five kinds above can slip through.
@@ -252,7 +262,7 @@ Default if no answer: none — blocks until answered
   and 8417 (option 3), and check 2 asks for those rows instead. The shape of 7838 passes today, so its
   row stays negative with every option. Check 8 loses the plants of the rules that are not built. With
   option 2 those are the three on unequal runs, the end of the match and the apostrophe in a folder
-  name, which leaves thirteen. With option 3 also the six on the home name and the folders behind it,
+  name, which leaves fifteen. With option 3 also the eight on the home name and the folders behind it,
   the two on the pattern, and the two on what follows a skipped span, which only the new shapes can
   catch. That leaves three: the host-only escape, the unknown arm and the failed refresh.
 - Write no refused shape into a source file, a commit message or the pull request. The corpus uses
@@ -266,17 +276,22 @@ Default if no answer: none — blocks until answered
    found. Inside a span that the host-and-share arm turned down, the letter-or-digit rule
    (`notUNCLead`) does not apply. Everywhere else it stays as it is, and a candidate that this rule
    drops is still left out as a whole, up to its end.
-2. Home roots: turn a candidate down only when both hold:
+2. Home roots: turn a candidate down only when all three hold:
    - The whole name behind the root is one ASCII letter. Behind it comes the end of the text, a line
-     break, a separator of that kind of path, or one of these with no letter or digit right behind it:
-     a quote, a closing bracket, a comma, a semicolon. A space, a backslash behind a POSIX name, and
-     every other character keep the refusal.
+     break, a separator of that kind of path, a closing quote, or one of these with no letter or digit
+     right behind it: a closing bracket, a comma, a semicolon. A space, a quote that is no closing
+     quote, a backslash behind a POSIX name, and every other character keep the refusal.
+   - Behind a Windows name, a run of backslashes is no separator, and keeps the refusal, when it
+     escapes what follows: a space with a letter or a digit behind it, a quote that is part of a name,
+     or the body of a hexadecimal, octal or Unicode escape.
    - When a separator follows the name, no later folder begins with the same letter, in either case,
      or with two dots. Read on for later folders up to the closing quote or the end of the line; a
      space, a comma, a bracket and an apostrophe inside a folder name do not end the reading.
 
-   The cost is a few refusals that stay: a one-letter placeholder with a possessive ending, and one
-   with more text behind it on the same line that has a separator followed by the same letter.
+   The cost is a few refusals that stay: a one-letter placeholder with a possessive ending, one with
+   more text behind it on the same line that has a separator followed by the same letter, one whose
+   text was opened with a quote on an earlier line, a POSIX one right in front of an escaped quote, and
+   a Windows one whose next folder looks like an escape code.
 
    A variable in front of the root is no reason to turn it down, because the name behind it can be real.
 3. Host and share: turn a candidate down only when one of these holds:
@@ -321,7 +336,7 @@ Default if no answer: none — blocks until answered
 | A real login or host name passes because a new exemption is too wide | checks 2 and 8 |
 | A real path behind a skipped candidate is missed, also right behind a letter | checks 2 and 8 |
 | The rule reads only the match, and the real name stands behind its end | checks 2 and 8 |
-| An apostrophe, a comma or a bracket inside a real name ends the reading too early | checks 2 and 8 |
+| An apostrophe, a comma or a bracket inside a real name, plain or escaped, ends the reading too early | checks 2 and 8 |
 | The next shape is refused again, or a new arm comes without tests | checks 3 and 4 |
 | The half of the class that came first breaks again | check 5 |
 | The branch's own commit is taken for one of main | check 6 |
