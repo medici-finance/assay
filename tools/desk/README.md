@@ -717,7 +717,7 @@ At runtime the tools read/write, under `~/.config/assay/`:
   `perf/<YYYY-MM-DD>.jsonl` day files kept 7 UTC days and pruned on write, plus
   `perf/install-id`. Separate from the audit ledger by design — see
   [Local performance history](#local-performance-history--deskperf).
-- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`,
+- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`, `deskpost`,
   `deskpr`, `deskfile`, `deskclose` and `deskreply` commands may have in flight together
   (8, half of `ASSAY_TOKEN_CONCURRENCY_TRIP`). A command that finds none free reads one
   request at a time, and never waits for one. The locks end with their process, so the
@@ -6398,6 +6398,66 @@ budget per run, so a refusal never waits twice: a run whose write-window lock (o
 lock) stayed busy makes a single attempt at the audit lock for its refusal row and, failing
 that, appends it unlocked. `TestAuditWaitIsBounded` and `TestPrepRefusalWaitsOnce` pin the
 upper bound.
+
+**`deskpost` and `deskrelease` hold it for the write only, too.** Both used to hold the lock
+across every forge call, so commands on one host ran one behind the other and, past about eleven
+`deskpost ready` at once, gave up with exit 6. Now each runs in two steps
+(`cmd/deskpost/writeflow.go`, `cmd/deskrelease/writeflow.go`):
+
+1. *Prepare, without the lock.* The verb's checks run on reads issued side by side
+   (`cmd/deskpost/evidence.go`). Nothing is written. The checks keep their order, so the refusal
+   reported is the same one when several apply. A run whose budget is already spent skips this
+   step and makes no request.
+2. *Land, under the lock.* Ledger read, budget check, duplicate check, last reads, the write (for
+   `ready`, also the post-flip merge check), the audit append. The same verb body runs again here,
+   on the ledger as it is now.
+
+Both steps read the whole ledger, and the second sees every row written by then
+(`deskkit.LedgerReader`). It parses only what it cannot prove unchanged: the live file's earlier
+lines are kept if their bytes still have the same SHA-256, a closed segment if it is the same file
+with the same size, modification time and change time and had been left alone for a minute before it
+was first read. Anything else, and every closed segment on a platform without change times
+(Windows), is parsed again.
+
+What preparation found is used under the lock only if nobody was in the way. A run that found the
+lock busy, or finds a new ledger row for its change, makes every forge read again under the lock and
+decides again (`attempt.refresh`; a `--dry-run` only as said below), so a head that moved meanwhile gets a fresh decision
+(`TestQueuedReadyDecidesOnWhatIsThereNow`), and so does a refusal: the approval that was missing
+may be what the run ahead posted (`TestQueuedRefusalIsDecidedAgain`). A login that failed before the
+wait is tried again as well (`TestQueuedRunLogsInAgainAfterAFailedLogin`). A login that worked is
+handled per forge. The GitLab token is read from its file again, for the reads and the write alike,
+because `desktoken` ends the old one whenever it makes a new one
+(`TestQueuedGitLabRunWritesWithTheNewToken`); without a usable file the run refuses. On GitHub the
+run keeps the token it has, so a login that is down after the wait does not stop it
+(`TestQueuedGitHubRunKeepsItsLogin`).
+
+**The last reads start when every other read has answered.** Reads side by side are not all as old
+as each other, so what a run decides on last is never in the same batch as the rest, whether it
+waited for the lock or not (`TestLastReadsStartAfterEveryOtherRead`). `ready` asks for the comments
+after its checks, and then for the change and its reviews; `review` ends with the change and its
+reviews, and `comment --head` with the change. If the change is the slower of the last two, the
+reviews are read once more. This costs a request's time or two per run under the lock. Putting
+these reads back into the batch flips a change whose head moved, or that got a hold, while its CI
+was being read.
+
+The outbound-write check of the caller's text is decided once per attempt, so the house callout is
+asked once for it however often the body runs. Its notices, messages and audit rows are written by
+the pass under the lock (`deskkit.DecideOutbound`): a refusal by the callout is one
+`outbound_callout` row, as the circuit breaker counts them (`TestCalloutRefusalIsReportedOnce`), and
+a run that gives up on the lock leaves only its own row. The text that goes out is checked again at
+the write.
+
+A `--dry-run` makes no request under the lock, unless its answer is more than five seconds old by
+the time it gets the lock or its change has a new ledger row.
+
+While it prepares, `deskpost` takes the requests it sends beside its first from the host's shared
+places (`forge-reads/`, 8 of them), like the other commands that read ahead, so all of them stay
+under GitHub's limit of 100 simultaneous requests on one token. With none free it reads one request
+at a time; it is not refused. The run that holds the audit lock asks for no place, because every
+other writer waits for it: it has at most 12 requests open (`TestReadsWithoutAFreePlace`). With C
+commands running that is C + 18 requests at most. The advisory size and surface labels are
+applied after the audit row is written and the lock is released
+(`deskpost-labels-N.lock` keeps two runs on one change apart).
 
 Two details are load-bearing and easy to undo:
 

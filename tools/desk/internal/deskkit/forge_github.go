@@ -971,12 +971,13 @@ const ghOpenChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$afte
 // ghOpenChangeRowsQuery is the open-change row read behind StandaloneChanges.OpenChangeRows. It
 // walks the SAME population as ghOpenChangesQuery — pullRequests(states:OPEN) ordered
 // CREATED_AT DESC through openChangesRead, so the cap and its truncation signal are shared —
-// but requests only the row fields: number, title, state, draft flag, update time, head oid, base
-// branch and the author with its kind and numeric id. The board document's author carries no databaseId, and
+// but requests only the row fields: number, title, state, draft flag, creation and update times,
+// head oid, head and base branches, and the author with its kind and numeric id. The board
+// document's author carries no databaseId, and
 // an automatic-review whitelist pins on the id, so the id is read through the concrete-type
 // fragments (the Actor interface has no databaseId), as ghListChangesQuery does. No rollup and
 // no per-change connection: one bounded read per page, no checks or actions scope.
-const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title state isDraft updatedAt author{login __typename ...on User{databaseId} ...on Bot{databaseId}} headRefOid baseRefName}}}}`
+const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title state isDraft createdAt updatedAt author{login __typename ...on User{databaseId} ...on Bot{databaseId}} headRefOid headRefName baseRefName}}}}`
 
 // ghListChangesQuery is the states-scoped, cursor-paginated changes read behind ListChanges.
 // `$head` is sent only for a read scoped to one head branch (ChangeStates.HeadRef); unsent, the

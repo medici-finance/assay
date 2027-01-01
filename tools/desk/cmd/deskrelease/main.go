@@ -339,7 +339,5 @@ func cmdCut(argv []string) int {
 		fmt.Fprintln(stderr, "  <tag> is (desk-tools|statusgen)/vMAJOR.MINOR.PATCH — argv only, never stdin/env")
 		return 2
 	}
-	return runOutward(argv, func(entries []deskkit.Entry) writeResult {
-		return planCut(rest)
-	})
+	return runOutward(argv, rest)
 }

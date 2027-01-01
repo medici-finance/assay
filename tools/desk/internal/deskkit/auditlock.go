@@ -3,6 +3,7 @@ package deskkit
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
@@ -62,12 +63,29 @@ func tryAcquireAuditLock(dir string) (*AuditLock, bool) {
 	return l, err == nil
 }
 
+// OpenLockFile opens the lock file name in root for AcquireHeld, and creates it when absent.
+//
+// On macOS, when several processes create one file at the same moment through an os.Root, some of
+// them are told that it does not exist. It does by then, so the open is tried again a few times.
+func OpenLockFile(root *os.Root, name string) (*os.File, error) {
+	return openLockFile(root.OpenFile, name)
+}
+
+func openLockFile(open func(string, int, os.FileMode) (*os.File, error), name string) (f *os.File, err error) {
+	for range 5 {
+		if f, err = open(name, os.O_CREATE|os.O_RDWR, 0o600); !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+	}
+	return f, err
+}
+
 func acquireAudit(dir string, spec LockSpec) (*AuditLock, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, Unverifiable("cannot open the desk state dir", err)
 	}
-	f, err := root.OpenFile(AuditLockName, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := OpenLockFile(root, AuditLockName)
 	if err != nil {
 		root.Close()
 		return nil, Unverifiable("cannot open the audit lock", err)
