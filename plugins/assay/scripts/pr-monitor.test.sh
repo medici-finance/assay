@@ -18,7 +18,8 @@
 #          origin-forms origin-degraded mint-per-repo mint-failed
 #          mint-seed-failed role-unusable mint-bad-custody mint-reread-race
 #          role-mapping bare-gh-lint mint-forge-pin-lint forge-gitlab-seed
-#          forge-aware-delegation
+#          forge-aware-delegation refused-list refused-seed refused-page
+#          real-none real-none-one-several count-failed
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -47,22 +48,41 @@ arr() { local IFS=,; printf '[%s]' "$*"; }
 # ---- the stub gh -----------------------------------------------------------
 # make_gh <dir> — a `gh` that records each call and serves per-repo JSON from
 #   <dir>/resp/<owner__name>.json (default "[]"), or emits a canned stderr and
-#   exits 1 when <dir>/fail/<owner__name> exists.
+#   exits 1 when <dir>/fail/<owner__name> exists. `gh api graphql` answers the count of
+#   open PRs: <dir>/count/<owner__name> when it exists, else the rows of that JSON.
+#   <dir>/refused/<owner__name> makes it behave as gh 2.89 does when GitHub refuses a
+#   GraphQL request with HTTP 200 and only a message: the list prints the rows it has
+#   and exits 0, the count prints the message and exits 1.
 make_gh() {
   local dir="$1"
-  mkdir -p "$dir/resp" "$dir/fail" "$dir/tok" "$dir/mintfail" "$dir/mintblank" "$dir/mintnopath" "$dir/mintrace"
+  mkdir -p "$dir/resp" "$dir/fail" "$dir/count" "$dir/refused" "$dir/countfail" "$dir/tok" "$dir/mintfail" "$dir/mintblank" "$dir/mintnopath" "$dir/mintrace"
   : > "$dir/calls.log"
   : > "$dir/token.log"
   : > "$dir/mint.log"
   cat > "$dir/gh" <<STUB
 #!/usr/bin/env bash
 d="$dir"
-repo=""; prev=""
-for a in "\$@"; do [ "\$prev" = "--repo" ] && repo="\$a"; prev="\$a"; done
+repo=""; prev=""; own=""; name=""; kind=""
+for a in "\$@"; do
+  [ "\$prev" = "--repo" ] && repo="\$a"
+  case "\$a" in (owner=*) own="\${a#owner=}" ;; (name=*) name="\${a#name=}" ;; esac
+  prev="\$a"
+done
+[ "\$1 \$2" = "api graphql" ] && { repo="\$own/\$name"; kind=" count"; }
 san=\$(printf '%s' "\$repo" | sed 's#/#__#g')
-printf '%s %s\n' "\$(date +%s)" "\$repo" >> "\$d/calls.log"
+printf '%s %s%s\n' "\$(date +%s)" "\$repo" "\$kind" >> "\$d/calls.log"
 printf 'GH_TOKEN=[%s] GITHUB_TOKEN=[%s]\n' "\${GH_TOKEN:-}" "\${GITHUB_TOKEN:-}" >> "\$d/token.log"
 if [ -f "\$d/fail/\$san" ]; then cat "\$d/fail/\$san" >&2; exit 1; fi
+if [ -n "\$kind" ]; then
+  if [ -f "\$d/refused/\$san" ]; then
+    m="You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+    printf '{"message":"%s"}' "\$m"; echo "gh: \$m" >&2; exit 1
+  fi
+  if [ -f "\$d/countfail/\$san" ]; then cat "\$d/countfail/\$san" >&2; exit 1; fi
+  if [ -f "\$d/count/\$san" ]; then cat "\$d/count/\$san"; exit 0; fi
+  if [ -f "\$d/resp/\$san.json" ]; then jq length "\$d/resp/\$san.json"; else echo 0; fi
+  exit 0
+fi
 if [ -f "\$d/resp/\$san.json" ]; then cat "\$d/resp/\$san.json"; else printf '[]'; fi
 exit 0
 STUB
@@ -98,6 +118,9 @@ fail_ratelimit() { # <dir> <repo>
   printf 'HTTP 403: You have exceeded a secondary rate limit. Please wait a few minutes before you try again.' \
     > "$1/fail/$(san "$2")"
 }
+refuse() { : > "$1/refused/$(san "$2")"; resp "$1" "$2" "${3:-[]}"; }   # <dir> <repo> [rows it still prints]
+ncalls() { awk -v r="$2" -v k="${3:-}" '$2==r && $3==k' "$1/calls.log" | grep -c .; } # <dir> <repo> [count]
+nlines() { grep -c . "$1/$(san "$2").state" 2>/dev/null; }                # <statedir> <repo>
 clear_fail() { rm -f "$1/fail/$(san "$2")"; }
 fail_mint() { printf '%s' "$3" > "$1/mintfail/$(san "$2")"; }       # <dir> <repo> <stderr text>
 clear_mint() { rm -f "$1/mintfail/$(san "$2")"; }
@@ -834,6 +857,121 @@ STUB
       "$pair: deskmonitor is only probed and the collection asks for no feedback" "dm.log: $(cat "$w/dm.log") db.log: $(cat "$w/db.log")"
     check "$([[ "$(cat "$st/o__r.state" 2>/dev/null)" == "1 aaa ready OPEN CLEAN" && ! -s "$w/calls.log" && ! -s "$w/mint.log" ]] && echo 0 || echo 1)" \
       "$pair: the population baseline seeds from the collection with no gh read or mint" "state: $(cat "$st/o__r.state" 2>/dev/null)"
+  done
+fi
+
+# ============================================================= refused-list ===
+# GitHub can refuse a GraphQL request with HTTP 200 and only {"message": ...}; `gh pr
+# list` then prints [] and exits 0. Read as "no open PR", that reported every known PR
+# closed and emptied the baseline.
+if want refused-list; then
+  echo "refused-list — a refusal that gh prints as an empty list is not \"every PR closed\""
+  w="$TMPROOT/rfl"; st="$TMPROOT/rfl-st"; make_gh "$w"
+  resp "$w" o/a "$(arr "$(pr 1 aaa false OPEN CLEAN)")"
+  resp "$w" o/r "$(arr "$(pr 7 ggg false OPEN CLEAN)" "$(pr 8 hhh true OPEN BLOCKED)")"
+  resp "$w" o/z "$(arr "$(pr 9 zzz false OPEN CLEAN)")"
+  run "$w" "$st" -- o/a o/r o/z                            # seed
+  refuse "$w" o/r; : > "$w/calls.log"; : > "$w/token.log"
+  run "$w" "$st" -- o/a o/r o/z
+  check "$([[ "$RC" -eq 2 ]] && echo 0 || echo 1)" "a refused read exits 2 (degraded)" "got $RC; stdout: ${OUT:-<empty>}"
+  check "$(contains "$OUT" "PR-EVENT" && echo 1 || echo 0)" "no PR is reported closed" "stdout: ${OUT:-<empty>}"
+  check "$([[ "$(nlines "$st" o/r)" == 2 ]] && echo 0 || echo 1)" \
+    "the two-PR baseline is kept" "lines: $(nlines "$st" o/r)"
+  for r in o/r o/z; do
+    check "$([[ "$(countsub "$OUT" "MONITOR-DEGRADED: $r rate-limited, skipped")" -eq 1 ]] && echo 0 || echo 1)" \
+      "$r is degraded 'rate-limited, skipped': the refusal stops the cycle like any other limit" "stdout: ${OUT:-<empty>}"
+  done
+  check "$([[ "$(awk '{print $2 $3}' "$w/calls.log" | tr '\n' ' ')" == "o/a o/r o/rcount " ]] && echo 0 || echo 1)" \
+    "one extra request, for the empty list only, and none after the refusal" "calls: $(tr '\n' ';' < "$w/calls.log")"
+  check "$(grep -vq 'GH_TOKEN=\[x-minted-' "$w/token.log" && echo 1 || echo 0)" \
+    "the count runs under the repo's minted token" "gh saw: $(tr '\n' ';' < "$w/token.log")"
+  rm -f "$w/refused/o__r"
+  resp "$w" o/r "$(arr "$(pr 7 ggg false OPEN CLEAN)" "$(pr 8 h2 true OPEN BLOCKED)")"
+  run "$w" "$st" -- o/a o/r o/z
+  check "$([[ "$RC" -eq 0 && "$OUT" == "PR-EVENT: o/r#8 pushed hhh -> h2" ]] && echo 0 || echo 1)" \
+    "the next good cycle reports only what really changed" "rc=$RC stdout: ${OUT:-<empty>}"
+fi
+
+# ============================================================= refused-seed ===
+if want refused-seed; then
+  echo "refused-seed — a refused first read establishes no baseline"
+  w="$TMPROOT/rfs"; st="$TMPROOT/rfs-st"; make_gh "$w"
+  refuse "$w" o/r
+  run "$w" "$st" -- o/r
+  check "$([[ "$RC" -eq 2 && ! -e "$st/o__r.state" ]] && echo 0 || echo 1)" \
+    "exit 2 and no stored baseline" "rc=$RC state: $(cat "$st/o__r.state" 2>/dev/null)"
+  check "$(contains "$OUT" "MONITOR-ARMED" && echo 1 || echo 0)" "the unread repo is not armed" "stdout: ${OUT:-<empty>}"
+fi
+
+# ============================================================= refused-page ===
+# The same refusal on page 2 leaves `gh pr list` with its first 100 rows and exit 0.
+if want refused-page; then
+  echo "refused-page — a list cut off after a full page does not report the rest closed"
+  w="$TMPROOT/rfp"; st="$TMPROOT/rfp-st"; make_gh "$w"
+  rows=(); for n in $(seq 1 103); do rows+=("$(pr "$n" "s$n" false OPEN CLEAN)"); done
+  resp "$w" o/r "$(arr "${rows[@]}")"
+  run "$w" "$st" -- o/r                                    # seed 103
+  refuse "$w" o/r "$(arr "${rows[@]:3}")"                   # the newest 100
+  run "$w" "$st" -- o/r
+  check "$([[ "$RC" -eq 2 && "$(nlines "$st" o/r)" == 103 ]] && echo 0 || echo 1)" \
+    "exit 2 and all 103 PRs kept" "rc=$RC lines: $(nlines "$st" o/r)"
+  check "$(contains "$OUT" "PR-EVENT" && echo 1 || echo 0)" "no PR is reported closed" "stdout: ${OUT:-<empty>}"
+  rm -f "$w/refused/o__r"
+  run "$w" "$st" -- o/r
+  check "$([[ "$RC" -eq 0 && "$(printf '%s\n' "$OUT" | grep -c ' closed ')" == 3 && "$(nlines "$st" o/r)" == 100 ]] && echo 0 || echo 1)" \
+    "exactly 100 open PRs, confirmed by the count, is an ordinary read" "rc=$RC stdout: ${OUT:-<empty>}"
+fi
+
+# ================================================================ real-none ===
+if want real-none; then
+  echo "real-none — a repo whose last PR closed still reports it, after one count"
+  w="$TMPROOT/rn"; st="$TMPROOT/rn-st"; make_gh "$w"
+  resp "$w" o/r "$(arr "$(pr 7 ggg false OPEN CLEAN)" "$(pr 8 hhh false OPEN CLEAN)")"
+  run "$w" "$st" -- o/r                                    # seed
+  resp "$w" o/r '[]'; : > "$w/calls.log"
+  run "$w" "$st" -- o/r
+  check "$([[ "$RC" -eq 0 && "$(printf '%s\n' "$OUT" | sort | tr '\n' '|')" == "PR-EVENT: o/r#7 closed ggg -> -|PR-EVENT: o/r#8 closed hhh -> -|" ]] && echo 0 || echo 1)" \
+    "both closed events fire, exit 0" "rc=$RC stdout: ${OUT:-<empty>}"
+  check "$([[ -f "$st/o__r.state" && "$(nlines "$st" o/r)" == 0 ]] && echo 0 || echo 1)" \
+    "the baseline is now empty" "lines: $(nlines "$st" o/r)"
+  check "$([[ "$(ncalls "$w" o/r)" == 1 && "$(ncalls "$w" o/r count)" == 1 ]] && echo 0 || echo 1)" \
+    "one list and one count" "calls: $(tr '\n' ';' < "$w/calls.log")"
+fi
+
+# ==================================================== real-none-one-several ===
+if want real-none-one-several; then
+  echo "real-none-one-several — an empty seed arms; a list with rows is never counted"
+  w="$TMPROOT/nos"; st="$TMPROOT/nos-st"; make_gh "$w"
+  resp "$w" o/one "$(arr "$(pr 1 aaa false OPEN CLEAN)")"
+  resp "$w" o/two "$(arr "$(pr 1 aaa false OPEN CLEAN)" "$(pr 2 bbb false OPEN CLEAN)")"
+  run "$w" "$st" -- o/none o/one o/two
+  check "$([[ "$RC" -eq 0 ]] && contains "$OUT" "MONITOR-ARMED: 3 repos" && echo 0 || echo 1)" \
+    "all three repos arm" "rc=$RC stdout: ${OUT:-<empty>}"
+  check "$([[ "$(awk '{print $2 $3}' "$w/calls.log" | tr '\n' ' ')" == "o/none o/nonecount o/one o/two " ]] && echo 0 || echo 1)" \
+    "only the empty list costs a second request" "calls: $(tr '\n' ';' < "$w/calls.log")"
+fi
+
+# ============================================================= count-failed ===
+if want count-failed; then
+  echo "count-failed — a count that errs, differs or is unreadable is a failed read, and the cycle goes on"
+  for mode in error differs unreadable; do
+    w="$TMPROOT/cf-$mode"; st="$TMPROOT/cf-$mode-st"; make_gh "$w"
+    resp "$w" o/r "$(arr "$(pr 7 ggg false OPEN CLEAN)")"
+    resp "$w" o/z "$(arr "$(pr 9 zzz false OPEN CLEAN)")"
+    run "$w" "$st" -- o/r o/z                              # seed
+    resp "$w" o/r '[]'
+    case "$mode" in
+      error)      printf 'gh: Bad gateway (HTTP 502)' > "$w/countfail/o__r" ;;
+      differs)    echo 429 > "$w/count/o__r" ;;            # must not read as an HTTP 429
+      unreadable) echo null > "$w/count/o__r" ;;
+    esac
+    resp "$w" o/z "$(arr "$(pr 9 z2 false OPEN CLEAN)")"
+    run "$w" "$st" -- o/r o/z
+    check "$([[ "$RC" -eq 2 && "$(nlines "$st" o/r)" == 1 ]] && contains "$OUT" "MONITOR-DEGRADED: o/r read FAILED (gh: " && contains "$OUT" "keeping its previous 1 PR(s)" && echo 0 || echo 1)" \
+      "$mode: read FAILED, baseline kept, exit 2" "rc=$RC stdout: ${OUT:-<empty>}"
+    check "$(contains "$OUT" "o/r#7 closed" && echo 1 || echo 0)" "$mode: no closed event" "stdout: ${OUT:-<empty>}"
+    check "$(contains "$OUT" "PR-EVENT: o/z#9 pushed zzz -> z2" && echo 0 || echo 1)" \
+      "$mode: the next repo is still read" "stdout: ${OUT:-<empty>}"
   done
 fi
 
