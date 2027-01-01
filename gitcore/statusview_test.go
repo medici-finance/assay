@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -92,10 +93,14 @@ func putFile(t *testing.T, dir, name, text string) {
 func said(v any, err error) string { return fmt.Sprintf("%v | %v", v, err) }
 
 var (
-	treeNames   = []string{"a", "b", "build", "Build", "keep", "x.log", "sp ace", "é"}
+	treeNames   = []string{"a", "b", "build", "Build", "keep", "keep ", "x.log", "sp ace", "é"}
 	ignoreLines = []string{"build/", "/build", "build", "*.log", "a/", "a/b/", "/a/build/", "build/*", "a/**", "**/build", "a/**/b", "**",
 		"*", "[ab]", "[", "keep/ ", "# note", "", `\!a`, "b/ \\ ", "a//b", "/", "/keep/", "*/build/", "a**b",
-		"!keep", "!keep/", "!/build/keep", "!build/keep/", "!a/**/b", "!**/keep", "!/a", "!*/", "!a/*/keep", "!x.log", "!", "!/a/x.log", "!build", "!a**b", "!["}
+		"build/**", "/a/**", "a/b/**", "**/b/**", "a/**/", "/**", "a/***", "a/*/**", "[!x]", "[!a]/", "/a/[!b]/", "[^b]", "keep\\ ", "keep   ", "b\\", "\\build/",
+		"a/\\b/", "buil?/", "?", "é/", "a//", "//a", "build//", "\ufeffbuild/", "\ufeffa/", "keep\t", "b/\x00", "*/", "/*/", "/a", "a/*/", "BUILD/",
+		"!keep", "!keep/", "!/build/keep", "!build/keep/", "!a/**/b", "!**/keep", "!/a", "!*/", "!a/*/keep", "!x.log", "!", "!/a/x.log", "!build", "!a**b", "![",
+		"![!x]", "!/a/[!x]/", "!/[!b]/b/", "!\\keep", "!a/\\b/", "!/buil\\d/", "!keep\\ ", "!build/**", "!/a/**", "!a/***/keep", "!/BUILD/", "!/A/keep", "!/?/", "!/é/", "!/a//", "!//a",
+		"\ufeff!/a/", "\ufeff!/build/", "!/b/\t", "!/b/ ", "!/a/b/"}
 )
 
 // treeMaker makes and changes one random checkout.
@@ -131,7 +136,7 @@ func (m treeMaker) change() {
 		_ = os.MkdirAll(filepath.Dir(name), 0o755)
 		_ = os.WriteFile(name, []byte(text), 0o644)
 	}
-	switch m.IntN(24) {
+	switch m.IntN(25) {
 	case 0, 1, 2, 3, 4, 5:
 		write(full, m.pick([]string{"one\n", "two\n", "one\r\n", ""}))
 	case 6, 7:
@@ -169,6 +174,9 @@ func (m treeMaker) change() {
 		name := m.pick(treeNames)
 		write(filepath.Join(full, ".gitignore"), "!"+name+"\n")
 		write(filepath.Join(full, name), "one\n")
+	case 24: // go-git reads an ignore file through a link, git does not
+		write(filepath.Join(full, "rules"), m.rules())
+		_ = os.Symlink("rules", filepath.Join(full, ".gitignore"))
 	}
 }
 
@@ -176,17 +184,32 @@ func (m treeMaker) change() {
 func takenBackBelow(v *ignoredView, dir, p string) bool {
 	for d := parentFolder(p); v.folder(d).closed; d = parentFolder(d) {
 		text, _ := os.ReadFile(filepath.Join(dir, d, ".gitignore"))
-		if strings.HasPrefix(string(text), "!") || strings.Contains(string(text), "\n!") {
+		if regexp.MustCompile(`(?m)^!`).Match(text) {
 			return true
 		}
 	}
 	return false
 }
 
-// The answer is go-git's own, but for what a .gitignore inside an ignored folder takes back in:
-// git does not list that, and nothing outside the folder tells that it is there.
+// listedByGit reports whether git status -z lists p as untracked, or a repository of its own that p
+// is in as untracked or changed.
+func listedByGit(listing, p string) bool {
+	for _, line := range strings.Split(listing, "\x00") {
+		if len(line) < 4 || line[1] != '?' && line[1] != 'M' {
+			continue
+		}
+		if name := strings.TrimSuffix(line[3:], "/"); strings.HasPrefix(p+"/", name+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// DirtyPorcelain and the two tracked answers are go-git's own. The quick answer leaves out only what
+// a .gitignore inside an ignored folder takes back in, which git does not list either, and each
+// folder it stays out of is one that git ignores.
 func TestStatusAgreesWithGoGitWalk(t *testing.T) {
-	trees, lines, closed, takenBack := 60, 0, 0, 0
+	trees, lines, closed, takenBack := 100, 0, 0, 0
 	for seed := range trees {
 		f := gittest.NewFixture(t)
 		m := treeMaker{rand.New(rand.NewPCG(uint64(seed), 10501)), t, f}
@@ -198,46 +221,60 @@ func TestStatusAgreesWithGoGitWalk(t *testing.T) {
 				_, _ = m.Git("commit", "-q", "-m", "x")
 			}
 			r := openRepo(t, f.Dir)
-			for _, trackedOnly := range []bool{false, true} {
-				want, wantErr := walkedPorcelain(r, trackedOnly)
-				got, gotErr := r.DirtyPorcelain()
-				if trackedOnly {
-					got, gotErr = r.DirtyTrackedPorcelain()
-				}
-				lines += strings.Count(want, "\n")
-				if !trackedOnly && wantErr == nil && gotErr == nil && got != want {
-					v := viewOf(t, r)
-					byGit := mustGitOutput(t, f, "-c", "core.quotepath=false", "status", "--porcelain", "-uall")
-					var kept []string
-					for _, line := range strings.Split(want, "\n") {
-						p := strings.TrimPrefix(line, "?? ")
-						if p != line && !strings.Contains(byGit, p+"\n") && takenBackBelow(v, f.Dir, p) {
-							takenBack++
-							continue
-						}
-						kept = append(kept, line)
-					}
-					want = strings.Join(kept, "\n")
-				}
-				if said(got, gotErr) != said(want, wantErr) {
-					t.Fatalf("seed %d, tracked only %v:\n%s\nwant\n%s", seed, trackedOnly, said(got, gotErr), said(want, wantErr))
+			same := func(what, got, want string) {
+				t.Helper()
+				if got != want {
+					t.Fatalf("seed %d, %s:\n%s\nwant\n%s", seed, what, got, want)
 				}
 			}
-			want, wantErr := walkedStaged(r)
-			if got, gotErr := r.HasStagedChanges(); said(got, gotErr) != said(want, wantErr) {
-				t.Fatalf("seed %d, staged: %s, want %s", seed, said(got, gotErr), said(want, wantErr))
+			same("tracked", said(r.DirtyTrackedPorcelain()), said(walkedPorcelain(r, true)))
+			same("staged", said(r.HasStagedChanges()), said(walkedStaged(r)))
+			want, err := walkedPorcelain(r, false)
+			same("all", said(r.DirtyPorcelain()), said(want, err))
+			if err != nil {
+				_, quickErr := r.QuickDirtyPorcelain()
+				same("quick", fmt.Sprint(quickErr), strings.Replace(err.Error(), "status", "quick status", 1))
+				continue
 			}
+			lines += strings.Count(want, "\n")
+			got, gotErr := r.QuickDirtyPorcelain() // before git status, which refreshes the index
+
 			v := viewOf(t, r)
-			_ = filepath.WalkDir(f.Dir, func(p string, d fs.DirEntry, _ error) error {
-				rel, _ := filepath.Rel(f.Dir, p)
-				if d.IsDir() && d.Name() == ".git" {
-					return filepath.SkipDir
+			wt, err := r.repo.Worktree()
+			if err != nil {
+				t.Fatal(err)
+			}
+			wt.Filesystem = v
+			if _, err := wt.Status(); err != nil {
+				t.Fatal(err)
+			}
+			var shut []string
+			for p, folder := range v.folders {
+				if folder.closed {
+					shut = append(shut, p)
 				}
-				if d.IsDir() && v.folder(viewPath(rel)).closed {
-					closed++
+			}
+			closed += len(shut)
+			sort.Strings(shut)
+			if len(shut) > 0 {
+				ignored := mustGitOutput(t, f, append([]string{"-c", "core.quotepath=false", "check-ignore", "--no-index", "--"}, shut...)...)
+				if want := strings.TrimSpace(strings.Join(shut, "\n")); ignored != want {
+					t.Fatalf("seed %d: not entered\n%s\nignored by git\n%s", seed, want, ignored)
 				}
-				return nil
-			})
+			}
+			byGit := mustGitOutput(t, f, "status", "--porcelain", "-uall", "-z")
+			var kept []string
+			for _, line := range strings.Split(want, "\n") {
+				p := strings.TrimPrefix(line, "?? ")
+				if p != line && !strings.Contains("\n"+got+"\n", "\n"+line+"\n") && !listedByGit(byGit, p) && takenBackBelow(v, f.Dir, p) {
+					takenBack++
+					if line = "D  " + p; !strings.Contains("\n"+got+"\n", "\n"+line+"\n") { // removed from the index only
+						continue
+					}
+				}
+				kept = append(kept, line)
+			}
+			same("quick", said(got, gotErr), said(strings.Join(kept, "\n"), nil))
 		}
 	}
 	t.Logf("%d trees, %d lines, %d folders not entered, %d lines taken back in from inside one", trees, lines, closed, takenBack)
@@ -260,7 +297,7 @@ func viewOf(t *testing.T, r *Repo) *ignoredView {
 	for _, e := range idx.Entries {
 		tracked.add(e.Name)
 	}
-	return &ignoredView{Filesystem: wt.Filesystem, tracked: tracked, folders: map[string]*ignoreFolder{}}
+	return newIgnoredView(wt.Filesystem, tracked)
 }
 
 // lookedAt records each path that is listed, opened or looked up on the disk.
@@ -288,16 +325,16 @@ func (l lookedAt) Lstat(p string) (os.FileInfo, error) {
 }
 
 // regression: #10501
-func TestStatusStaysOutOfIgnoredFolders(t *testing.T) {
+func TestQuickStatusStaysOutOfIgnoredFolders(t *testing.T) {
 	const loose = 1500
 	f := gittest.NewFixture(t)
-	putFile(t, f.Dir, ".gitignore", "/cache/\nmixed/\nnode_modules/\n!/cache2/x\n!/.codex/rules/\n")
+	putFile(t, f.Dir, ".gitignore", "/cache/\nmixed/\nnode_modules/\n/logs/**\n!/cache2/x\n!/.codex/rules/\n")
 	putFile(t, f.Dir, "mixed/tracked", "one\n")
 	putFile(t, f.Dir, "web/page", "one\n")
 	mustGitOutput(t, f, "add", "-f", ".gitignore", "mixed/tracked", "web/page")
 	mustGitOutput(t, f, "commit", "-q", "-m", "x")
 	for i := range loose {
-		for _, d := range []string{"cache", "mixed/sub", "web/node_modules/m", "plain"} {
+		for _, d := range []string{"cache", "mixed/sub", "web/node_modules/m", "logs/day", "plain"} {
 			putFile(t, f.Dir, fmt.Sprintf("%s/%d/f%d", d, i%7, i), "")
 		}
 	}
@@ -313,7 +350,7 @@ func TestStatusStaysOutOfIgnoredFolders(t *testing.T) {
 	}
 	below := func() (n int) {
 		for p := range seen.paths {
-			for _, d := range []string{"cache/", "mixed/sub/", "web/node_modules/"} {
+			for _, d := range []string{"cache/", "mixed/sub/", "web/node_modules/", "logs/day/"} {
 				// go-git opens the ignore files of a folder it has not matched yet
 				if strings.HasPrefix(p, d) && p != d+".gitignore" {
 					n++
@@ -323,16 +360,22 @@ func TestStatusStaysOutOfIgnoredFolders(t *testing.T) {
 		return n
 	}
 	want, err := walkedPorcelain(r, false)
-	if err != nil || below() < 3*loose {
+	if err != nil || below() < 4*loose {
 		t.Fatalf("the full walk looked at %d ignored files: %v", below(), err)
 	}
 	clear(seen.paths)
-	got, err := r.DirtyPorcelain()
+	got, err := r.QuickDirtyPorcelain()
 	if err != nil || got != want || strings.Count(got, "\n") != loose {
 		t.Fatalf("%d lines: %v", strings.Count(got, "\n")+1, err)
 	}
 	if n := below(); n != 0 || len(seen.paths) > loose+100 {
 		t.Errorf("looked at %d files in ignored folders, %d in all", n, len(seen.paths))
+	}
+
+	// The answer that a deletion may rest on looks at every file.
+	clear(seen.paths)
+	if got, err := r.DirtyPorcelain(); err != nil || got != want || below() < 4*loose {
+		t.Errorf("DirtyPorcelain looked at %d files in ignored folders: %v", below(), err)
 	}
 
 	// The tracked answers look at no untracked file, ignored or not.
@@ -351,10 +394,11 @@ func TestStatusStaysOutOfIgnoredFolders(t *testing.T) {
 	}
 }
 
-// Where git and go-git differ, the answer stays go-git's, save in a folder that is not entered.
+// Where git and go-git differ, the answers stay go-git's. The quick one is git's in a folder that is
+// not entered.
 func TestStatusAgainstGit(t *testing.T) {
-	type answers struct{ all, tracked, git string }
-	same := func(s string) answers { return answers{s, "", s} }
+	type answers struct{ all, quick, tracked, git string }
+	same := func(s string) answers { return answers{s, s, "", s} }
 	for name, c := range map[string]struct {
 		files  map[string]string // written after the commit
 		change func(f *gittest.Fixture)
@@ -363,28 +407,28 @@ func TestStatusAgainstGit(t *testing.T) {
 		"clean": {want: same("")},
 		"a tracked file changed in an ignored folder": {
 			files: map[string]string{"build/tracked": "two\n", "build/other": ""},
-			want:  answers{" M build/tracked", " M build/tracked", " M build/tracked"}},
+			want:  answers{" M build/tracked", " M build/tracked", " M build/tracked", " M build/tracked"}},
 		"an untracked file beside an ignored one": {
 			files: map[string]string{"src/x.log": "", "src/new": ""}, want: same("?? src/new")},
 		"a nested .gitignore takes a file back in": {
 			files: map[string]string{"src/sub/keep.log": "", "src/sub/x.log": ""}, want: same("?? src/sub/keep.log")},
 		"a deleted tracked file": {
 			change: func(f *gittest.Fixture) { _ = os.Remove(filepath.Join(f.Dir, "src/file")) },
-			want:   answers{" D src/file", " D src/file", " D src/file"}},
+			want:   answers{" D src/file", " D src/file", " D src/file", " D src/file"}},
 		// go-git's answer is wrong in the cases from here on.
-		"a ! line outside the ignored folder": { // kept
-			files: map[string]string{"build/keep.txt": "", "build/deep/x": ""}, want: answers{"?? build/keep.txt", "", ""}},
-		"an ignore file go-git does not read, in an ignored folder": { // kept
-			files: map[string]string{"build/.gitignore": "back/\n", "build/back/x": ""}, want: answers{"?? build/back/x", "", ""}},
-		"a ! line inside the ignored folder": { // git's: go-git says "?? src/tmp/m/kept"
-			files: map[string]string{"src/tmp/m/.gitignore": "!kept\n", "src/tmp/m/kept": ""}, want: same("")},
-		".git/info/exclude": { // kept
-			files: map[string]string{".git/info/exclude": "hidden\n", "src/hidden": ""}, want: answers{"?? src/hidden", "", ""}},
-		"core.excludesFile": { // kept
-			files: map[string]string{"src/x.global": ""}, want: answers{"?? src/x.global", "", ""}},
-		"removed from the index only": { // kept
+		"a ! line outside the ignored folder": {
+			files: map[string]string{"build/keep.txt": "", "build/deep/x": ""}, want: answers{"?? build/keep.txt", "?? build/keep.txt", "", ""}},
+		"an ignore file go-git does not read, in an ignored folder": {
+			files: map[string]string{"build/.gitignore": "back/\n", "build/back/x": ""}, want: answers{"?? build/back/x", "?? build/back/x", "", ""}},
+		"a ! line inside the ignored folder": {
+			files: map[string]string{"src/tmp/m/.gitignore": "!kept\n", "src/tmp/m/kept": ""}, want: answers{"?? src/tmp/m/kept", "", "", ""}},
+		".git/info/exclude": {
+			files: map[string]string{".git/info/exclude": "hidden\n", "src/hidden": ""}, want: answers{"?? src/hidden", "?? src/hidden", "", ""}},
+		"core.excludesFile": {
+			files: map[string]string{"src/x.global": ""}, want: answers{"?? src/x.global", "?? src/x.global", "", ""}},
+		"removed from the index only": {
 			change: func(f *gittest.Fixture) { mustGitOutput(t, f, "rm", "-q", "--cached", "src/file") },
-			want:   answers{"?? src/file", "", "D  src/file\n?? src/file"}},
+			want:   answers{"?? src/file", "?? src/file", "", "D  src/file\n?? src/file"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := gittest.NewFixture(t)
@@ -411,6 +455,9 @@ func TestStatusAgainstGit(t *testing.T) {
 			if got.all, err = r.DirtyPorcelain(); err != nil {
 				t.Fatal(err)
 			}
+			if got.quick, err = r.QuickDirtyPorcelain(); err != nil {
+				t.Fatal(err)
+			}
 			if got.tracked, err = r.DirtyTrackedPorcelain(); err != nil {
 				t.Fatal(err)
 			}
@@ -429,15 +476,142 @@ func TestStatusAgainstGit(t *testing.T) {
 	}
 }
 
+// git lists data/logs/notes.md in each case, and go-git finds it, as the ignore file beside it takes
+// it back in. A reading of the other ignore files that is a little off has data/logs ignored as a whole.
+func TestQuickStatusReadsIgnoreLinesAsGit(t *testing.T) {
+	const notes = "data/logs/notes.md"
+	for name, c := range map[string]struct {
+		root, data string // the text of .gitignore and of data/.gitignore
+		change     func(f *gittest.Fixture) error
+	}{
+		"/** at the end":                  {root: "data/logs/**\n"},
+		"/** at the end, CRLF":            {root: "data/logs/**\r\n"},
+		"/** twice":                       {root: "data/logs/**/**\n"},
+		"[!x] in a ! line":                {root: "logs/\n!/data/[!x]ogs/\n"},
+		"a backslash in a ! line":         {root: "logs/\n!/data/\\logs/\n"},
+		"a bracket over a slash":          {root: "logs/\n!/data/log[/s]\n"},
+		"spaces after a ! line":           {root: "logs/\n!/data/logs/   \n"},
+		"CRLF after a ! line":             {root: "logs/\r\n!/data/logs/\r\n"},
+		"a backslash in front of a space": {root: "data/logs\\ \n"},
+		"two slashes at the end":          {root: "data/logs//\n"},
+		"two slashes inside":              {root: "data//logs\n"},
+		"two slashes in front":            {root: "//data/logs\n"},
+		"*** in a ! line":                 {root: "logs/\n!/***/logs/\n"},
+		"a zero byte in a ! line":         {root: "logs/\n!/data/logs/\x00x\n"},
+		"a byte order mark and a ! line":  {root: "logs/\n", data: "\ufeff!logs/\n"},
+		"a line too long for go-git":      {root: "logs/\n", data: "#" + strings.Repeat("x", 70_000) + "\n!logs/\n"},
+		"other case, which git may ignore": {root: "logs/\n!/Data/Logs/\n", change: func(f *gittest.Fixture) error {
+			_, err := f.Git("config", "core.ignorecase", "true")
+			return err
+		}},
+		"an ignore file that is a link": {change: func(f *gittest.Fixture) error { // git does not follow it
+			if err := os.WriteFile(filepath.Join(f.Dir, "rules"), []byte("logs/\n"), 0o644); err != nil {
+				return err
+			}
+			_ = os.Remove(filepath.Join(f.Dir, ".gitignore"))
+			return os.Symlink("rules", filepath.Join(f.Dir, ".gitignore"))
+		}},
+		"an ignore file that is only in the index": {root: "logs/\n", data: "!logs/\n", change: func(f *gittest.Fixture) error {
+			if _, err := f.Git("add", "data/.gitignore"); err != nil {
+				return err
+			}
+			if _, err := f.Git("update-index", "--skip-worktree", "data/.gitignore"); err != nil {
+				return err
+			}
+			return os.Remove(filepath.Join(f.Dir, "data/.gitignore"))
+		}},
+		"in a repository of its own": {root: "logs/\n", change: func(f *gittest.Fixture) error { // git lists that one
+			_, err := f.Git("init", "-q", "data")
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := gittest.NewFixture(t)
+			putFile(t, f.Dir, ".gitignore", c.root)
+			putFile(t, f.Dir, "data/.gitignore", c.data)
+			putFile(t, f.Dir, "data/logs/.gitignore", "!notes.md\n")
+			putFile(t, f.Dir, notes, "only copy\n")
+			if c.change != nil {
+				if err := c.change(f); err != nil {
+					if runtime.GOOS == "windows" {
+						t.Skip(err)
+					}
+					t.Fatal(err)
+				}
+			}
+			if byGit := mustGitOutput(t, f, "status", "--porcelain", "-uall", "-z"); !listedByGit(byGit, notes) {
+				t.Errorf("git does not list it: %q", byGit)
+			}
+			r := openRepo(t, f.Dir)
+			for what, read := range map[string]func() (string, error){"all": r.DirtyPorcelain, "quick": r.QuickDirtyPorcelain} {
+				if got, err := read(); err != nil || !strings.Contains(got+"\n", "?? "+notes+"\n") {
+					t.Errorf("%s: %s", what, said(got, err))
+				}
+			}
+		})
+	}
+}
+
+// DirtyTrackedPorcelain and HasStagedChanges ask about tracked files only, and every one of those is
+// looked at. So a checkout with a change in them is always still dirty, whatever the ignore files say
+// and whatever lies beside it. A file that is only removed from the index is the one case that hangs
+// on an ignore file, as it did: go-git calls it "D" where it is ignored and "??" where it is not.
+func TestStatusTrackedChangeIsAlwaysStillDirty(t *testing.T) {
+	change := map[string]struct {
+		do     func(t *testing.T, f *gittest.Fixture)
+		staged bool
+	}{
+		"changed": {func(t *testing.T, f *gittest.Fixture) { putFile(t, f.Dir, "data/logs/kept", "two\n") }, false},
+		"deleted": {func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(filepath.Join(f.Dir, "data/logs/kept")) }, false},
+		"replaced": {func(t *testing.T, f *gittest.Fixture) {
+			_ = os.Remove(filepath.Join(f.Dir, "data/logs/kept"))
+			putFile(t, f.Dir, "data/logs/kept/new", "one\n")
+		}, false},
+		"staged": {func(t *testing.T, f *gittest.Fixture) {
+			putFile(t, f.Dir, "data/logs/kept", "two\n")
+			mustGitOutput(t, f, "add", "-f", "data/logs/kept")
+		}, true},
+		"added": {func(t *testing.T, f *gittest.Fixture) {
+			putFile(t, f.Dir, "data/logs/new", "one\n")
+			mustGitOutput(t, f, "add", "-f", "data/logs/new")
+		}, true},
+		// The file is still there: only the untracked ignore file keeps it from being a "??".
+		"removed from the index only": {func(t *testing.T, f *gittest.Fixture) { mustGitOutput(t, f, "rm", "-q", "--cached", "data/logs/kept") }, true},
+	}
+	for what, c := range change {
+		for _, rules := range []string{"data/logs/**\n", "data/\n", "/data/logs/\n!/other/x\n", "*\n", "kept\n"} {
+			for _, at := range []string{".gitignore", "data/.gitignore", "data/logs/.gitignore"} {
+				f := gittest.NewFixture(t)
+				putFile(t, f.Dir, "data/logs/kept", "one\n")
+				mustGitOutput(t, f, "add", "data")
+				mustGitOutput(t, f, "commit", "-q", "-m", "x")
+				putFile(t, f.Dir, at, rules)
+				putFile(t, f.Dir, "data/logs/beside", "")
+				c.do(t, f)
+				r := openRepo(t, f.Dir)
+				name := fmt.Sprintf("%s, %q in %s", what, rules, at)
+				want, err := walkedPorcelain(r, true)
+				if got, gotErr := r.DirtyTrackedPorcelain(); said(got, gotErr) != said(want, err) || got == "" && !strings.HasPrefix(what, "removed") {
+					t.Errorf("%s: %s, want %s", name, said(got, gotErr), said(want, err))
+				}
+				stagedWant, err := walkedStaged(r)
+				if got, gotErr := r.HasStagedChanges(); said(got, gotErr) != said(stagedWant, err) || got != c.staged && !strings.HasPrefix(what, "removed") {
+					t.Errorf("%s: staged %s, want %s", name, said(got, gotErr), said(stagedWant, err))
+				}
+			}
+		}
+	}
+}
+
 // A folder that is looked at and cannot be read is an error, never a clean checkout.
 func TestStatusUnreadableFolder(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a folder that its owner cannot read")
 	}
 	for _, c := range []struct {
-		folder     string
-		mode       fs.FileMode
-		all, small bool // whether DirtyPorcelain, and the two tracked answers, fail
+		folder       string
+		mode         fs.FileMode
+		quick, small bool // whether QuickDirtyPorcelain, and the two tracked answers, fail; DirtyPorcelain always does
 	}{
 		{"src", 0, true, true}, {"src", 0o400, true, true}, {"new", 0, true, false},
 		{"build", 0, true, false}, {"build/deep", 0, false, false},
@@ -459,9 +633,11 @@ func TestStatusUnreadableFolder(t *testing.T) {
 			if wantErr == nil {
 				t.Fatal("the full walk reads it", want)
 			}
-			got, err := r.DirtyPorcelain()
-			if (err != nil) != c.all || c.all && said(got, err) != said(want, wantErr) {
+			if got, err := r.DirtyPorcelain(); said(got, err) != said(want, wantErr) {
 				t.Errorf("%s, want %s", said(got, err), said(want, wantErr))
+			}
+			if got, err := r.QuickDirtyPorcelain(); (err != nil) != c.quick || got != "" {
+				t.Error("quick:", got, err)
 			}
 			if got, err := r.DirtyTrackedPorcelain(); (err != nil) != c.small || c.small && said(got, err) != said(want, wantErr) {
 				t.Error("tracked:", got, err)
@@ -498,6 +674,9 @@ func TestStatusRefusedFolderName(t *testing.T) {
 			if got, err := r.DirtyPorcelain(); wantErr == nil || said(got, err) != said(want, wantErr) {
 				t.Errorf("%s, want %s", said(got, err), said(want, wantErr))
 			}
+			if got, err := r.QuickDirtyPorcelain(); err == nil || got != "" {
+				t.Error("quick:", got, err)
+			}
 			if got, err := r.DirtyTrackedPorcelain(); (err != nil) != c.small || c.small && said(got, err) != said(want, wantErr) {
 				t.Error("tracked:", got, err)
 			}
@@ -517,9 +696,10 @@ func TestStatusSocketAndNoCommit(t *testing.T) {
 	}
 	r := openRepo(t, dir)
 	all, err1 := r.DirtyPorcelain()
+	quick, err4 := r.QuickDirtyPorcelain()
 	tracked, err2 := r.DirtyTrackedPorcelain()
 	staged, err3 := r.HasStagedChanges()
-	if all != "?? new" || tracked != "" || staged || !slices.Equal([]error{err1, err2, err3}, make([]error, 3)) {
-		t.Error(all, tracked, staged, err1, err2, err3)
+	if all != "?? new" || quick != all || tracked != "" || staged || !slices.Equal([]error{err1, err2, err3, err4}, make([]error, 4)) {
+		t.Error(all, quick, tracked, staged, err1, err2, err3, err4)
 	}
 }

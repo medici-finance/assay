@@ -1105,7 +1105,14 @@ func (r *Repo) DirtyTrackedPorcelain() (string, error) {
 // session is left to speak for: an untracked file is unreachable from any commit, so a
 // gate that ignored it could destroy the only copy of new source.
 func (r *Repo) DirtyPorcelain() (string, error) {
-	st, err := r.status(true)
+	if err := r.headTreeComplete(); err != nil { // Status would compare with a part of HEAD
+		return "", fmt.Errorf("gitcore: status: %w", err)
+	}
+	wt, err := r.repo.Worktree()
+	if err != nil {
+		return "", fmt.Errorf("gitcore: status: %w", err)
+	}
+	st, err := wt.Status()
 	if err != nil {
 		return "", fmt.Errorf("gitcore: status: %w", err)
 	}
