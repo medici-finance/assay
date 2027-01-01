@@ -160,8 +160,8 @@
     {
       "name": "the stale-registration pass clears for real under --dry-run (a report deregisters what it was asked to describe)",
       "file": "cmd/deskwt/stalereg.go",
-      "old": "\tif dryRun {\n\t\treturn toClear, held, nil, nil\n\t}",
-      "new": "\tif false {\n\t\treturn toClear, held, nil, nil\n\t}"
+      "old": "\tif dryRun {\n\t\treturn toClear, held, nil, others, nil\n\t}",
+      "new": "\tif false {\n\t\treturn toClear, held, nil, others, nil\n\t}"
     },
     {
       "name": "the stale-registration pass drops its scope gate (an out-of-prefix registration is deregistered by a sweep that has no business touching it)",
@@ -170,7 +170,7 @@
       "new": "\t\tif rt == guard.sharedCheckout || rt == cwd {\n\t\t\tcontinue\n\t\t}"
     },
     {
-      "name": "the stale-registration pass's content gate is dropped (a husk whose branch is gone is cleared with the reflog that still names its commits)",
+      "name": "the stale-registration pass's content gate is dropped (a plain sweep promises to clear a husk whose branch is gone)",
       "file": "cmd/deskwt/stalereg.go",
       "old": "\t\t\tv.holdReason = staleRegContentHold(guard.sharedCheckout, admin)\n",
       "new": "\t\t\t_ = staleRegContentHold(guard.sharedCheckout, admin)\n"
@@ -328,13 +328,13 @@
     {
       "name": "the admin registry is keyed on the raw gitdir path, so a worktree recorded through a symlink has no admin entry",
       "file": "cmd/deskwt/activity.go",
-      "old": "out[resolvePath(filepath.Dir(dotGit))] = admin",
-      "new": "out[filepath.Dir(dotGit)] = admin"
+      "old": "return resolvePath(filepath.Dir(dotGit)), nil",
+      "new": "return filepath.Dir(dotGit), nil"
     },
     {
       "name": "a relative gitdir (worktree.useRelativePaths) is resolved against the sweep's working directory, so every such worktree has no admin entry and is held forever",
       "file": "cmd/deskwt/activity.go",
-      "old": "\t\t\tdotGit = filepath.Join(admin, dotGit)\n",
+      "old": "\t\tdotGit = filepath.Join(admin, dotGit)\n",
       "new": ""
     },
     {

@@ -557,13 +557,14 @@ enabling extensions.worktreeConfig (once, idempotent) so that scoping takes effe
 --no-fetch cuts from the local origin/main as-is.`
 
 	pruneLong = `prune first runs ` + "`git worktree prune`" + ` (drops entries for dirs already gone, after it has
-given a ref under refs/assay/saved-worktrees/ to every commit that only such an entry names), then handles
+given a ref under refs/assay/saved-worktrees/ to every commit that only such an entry names; an
+entry whose commit cannot be saved is locked and named, and the others are dropped), then handles
 stale registrations whose directory survives but whose .git gitdir file is gone (the shape
 ` + "`git worktree remove`" + ` refuses and a lock makes ` + "`git worktree prune`" + ` keep forever). It
 clears the REGISTRATION only — the directory is left on disk — and only behind three
 gates: the scope gates every arm enforces (never the shared checkout, the current
 worktree, or outside the sanctioned prefixes), an admin-HEAD target retained by a branch that positively resolves to a commit,
-or a detached commit, which gets a ref as above unless a branch, tag or remote has it,
+or a detached commit on a branch, tag or remote, with nothing else in the entry that would be lost,
 and the lock rule — the default sweep never retires a lock, so a locked husk clears only
 when --reclaim-stale-locks has proven its lock stale this sweep. Then it removes
 ONLY worktrees it can prove safe: tracked-clean, holding no loose file, AND fully merged
@@ -638,7 +639,10 @@ session that has since died is permanent and the locked population only grows.
 prove stale — the roster beacon of the ` + "`session=<id>`" + ` in the lock reason is an hour old, or
 (with --lock-ttl 24h) the lock is older than the TTL — and then the ORDINARY rules decide, unchanged.
 It never removes anything itself: a reclaimed worktree that is dirty, unpushed or unmerged is
-still LEFT. A session with NO beacon in this HOME's roster is could-not-check, never gone: it
+still LEFT. The lock also stays on a worktree whose .git file or folder is gone, unless its entry
+holds nothing beyond a HEAD that is safe elsewhere: no unpushed or reset-away commit, interrupted
+rebase, merge or bisect, or staged change. The sweep prints why, and how to get the worktree back
+with ` + "`git worktree repair`" + `. A session with NO beacon in this HOME's roster is could-not-check, never gone: it
 may keep its roster under another HOME, and only --lock-ttl judges it. Every unlock prints the worktree, the lock reason, and why it was judged stale.
 
 That leaves the worktrees of sessions that died with work in flight: an unmerged branch is

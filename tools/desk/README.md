@@ -3352,8 +3352,21 @@ inventory and lists every observable change.
      reflog and index are not saved. No push or fetch touches these refs by default, the branch
      GC leaves them alone, and such a commit does not count as pushed. While there are any, the
      sweep prints one line with their number and the commands that list, take up and delete
-     them. If a commit cannot be saved (a full disk, a HEAD that cannot be read), that prune
-     does not run, the sweep says so and goes on. Unconditional within the
+     them. An entry whose commit cannot be saved (its history is damaged, its HEAD cannot be
+     read, git cannot write the ref) stays, and nothing else waits for it: the sweep puts
+     git's own lock on that entry, with a reason that starts with `deskwt:`, names it with the
+     cause in a warning, counts it as held and locked-held, and prunes the others. The next
+     prune that can save the commit takes the lock off and drops the entry. `remove` and
+     `role-clean` do the same for the entries beside their own, and succeed. If the entry
+     cannot be locked either, that prune does not run and nothing is deleted in that run
+     (`remove` exits 6 with the tree whole, a sweep holds every candidate and goes on with the
+     rest); only a full disk does not stop the deletes, since they make the room. A dry run
+     gives the same counts, except that it cannot foresee a write that fails for a cause it
+     cannot see in the files, such as a full disk, and that the branch GC still counts the branch
+     of a worktree it would prune or remove as held. Limits: git counts a folder it cannot reach
+     as gone, so a worktree on an unmounted disk or below an unreadable folder is pruned too
+     unless it is locked (its HEAD commit is saved, its staged edits are not); and `deskmerge`
+     runs a repo-wide `git worktree prune` of its own that saves nothing. Unconditional within the
      worktree arms: no flag turns it on or off there. (`--branches-only` runs the branch GC
      alone, skipping every worktree arm including this one.)
   2. **Step A1 (always safe):** the **stale-registration sweep** — handles admin entries
@@ -3366,7 +3379,10 @@ inventory and lists every observable change.
      gates: the **scope gates** every arm enforces (never the shared checkout, never the
      current worktree, never outside the sanctioned prefixes); a **content proof** read
      from the admin dir's HEAD — a valid branch target that positively resolves to a commit, or a
-     detached commit, which is saved as in Step A before its lock is retired, else HELD; a content-held husk is also excluded from the
+     detached commit on a branch, a tag or a remote-tracking ref (or saved as in Step A), else
+     HELD (clearing would strand possibly-unpushed commits), and nothing else in the entry that
+     would be lost ([below](#--reclaim-stale-locks--giving-the-lock-a-lifecycle)); a
+     content-held husk is also excluded from the
      lock-reclaim pass so the post-reclaim prune cannot drop it; and the **lock rule** —
      the default sweep NEVER retires a lock, so a locked husk clears only when
      `--reclaim-stale-locks` has proven its lock stale this same sweep (git's own
@@ -3580,6 +3596,13 @@ deliberately weak:
 - It only **unlocks**. It removes nothing. Every gate in Step B then runs on the unlocked
   worktree unchanged — dirty / unpushed / unmerged / fresh-at-tip are still LEFT — so a
   reclaim can never lose work.
+- It leaves the lock on a worktree whose `.git` file or folder is gone, unless the entry holds
+  nothing beyond a HEAD that is safe elsewhere, because the prune after the unlock would drop
+  the entry. An unpushed HEAD, a commit that only the entry's reflog names, an interrupted
+  rebase, merge or bisect, a ref under `refs/worktree/`, staged changes, a submodule's
+  repository and any file it does not know all keep it. So does an entry it cannot read, and
+  a path that two entries name. The sweep prints the reason and the way back: `git worktree
+  repair`, after making the folder again if that is gone.
 - It acts only on worktrees under the sanctioned prefixes; never the shared checkout, never
   the current worktree.
 - It acts on **evidence**, in this order:
