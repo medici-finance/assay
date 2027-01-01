@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "milestone-support/13",
+  "at": "2027-01-01T05:16:33.636804Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "4fcdf44174fe8027b349a0899bbb4dc8ec8fe79c",
+    "new": "5a44bdf976df4e155f7fb600bb809524217f3b61",
+    "why": "The test that this check waited for is back, in the new statusgen. The command, what it expects and its text are as they were."
+  }
+}

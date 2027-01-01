@@ -1,0 +1,119 @@
+{
+  "test": "go test -count=1 -run '^TestMilestoneReportReaders$' .",
+  "control": {
+    "name": "CONTROL: expect another critical path",
+    "file": "milestonereport_test.go",
+    "old": "c.Weight != 6",
+    "new": "c.Weight != 7"
+  },
+  "mutations": [
+    {
+      "name": "a lost prerequisite is accepted",
+      "file": "streamview/milestonereport.go",
+      "old": "if _, ok := states[p]; !ok {",
+      "new": "if _, ok := states[p]; false && !ok {"
+    },
+    {
+      "name": "a day without counts needs no reason",
+      "file": "streamview/milestonereport.go",
+      "old": "if len(p.Unknown) == 0 {\n\t\t\t\tbad(\"points[%d] has no counts",
+      "new": "if false {\n\t\t\t\tbad(\"points[%d] has no counts"
+    },
+    {
+      "name": "unknown coverage needs no unknowns",
+      "file": "streamview/milestonereport.go",
+      "old": "if len(r.Unknowns) == 0 {\n\t\t\tbad(\"coverage is unknown",
+      "new": "if false {\n\t\t\tbad(\"coverage is unknown"
+    },
+    {
+      "name": "a report without its coverage is accepted",
+      "file": "streamview/milestonereport.go",
+      "old": "\tdefault:\n\t\tbad(\"coverage %q is not one of known|unknown\", r.Coverage)",
+      "new": "\tcase \"\":\n\tdefault:\n\t\tbad(\"coverage %q is not one of known|unknown\", r.Coverage)"
+    },
+    {
+      "name": "a lost contributor is accepted",
+      "file": "streamview/milestonereport.go",
+      "old": "if !known[w] {\n\t\t\t\tbad(\"contributor",
+      "new": "if false {\n\t\t\t\tbad(\"contributor"
+    },
+    {
+      "name": "the command reports on the day before",
+      "file": "cli/plans.go",
+      "old": "Zone: c.Text[\"tz\"], AsOf: c.clock()",
+      "new": "Zone: c.Text[\"tz\"], AsOf: c.clock().AddDate(0, 0, -1)"
+    },
+    {
+      "name": "the source is another file than the one read",
+      "file": "report/milestone/report.go",
+      "old": "path.Join(\"docs/streams\", s.Name, \"README.md\")",
+      "new": "path.Join(\"docs/streams\", \"README.md\")"
+    },
+    {
+      "name": "what could not be checked is not told",
+      "file": "report/milestone/report.go",
+      "old": "unknowns = append(unknowns, g.doubts()...)",
+      "new": "_ = g.doubts()"
+    },
+    {
+      "name": "a brief's own dependency is not in the graph",
+      "file": "report/milestone/report.go",
+      "old": "w.edge(d, key, streamview.EdgeDepends)",
+      "new": "_ = d"
+    },
+    {
+      "name": "a parked prerequisite reads as active",
+      "file": "report/milestone/report.go",
+      "old": "q.Parked = n.stream.Status != \"active\"",
+      "new": "_, q.Parked = n, false"
+    },
+    {
+      "name": "no prerequisite is direct",
+      "file": "report/milestone/report.go",
+      "old": "Direct: slices.Contains(w.direct, s.ref)",
+      "new": "Direct: false"
+    },
+    {
+      "name": "an incomplete reading gives a firm critical path",
+      "file": "report/milestone/report.go",
+      "old": "Provisional: len(why) > 0",
+      "new": "Provisional: false"
+    },
+    {
+      "name": "finished work is acceptance",
+      "file": "report/milestone/graph.go",
+      "old": "case now.complete:\n\t\tit.Acceptance.State = streamview.AcceptanceOutstanding",
+      "new": "case now.complete:\n\t\tit.Acceptance.State = streamview.AcceptanceAccepted"
+    },
+    {
+      "name": "an acceptance nobody observed counts",
+      "file": "report/milestone/graph.go",
+      "old": "case !ok:\n\t\treturn unchecked, \"exact",
+      "new": "case !ok:\n\t\treturn satisfied, \"exact"
+    },
+    {
+      "name": "a record that could not be read keeps its last members",
+      "file": "report/milestone/history.go",
+      "old": "case !m.known:",
+      "new": "case false:"
+    },
+    {
+      "name": "prerequisites are left out of the counts",
+      "file": "report/milestone/history.go",
+      "old": "queue = append(queue, m.requires...)\n\t\t}\n\t}\n\tslices.Sort",
+      "new": "}\n\t}\n\tslices.Sort"
+    },
+    {
+      "name": "today's plan is projected backwards",
+      "file": "report/milestone/history.go",
+      "old": "if m.ref != ref || m.at.After(when) {",
+      "new": "if m.ref != ref {"
+    },
+    {
+      "name": "today's status is projected backwards",
+      "file": "report/milestone/history.go",
+      "old": "e.State != nil && !e.At.After(when) &&",
+      "new": "e.State != nil &&"
+    }
+  ]
+}
