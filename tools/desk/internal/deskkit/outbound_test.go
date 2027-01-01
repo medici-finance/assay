@@ -612,6 +612,7 @@ func (nilBackend) ReadFile(ForgeRepo, ReadFileInput) (*FileContent, error) {
 // still a method; (2) every "text" method REFUSES a withheld identifier on a public target
 // without reaching the backend; (3) both backends leave ForgeFor wrapped.
 func TestOutboundForgeWrapsEveryWriteMethod(t *testing.T) {
+	withGitLabOrigin(t, "https://gitlab.example.invalid")
 	obRoster(t)
 	it := reflect.TypeOf((*Forge)(nil)).Elem()
 	methods := map[string]bool{}

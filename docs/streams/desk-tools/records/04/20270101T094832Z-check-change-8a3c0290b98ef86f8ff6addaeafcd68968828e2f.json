@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/04",
+  "at": "2027-01-01T09:48:32.107638Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "",
+    "new": "2aa1f59650b5c8c76fea660978c0fe9e17008d93",
+    "why": "New check, asked for by the lint because this change edits the runner's guards: it plants three faults and sees the tests refuse each one. Not part of the two rulings on the other checks."
+  }
+}

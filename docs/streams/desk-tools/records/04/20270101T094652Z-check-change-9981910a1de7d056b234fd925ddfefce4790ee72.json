@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/04",
+  "at": "2027-01-01T09:46:52.163612Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "6a44eb9d7cdde61ffbfaccd14ed7036e11fcab1c",
+    "new": "82a97832c908595b8da9fb41916eda9d330ade0f",
+    "why": "Names the tests that the runner needs an unsigned output path and never looks for a signing key. Ruling: https://github.com/medici-finance/assay/issues/8697#issuecomment-7658880226"
+  }
+}

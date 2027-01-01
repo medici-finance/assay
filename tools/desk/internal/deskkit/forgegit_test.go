@@ -79,6 +79,7 @@ func TestForgeGitEndpointFor_GitHubEnterpriseDialsItsOwnHost(t *testing.T) {
 // TestForgeGitEndpointFor_GitLabDialsInstanceFromCustody: a gitlab-resolved slug dials the
 // GITLAB_API_BASE instance host with the "oauth2" username and the provisioned PAT.
 func TestForgeGitEndpointFor_GitLabDialsInstanceFromCustody(t *testing.T) {
+	withGitLabOrigin(t, "https://gitlab.example.test")
 	roster := goldenRoster()
 	roster[EnvRepoForges] = "example-org/gitlab-pilot=gitlab"
 	home := withRoster(t, roster)

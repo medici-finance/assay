@@ -29,6 +29,8 @@ func TestShellExecLiftParity(t *testing.T) {
 		switch {
 		case c.Desk == "runs" && (refused || r.Command != verifycmd.UnescapePipes(c.Lift)):
 			t.Errorf("%s: row %d ran %q (refused=%v); want statusgen's lift %q executed, its escaped pipes un-escaped", c.Name, r.Row, r.Command, refused, c.Lift)
+		case c.Desk == "runs" && rowIsolationRefused(t, r.Exit, r.Output):
+			continue
 		case c.Desk == "runs" && (r.Exit == 0) != c.Passes:
 			t.Errorf("%s: row %d exit=%d output=%q; want passes=%v", c.Name, r.Row, r.Exit, r.Output, c.Passes)
 		case c.Desk != "runs" && (!refused || r.Exit == 0):

@@ -722,12 +722,14 @@ func TestFleetNeverFollowsRedirect(t *testing.T) {
 		w.WriteHeader(200)
 	}))
 	defer other.Close()
-	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	redirector := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusFound)
 	}))
 	defer redirector.Close()
 	h := newHarness(t, nil)
 	h.apiBase = redirector.URL + "/api/v4"
+	h.e.http.Transport = redirector.Client().Transport
+	t.Cleanup(deskkit.SetGitLabOriginForTest(redirector.URL))
 	if code := run(h.provisionArgs(), h.e); code == exitOK {
 		t.Fatal("a redirected group lookup succeeded")
 	}
@@ -802,7 +804,7 @@ func TestFleetPrintsTargetBeforeFirstContact(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeForge(t)
 			h := newHarness(t, f)
-			ft := &firstContactTransport{out: h.out}
+			ft := &firstContactTransport{out: h.out, base: h.e.http.Transport}
 			h.e.http = &http.Client{Transport: ft}
 			if code := run(tc.args(h), h.e); code != exitOK {
 				t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, h.out.String(), h.err.String())
@@ -1064,4 +1066,14 @@ func TestFleetAvatars(t *testing.T) {
 			}
 		}
 	})
+}
+
+// regression: #8684
+func TestFleetOrigin(t *testing.T) {
+	f := newFakeForge(t)
+	h := newHarness(t, f)
+	t.Cleanup(deskkit.SetGitLabOriginForTest("https://other.example.invalid"))
+	if code := run(h.provisionArgs(), h.e); code != exitRefused || len(f.requests()) != 0 || !strings.Contains(h.err.String(), "approved GitLab endpoint") {
+		t.Fatalf("unapproved origin: exit %d, requests %d", code, len(f.requests()))
+	}
 }

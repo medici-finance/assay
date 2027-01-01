@@ -49,7 +49,10 @@ func CheckoutGitRead(root, expectedRepo, role string) (gitcore.ListOpts, error) 
 	}
 	base := ""
 	if res.Kind == ForgeGitLab {
-		base = gitlabAPIBaseOverride()
+		base, err = gitlabAPIBase()
+		if err != nil {
+			return gitcore.ListOpts{}, err
+		}
 	}
 	host, err := gitHostForKind(res.Kind, base, target)
 	if err != nil {

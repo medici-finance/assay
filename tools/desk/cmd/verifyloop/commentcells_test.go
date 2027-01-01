@@ -119,6 +119,9 @@ func TestShellExecS1HeadingNotPass(t *testing.T) {
 			t.Errorf("row %d: an inline-heading cell must not record a pass, got exit=%d output=%q", r.Row, r.Exit, r.Output)
 		}
 	}
+	if rowIsolationRefused(t, res[2].Exit, res[2].Output) {
+		return
+	}
 	if res[2].Exit != 0 {
 		t.Errorf("positive control: a real command must still pass through shellExec, got %+v", res[2])
 	}

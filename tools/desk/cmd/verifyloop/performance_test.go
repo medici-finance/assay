@@ -265,15 +265,14 @@ func TestVerifyPerformanceVerdictPhases(t *testing.T) {
 	plantAllowedRoster(t, "example-org/tracker")
 	t.Setenv("ASSAY_TELEMETRY", "1")
 	t.Setenv("ASSAY_PERF_PROFILE", "")
-	pem, _ := writeTestKey(t)
-	cfg := verdictRunConfig{root: demoRoot(t), pem: pem, dryRun: true, exec: fakeExec, now: fixedNow, out: io.Discard}
+	cfg := verdictRunConfig{root: demoRoot(t), unsignedOut: filepath.Join(t.TempDir(), "payload.json"), exec: fakeExec, now: fixedNow, out: io.Discard}
 	p := performanceFixture()
 	cfg.performance = p
 	if err := runVerdict(cfg); err != nil {
 		t.Fatal(err)
 	}
 	record := p.session.Finish("verifyloop", "verdict", "none", 0, "")
-	for _, phase := range []string{"queue-scan", "rows", "sign"} {
+	for _, phase := range []string{"queue-scan", "rows"} {
 		if phaseCount(record, phase) == 0 {
 			t.Fatalf("missing %s", phase)
 		}

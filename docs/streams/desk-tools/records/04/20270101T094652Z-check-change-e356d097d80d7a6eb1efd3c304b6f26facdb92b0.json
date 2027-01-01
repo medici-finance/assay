@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/04",
+  "at": "2027-01-01T09:46:52.163622Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "3aae79896039a2f0aad7e65fde17c425bd3add69",
+    "new": "ead006744a0ae214b5f51d52852c6089d5ebd7f1",
+    "why": "Runs the built unsigned runner in place of the retired signed dry run. Ruling: https://github.com/medici-finance/assay/issues/8697#issuecomment-7658880226"
+  }
+}

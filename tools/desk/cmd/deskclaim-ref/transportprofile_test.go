@@ -34,6 +34,7 @@ func claimTransportFixture(t *testing.T) {
 
 // regression: #8799
 func TestClaimTransportProfile(t *testing.T) {
+	withClaimRoster(t, map[string]string{"ASSAY_REPO_FORGES": "example-org/selected=github"})
 	for _, pin := range []string{"", "https://github.com:443/example-org/example-repo.git"} {
 		t.Run("pin="+pin, func(t *testing.T) {
 			pinnedOrigin(t, pin)

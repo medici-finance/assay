@@ -1,0 +1,29 @@
+{
+  "test": "go test ./cmd/verifyloop/ -count=1 -timeout 120s -run '^(TestRunnerRequiresUnsignedOutput|TestUnsignedOutBinaryActivation|TestUnsignedOutRefusals)$'",
+  "control": {
+    "name": "CONTROL: accept a run that names no unsigned output file",
+    "file": "cmd/verifyloop/verdictrun.go",
+    "old": "\tif fs.NArg() != 0 || *unsignedOut == \"\" {",
+    "new": "\tif fs.NArg() != 0 {"
+  },
+  "mutations": [
+    {
+      "name": "start the built binary without the trust-roster check",
+      "file": "cmd/verifyloop/main.go",
+      "old": "\treturn deskkit.CheckVerbActivation(os.Stderr)",
+      "new": "\t_ = deskkit.CheckVerbActivation(os.Stderr)\n\treturn true"
+    },
+    {
+      "name": "run the rows when the configuration names no unsigned output file",
+      "file": "cmd/verifyloop/verdictrun.go",
+      "old": "\tif cfg.unsignedOut == \"\" {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "run the rows before looking whether the output path is taken",
+      "file": "cmd/verifyloop/verdictrun.go",
+      "old": "\tif _, err := os.Lstat(path); err == nil {",
+      "new": "\tif _, err := os.Lstat(path); err == nil && false {"
+    }
+  ]
+}

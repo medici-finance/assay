@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/04",
+  "at": "2027-01-01T09:46:52.163606Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "46abe3d629bc7770f52ee20afc59d78f843315e8",
+    "new": "aab7b0de804a7172166c352269acf06b7c5dba2d",
+    "why": "Names the split-signing tests that replace the retired combined signing path. Ruling: https://github.com/medici-finance/assay/issues/8697#issuecomment-7658880226"
+  }
+}

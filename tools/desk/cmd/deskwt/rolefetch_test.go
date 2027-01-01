@@ -24,7 +24,7 @@ func TestRoleInitRefreshesCredentialBeforeItsFirstFetch(t *testing.T) {
 	oldExec := execCommand
 	execCommand = func(name string, args ...string) *exec.Cmd {
 		for _, arg := range args {
-			if name == "git" && arg == "fetch" {
+			if filepath.Base(name) == "git" && arg == "fetch" {
 				if !refreshed {
 					t.Fatal("role-init fetched before resolving its role credential")
 				}
@@ -67,7 +67,7 @@ func TestRoleFetchRefreshesBeforeFetchAndOverridesSourceCredentials(t *testing.T
 	oldExec := execCommand
 	execCommand = func(name string, args ...string) *exec.Cmd {
 		for i, arg := range args {
-			if name == "git" && arg == "fetch" {
+			if filepath.Base(name) == "git" && arg == "fetch" {
 				if !minted {
 					t.Fatal("fetch ran before refreshing the role credential")
 				}
@@ -170,7 +170,7 @@ func TestRoleFetchSupportedOrigins(t *testing.T) {
 			fetched := false
 			execCommand = func(name string, args ...string) *exec.Cmd {
 				for i, arg := range args {
-					if name == "git" && arg == "fetch" {
+					if filepath.Base(name) == "git" && arg == "fetch" {
 						fetched = true
 						if !strings.HasPrefix(args[i+3], "https://github.com") {
 							t.Fatalf("non-HTTPS fetch: %v", args)
@@ -196,46 +196,43 @@ func TestRoleFetchSupportedOrigins(t *testing.T) {
 	}
 }
 
-// Every Git path-valued TLS option keeps its original meaning, including scoped
-// keys and repeated values. Non-path TLS strings must not be path-expanded.
-func TestRoleFetchTLSPathContext(t *testing.T) {
+// regression: #8684
+func TestRoleFetchRejectsTransportOverridesBeforeCustody(t *testing.T) {
+	for _, setting := range []string{"GIT_SSL_NO_VERIFY", "GIT_SSL_CAINFO", "CURL_CA_BUNDLE", "HTTPS_PROXY", "http.sslVerify", "http.https://github.com/.sslCAInfo", "http.proxy"} {
+		t.Run(setting, func(t *testing.T) {
+			work := newRepo(t)
+			withEnv(t, work)
+			giveOriginHost(t, work)
+			if strings.HasPrefix(setting, "http.") {
+				mustGit(t, work, "config", setting, "false")
+			} else {
+				t.Setenv(setting, "fixture")
+			}
+			roleCredential = func(string, deskkit.ForgeRepo, string) (deskkit.RoleCredential, error) {
+				t.Fatal("read credential before transport checks")
+				return deskkit.RoleCredential{}, nil
+			}
+			if err := fetchRoleBase(work, "verifier", "example-org/tracker", "x-access-token"); deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
+				t.Fatalf("expected refusal: %v", err)
+			}
+		})
+	}
+}
+
+// regression: #8684
+func TestRoleFetchOperatorTransport(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
 	giveOriginHost(t, work)
-	const origin = "https://github.com/example-org/tracker.git"
-	options := []string{"sslCert", "sslKey", "sslCAPath", "sslCAInfo", "pinnedPubkey"}
-	for _, prefix := range []string{"http.", "http.https://github.com/example-org/."} {
-		for _, option := range options {
-			mustGit(t, work, "config", "--global", "--add", prefix+option, "~/earlier.pem")
-			mustGit(t, work, "config", "--global", "--add", prefix+option, "~/TLS material.pem")
-		}
-	}
-	for key, value := range map[string]string{"proxySSLCert": "~/proxy-cert", "sslCert": "pkcs11:token=fixture", "pinnedPubkey": "sha256//fixture"} {
-		mustGit(t, work, "config", "http."+origin+"."+key, value)
-	}
-	options = append(options, "proxySSLCert")
-	want := map[string]string{}
-	for _, option := range options {
-		args := []string{"config", "--path", "--get-urlmatch", "http." + option, origin}
-		if option == "proxySSLCert" {
-			args = []string{"config", "--get-urlmatch", "http." + option, origin}
-		}
-		want[option] = mustGit(t, work, args...)
-	}
+	t.Setenv("UNRELATED_FIXTURE", "private")
+	before := fetchSettings
+	t.Cleanup(func() { fetchSettings = before })
+	fetchSettings = func() (string, string, error) { return "/fixture/ca.pem", "https://proxy.example.invalid", nil }
 	var fetch *exec.Cmd
-	var prefix []string
 	old := execCommand
 	execCommand = func(name string, args ...string) *exec.Cmd {
-		for _, arg := range args {
-			for _, value := range want {
-				if strings.Contains(arg, value) {
-					t.Error("TLS setting appears in child process arguments")
-				}
-			}
-		}
-		for i, arg := range args {
-			if name == "git" && arg == "fetch" {
-				prefix = append([]string{}, args[:i]...)
+		for _, a := range args {
+			if a == "fetch" {
 				fetch = exec.Command("git", "rev-parse", "origin/main")
 				return fetch
 			}
@@ -246,19 +243,10 @@ func TestRoleFetchTLSPathContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fetch == nil {
-		t.Fatal("no fetch")
+		t.Fatal("missing fetch")
 	}
-	for option, value := range want {
-		args := append(append([]string{}, prefix...), "config", "--path", "--get-urlmatch", "http."+option, origin)
-		if option == "proxySSLCert" {
-			args = append(append([]string{}, prefix...), "config", "--get-urlmatch", "http."+option, origin)
-		}
-		cmd := exec.Command("git", args...)
-		cmd.Dir = work
-		cmd.Env = fetch.Env
-		out, err := cmd.CombinedOutput()
-		if err != nil || strings.TrimSpace(string(out)) != value {
-			t.Errorf("%s changed meaning: got %q, want %q, error %v", option, out, value, err)
-		}
+	env := strings.Join(fetch.Env, "\n")
+	if !strings.Contains(env, "GIT_SSL_CAINFO=/fixture/ca.pem") || !strings.Contains(env, "HTTPS_PROXY=https://proxy.example.invalid") || strings.Contains(env, "UNRELATED_FIXTURE") {
+		t.Fatal("wrong fetch environment")
 	}
 }

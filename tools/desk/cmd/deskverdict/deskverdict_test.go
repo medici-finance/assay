@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -227,6 +228,10 @@ func TestCLIKeygenSelfGenerate(t *testing.T) {
 	privPath := filepath.Join(dir, "verifier.pem")
 
 	pubOut, kErr, code := capture(func() int { return cmdKeygen([]string{"--priv", privPath}) })
+	if runtime.GOOS == "windows" {
+		checkWindowsRefusal(t, code, pubOut, kErr, privPath)
+		return
+	}
 	if code != 0 {
 		t.Fatalf("keygen exit %d (%s)", code, kErr)
 	}

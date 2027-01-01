@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/transporttest"
 )
 
 // glPlaceholder is a low-entropy placeholder per role — NOT a real credential, and carrying no
@@ -62,7 +63,7 @@ var (
 func newGLRunStub(t *testing.T) *glRunStub {
 	t.Helper()
 	s := &glRunStub{traces: map[string]string{}}
-	s.srv = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	s.srv = transporttest.GitLab(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		path := r.URL.EscapedPath()
 		s.requests = append(s.requests, r.Method+" "+path+" "+r.Header.Get("PRIVATE-TOKEN"))
 		switch {

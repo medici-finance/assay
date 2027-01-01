@@ -33,6 +33,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/transporttest"
 )
 
 const (
@@ -164,7 +165,7 @@ func (s *glStampServer) puts() []string {
 func installGLStamp(t *testing.T, home string) *glStampServer {
 	t.Helper()
 	s := &glStampServer{}
-	s.srv = httptest.NewServer(http.HandlerFunc(s.handle))
+	s.srv = transporttest.GitLab(t, http.HandlerFunc(s.handle))
 	t.Cleanup(s.srv.Close)
 
 	dir := filepath.Join(home, ".config", "assay")

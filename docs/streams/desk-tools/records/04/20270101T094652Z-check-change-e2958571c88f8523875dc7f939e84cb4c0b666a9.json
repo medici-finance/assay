@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/04",
+  "at": "2027-01-01T09:46:52.163629Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "",
+    "new": "061b6f6d5a99548b88e034c0a451bbe798c7744c",
+    "why": "New check: the native Linux run that must pass with no skips. Ruling: https://github.com/medici-finance/assay/issues/8697#issuecomment-7745134273"
+  }
+}

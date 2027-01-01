@@ -32,32 +32,52 @@ checks:
     run: cd tools/desk && go test ./cmd/verifyloop/... -run Batch -count=1 && go test ./cmd/verifyloop/... -run Payload -count=1 && go test ./cmd/verifyloop/... -run FailRow -count=1
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: batch-window flush logic, payload composition, and FAIL-row inclusion all pass (chained single-pattern runs; `-run` compiles RE2, so a table-cell alternation would match nothing)
+    text: 'Pending-batch preparation, payload composition and FAIL-row inclusion all pass.'
   - id: "2"
     class: host
-    run: cd tools/desk && go test ./cmd/verifyloop/... -run 'DryRunSignVerify' -count=1
+    run: 'cd tools/desk && log="$(mktemp "${TMPDIR:-/tmp}/b04-r2.XXXXXX")" && go test ./cmd/verifyloop/ -run ''^TestUnsignedComposeSignedByDeskverdictAfterRows$'' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e ''--- PASS: TestUnsignedComposeSignedByDeskverdictAfterRows ('' "$log" && go test ./cmd/verifyloop/ -run ''^TestSignedBodyVerifiesAndTamperRefuses$'' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e ''--- PASS: TestSignedBodyVerifiesAndTamperRefuses ('' "$log"'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: a dry-run body over a test key verifies with `deskverdict verify`; one flipped byte then refuses
+    text: 'exit 0, two `--- PASS:` lines. The host signs the exact payload after the rows finish. The signed body verifies. Changing PASS to FAIL invalidates the signature.'
   - id: "3"
     class: host
-    run: cd tools/desk && go test ./cmd/verifyloop/... -run 'MissingPEM' -count=1
+    run: 'cd tools/desk && log="$(mktemp "${TMPDIR:-/tmp}/b04-r3.XXXXXX")" && go test ./cmd/verifyloop/ -run ''^TestRunnerRequiresUnsignedOutput$'' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e ''--- PASS: TestRunnerRequiresUnsignedOutput ('' "$log" && go test ./cmd/verifyloop/ -run ''^TestUnsignedOutNeverResolvesVerifierKey$'' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e ''--- PASS: TestUnsignedOutNeverResolvesVerifierKey ('' "$log"'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: a missing-PEM env makes the runner exit non-zero naming the envelope and file nothing
+    text: 'exit 0, two `--- PASS:` lines. Without an unsigned output path the runner refuses before executing any row. With one it composes the payload without resolving a signing key.'
   - id: "4"
     class: host
     tags: [risk-bearing]
-    run: cd tools/desk && go build -o dist/verifyloop ./cmd/verifyloop && ./dist/verifyloop --dry-run --root ../.. 2>&1 | grep -q 'signed verdict'
+    run: 'cd tools/desk && log="$(mktemp "${TMPDIR:-/tmp}/b04-r4.XXXXXX")" && go test ./cmd/verifyloop/ -run ''^TestUnsignedOutBinaryActivation$'' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e ''--- PASS: TestUnsignedOutBinaryActivation ('' "$log" && grep -F -e ''--- PASS: TestUnsignedOutBinaryActivation/no-roster-refuses ('' "$log" && grep -F -e ''--- PASS: TestUnsignedOutBinaryActivation/roster-only-composes ('' "$log" && awk ''/--- SKIP:/ { exit 1 }'' "$log"'
     expect:
-      - {kind: stdout, op: contains, value: signed verdict}
       - {kind: exit, op: ==, value: "0"}
-    text: exit 0; output contains "signed verdict" (against the live local PEM + real queue). `tools/desk` is two levels below the repo root, so the scan root is `../..`; needs the config-home verifier PEM present, else a loud envelope error (could-not-check).
+      - {kind: stdout, op: regex, value: '(?m)^\s*--- PASS: TestUnsignedOutBinaryActivation \('}
+      - {kind: stdout, op: regex, value: '(?m)^\s*--- PASS: TestUnsignedOutBinaryActivation/no-roster-refuses \('}
+      - {kind: stdout, op: regex, value: '(?m)^\s*--- PASS: TestUnsignedOutBinaryActivation/roster-only-composes \('}
+    text: 'Exit 0 with both subtests passing. Without a roster the binary refuses activation (exit 6). On Linux without bubblewrap, a roster alone yields a sandbox refusal (exit 6). Neither refusal leaves a digest or file. With a working sandbox, the roster-only run writes the unsigned payload and prints one digest, then the retired `--dry-run` exits 5. Row 6 separately requires Linux success.'
   - id: "5"
     class: host
     run: cd statusgen && go run . --root .. --lint
     expect:
       - {kind: exit, op: ==, value: "0"}
+  - id: "6"
+    class: host
+    run: 'cd tools/desk && test "$(uname -s)" = Linux && test -x /usr/bin/bwrap && log="$(mktemp "${TMPDIR:-/tmp}/b04-r6.XXXXXX")" && ASSAY_REQUIRE_BWRAP=1 go test ./cmd/verifyloop/ -run ''^TestUnsignedOutBinaryActivation$'' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e ''--- PASS: TestUnsignedOutBinaryActivation ('' "$log" && grep -F -e ''--- PASS: TestUnsignedOutBinaryActivation/no-roster-refuses ('' "$log" && grep -F -e ''--- PASS: TestUnsignedOutBinaryActivation/roster-only-composes ('' "$log" && awk ''/--- SKIP:/ { exit 1 }'' "$log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^\s*--- PASS: TestUnsignedOutBinaryActivation \('}
+      - {kind: stdout, op: regex, value: '(?m)^\s*--- PASS: TestUnsignedOutBinaryActivation/no-roster-refuses \('}
+      - {kind: stdout, op: regex, value: '(?m)^\s*--- PASS: TestUnsignedOutBinaryActivation/roster-only-composes \('}
+    text: 'Mandatory native Linux qualification. Exit 0 with both subtests passing and no skips. Without a roster the binary exits 6 with no digest or file. With only a roster it exits 0, writes the unsigned payload, prints exactly one digest and rejects `--dry-run` with exit 5. Missing or unusable bubblewrap fails qualification.'
+  - id: "7"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go run ./cmd/muhar -spec cmd/verifyloop/mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: ([3-9]|[1-9][0-9]+) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+    text: 'Each fault planted in the runner turns its tests red. The faults remove the refusal to run without an unsigned output file, the trust-roster check at start, and the refusal of an output path that is taken.'
 ---
 
 # Brief 04 — Deterministic runner: execute rows, batch ~5 min, sign, file verdict issues

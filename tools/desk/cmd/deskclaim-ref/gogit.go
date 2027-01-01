@@ -8,12 +8,8 @@ package main
 // path runs native on Windows: it is a plain executable making HTTPS calls, with no shell, no
 // shebang, and no bash association to depend on.
 //
-// The forge (github vs gitlab), the host, the owner/name and the credential are all resolved
-// WITHOUT minting anything: the forge kind comes from the roster's ASSAY_REPO_FORGES or the
-// origin host (deskkit.ForgeKindFromSlugAndHost, the token-free resolver — never ForgeFor/
-// ResolveForge, which read App-token custody), and the token comes from --token-file or the
-// GH_TOKEN/GITHUB_TOKEN/GITLAB_TOKEN environment, exactly the ambient credential the bash script
-// and the old gh-CLI port used. So this changes the TRANSPORT, not WHO the claim is placed as.
+// A roster entry selects the forge, and the installed transport settings
+// supply its instance. Only the corresponding credential family is read.
 //
 // CLOCK — a documented behaviour change from the gh-CLI port. That port omitted the tagger so
 // GitHub stamped tagger.date server-side, giving one clock across machines. go-git mints the tag
@@ -69,6 +65,9 @@ var _ deskkit.ClaimStore = (*gogitStore)(nil)
 // returns a deskkit.ClaimStore bound to them, or an error (which the caller maps to exit 6,
 // could-not-check). tokenFile, when non-empty, is the 0600 file the token is read from instead
 // of the environment.
+var claimInstance = deskkit.ClaimInstance
+var claimToken = resolveToken
+
 func newForgeStore(repo, tokenFile string, readOrigin func() (string, error)) (deskkit.ClaimStore, error) {
 	owner, name, ok := splitSlug(repo)
 	if !ok {
@@ -88,8 +87,17 @@ func newForgeStore(repo, tokenFile string, readOrigin func() (string, error)) (d
 		if err != nil {
 			return nil, fmt.Errorf("claim origin URL is malformed")
 		}
-		if u.Scheme == "https" && u.Port() != "" && u.Port() != "443" {
-			return nil, fmt.Errorf("claim store requires the default HTTPS port")
+		if u.Scheme == "https" {
+			if u.User != nil || strings.ContainsAny(origin, "?#") {
+				return nil, fmt.Errorf("invalid claim HTTPS origin")
+			}
+			canonical, err := deskkit.HTTPSOrigin("https://" + u.Host)
+			if err != nil {
+				return nil, err
+			}
+			originHost = strings.TrimPrefix(canonical, "https://")
+		} else if !deskkit.IsSSHTransport(origin) {
+			return nil, fmt.Errorf("claim store requires HTTPS or SSH")
 		}
 	}
 	if deskkit.IsSSHTransport(origin) {
@@ -98,14 +106,20 @@ func newForgeStore(repo, tokenFile string, readOrigin func() (string, error)) (d
 			return nil, err
 		}
 	}
-	kind, host, err := deskkit.ForgeKindFromSlugAndHost(repo, originHost)
+	kind, host, err := claimInstance(repo)
 	if err != nil {
 		return nil, err
 	}
-	if host == "" {
-		return nil, fmt.Errorf("no host known for forge %q serving %s", kind, repo)
+	// SSH has its own port. Match its resolved hostname and retain the
+	// operator's HTTPS port for the actual claim request.
+	checkHost := host
+	if deskkit.IsSSHTransport(origin) {
+		checkHost, _, _ = strings.Cut(host, ":")
 	}
-	token, err := resolveToken(tokenFile)
+	if checkHost == "" || !strings.EqualFold(checkHost, originHost) {
+		return nil, fmt.Errorf("claim origin differs from the approved host for %s", repo)
+	}
+	token, err := claimToken(tokenFile, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -375,9 +389,8 @@ func splitSlug(slug string) (owner, name string, ok bool) {
 }
 
 // resolveToken reads the forge credential from --token-file (a 0600 file) when given, else the
-// first non-empty of GH_TOKEN / GITHUB_TOKEN / GITLAB_TOKEN — the same ambient credential the
-// script and the gh-CLI port used. It never mints and never falls back to a CLI's cached login.
-func resolveToken(tokenFile string) (string, error) {
+// first non-empty variable for this forge. It never mints and never falls back to a CLI's cached login.
+func resolveToken(tokenFile string, kind deskkit.ForgeKind) (string, error) {
 	if tf := strings.TrimSpace(tokenFile); tf != "" {
 		if err := verifyTokenFileMode(tf); err != nil {
 			return "", err
@@ -392,12 +405,16 @@ func resolveToken(tokenFile string) (string, error) {
 		}
 		return tok, nil
 	}
-	for _, env := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN"} {
+	keys := []string{"GH_TOKEN", "GITHUB_TOKEN"}
+	if kind == deskkit.ForgeGitLab {
+		keys = []string{"GITLAB_TOKEN"}
+	}
+	for _, env := range keys {
 		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
 			return v, nil
 		}
 	}
-	return "", fmt.Errorf("no forge token: pass --token-file <0600 file> or set GH_TOKEN/GITHUB_TOKEN/GITLAB_TOKEN")
+	return "", fmt.Errorf("no forge token: pass --token-file <0600 file> or set %s", strings.Join(keys, "/"))
 }
 
 // verifyTokenFileMode enforces that a --token-file is a regular file locked to its owner (0600),

@@ -64,7 +64,7 @@ type fakeGitLab struct {
 func newFakeGitLab(t *testing.T) *fakeGitLab {
 	t.Helper()
 	f := &fakeGitLab{t: t, counters: map[string]int{}, plan: `,"plan":"free"`}
-	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	f.srv = httptest.NewTLSServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
 }
@@ -237,6 +237,10 @@ func (r runOutput) has(s string) bool { return strings.Contains(r.out, s) }
 // owner placeholder (token="" leaves it unset) and the default icons served by f.
 func runAgainst(t *testing.T, f *fakeGitLab, token string, args ...string) runOutput {
 	t.Helper()
+	oldOrigin, oldClient := installedOrigin, newHTTPClient
+	installedOrigin = func() (string, error) { return f.URL(), nil }
+	newHTTPClient = f.srv.Client
+	t.Cleanup(func() { installedOrigin, newHTTPClient = oldOrigin, oldClient })
 	prevL, prevI := lookupEnv, iconBase
 	lookupEnv = func(k string) (string, bool) {
 		if k == "GITLAB_TOKEN" && token != "" {
