@@ -434,6 +434,7 @@ func TestOnlyAVerifierOrAPersonMayRun(t *testing.T) {
 		code   string
 	}{
 		"a second account":         {second, func(*tree.Config) {}, "actor-unlisted"},
+		"no account":               {fact.Actor{Kind: "unknown"}, func(*tree.Config) {}, "actor-unnamed"},
 		"with the verifier's name": {fact.Actor{Login: verifier.Login, UID: 77, Kind: "app"}, func(*tree.Config) {}, "actor-unlisted"},
 		"named as trusted":         {second, func(p *tree.Config) { p.Trusted = []fact.Actor{second} }, "actor-unlisted"},
 		"someone who has left":     {second, func(p *tree.Config) { p.Former = map[string]fact.Actor{"old": second} }, "actor-unlisted"},
