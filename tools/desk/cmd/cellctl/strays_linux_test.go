@@ -415,6 +415,89 @@ func TestDeskSaysItIsStopping(t *testing.T) {
 	}
 }
 
+// A helper marked by hand keeps running, and nothing it is tied to makes the next launch refuse:
+// not a script that still waits for it, nor the process group of a harness that is gone.
+func TestMarkedHelperNeverRefusesLaunch(t *testing.T) {
+	launch := func(t *testing.T, c *Cell, pids map[string]int) {
+		var out bytes.Buffer
+		if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader("y\n"), Out: &out}); err != nil {
+			t.Errorf("the launch was refused: %v\n%s", err, out.String())
+		}
+		if strings.Contains(out.String(), "orphan pid="+strconv.Itoa(pids["helper"])+" ") || !strayRunning(pids["helper"]) {
+			t.Errorf("the helper was offered or stopped:\n%s", out.String())
+		}
+	}
+	t.Run("starter waits", func(t *testing.T) {
+		f := newStrayFixture(t, `export loop; setsid bash -c 'echo $$ > "$D/starter.tmp"; mv "$D/starter.tmp" "$D/starter"; N=helper ASSAY_OUTLIVES_DESK=1 bash -c "$loop" & wait' </dev/null >/dev/null 2>&1 &
+`, "exit 0", "")
+		cmd := f.desk("--cadence", "off")
+		must(t, cmd.Start())
+		pids := f.pids(append([]string{"starter", "helper"}, strayNames...)...)
+		must(t, cmd.Wait())
+		launch(t, &Cell{Name: "example", Dir: f.cellDir, Kind: "house"}, pids)
+	})
+	t.Run("group of a dead harness", func(t *testing.T) {
+		f := newStrayFixture(t, `N=helper ASSAY_OUTLIVES_DESK=1 bash -c "$loop" </dev/null >/dev/null 2>&1 &
+`, `while :; do sleep 0.1; done`, "")
+		cmd := f.desk("--cadence", "off")
+		must(t, cmd.Start())
+		pids := f.pids(append([]string{"helper"}, strayNames...)...)
+		f.ready()
+		must(t, cmd.Process.Kill())
+		_ = cmd.Wait()
+		harness := f.records()[0].ChildGroup
+		must(t, syscall.Kill(harness, syscall.SIGKILL)) // the leader alone, not its group
+		for deadline := time.Now().Add(5 * time.Second); strayRunning(harness); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the harness never ended")
+			}
+		}
+		time.Sleep(300 * time.Millisecond) // the command it was waiting for ends too
+		launch(t, &Cell{Name: "example", Dir: f.cellDir, Kind: "house"}, pids)
+	})
+}
+
+// What one step leaves and the next one stops is not said to run on.
+func TestReconcileNamesOnlyWhatStillRuns(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	f := newStrayFixture(t, `setsid python3 -c 'import os,socket,time
+s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(1)
+p=os.environ["D"]+"/listener"
+open(p+".tmp","w").write(str(os.getpid())); os.rename(p+".tmp",p)
+time.sleep(300)' </dev/null >/dev/null 2>&1 &
+`, `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk("listener")
+	var out bytes.Buffer
+	said := captureStdout(t, func() {
+		if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader("y\n"), Out: &out}); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+	})
+	if strayRunning(pids["listener"]) {
+		t.Fatal("the marked listener was not stopped, as an orphan is")
+	}
+	if strings.Contains(said, "left running") {
+		t.Errorf("said of a process that was stopped:\n%s", said)
+	}
+}
+
+// A mark set by hand is for one helper, not for the services and desks a marked shell starts.
+func TestStampDropsHandSetMark(t *testing.T) {
+	c := &Cell{Name: "fixture", Dir: "/cells/fixture"}
+	for _, role := range []string{"comms", "worker-desk"} {
+		for _, kv := range c.stampCellMarker([]string{"ASSAY_OUTLIVES_DESK=1"}, role) {
+			if v, ok := strings.CutPrefix(kv, "ASSAY_OUTLIVES_DESK="); ok && v != cellstop.MarkedByCellctl {
+				t.Errorf("%s: %s", role, kv)
+			}
+		}
+		if env := c.stampCellMarker(nil, role); len(env) != 3 {
+			t.Errorf("%s: a mark out of nothing: %v", role, env)
+		}
+	}
+}
+
 func TestStopStraysOff(t *testing.T) {
 	f := newStrayFixture(t, "", "exit 0", "CELL_STOP_STRAYS=off\n")
 	cmd := f.desk("--cadence", "off")
@@ -590,10 +673,10 @@ func TestHelperKeptThroughCacheRun(t *testing.T) {
 	if _, err := exec.LookPath("perl"); err != nil {
 		t.Skip("perl is not installed")
 	}
-	f := newStrayFixture(t, `printf '#!/bin/bash\necho $$ > "$D/helper.tmp"; mv "$D/helper.tmp" "$D/helper"\nwhile :; do sleep 0.2; done\n' > "$D/my-helper"; chmod +x "$D/my-helper"
-ln -s "$CELLCTL" "$D/cellctl"; PATH="$D:$PATH"
-ASSAY_OUTLIVES_DESK=1 env -u ASSAY_GO_CACHE_POLICY perl -MPOSIX -e 'setsid; exec @ARGV' \
-  cellctl cache-run "$D/my-helper" </dev/null >"$D/my-helper.log" 2>&1 &
+	f := newStrayFixture(t, `printf '#!/bin/bash\necho "$TMPDIR" > "$D/tmpdir"; echo $$ > "$D/helper.tmp"; mv "$D/helper.tmp" "$D/helper"\nwhile :; do sleep 0.2; done\n' > "$D/my-helper"; chmod +x "$D/my-helper"
+ln -s "$CELLCTL" "$D/cellctl"; PATH="$D:$PATH"; cd "$D"
+ASSAY_OUTLIVES_DESK=1 env -u ASSAY_GO_CACHE_POLICY TMPDIR=/tmp perl -MPOSIX -e 'setsid; exec @ARGV' \
+  cellctl cache-run ./my-helper </dev/null >my-helper.log 2>&1 &
 `, "exit 0", "")
 	cmd := f.desk("--cadence", "off")
 	cmd.Env = append(cmd.Env, "CELLCTL="+cellctlBinary(t))
@@ -609,6 +692,9 @@ ASSAY_OUTLIVES_DESK=1 env -u ASSAY_GO_CACHE_POLICY perl -MPOSIX -e 'setsid; exec
 	}
 	if strings.Contains(stderr.String(), "left running") {
 		t.Errorf("a helper kept on purpose was reported:\n%s", stderr.String())
+	}
+	if b, err := os.ReadFile(filepath.Join(f.dir, "tmpdir")); err != nil || string(b) != "/tmp\n" {
+		t.Errorf("the helper's temporary files are in %q, which goes with the desk: %v", b, err)
 	}
 	// Nor is it what the next launch asks about, or refuses for.
 	c := &Cell{Name: "example", Dir: f.cellDir, Kind: "house"}

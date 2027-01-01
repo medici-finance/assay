@@ -212,21 +212,24 @@ environment. On Linux that is enough: `ASSAY_OUTLIVES_DESK=1 setsid my-helper &`
 On macOS the mark cannot be read on a script, because the system hides the environment of
 `/bin/bash`, `/bin/sh` and `/bin/zsh`, and there is no `setsid`. Start the helper through
 `cellctl cache-run` there. That `cellctl` stays above the helper for as long as it runs, and its
-environment can be read:
+environment can be read. This line is for a script, or for an agent's shell tool:
 
 ```sh
-ASSAY_OUTLIVES_DESK=1 env -u ASSAY_GO_CACHE_POLICY perl -MPOSIX -e 'setsid; exec @ARGV' \
+ASSAY_OUTLIVES_DESK=1 env -u ASSAY_GO_CACHE_POLICY TMPDIR=/tmp perl -MPOSIX -e 'setsid; exec @ARGV' \
   cellctl cache-run ./my-helper </dev/null >my-helper.log 2>&1 &
 ```
 
 `perl` ships with macOS; here it gives the helper a session of its own, so that closing the
-window does not reach it. `env -u` keeps the helper from counting as a user of the managed Go
-cache, which would hold up its cleaning. The same line works on Linux. To end the helper, stop
+window does not reach it. In a shell with job control, as in a terminal of your own, `setsid` has
+no effect there, and the helper stays in that shell's session. `TMPDIR=/tmp` is needed because the
+desk's own temporary directory is removed some time after the desk. `env -u` keeps the helper from
+counting as a user of the managed Go cache, which would hold up its cleaning; in return, the cache
+can be cleaned while the helper builds with it. The same line works on Linux. To end the helper, stop
 that `cellctl`. If it is killed with `kill -9` instead, the helper runs on and is named.
 
 The mark goes on the helper itself: a helper that empties the environment of what it starts, and
 then ends, takes the mark with it. A marked helper is not offered as an orphan at the next launch
-either. On Linux a browser or an editor opened from the desk needs the mark too, unless it accepts
+either, and does not make it refuse. On Linux a browser or an editor opened from the desk needs the mark too, unless it accepts
 connections; macOS's `open` hands those to the system, so they are never the desk's. The mark also
 holds on `cellctl scratch run`.
 

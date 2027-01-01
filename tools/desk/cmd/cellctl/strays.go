@@ -149,9 +149,10 @@ func nestedTaskEnv(env []string) []string {
 	return envSet(env, cellstop.EnvScratchParent, parents)
 }
 
-// stopKept stops what killed supervisors left. What it cannot stop, or cannot prove any more, is
-// named and never stands in a launch's way.
-func (c *Cell) stopKept(watched []cellstop.Marked) {
+// stopKept stops what killed supervisors left. What it cannot stop, or cannot prove any more, never
+// stands in a launch's way; say names what of it still runs by then.
+func (c *Cell) stopKept(watched []cellstop.Marked) (say func()) {
+	var reports []func()
 	done := map[string]bool{}
 	for _, w := range watched {
 		if done[w.Role] {
@@ -162,8 +163,16 @@ func (c *Cell) stopKept(watched []cellstop.Marked) {
 		if busy, err := cellcadence.Probe(c.cadenceDir(w.Role)); err != nil || busy {
 			continue
 		}
-		for _, line := range cellstop.StopKept(c.keptStraysPath(w.Role), c.liveLeaseHolders).Lines() {
-			fmt.Println(strings.Replace(line, "[desk]", "[reconcile] "+w.Role+":", 1))
+		report := cellstop.StopKept(c.keptStraysPath(w.Role), c.liveLeaseHolders)
+		reports = append(reports, func() {
+			for _, line := range report.StillRunning().Lines() {
+				fmt.Println(strings.Replace(line, "[desk]", "[reconcile] "+w.Role+":", 1))
+			}
+		})
+	}
+	return func() {
+		for _, report := range reports {
+			report()
 		}
 	}
 }

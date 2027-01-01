@@ -214,8 +214,14 @@
     {
       "name": "offer a helper marked by hand as an orphan",
       "file": "internal/cellstop/marked.go",
-      "old": "by != \"\" && by != MarkedByCellctl",
-      "new": "by == \"never\" && by != MarkedByCellctl"
+      "old": "!m.carries(p) || keptByHand(p) {",
+      "new": "!m.carries(p) {"
+    },
+    {
+      "name": "take a helper marked by hand for someone else's live process",
+      "file": "internal/cellstop/marked.go",
+      "old": "p.envRead && !m.carries(p) {",
+      "new": "p.envRead && (!m.carries(p) || keptByHand(p)) {"
     }
   ]
 }

@@ -98,9 +98,10 @@ func (r row) id() ID  { return ID{r.pid, r.start} }
 
 // Left is a process that is provably the run's and was not stopped, and why.
 type Left struct {
-	PID  int
-	Name string
-	Why  string
+	PID   int
+	Start string
+	Name  string
+	Why   string
 	// transient: the reason is another process that may be gone in a moment.
 	transient bool
 	// shared: a helper other programs of this user rely on. It holds none of the desk's scratch.
@@ -313,7 +314,7 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 				return false
 			}
 			if proven[c] {
-				l.PID, l.Name = c, s.table[c].name
+				l.PID, l.Start, l.Name = c, s.table[c].start, s.table[c].name
 				keep[c] = l
 			}
 			return true

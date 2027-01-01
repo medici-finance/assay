@@ -31,11 +31,15 @@ func (m Marker) Env(role string) []string {
 	return []string{EnvCell + "=" + m.Cell, EnvCellDir + "=" + m.Dir, EnvCellRole + "=" + role}
 }
 
+// keptByHand reports a process someone marked to outlive its desk. It is meant to run on, and is no
+// desk's orphan. It carries its cell's marker all the same: it is not someone else's process that
+// the ones around it would have to be left for.
+func keptByHand(p process) bool {
+	by := p.env[EnvOutlivesDesk]
+	return by != "" && by != MarkedByCellctl
+}
+
 func (m Marker) carries(p process) bool {
-	// Marked by hand to outlive its desk: it is meant to run on, and is no desk's orphan.
-	if by := p.env[EnvOutlivesDesk]; by != "" && by != MarkedByCellctl {
-		return false
-	}
 	if m.Cell == "" || m.Dir == "" || p.env[EnvCell] != m.Cell || p.env[EnvCellRole] == "" {
 		return false
 	}
@@ -112,7 +116,7 @@ func Scan(m Marker, protect []int, groups []int) ([]Marked, map[int][]Unattribut
 	}
 	var unattributed map[int][]Unattributed
 	for pid, p := range all {
-		if !want[p.group] || listed[pid] || pid == os.Getpid() {
+		if !want[p.group] || listed[pid] || pid == os.Getpid() || keptByHand(p) {
 			continue
 		}
 		if unattributed == nil {
@@ -230,7 +234,7 @@ func markedIn(all map[int]process, m Marker, excluded map[int]bool, protect []in
 	}
 	var out []Marked
 	for pid, p := range all {
-		if p.foreign || !m.carries(p) {
+		if p.foreign || !m.carries(p) || keptByHand(p) {
 			continue
 		}
 		out = append(out, Marked{PID: pid, Parent: p.parent, Identity: p.identity, Role: p.env[EnvCellRole], Orphan: orphan[pid], Shielded: shielded[pid]})

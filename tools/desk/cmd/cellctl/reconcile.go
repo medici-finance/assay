@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,11 +94,16 @@ type reconcileIO struct {
 func (c *Cell) cellMarker() cellstop.Marker { return cellstop.Marker{Cell: c.Name, Dir: c.Dir} }
 
 // stampCellMarker sets this cell's marker for role on a child environment, replacing any marker
-// the launching shell carried (a cellctl run from inside another role inherits that role's).
+// the launching shell carried (a cellctl run from inside another role inherits that role's). A mark
+// set by hand to outlive a desk was meant for that shell's own helper: what is started here
+// gets cellctl's own in its place.
 func (c *Cell) stampCellMarker(env []string, role string) []string {
 	for _, kv := range c.cellMarker().Env(role) {
 		k, v, _ := strings.Cut(kv, "=")
 		env = envSet(env, k, v)
+	}
+	if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, cellstop.EnvOutlivesDesk+"=") }) {
+		env = envSet(env, cellstop.EnvOutlivesDesk, cellstop.MarkedByCellctl)
 	}
 	return env
 }
@@ -490,7 +496,9 @@ func (c *Cell) liveLeaseHolders() []int {
 func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig) error {
 	m := c.cellMarker()
 	if len(plan.Watched) > 0 {
-		c.stopKept(plan.Watched)
+		// Said at the end: the steps below may still stop some of it.
+		say := c.stopKept(plan.Watched)
+		defer say()
 		plan = c.reconcileInventory(roles, comms)
 		if why := plan.blocked(); why != "" {
 			return fmt.Errorf("after stopping what was left running: %s", why)

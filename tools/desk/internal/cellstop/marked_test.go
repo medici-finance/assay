@@ -198,10 +198,12 @@ func TestMarkedToOutliveIsNoOrphan(t *testing.T) {
 	all := map[int]process{
 		10:  {pid: 10, parent: 1, env: mark("1"), envRead: true},
 		11:  {pid: 11, parent: 1, env: mark(MarkedByCellctl), envRead: true},
+		20:  {pid: 20, parent: 1, env: mark(""), envRead: true}, // a script waiting for its helper
+		21:  {pid: 21, parent: 20, env: mark("1"), envRead: true},
 		900: {pid: 900, parent: 1, env: map[string]string{}},
 	}
 	got, err := markedIn(all, m, map[int]bool{900: true}, nil)
-	if err != nil || len(got) != 1 || got[0].PID != 11 || !got[0].Orphan {
+	if err != nil || len(got) != 2 || got[0].PID != 11 || !got[0].Orphan || got[1].PID != 20 || !got[1].Orphan {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

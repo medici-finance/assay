@@ -245,6 +245,12 @@ func (r Report) Holds() bool {
 	return r.Err != nil || slices.ContainsFunc(r.Left, Left.Holds)
 }
 
+// StillRunning is the report without what has ended since.
+func (r Report) StillRunning() Report {
+	r.Left = slices.DeleteFunc(slices.Clone(r.Left), func(l Left) bool { return !stillStarted(l.PID, l.Start) })
+	return r
+}
+
 // Lines words the report for a person, one plain line a process.
 func (r Report) Lines() []string {
 	const most = 5
@@ -305,7 +311,7 @@ func (w *Watch) StopStrays(protect func() []int, slow func()) Report {
 					if _, sent := asked[r.id()]; sent {
 						why = "it did not stop"
 					}
-					rep.Left = append(rep.Left, Left{PID: r.pid, Name: r.name, Why: why})
+					rep.Left = append(rep.Left, Left{PID: r.pid, Start: r.start, Name: r.name, Why: why})
 				}
 			}
 		}
