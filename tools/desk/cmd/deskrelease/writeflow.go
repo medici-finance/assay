@@ -137,7 +137,8 @@ func runOutward(args []string, plan func(entries []deskkit.Entry) writeResult) i
 	}
 	defer lock.release()
 
-	entries, lerr := deskkit.LoadEntries()
+	// A cut looks at no earlier row, only at whether the ledger the budget rests on is readable.
+	entries, lerr := deskkit.SelectEntries(func(*deskkit.LedgerLine) bool { return false })
 	if lerr != nil {
 		return finishAudit(args, writeResult{verb: toolName, result: deskkit.ResultUnverifiable, detail: lerr.Error(), err: lerr})
 	}
