@@ -128,6 +128,16 @@ func (c *Cell) shimTemplateFor() string {
 	return shimTemplate
 }
 
+// writeShim puts a wrapper there as a file of its own. A link in its place goes; what it leads to stays.
+func writeShim(path, body string) error {
+	if isSymlink(path) {
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	return writeFileAtomic(path, []byte(body), 0o755)
+}
+
 // genShims writes one wrapper per installed desk verb into <cell>/shim, the cell's `gh` wrapper
 // into <cell>/shim-gh, plus a symlink per entry of <cell>/bin except the cell's own deskd/deskcli
 // (leavesOut). Substitution is by plain replacement, never sed: a bin path or CELL name containing
@@ -144,7 +154,7 @@ func (c *Cell) genShims() {
 	// today, the forge CLI the ambient credential is resolved for.
 	for name, tmpl := range map[string]string{"gh": ghWrapTemplate} {
 		wrap := strings.NewReplacer("__CELL__", c.Name, "__GH_WRAP__", ghWrapDir).Replace(tmpl)
-		if werr := os.WriteFile(filepath.Join(ghWrapDir, name), []byte(wrap), 0o755); werr != nil {
+		if werr := writeShim(filepath.Join(ghWrapDir, name), wrap); werr != nil {
 			die("desk: cannot write the %s wrapper: %v", name, werr)
 		}
 	}
@@ -161,7 +171,7 @@ func (c *Cell) genShims() {
 			if ch := c.hotfixShimChoice(en.Name(), bin, os.Stderr); ch.Hotfix {
 				body = hotfixShimBody(c, ghWrapDir, ch)
 			}
-			if werr := os.WriteFile(filepath.Join(shimDir, en.Name()), []byte(body), 0o755); werr != nil {
+			if werr := writeShim(filepath.Join(shimDir, en.Name()), body); werr != nil {
 				die("desk: cannot write shim %s: %v", en.Name(), werr)
 			}
 		}
