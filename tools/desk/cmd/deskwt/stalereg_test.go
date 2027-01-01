@@ -442,6 +442,7 @@ func TestPruneDryRunReportsStaleRegistrationWithoutClearing(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
 	target := addWorktree(t, "stale-dry")
+	mustGit(t, work, "worktree", "lock", target) // without the lock git's own prune takes it first
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
@@ -449,7 +450,7 @@ func TestPruneDryRunReportsStaleRegistrationWithoutClearing(t *testing.T) {
 	adminDir := filepath.Join(work, ".git", "worktrees")
 	before := hashTree(t, adminDir)
 
-	rc, errout := runCapErr(t, []string{"prune", "--dry-run"})
+	rc, errout := runCapErr(t, []string{"prune", "--dry-run", "--reclaim-stale-locks", "--lock-ttl", "1ns"})
 	if rc != deskkit.ExitOK {
 		t.Fatalf("prune --dry-run rc = %d, want 0; stderr:\n%s", rc, errout)
 	}
@@ -683,7 +684,11 @@ func TestPruneMissingBranchHeld(t *testing.T) {
 	if strings.Contains(mustGit(t, work, "fsck", "--unreachable"), sha) {
 		t.Fatal("positive control: admin reflog does not retain commit")
 	}
-	rc, out := runCapErr(t, []string{"prune", "--reclaim-stale-locks", "--no-cache", "--no-branches"})
+	// The plain sweep unlocks nothing, and must not promise that --reclaim-stale-locks clears this one.
+	if out := pruneOK(t, "--no-singleton", "--no-cache", "--no-branches"); !strings.Contains(out, "branch does not resolve") {
+		t.Fatalf("the plain sweep does not say that the branch is gone:\n%s", out)
+	}
+	rc, out := runCapErr(t, []string{"prune", "--reclaim-stale-locks", "--no-singleton", "--no-cache", "--no-branches"})
 	list := mustGit(t, work, "worktree", "list", "--porcelain")
 	if rc != 0 || !strings.Contains(list, target) || !strings.Contains(list, "locked session=dead-missing") {
 		t.Fatalf("missing branch was not held with its lock: rc=%d\n%s\n%s", rc, list, out)

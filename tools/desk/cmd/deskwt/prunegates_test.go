@@ -247,7 +247,8 @@ func TestPruneDryRunIsReadOnly(t *testing.T) {
 	}
 	// And it must still SAY what it would have done — a report that declined to look
 	// would be worse than one that mutated.
-	if !strings.Contains(errout, "would remove 1") {
+	// The tree behind the stale lock is merged and clean too, so the real run removes both.
+	if !strings.Contains(errout, "would remove 2") {
 		t.Fatalf("--dry-run did not report the removal it would make; stderr:\n%s", errout)
 	}
 	if !strings.Contains(errout, "would reclaim lock on") || !strings.Contains(errout, "locks-would-reclaim 1") {

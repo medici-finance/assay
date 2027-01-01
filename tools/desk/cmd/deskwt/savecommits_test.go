@@ -430,8 +430,8 @@ func TestPruneSavesCommitsOfBrokenEntries(t *testing.T) {
 		!strings.Contains(plan, "3 would be saved now") || !strings.Contains(live, "3 saved now") {
 		t.Fatalf("dry run and real run disagree:\n%s\n%s", plan, live)
 	}
-	if !strings.Contains(plan, "would clear stale registration "+resolvePath(filepath.Join(filepath.Dir(first), "tracker-garbled"))) {
-		t.Fatalf("the dry run holds an entry that the real run drops:\n%s", plan)
+	if garbled := "tracker-garbled"; strings.Contains(plan, garbled) || strings.Contains(live, garbled) {
+		t.Fatalf("an entry that is dropped is reported a second time:\n%s\n%s", plan, live)
 	}
 	if got := savedCommits(t, work); !slices.Equal(got, want) {
 		t.Fatalf("saved %v, want %v:\n%s", got, want, live)

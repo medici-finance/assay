@@ -885,14 +885,17 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		return res, lkErr
 	}
 
-	// What Step A only counted in a dry run, a real run does not see from here on.
-	planned := opts.dryRun && res.bookkept > 0
-	if planned {
+	// What Step A only counted in a dry run, a real run does not see from here on: the unlocked
+	// entries whose .git file is not there.
+	dropPlanned := func() {
 		roots = slices.DeleteFunc(roots, func(rt string) bool {
 			_, isLocked := locked[rt]
-			_, err := os.Lstat(rt)
-			return !isLocked && os.IsNotExist(err)
+			_, err := os.Lstat(filepath.Join(rt, ".git"))
+			return !isLocked && err != nil
 		})
+	}
+	if opts.dryRun && res.bookkept > 0 {
+		dropPlanned()
 	}
 
 	// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of
@@ -910,11 +913,6 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// a husk whose admin HEAD cannot be read or resolved is HELD. The sweep's scope gates (shared checkout,
 	// current worktree, sanctioned prefixes) apply exactly as in every other arm.
 	staleVerdicts := judgeStaleRegistrations(guard, sc, cwd, roots, locked)
-	for i := range staleVerdicts {
-		if planned && !staleVerdicts[i].entry.wasLocked {
-			staleVerdicts[i].holdReason = ""
-		}
-	}
 
 	// Step A2 — OPT-IN lock reclaim. It only UNLOCKS; nothing below this point is relaxed,
 	// so a reclaimed worktree still has to pass every removal gate on its own merits. A
@@ -1009,6 +1007,14 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		if lkErr != nil {
 			return res, lkErr
 		}
+	}
+	if opts.dryRun && len(res.reclaimed) > 0 {
+		for _, r := range res.reclaimed {
+			delete(locked, r.path)
+		}
+		before := len(roots)
+		dropPlanned()
+		res.bookkept += before - len(roots) - len(res.staleRegs) // those are counted as cleared
 	}
 
 	slices.Sort(saved)
