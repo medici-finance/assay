@@ -102,6 +102,12 @@ repository variable `ASSAY_AUTOFLIP_STUCK_FAILS` to `true` to make exit 2 fail
 the job instead. Flips that did happen are committed before the exit is decided.
 The roll-up table still lists every stuck row.
 
+When the forge could not be read, for example because the hourly limit for reads is used up, no brief
+is judged and the job is red: that is could-not-check, never a pass. For a used-up limit statusgen
+also writes an `::error::` annotation that says so, in every job that reads the forge. The staged copy
+of this job reports it as COULD-NOT-CHECK; until it is promoted the live job still adds that exit 2
+may be a crash.
+
 In the staged copy a lint problem stops only the brief it is about: the job summary names that brief
 and its reason, and the others close. A problem that may be of any brief, or a source that could not
 be read, closes nothing and fails the job.

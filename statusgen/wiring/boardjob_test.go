@@ -751,6 +751,7 @@ func TestOnlyItsOwnDeskread(t *testing.T) {
 	}
 }
 
+// regression: #10690
 func TestBoardJobs(t *testing.T) {
 	tool := buildTool(t)
 	for name, c := range map[string]struct {
@@ -796,6 +797,11 @@ func TestBoardJobs(t *testing.T) {
 					r := newBoardRig(t, tool)
 					if code, log, _ := r.job(wf, name, down, nil); code == 0 || r.landed() != "" || len(r.forge().Cards) > 0 {
 						t.Errorf("exit %d although the forge did not answer; main gained %q\n%s", code, r.landed(), log)
+					} else if name == "model-autoflip" && strings.Contains(log, "could not be read, so nothing was decided") &&
+						(!strings.Contains(log, "no brief was judged") || strings.Contains(log, "runtime panic") || strings.Contains(log, "0 COULD-NOT-CHECK")) {
+						t.Errorf("the job does not say that the forge was not read:\n%s", log)
+					} else if down == "cut off" && !strings.Contains(log, "\n::error title=could-not-check, the read limit is used up::") {
+						t.Errorf("the job does not say that the limit is the reason:\n%s", log)
 					}
 				})
 			}
