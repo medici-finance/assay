@@ -3347,13 +3347,14 @@ inventory and lists every observable change.
   top-level worktrees as the shared checkout. It runs these steps:
   1. **Step A (always safe):** `git worktree prune` — drops admin entries whose directories
      are already gone (pure bookkeeping, no working tree touched). Before it, as before every
-     repo-wide prune in deskwt, a commit that only such an entry names (a detached HEAD on no
-     branch, tag or remote) gets the ref `refs/assay/saved-worktrees/<commit>`. The entry's
-     reflog and index are not saved. No push or fetch touches these refs by default, the branch
+     repo-wide prune in deskwt, the HEAD commit of such an entry, when it is on no branch, tag
+     or remote, gets the ref `refs/assay/saved-worktrees/<commit>`. Nothing else in the entry
+     is saved: its reflog with any commits that were reset away, its index, an interrupted
+     rebase, merge or bisect, and the refs under `refs/worktree/`. No push or fetch touches these refs by default, the branch
      GC leaves them alone, and such a commit does not count as pushed. While there are any, the
      sweep prints one line with their number and the commands that list, take up and delete
-     them. An entry whose commit cannot be saved (its history is damaged, its HEAD cannot be
-     read, git cannot write the ref) stays, and nothing else waits for it: the sweep puts
+     them. An entry whose commit cannot be saved (its history is damaged, or git cannot
+     write the ref) stays, and nothing else waits for it: the sweep puts
      git's own lock on that entry, with a reason that starts with `deskwt:`, names it with the
      cause in a warning, counts it as held and locked-held, and prunes the others. The next
      prune that can save the commit takes the lock off and drops the entry. `remove` and
@@ -3363,7 +3364,9 @@ inventory and lists every observable change.
      rest); only a full disk does not stop the deletes, since they make the room. A dry run
      gives the same counts, except that it cannot foresee a write that fails for a cause it
      cannot see in the files, such as a full disk, and that the branch GC still counts the branch
-     of a worktree it would prune or remove as held. Limits: git counts a folder it cannot reach
+     of a worktree it would prune or remove as held. Limits: an entry whose HEAD file is empty or
+     garbled names no commit and is dropped; a kill between the two steps of that lock leaves
+     one without a reason, which only `git worktree unlock` takes off; git counts a folder it cannot reach
      as gone, so a worktree on an unmounted disk or below an unreadable folder is pruned too
      unless it is locked (its HEAD commit is saved, its staged edits are not); and `deskmerge`
      runs a repo-wide `git worktree prune` of its own that saves nothing. Unconditional within the

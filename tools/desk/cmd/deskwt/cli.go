@@ -557,7 +557,7 @@ enabling extensions.worktreeConfig (once, idempotent) so that scoping takes effe
 --no-fetch cuts from the local origin/main as-is.`
 
 	pruneLong = `prune first runs ` + "`git worktree prune`" + ` (drops entries for dirs already gone, after it has
-given a ref under refs/assay/saved-worktrees/ to every commit that only such an entry names; an
+given a ref under refs/assay/saved-worktrees/ to the HEAD commit of an entry that no branch, tag or remote has; an
 entry whose commit cannot be saved is locked and named, and the others are dropped), then handles
 stale registrations whose directory survives but whose .git gitdir file is gone (the shape
 ` + "`git worktree remove`" + ` refuses and a lock makes ` + "`git worktree prune`" + ` keep forever). It
