@@ -779,7 +779,7 @@
       "name": "ask a server in every sweep",
       "file": "internal/cellscratch/store.go",
       "old": "\ts.redirects = nil\n",
-      "new": "\ts.redirects = nil\n\ts.AskServers()\n"
+      "new": "\ts.redirects = nil\n\ts.AskServers(func(string) {})\n"
     },
     {
       "name": "count any ref a server shows",
