@@ -322,7 +322,7 @@ func (w *carrierWorld) serveForge(t *testing.T, kind string) {
 	}
 	fr := deskkit.ForgeRepo{Owner: "medici-finance", Name: "assay"}
 	oldList, oldFiles := listOpenChangesFn, listChangedFilesFn
-	listOpenChangesFn = func(string) (*deskkit.OpenChanges, error) { return f.ListOpenChanges(fr) }
+	listOpenChangesFn = func(string) (*deskkit.OpenChanges, error) { return deskkit.OpenChangeRows(f, fr) }
 	listChangedFilesFn = func(_ string, n int) ([]deskkit.ChangedFile, error) { return f.ListChangedFiles(fr, n) }
 	t.Cleanup(func() { listOpenChangesFn, listChangedFilesFn = oldList, oldFiles })
 	withRoleOnly(t, "issue-loop")

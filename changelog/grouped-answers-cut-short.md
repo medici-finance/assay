@@ -1,0 +1,4 @@
+### Fixed
+- `deskread issue-record` no longer gives a label history that GitHub cut short. Asked by an app, GitHub puts at most 310 label events into one answer and does not say that it left some out, so of 100 issues about half could lack events, a removed `needs-decision` among them. Issue records are now read 50 at a time, an answer with 250 or more label events is asked for again in halves, and a history whose events do not lead to the labels that the issue has is left out, for the caller to ask `label-events`. One line on stderr says how many were left out, and why.
+- `deskread issue-states` and `issue-record` do the same where an answer has 250 or more closes and reopens, which GitHub counts towards the same number.
+- The reader that checks many verifier attestations at once also asks again in halves where an answer has 250 or more label events.

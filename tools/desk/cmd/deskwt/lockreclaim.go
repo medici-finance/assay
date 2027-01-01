@@ -35,9 +35,10 @@ package main
 //     writes it; the role skills' cooperative lock incantation writes it too). That id is
 //     looked up in the roster the desk already keeps — one JSON beacon per session under
 //     <StateDir()>/roster/<session>.json, re-stamped with an `updated` timestamp while the
-//     session lives. No beacon, or a beacon that stopped being updated, is positive evidence
-//     the session is gone; a beacon updated inside the freshness window is positive evidence
-//     it is alive, and a live session's lock is held even past its TTL.
+//     session lives. A beacon that stopped being updated is positive evidence the session is
+//     gone; a beacon updated inside the freshness window is positive evidence it is alive, and
+//     a live session's lock is held even past its TTL. No beacon is no evidence: the session
+//     may keep its roster under another HOME.
 //  2. Age (--lock-ttl, default 0 = disabled). Git keeps exactly one timestamp for a lock:
 //     the mtime of the `locked` file in the worktree's admin directory. A lock older than
 //     the TTL is treated as stale. This is the fallback for locks that name no session —
@@ -92,6 +93,19 @@ type lockVerdict struct {
 	why   string
 }
 
+// noBeaconWhy starts the reason of a verdict on a session without a beacon in this HOME's
+// roster. A sweep that was asked to retire locks counts those it held for it (noBeaconWarning).
+const noBeaconWhy = "could-not-check session "
+
+// noBeaconWarning names the way out for n such locks, nil for none.
+func noBeaconWarning(n int) []string {
+	if n == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("could-not-check: %d worktree lock%s of sessions without a beacon in this HOME's roster, so the worktree%s kept; "+
+		"`--lock-ttl <duration>` (24h, say) judges such a lock by its age", n, plural(n, "", "s"), plural(n, " is", "s are"))}
+}
+
 // sessionFromLockReason extracts the `session=<id>` stamp from a lock reason, or "" when the
 // reason names no session. Parsing is whitespace-token based and tolerant of the surrounding
 // punctuation a human-written reason carries, because the reason is free text written by
@@ -128,8 +142,8 @@ const (
 	// beaconUnreadable — the roster, the beacon file or its timestamp could not be read.
 	// This proves NOTHING and must never reclaim a lock.
 	beaconUnreadable beaconEvidence = iota
-	// beaconAbsent — the roster is readable and holds no beacon for this session: the
-	// session is gone (its beacon was cleaned up, or it never lived long enough to write one).
+	// beaconAbsent — the roster is readable and holds no beacon for this session. It may have
+	// ended, have written none, or keep its roster under another HOME: this proves nothing.
 	beaconAbsent
 	// beaconFresh — the session re-stamped its beacon inside the freshness window: alive.
 	beaconFresh
@@ -202,6 +216,7 @@ func judgeLock(reason string, lockMtime time.Time, haveMtime bool, ttl time.Dura
 	if strings.TrimSpace(reason) == gitInitLockReason {
 		return lockVerdict{false, `git's in-flight "initializing" add lock — never retired`}
 	}
+	unknown := ""
 	if sess := sessionFromLockReason(reason); sess != "" {
 		switch ev, upd := readSessionBeacon(rosterDir, sess, now); ev {
 		case beaconFresh:
@@ -212,22 +227,20 @@ func judgeLock(reason string, lockMtime time.Time, haveMtime bool, ttl time.Dura
 			return lockVerdict{true, fmt.Sprintf("session %s is gone: roster beacon last updated %s ago, past the %s freshness window",
 				sess, roundAge(now.Sub(upd)), beaconFreshWindow)}
 		case beaconAbsent:
-			// This branch trusts an invariant written elsewhere: a LIVE session keeps its
-			// roster beacon present and fresh (deskroster's heartbeat). A live session that
-			// never wrote a beacon is judged dead here; its safety net is the unchanged
-			// removal gates (dirty / fresh-at-tip / unmerged), which the reclaim only ever
-			// hands an UNLOCKED worktree to — never a removal decision.
-			return lockVerdict{true, fmt.Sprintf("session %s is gone: no roster beacon for it", sess)}
+			// The roster read here is the caller's own HOME's. The lock does not say under
+			// which HOME its session runs, and some sessions write no beacon at all, so a
+			// missing one is no sign of death. Only the age test is left.
+			unknown = fmt.Sprintf(noBeaconWhy+"%s: this HOME's roster has no beacon for it, and the lock does not say which HOME the session uses; ", sess)
 		}
-		// beaconUnreadable — the roster proves nothing; fall through to the age test.
+		// beaconUnreadable, too, proves nothing; fall through to the age test.
 	}
 	if ttl > 0 && haveMtime && now.Sub(lockMtime) > ttl {
-		return lockVerdict{true, fmt.Sprintf("lock taken %s ago, past the --lock-ttl %s", roundAge(now.Sub(lockMtime)), ttl)}
+		return lockVerdict{true, unknown + fmt.Sprintf("lock taken %s ago, past the --lock-ttl %s", roundAge(now.Sub(lockMtime)), ttl)}
 	}
 	if ttl > 0 {
-		return lockVerdict{false, "no evidence the locking session is gone, and the lock is inside --lock-ttl " + ttl.String()}
+		return lockVerdict{false, unknown + "no evidence the locking session is gone, and the lock is inside --lock-ttl " + ttl.String()}
 	}
-	return lockVerdict{false, "no evidence the locking session is gone (--lock-ttl is disabled)"}
+	return lockVerdict{false, unknown + "no evidence the locking session is gone (--lock-ttl is disabled)"}
 }
 
 // roundAge renders a duration at minute resolution — the precision the evidence actually has.
@@ -305,8 +318,8 @@ func reclaimStaleLocks(guard *pathGuard, dir, cwd string, ttl time.Duration) ([]
 // reporting a would-be unlock as VERIFIED would be the overstatement it guards against.
 //
 // except names worktrees whose locks must NOT be retired however stale they judge: the
-// stale-registration pass's content gate (stalereg.go) holds a husk whose admin HEAD is
-// detached and not on the mainline, and an unlock here would feed exactly those to the
+// stale-registration pass's content gate (stalereg.go) holds a husk whose admin HEAD
+// cannot be read or resolved, and an unlock here would feed exactly those to the
 // post-reclaim bookkeeping prune, which drops what that gate held. The exclusion is keyed
 // by the same resolved paths the lock map carries.
 func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration, dryRun bool, except map[string]bool) ([]reclaimEntry, []string, error) {
@@ -335,6 +348,7 @@ func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration,
 
 	now := time.Now()
 	var candidates []reclaimEntry
+	noBeacon := 0
 	for _, rt := range paths {
 		// Never unlock something prune would refuse to touch anyway. The lock is the
 		// LAST thing protecting the shared checkout and the current worktree from a future
@@ -344,7 +358,7 @@ func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration,
 		}
 		// A content-held stale registration keeps its lock however stale the lock judges:
 		// unlocking it would hand the husk to the post-reclaim bookkeeping prune, which
-		// drops the registration (and, for a detached HEAD, the last ref to its commits).
+		// drops the registration.
 		if except[rt] {
 			continue
 		}
@@ -352,6 +366,9 @@ func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration,
 		mt, haveMtime := mtimes[rt]
 		v := judgeLock(reason, mt, haveMtime, ttl, rosterDir, now)
 		if !v.stale {
+			if strings.HasPrefix(v.why, noBeaconWhy) {
+				noBeacon++
+			}
 			continue
 		}
 		if dryRun {
@@ -364,6 +381,7 @@ func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration,
 		}
 		candidates = append(candidates, reclaimEntry{path: rt, reason: reason, why: v.why})
 	}
+	warns = append(warns, noBeaconWarning(noBeacon)...)
 	if len(candidates) == 0 {
 		return nil, warns, nil
 	}

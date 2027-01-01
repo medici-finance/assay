@@ -231,7 +231,7 @@ func TestRemoveHuskLockedByDeadSessionSucceeds(t *testing.T) {
 	noHolders(t)
 	target := addWorktree(t, "dead")
 	mustGit(t, work, "worktree", "lock", "--reason", "worker-desk live session (deskwt role-init session=dead-9)", target)
-	plantBeacon(t, "someone-else", time.Now()) // roster readable, no beacon for dead-9
+	plantBeacon(t, "dead-9", time.Now().Add(-6*time.Hour)) // it stopped reporting
 	makeHusk(t, target)
 
 	if rc, errout := runCapErr(t, []string{"remove", target}); rc != deskkit.ExitOK {

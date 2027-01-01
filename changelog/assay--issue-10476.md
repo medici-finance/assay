@@ -1,2 +1,0 @@
-### Fixed
-- `statusgen verifyrun --check --forge` gives the same answer for a brief named by the path of its file as for one named by its id. By path, the forge was asked too little about that brief, so a good run could be left uncounted with "it cannot be shown that the runner did not write the delivery". An id or a path that names no brief is now refused before the forge is read. `brief`, `verifyclosure`, `close-verify` and the other commands that take a brief accept the path too.
