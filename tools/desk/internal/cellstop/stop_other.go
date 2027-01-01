@@ -36,8 +36,8 @@ var errNoDescendants = errors.New("could-not-check: listing a session's processe
 func Descendants(Marker, int, []int) ([]Descendant, error) { return nil, errNoDescendants }
 
 // EndDescendants signals nothing here.
-func EndDescendants(context.Context, Marker, []Descendant, []int, time.Duration) ([]Descendant, error) {
-	return nil, errNoDescendants
+func EndDescendants(context.Context, Marker, []Descendant, []int, time.Duration) (ended, hosts []Descendant, err error) {
+	return nil, nil, errNoDescendants
 }
 
 func inventoryAll() (map[int]process, error) { return inventory() }

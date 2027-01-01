@@ -1193,8 +1193,13 @@ process group of its own. On a house cell, `down` lists what each role session h
 process tree under the supervisor that holds the role lease) before it signals anything, and once
 that session is over it ends what is left, with the same SIGTERM, 5-second grace and SIGKILL the
 reconcile preflight uses, re-checking each process by pid and start time. It prints each process it
-ends. Everything still descended from a stopped session is ended, a helper it started to serve
-others included. A session `down` did not stop (a surface left for you to close by hand) keeps its
+ends. Everything else still descended from a stopped session is ended, a helper it started to serve
+others included, but never another `cellctl` and everything under it, a process of another cell or
+another user and everything under that, or the process running `down` and what it runs under. Nor
+does it end a process that hosts one of those, such as a tmux server the session started that now
+holds another role's window: `down` names that process and the one under it, and leaves both
+running for you to stop by hand. A loop an interactive session detaches while `down` is already
+running can be missed. A session `down` did not stop (a surface left for you to close by hand) keeps its
 processes. A process `down` cannot tie to a session it stopped is left running; one that carries
 the cell's marker for a role no window owns is named with its pid and, where one is known, its
 top-level parent. That includes a loop already detached before `down` ran, and on macOS a shell

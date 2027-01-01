@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -137,6 +139,59 @@ func TestDownEndsCadenceLoop(t *testing.T) {
 	}
 	if !other.running() {
 		t.Fatalf("down ended a loop no role session started (pid %d)", other.pid)
+	}
+}
+
+// A cockpit close that fails leaves by die. The sessions that are over by then still have their
+// loops ended: a second down could no longer list them.
+// regression: #7095
+func TestDownEndsLoopFailedClose(t *testing.T) {
+	for mode, closing := range map[string]func(t *testing.T, c *Cell, o *roundTripOwner) func() bool{
+		"cadence": func(t *testing.T, c *Cell, _ *roundTripOwner) func() bool {
+			must(t, os.MkdirAll(c.herdrDir(), 0700))
+			must(t, os.WriteFile(filepath.Join(c.herdrDir(), "workspace.json"), []byte("not a receipt"), 0600))
+			return func() bool { c.downHerdr(); return true }
+		},
+		// The tmux session was closed first, so its owner is still exiting when the close fails.
+		"interactive": func(t *testing.T, _ *Cell, o *roundTripOwner) func() bool {
+			hup := hangup(t, o)
+			return func() bool { hup(); die("fixture close failed"); return true }
+		},
+	} {
+		t.Run(mode, func(t *testing.T) {
+			c := roundTripCell(t)
+			t.Setenv("CELL_ROUNDTRIP_LOOP", "1")
+			owner := startRoundTripOwner(t, c, mode)
+			loop := sessionLoop(t, c, owner)
+			closeCockpit := closing(t, c, owner)
+			if code := dieRun(func() { _, _ = c.downRoles(closeCockpit) }); code != 3 {
+				t.Fatalf("a failed close left with %d, want 3", code)
+			}
+			if !loop.gone(5 * time.Second) {
+				t.Fatalf("a failed close left the stopped session's loop running (pid %d)", loop.pid)
+			}
+		})
+	}
+}
+
+// What a stopped session left running that hosts a process down must not end is named, with the
+// hosted process, and left running.
+// regression: #7095
+func TestDownNamesHostLeftRunning(t *testing.T) {
+	c := roundTripCell(t)
+	host, hosted := unrelatedLoop(t, c, otherRole), unrelatedLoop(t, c, otherRole)
+	over := exec.Command("/bin/sh", "-c", "exit 0")
+	must(t, over.Run()) // a supervisor that has exited
+	s := &roleSessions{c: c, sessions: []roleSession{{role: roundTripRole, pid: over.Process.Pid, start: "over",
+		procs: []cellstop.Descendant{{PID: host.pid, Start: host.start, Command: "tmux", Hosts: hosted.pid}}}}}
+	var left []string
+	out := captureStdout(t, func() { left = s.end(time.Time{}) })
+	want := fmt.Sprintf("%s: pid %d (tmux) is left running: pid %d was running under it", roundTripRole, host.pid, hosted.pid)
+	if len(left) > 0 || !strings.Contains(out, want) {
+		t.Errorf("down said %q (unsettled %q), want %q", out, left, want)
+	}
+	if !host.running() {
+		t.Error("down ended a process that hosts another")
 	}
 }
 

@@ -116,10 +116,13 @@ func (s *roleSessions) end(deadline time.Time) []string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), orphanGrace+15*time.Second)
 	defer cancel()
-	ended, err := cellstop.EndDescendants(ctx, s.c.cellMarker(), recorded, s.c.liveLeaseHolders(), orphanGrace)
+	ended, hosts, err := cellstop.EndDescendants(ctx, s.c.cellMarker(), recorded, s.c.liveLeaseHolders(), orphanGrace)
 	for _, d := range ended {
 		// A process born after the list was taken has no role of its own recorded.
 		fmt.Printf("[cell] %s: ended pid %d (%s), left running by the session\n", orDefault(role[d.PID], strings.Join(roles, "/")), d.PID, d.Command)
+	}
+	for _, d := range hosts {
+		fmt.Printf("[cell] %s: pid %d (%s) is left running: pid %d was running under it and is not this session's to end; stop pid %d by hand once nothing you need runs under it\n", orDefault(role[d.PID], strings.Join(roles, "/")), d.PID, d.Command, d.Hosts, d.PID)
 	}
 	if err != nil {
 		return []string{fmt.Sprintf("%s: what the session left running was not all ended: %v", strings.Join(roles, "/"), err)}
@@ -128,7 +131,7 @@ func (s *roleSessions) end(deadline time.Time) []string {
 }
 
 // reportLeftRunning names every marked process of a role no window owns that is still running:
-// it could not be tied to a session this teardown stopped, so it is left running.
+// it could not be tied to a session this teardown stopped, or it hosts something else.
 func (c *Cell) reportLeftRunning(roles []string) {
 	if !c.houseMechanics() {
 		return
@@ -151,6 +154,6 @@ func (c *Cell) reportLeftRunning(roles []string) {
 		if m.TopPID > 0 {
 			under = fmt.Sprintf(" under top-level pid %d (%s)", m.TopPID, m.TopCommand)
 		}
-		fmt.Printf("[cell] %s: pid %d (%s)%s is still running; it is not tied to a session this command stopped, so it is left running\n", m.Role, m.PID, m.Identity, under)
+		fmt.Printf("[cell] %s: pid %d (%s)%s is still running; this command could not show that only a session it stopped needs it, so it is left running\n", m.Role, m.PID, m.Identity, under)
 	}
 }

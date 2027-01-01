@@ -189,18 +189,12 @@ func markedIn(all map[int]process, m Marker, excluded map[int]bool, protect []in
 			roots = append(roots, pid)
 		}
 	}
-	for _, pid := range roots {
-		for seen := 0; pid > 1 && seen <= len(all); seen++ {
-			if shielded[pid] {
-				break // the rest of this chain was walked from another root
-			}
-			shielded[pid] = true
-			p, ok := all[pid]
-			if !ok {
-				return nil, fmt.Errorf("could-not-check: pid %d is not in the process listing, so what it hosts cannot be shielded", pid)
-			}
-			pid = p.parent
-		}
+	up, err := withAncestors(all, roots)
+	if err != nil {
+		return nil, err
+	}
+	for pid := range up {
+		shielded[pid] = true
 	}
 	for changed := true; changed; {
 		changed = false
@@ -239,6 +233,27 @@ func markedIn(all map[int]process, m Marker, excluded map[int]bool, protect []in
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
 	return out, nil
+}
+
+// withAncestors is the upward half of the shield, shared by every path that signals: each of
+// roots and every process above it, mapped to a root it is or hosts. Pid 1 is never in it. A
+// parent missing from the listing is could-not-check: what is above it cannot be told.
+func withAncestors(all map[int]process, roots []int) (map[int]int, error) {
+	up := map[int]int{}
+	for _, root := range roots {
+		for pid := root; pid > 1; {
+			if up[pid] != 0 {
+				break // the rest of this chain was walked from another root
+			}
+			up[pid] = root
+			p, ok := all[pid]
+			if !ok {
+				return nil, fmt.Errorf("could-not-check: pid %d is not in the process listing, so what it hosts cannot be shielded", pid)
+			}
+			pid = p.parent
+		}
+	}
+	return up, nil
 }
 
 // topLevel is the ancestor of pid whose parent is pid 1, or zero when pid is that itself or

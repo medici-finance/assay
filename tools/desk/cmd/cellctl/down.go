@@ -99,10 +99,17 @@ func (c *Cell) downRoles(closeCockpit func() bool) ([]string, error) {
 		return nil, err
 	}
 	sessions := c.recordRoleSessions(knownRoles)
-	if err := c.stopCadences(); err != nil {
-		for _, line := range sessions.end(time.Time{}) {
-			fmt.Fprintf(os.Stderr, "[cell] %s\n", line)
+	// The listing cannot be taken again once a supervisor has exited, so every way out from here
+	// uses it: an error, and a close that leaves by die, which panics.
+	finished := false
+	defer func() {
+		if !finished {
+			for _, line := range sessions.end(time.Now().Add(settleFloor)) {
+				fmt.Fprintf(os.Stderr, "[cell] %s\n", line)
+			}
 		}
+	}()
+	if err := c.stopCadences(); err != nil {
 		return nil, err
 	}
 	closed := closeCockpit()
@@ -113,6 +120,7 @@ func (c *Cell) downRoles(closeCockpit func() bool) ([]string, error) {
 	// Leftovers are ended before the owners are settled: a marked process still running would
 	// keep its owner's checkpoint unfinished.
 	left := sessions.end(deadline)
+	finished = true
 	switch {
 	case closed:
 		left = append(left, c.settleInteractiveOwners(owners, max(time.Until(deadline), settleFloor))...)

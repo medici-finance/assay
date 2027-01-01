@@ -141,8 +141,8 @@ then `up` needs no recovery in between.
 
 `cellctl down`, for the cell or for one role, also ends the processes a session it stops had
 started and left running, such as a detached background loop. It lists them under the role's
-lease holder before it signals anything; a process it cannot tie to that session is reported and
-left running ([`down`](cellctl.md)). `cadence stop` only writes the stop request and ends nothing
+lease holder before it signals anything; a process it cannot tie to that session, or one that
+hosts another live window, is reported and left running ([`down`](cellctl.md)). `cadence stop` only writes the stop request and ends nothing
 else.
 
 A supervisor crash during a pass or interactive session is ambiguous: the agent might still be running.

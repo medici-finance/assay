@@ -136,4 +136,5 @@ type Descendant struct {
 	Command  string // the process table's command name
 	Identity string // start time and command, as the process table reports them
 	Start    string // the kernel's start time, re-checked immediately before any signal
+	Hosts    int    // a live process below this one that is not the session's to end; if set, this one is never signalled
 }
