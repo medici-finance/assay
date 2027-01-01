@@ -815,7 +815,7 @@
       "name": "trust another remote with the clone's address",
       "file": "internal/cellscratch/gitproof.go",
       "old": "return name == first && address == born",
-      "new": "return address == born"
+      "new": "return (name == first || true) && address == born"
     },
     {
       "name": "ask after a supervisor nobody recorded",
@@ -833,7 +833,7 @@
       "name": "ignore the user's ssh command",
       "file": "internal/cellscratch/servers.go",
       "old": "err == nil && command != \"\"",
-      "new": "false && command != \"\""
+      "new": "err == nil && command == \"never\""
     }
   ]
 }
