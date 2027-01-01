@@ -42,9 +42,12 @@ Rules that fall out:
   the answer is could-not-check, and the brief stays where it is.
 - **The newest delivery decides.** Where several merges each finish the work, the last one to land is
   the witness, and `reconcile` and the briefs that build on this one both go by it. While that merge
-  is taken back, the brief moves no further, even if an older one still stands. A revert that was
-  itself reverted does not count, and neither does one that leaves a file of the work in place. What
-  the message of a commit says decides only where its own changes do not show the opposite.
+  is taken back, `reconcile` moves the brief no further, even if an older one still stands. `flip`
+  does not ask that yet (#10741). A revert that was itself reverted does not count, and neither does
+  one that leaves a file of the work in place; a page is no such file where the work has code. What the
+  message of a commit says decides only where its own changes do not show the opposite: a commit takes
+  a revert back only when it puts back all of the work that the revert took out. Where that cannot be
+  told, the revert counts. A new merge with the brief's trailer always settles it.
 - **The environment is shown, not recorded.** A brief with `blocked-by: env` shows as `blocked`
   instead of `todo` or `in-progress`: in a README table written from records, in
   `statusgen brief --json` and in `statusgen launch`. Its record keeps the state it had, so taking the

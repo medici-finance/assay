@@ -84,6 +84,7 @@ checks:
   - id: "4"
     class: host
     run: |-
+      unset $(git rev-parse --local-env-vars)
       d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
       (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) && (cd tools/desk && GOWORK=off go build -o "$d/deskread" ./cmd/deskread) || exit 1
       "$d/statusgen" reconcile --root "$PWD" --repo medici-finance/assay --json > "$d/board" 2> /dev/null
@@ -113,6 +114,8 @@ checks:
       assert at == [("medici-finance/assay", 80, pr["mergeCommitSha"])], "recorded: %s" % at
       assert not [h for h in board.get("held", []) if h["id"] == "derived-board/02"], "the board doubts it"
       found = [(w["from"], w["to"], w["witness"]) for w in again.get("wouldApply", []) if w["id"] == "derived-board/02"]
+      if not found and again.get("reason"):
+          sys.exit(6)
       assert found == [("todo", "implemented", "#80 @ " + pr["mergeCommitSha"])], "derived: %s" % found
       status = json.load(open(d + "/brief"))["row"]["status"]
       assert status in ("implemented", "verified", "done"), status
@@ -123,7 +126,8 @@ checks:
       - {kind: exit, op: ==, value: "0"}
       - {kind: stdout, op: regex, value: '\A(implemented|verified|done)\n?\z'}
       - {kind: exit, op: unknown, value: "6"}
-    text: 'Prints the state of derived-board/02. The board was read with the forge, and the one delivery on record for that brief is the merge that the forge gives today for pull request 80 of this repository, whose text carries the line `Brief: derived-board/02`. Then reconcile has to find that by itself: in a copy with the files of today on top of that merge, and nothing on record for the brief, it moves the brief from todo to implemented, with the same pull request and merge as witness. The number and the merge commit are compared as they are, so no other pull request fits. It needs a login that may read; without one it ends with 6, which means could-not-check.'
+    waits: "Two things are missing. verifyrun hands a check the login of the forge only in the variables that gh reads, and the deskread that this check builds finds no role there, so it reads nothing and the check can only end with 6. And reconcile reads the 500 merged pull requests that changed last, which pull request 80 leaves sooner or later. Either deskread has to take the login that a check is given, and reconcile has to read a pull request that it is told to, or the check has to hand reconcile an answer that gh read."
+    text: 'Prints the state of derived-board/02. The board was read with the forge, and the one delivery on record for that brief is the merge that the forge gives today for pull request 80 of this repository, whose text carries the line `Brief: derived-board/02`. Then reconcile has to find that by itself: in a copy with the files of today on top of that merge, and nothing on record for the brief, it moves the brief from todo to implemented, with the same pull request and merge as witness. The number and the merge commit are compared as they are, so no other pull request fits. It needs a login that may read; without one it ends with 6, which means could-not-check. It ends with 6 too when reconcile finds nothing and says that it did not read every merged pull request. Any other answer than the one named here fails.'
     unmatched:
       - It asks the live forge and needs a read token; without one it could not check.
   - id: "5"
@@ -172,12 +176,12 @@ checks:
       code() { find . -name '*.go' ! -name '*_test.go' -exec grep -hE "$@" {} +; }
       echo "GraphQL: $(code -i graphql | wc -l | tr -d ' ')"
       echo "other programs that ask a forge: $(find . -name '*.go' ! -name '*_test.go' ! -path './needs/*' -exec grep -hE '"(gh|glab|curl|wget)"|exec\.Command(Context)?\(.*"ssh"' {} + | wc -l | tr -d ' ')"
-      echo "requests sent: $(find runner -name '*.go' ! -name '*_test.go' -exec grep -hE '\.(Do|Get|Head|Post|PostForm|RoundTrip)\(' {} + | wc -l | tr -d ' ')"
-      code 'http\.(NewRequest|Get|Head|Post|DefaultClient|DefaultTransport)|net\.(Dial|Listen|Resolver|Lookup)|tls\.' | sed 's/^[[:space:]]*/request: /'
+      find runner cli -name '*.go' ! -name '*_test.go' -exec grep -E '\.(Do|Get|Head|Post|PostForm|RoundTrip)\(' /dev/null {} + | grep -vF 'c.Do(os.Args[1:])' | sed -E 's/:[[:space:]]*/: /; s/^/sent: /' | LC_ALL=C sort
+      code 'http\.(NewRequest|Get|Head|Post|DefaultClient|DefaultTransport)|net\.(Dial|Listen|Resolver|Lookup)|tls\.' | sed 's/^[[:space:]]*/request: /' | LC_ALL=C sort
     expect:
       - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: ==, value: "network package used by github.com/medici-finance/assay/statusgen/runner\nGraphQL: 0\nother programs that ask a forge: 0\nrequests sent: 1\nrequest: req, err := http.NewRequestWithContext(ctx, \"GET\", \"https://api.github.com/repos/\"+name, nil)"}
-    text: 'statusgen itself opens no connection to GitHub to read pull requests or issues; it asks the program `deskread`, which may use GraphQL. One request is left, and it isn''t for the board: before the runner fetches Go modules for a check, it asks without a login whether the repository assay is still public'
+      - {kind: stdout, op: ==, value: "network package used by github.com/medici-finance/assay/statusgen/cli\nnetwork package used by github.com/medici-finance/assay/statusgen/runner\nGraphQL: 0\nother programs that ask a forge: 0\nsent: cli/judged.go: answer, err := client.Do(ask)\nsent: runner/modules.go: res, err := client.Do(req)\nrequest: ask, err := http.NewRequestWithContext(ctx, http.MethodGet, at+\"/projects/\"+url.PathEscape(project)+\"/merge_requests/\"+n, nil)\nrequest: req, err := http.NewRequestWithContext(ctx, \"GET\", \"https://api.github.com/repos/\"+name, nil)"}
+    text: 'statusgen itself opens no connection to GitHub to read pull requests or issues; it asks the program `deskread`, which may use GraphQL. Two requests are left, each named here with its file and its address. Before the runner fetches Go modules for a check, it asks without a login whether the repository assay is still public. And in a GitLab job, which is given only the start of a long merge request text, `judged.go` reads the rest of the text of that one merge request with the token of the job. A third request, another address or another package that uses the network fails the check'
   - id: "9"
     class: host
     tags: [flow, risk-bearing]

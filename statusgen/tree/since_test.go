@@ -7,6 +7,7 @@ import (
 
 // What a delivery brought can go again in many ways, and stay in many.
 // regression: #10040 — a revert that was reverted, or that left a part, counted for good.
+// regression: #10635 — the words alone cleared a revert, with one line or one file of the work back.
 func TestSinceLanding(t *testing.T) {
 	const page = "docs/streams/a/brief-01.md"
 	old, work := "one\ntwo\nthree\n", "one\nTWO\nthree\nfour\n"
@@ -83,6 +84,64 @@ func TestSinceLanding(t *testing.T) {
 			r.write("z", "z")
 			r.commit("Revert the revert\n\nThis reverts commit " + r.git("rev-parse", "HEAD") + ".")
 		}, true, 1},
+		"a revert reverted, and one line is back": {func(r repo, h string) {
+			r.git("revert", "--no-edit", h)
+			r.write("x", "one\nTWO\nthree\n")
+			r.commit("Revert the revert\n\nThis reverts commit " + r.git("rev-parse", "HEAD") + ".")
+		}, true, 1},
+		"a revert reverted, and one file is back": {func(r repo, h string) {
+			r.git("revert", "--no-edit", h)
+			r.write("x", work)
+			r.commit("Revert the revert\n\nThis reverts commit " + r.git("rev-parse", "HEAD") + ".")
+		}, true, 1},
+		"said to be back by an unrelated commit, and other work has a line of it": {func(r repo, h string) {
+			r.git("revert", "--no-edit", h)
+			by := r.git("rev-parse", "HEAD")
+			r.write("x", old+"four\n")
+			r.commit("other work")
+			r.write("z", "z")
+			r.commit("Revert the revert\n\nThis reverts commit " + by + ".")
+		}, true, 1},
+		"a merged revert reverted, and one file is back": {func(r repo, h string) {
+			pull(r, 8, h)
+			r.write("x", work)
+			r.commit("Revert the revert\n\nThis reverts commit " + r.git("rev-parse", "HEAD^2") + ".")
+		}, true, 1},
+		"the merge of a revert reverted, and one file is back": {func(r repo, h string) {
+			m := pull(r, 8, h)
+			r.write("x", work)
+			r.commit("Revert the revert\n\nThis reverts commit " + m + ".")
+		}, true, 1},
+		"the revert reverted, and the merge keeps one line of it": {func(r repo, h string) {
+			r.git("revert", "--no-edit", h)
+			r.git("checkout", "-q", "-b", "side")
+			r.git("revert", "--no-edit", "HEAD")
+			r.press(9, func() {
+				r.write("x", "one\nTWO\nthree\n")
+				r.git("rm", "-qf", "new")
+			})
+		}, true, 1},
+		"the revert reverted below other changes": {func(r repo, h string) {
+			r.git("revert", "--no-edit", h)
+			by := r.git("rev-parse", "HEAD")
+			r.write("x", "zero\n"+old)
+			r.commit("other work")
+			r.write("x", "zero\n"+work)
+			r.write("new", "new\n")
+			r.commit("Revert the revert\n\nThis reverts commit " + by + ".")
+		}, false, 1},
+		"back, gone again in words alone, and anew": {func(r repo, h string) {
+			r.git("revert", "--no-edit", h)
+			r.git("revert", "--no-edit", "HEAD")
+			back(r, "gone again\n\nThis reverts commit "+r.git("rev-parse", "HEAD")+".")
+			again(r, "anew")
+		}, true, 1},
+		"back, gone again in words alone, and that reverted": {func(r repo, h string) {
+			r.git("revert", "--no-edit", h)
+			r.git("revert", "--no-edit", "HEAD")
+			by := back(r, "gone again\n\nThis reverts commit "+r.git("rev-parse", "HEAD")+".")
+			again(r, "back\n\nThis reverts commit "+by+".")
+		}, false, 1},
 		"another change reverted": {func(r repo, h string) {
 			r.write("z", "z")
 			r.commit("back\n\nThis reverts commit " + strings.Repeat("a", 40) + ".")
@@ -167,6 +226,21 @@ func TestSinceLanding(t *testing.T) {
 		tr := r.load(Options{})
 		if got, err := tr.SinceLanding(tr.ByID["a/01"], tr.Git.ByHash[h]); err != nil || (got.Undone != "") != back {
 			t.Errorf("a merge wrote it, taken back %t: %+v %v", back, got, err)
+		}
+	}
+	for left, gone := range map[string]bool{"guide.md": true, "y": false} { // a file that a revert leaves: a page is not the work
+		r := newRepo(t)
+		r.stream("a", "| 01 | [T](brief-01.md) | 1 | M | todo | | |")
+		r.write(page, briefText("a/01", ""))
+		r.commit("start")
+		r.write("x", work)
+		r.write(left, "text\n")
+		h := r.commit("work")
+		r.git("rm", "-q", "x")
+		r.commit("back\n\nThis reverts commit " + h + ".")
+		tr := r.load(Options{})
+		if got, err := tr.SinceLanding(tr.ByID["a/01"], tr.Git.ByHash[h]); err != nil || (got.Undone != "") != gone {
+			t.Errorf("%s is left: %+v %v", left, got, err)
 		}
 	}
 	r := newRepo(t) // the page came after the work, and nothing but pages of the board landed

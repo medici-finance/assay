@@ -104,7 +104,7 @@ func (s *subject) gone() []Reason {
 	case err != nil:
 		return unknown("delivery-unknown", "operator", "whether "+s.nameOf(*m)+" still stands is not known: "+err.Error())
 	case since.Undone != "":
-		return fail("receipt-stale", "worker", s.nameOf(*m)+", the newest delivery, was taken back. It counts again when that is reverted, or when the work lands again")
+		return fail("receipt-stale", "worker", s.nameOf(*m)+", the newest delivery, was taken back. It counts again when a commit reverts that and puts all of the work back. Or land the work again in a merge with the brief's trailer, which then is the newest delivery")
 	}
 	return nil
 }

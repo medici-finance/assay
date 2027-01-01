@@ -112,17 +112,7 @@ func (t *Tree) sinceLanding() func(*Brief, *Commit) (Since, error) {
 }
 
 func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (out Since, err error) {
-	before, queue := map[*Commit]bool{landing: true}, []*Commit{landing}
-	for len(queue) > 0 {
-		c := queue[0]
-		queue = queue[1:]
-		for _, h := range c.Parents {
-			if p := g.ByHash[h]; p != nil && !before[p] {
-				before[p] = true
-				queue = append(queue, p)
-			}
-		}
-	}
+	before := g.upTo(landing)
 	files, _ := t.Brings(landing).Files()
 	var after []*Commit
 	for _, c := range g.Commits {
@@ -141,7 +131,7 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 	}
 	var backs []*Commit // newest first
 	for _, c := range after {
-		back, err := t.undoes(cat, c, landing, made, paths)
+		back, err := undoes(cat, c, landing, made, paths, t.takesBack(c, landing))
 		if err != nil {
 			return out, err
 		} else if back {
@@ -150,7 +140,7 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 	}
 	for _, c := range backs {
 		brought := slices.ContainsFunc(backs, func(o *Commit) bool { return o != c && g.Landing[o] == c })
-		if !brought && !t.undone(g, c, after) { // the commit that did it, not the merge that brought it
+		if !brought && !t.undone(cat, g, c, landing, after, made, paths, nil) { // the commit that did it, not the merge that brought it
 			out.Undone = c.Hash
 			return out, nil
 		}
@@ -165,11 +155,11 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 	return out, err
 }
 
-// undoes: the commit takes the landing back. Either it puts every compared path back as it was, or its
-// message says so. A message counts only where the commit leaves none of the work in a path that it did
-// not touch: to take a part back leaves the delivery standing.
-func (t *Tree) undoes(cat *catFile, c, landing *Commit, made map[string]around, paths []string) (bool, error) {
-	says, all := t.takesBack(c, landing), slices.Concat(c.Files, c.Net)
+// undoes: the commit takes the landing back. Either it puts every compared path back as it was, or a message
+// says so. A message counts only where the commit leaves none of the work in a path that it did not touch: to
+// take a part back leaves the delivery standing. A page that is left is no work where the delivery has code.
+func undoes(cat *catFile, c, landing *Commit, made map[string]around, paths []string, says bool) (bool, error) {
+	all := slices.Concat(c.Files, c.Net)
 	if len(c.Parents) == 0 {
 		return says, nil
 	} else if !says && slices.ContainsFunc(paths, func(p string) bool { return !slices.Contains(all, p) }) {
@@ -181,21 +171,98 @@ func (t *Tree) undoes(cat *catFile, c, landing *Commit, made map[string]around, 
 	} else if !says {
 		return false, nil
 	}
+	code := slices.ContainsFunc(paths, func(p string) bool { return !isDoc(p) })
 	left, err := changes(cat, landing.Parents[0], c.Hash, paths)
 	return err == nil && !slices.ContainsFunc(paths, func(p string) bool {
 		_, touched := change[p]
-		return !touched && made[p].stands(left, p)
+		return !touched && !(code && isDoc(p)) && made[p].stands(left, p)
 	}), err
 }
 
-// undone: a later commit, which still counts itself, says that it takes this one back, or the merge that
-// brought it. after is newest first, so each step looks at fewer commits.
-func (t *Tree) undone(g *Git, c *Commit, after []*Commit) bool {
-	later := after[:max(slices.Index(after, c), 0)]
-	return slices.ContainsFunc(later, func(r *Commit) bool {
+// upTo is the history of a commit, and the commit itself.
+func (g *Git) upTo(c *Commit) map[*Commit]bool {
+	in, queue := map[*Commit]bool{c: true}, []*Commit{c}
+	for len(queue) > 0 {
+		c, queue = queue[0], queue[1:]
+		for _, h := range c.Parents {
+			if p := g.ByHash[h]; p != nil && !in[p] {
+				in[p] = true
+				queue = append(queue, p)
+			}
+		}
+	}
+	return in
+}
+
+// undone: a commit on top of this revert says that it takes it back, or the merge that brought it, and its own
+// changes put back what the revert took of the work. That commit counts unless it was taken back in turn, which
+// is asked as for the landing. The order of the history decides, not the clock, and what cannot be told never
+// clears a revert. seen are the commits that this already asks about.
+func (t *Tree) undone(cat *catFile, g *Git, c, landing *Commit, after []*Commit, made map[string]around, paths []string, seen []*Commit) bool {
+	says := func(r, c *Commit) bool {
 		by := g.Landing[c]
-		return (t.takesBack(r, c) || by != nil && t.takesBack(r, by)) && !t.undone(g, r, later)
+		return t.takesBack(r, c) || by != nil && t.takesBack(r, by)
+	}
+	seen = append(slices.Clone(seen), c)
+	return slices.ContainsFunc(after, func(r *Commit) bool {
+		if slices.Contains(seen, r) || !says(r, c) || !restores(cat, r, c, made, paths) {
+			return false
+		} else if in := g.Landing[r]; in != nil && in != r && in != g.Landing[c] && !restores(cat, in, c, made, paths) {
+			return false // the merge that brought it kept the work out
+		}
+		before := g.upTo(r)
+		return before[c] && !slices.ContainsFunc(after, func(o *Commit) bool {
+			if before[o] || !says(o, r) {
+				return false
+			}
+			back, err := undoes(cat, o, landing, made, paths, true)
+			return (back || err != nil) && (slices.Contains(seen, o) || !t.undone(cat, g, o, landing, after, made, paths, append(seen, r)))
+		})
 	})
+}
+
+// restores: the changes of r put back all of the work that the revert c took out of each compared file.
+func restores(cat *catFile, r, c *Commit, made map[string]around, paths []string) bool {
+	if len(r.Parents) == 0 || len(c.Parents) == 0 {
+		return false
+	}
+	took, err1 := changes(cat, c.Parents[0], c.Hash, paths)
+	gave, err2 := changes(cat, r.Parents[0], r.Hash, paths)
+	if err1 != nil || err2 != nil || len(took) == 0 {
+		return false
+	}
+	for p, was := range took {
+		got, ok := gave[p]
+		if !ok || got != (around{was.is, was.was}) && !made[p].again(was, got) {
+			return false
+		}
+	}
+	return true
+}
+
+// again: of every line that the landing brought into a file, or took out of it, gave puts back as many as took
+// undid. Where the landing only moved lines, their number says nothing.
+func (made around) again(took, gave around) bool {
+	work, back, now := made.lines(), took.lines(), gave.lines()
+	for l, n := range work {
+		if sum := back[l] + now[l]; n > 0 && sum < 0 || n < 0 && sum > 0 {
+			return false
+		}
+	}
+	return len(work) > 0
+}
+
+// lines counts how many more of each line there are after a change than before; those with no change are left out.
+func (a around) lines() map[string]int {
+	n := map[string]int{}
+	for _, l := range strings.Split(a.is, "\n") {
+		n[l]++
+	}
+	for _, l := range strings.Split(a.was, "\n") {
+		n[l]--
+	}
+	maps.DeleteFunc(n, func(_ string, n int) bool { return n == 0 })
+	return n
 }
 
 // takesBack: git's own message names the landing or its pull request.

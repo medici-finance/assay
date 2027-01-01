@@ -105,16 +105,23 @@ func TestFoldWiresAllInputs(t *testing.T) {
 
 // On a real history: which merge moves the brief, and is named for it, after one of them was taken back.
 // regression: #10040 — reconcile held work that is back on main, and named a merge that is gone.
+// regression: #10635 — no test held the printed witness, or the order by history and not by clock.
 func TestTheWitnessStands(t *testing.T) {
 	for name, c := range map[string]struct {
-		small bool // a follow-up lands first
+		small bool   // a follow-up lands first
+		clock string // of the last landing, where it is behind the one before
 		after func(r repo, at string)
 		want  string // the witness; empty: it is held
 	}{
-		"reverted":                      {false, func(r repo, at string) { r.git("revert", "--no-edit", at) }, ""},
-		"the revert reverted":           {false, func(r repo, at string) { r.git("revert", "--no-edit", at); r.git("revert", "--no-edit", "HEAD") }, "#7 @ "},
-		"after another one, and gone":   {true, func(r repo, at string) { r.git("revert", "--no-edit", at) }, ""},
-		"after another one, both stand": {true, func(repo, string) {}, "#7 @ "},
+		"reverted":            {false, "", func(r repo, at string) { r.git("revert", "--no-edit", at) }, ""},
+		"the revert reverted": {false, "", func(r repo, at string) { r.git("revert", "--no-edit", at); r.git("revert", "--no-edit", "HEAD") }, "#7 @ "},
+		"the revert reverted in words": {false, "", func(r repo, at string) {
+			r.git("revert", "--no-edit", at)
+			r.commit(worker, "back\n\nThis reverts commit "+r.git("rev-parse", "HEAD")+".")
+		}, ""},
+		"after another one, and gone":      {true, "", func(r repo, at string) { r.git("revert", "--no-edit", at) }, ""},
+		"after another one, both stand":    {true, "", func(repo, string) {}, "#7 @ "},
+		"on top of one with a later clock": {true, "2020-01-02T03:04:05Z", func(repo, string) {}, "#7 @ "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRepo(t)
@@ -127,6 +134,10 @@ func TestTheWitnessStands(t *testing.T) {
 				first = r.commit(worker, "more (#8)\n\nBrief: alpha/01")
 			}
 			r.write("src/01.txt", "done\n")
+			if c.clock != "" {
+				t.Setenv("GIT_COMMITTER_DATE", c.clock)
+				t.Setenv("GIT_AUTHOR_DATE", c.clock)
+			}
 			at := r.commit(worker, "add it (#7)\n\nBrief: alpha/01")
 			r.identity(worker)
 			c.after(r, at)
@@ -134,6 +145,9 @@ func TestTheWitnessStands(t *testing.T) {
 			if c.small {
 				pr := *f.PRs[7]
 				pr.Number, pr.Merge = 8, r.git("rev-parse", first)
+				if c.clock != "" {
+					f.PRs[7].MergedAt = clock.Add(-time.Hour)
+				}
 				f.PRs[8] = &pr
 			}
 			var got struct {
