@@ -291,6 +291,9 @@ type Report struct {
 // ErrUnusable is in a report's Err when a kept file can never be read: nothing is lost with it.
 var ErrUnusable = errors.New("it cannot be used")
 
+// ErrRunGone is what ours answers when the run a kept file is about has left no record.
+var ErrRunGone = errors.New("its run can no longer be checked")
+
 // Holds reports that something of the run may still be using its scratch.
 func (r Report) Holds() bool {
 	return r.Err != nil || slices.ContainsFunc(r.Left, Left.Holds)
@@ -544,9 +547,10 @@ func (w *Watch) save(all bool) {
 }
 
 // openKept is the watch a killed supervisor left in path, taken up again. It is nil when there is
-// nothing to take up: no file, or one of an earlier boot. ours says whether an id is that of a run
-// of the role the file is kept for.
-func openKept(path string, ours func(id string) bool) (*Watch, error) {
+// nothing to take up: no file, or one of an earlier boot. ours is nil for the
+// id of a run of the role the file is kept for. With ErrRunGone both are returned: the watch is then
+// good for naming what it proves, not for stopping it.
+func openKept(path string, ours func(id string) error) (*Watch, error) {
 	// A plain file and nothing else, as cellcadence.Probe takes a lock: no link is followed, and a
 	// pipe put in its place is not waited on.
 	st, err := os.Lstat(path)
@@ -582,8 +586,12 @@ func openKept(path string, ours func(id string) bool) (*Watch, error) {
 	if boot, err := bootID(); err != nil || boot != k.Boot {
 		return nil, err
 	}
-	if !ours(k.Nonce) {
-		return nil, fmt.Errorf("%s is not about a run of this role: %w", filepath.Base(path), ErrUnusable)
+	checked := ours(k.Nonce)
+	if checked != nil {
+		checked = fmt.Errorf("%s: %w", filepath.Base(path), checked)
+		if !errors.Is(checked, ErrRunGone) {
+			return nil, checked
+		}
 	}
 	t := newTrace(0, "")
 	delete(t.seen, 0)
@@ -597,17 +605,20 @@ func openKept(path string, ours func(id string) bool) (*Watch, error) {
 	w.ownTmux, w.ownScreen, w.ownZellij = k.Tmux, k.Screen, k.Zellij
 	w.adopter = k.Adopter
 	close(w.done) // it is never run: whoever opened it looks when it needs to
-	return w, nil
+	return w, checked
 }
 
 // KeptStrays lists, as orphans of role, the processes a killed supervisor watched and left in
 // path: same pid, same start time, same boot, and nothing live in or beside them. The report holds
 // the run's other processes, which a stop would leave, or why nothing could be told. The caller has
 // established that no supervisor holds the role.
-func KeptStrays(path, role string, ours func(id string) bool, protect []int) ([]Marked, Report) {
+func KeptStrays(path, role string, ours func(id string) error, protect []int) ([]Marked, Report) {
 	w, err := openKept(path, ours)
 	if w == nil {
 		return nil, Report{Err: err}
+	}
+	if err != nil {
+		return nil, w.unchecked(err)
 	}
 	stop, left, err := w.decide(newBatch(), protect)
 	// On a busy host a process can end between being read and its child being read.
@@ -636,12 +647,31 @@ func KeptStrays(path, role string, ours func(id string) bool, protect []int) ([]
 	return out, Report{Left: topmost(left), all: left}
 }
 
+// unchecked names each process of a run that can no longer be checked, without more than the same
+// pid, start time and boot to go by.
+func (w *Watch) unchecked(err error) Report {
+	rep := Report{Err: err}
+	table, tableErr := processTable()
+	if tableErr != nil {
+		rep.Err = tableErr
+		return rep
+	}
+	for _, s := range w.trace.seen {
+		if r := table[s.PID]; r.start == s.Start && !r.zombie && processFacts(s.PID).env[EnvOutlivesDesk] == "" {
+			rep.all = append(rep.all, Left{PID: s.PID, Start: s.Start, Name: r.name, Why: "its run can no longer be checked, so it is not stopped"})
+		}
+	}
+	slices.SortFunc(rep.all, func(a, b Left) int { return a.PID - b.PID })
+	rep.Left = rep.all
+	return rep
+}
+
 // StopKept stops what KeptStrays lists, as a living supervisor would: one watch follows it from
 // beginning to end, so the command of a loop that has just been stopped is still known. The file
 // goes when nothing is left.
-func StopKept(path string, ours func(id string) bool, protect func() []int) Report {
+func StopKept(path string, ours func(id string) error, protect func() []int) Report {
 	w, err := openKept(path, ours)
-	if w == nil {
+	if w == nil || err != nil {
 		return Report{Err: err}
 	}
 	w.path = path

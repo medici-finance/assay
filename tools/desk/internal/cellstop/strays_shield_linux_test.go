@@ -305,7 +305,14 @@ func TestKeptStraysOnBusyHost(t *testing.T) {
 	}
 }
 
-func only(run string) func(string) bool { return func(id string) bool { return id == run } }
+func only(run string) func(string) error {
+	return func(id string) error {
+		if id != run {
+			return ErrUnusable
+		}
+		return nil
+	}
+}
 
 // A process that is just starting, or just ending, has no arguments and no environment to read for
 // a moment. It is read again, so that an outside command that was ending is no unknown user of

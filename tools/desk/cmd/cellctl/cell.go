@@ -445,10 +445,10 @@ type Cell struct {
 	pendingSurfaces map[string]surfaceReceipt
 	Cadence         *cadenceOptions
 	cadenceLease    *cellcadence.Lease
+	// keptTold are the kept stray records whose whole content this process has named (strays.go).
+	keptTold map[string]bool
 	// roleChildStarted says that this launch started a role child, so its exit is the child's
 	// story and not a launch that died (launch_death.go).
-	// keptTold are the kept stray records whose whole content this process has named (strays.go).
-	keptTold         map[string]bool
 	roleChildStarted bool
 	launchDeathNoted bool
 	// sessionRoots are a house verify-desk window's per-session stream-root trees, refreshed

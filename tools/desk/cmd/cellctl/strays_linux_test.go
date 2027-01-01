@@ -692,6 +692,39 @@ func TestKeptStraysBesideTaskNamedAsRole(t *testing.T) {
 	}
 }
 
+// The record cannot be read when the question is asked, and can once it is answered. What only the
+// last look found is named too, before the record goes.
+func TestKeptStraysFoundAfterTheAnswer(t *testing.T) {
+	f := newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk()
+	f.endOthers(c, pids, false)
+	kept := c.keptStraysPath("worker-desk")
+	must(t, os.Rename(kept, kept+"-away"))
+	var out bytes.Buffer
+	said := captureStdout(t, func() {
+		in := &answer{text: strings.NewReader("y\n"), first: func() { must(t, os.Rename(kept+"-away", kept)) }}
+		if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: in, Out: &out}); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+	}) + out.String()
+	if !strayRunning(pids["cleared"]) || !strings.Contains(said, "left running: pid "+strconv.Itoa(pids["cleared"])+" ") {
+		t.Errorf("runs %v, and is not named:\n%s", strayRunning(pids["cleared"]), said)
+	}
+}
+
+// The dead run's scratch record is gone. What the kept record proves is named, and not stopped.
+func TestKeptStraysOfReclaimedRunAreNamed(t *testing.T) {
+	f := newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk()
+	f.endOthers(c, pids, false)
+	must(t, os.RemoveAll(filepath.Join(f.cellDir, "run", "scratch", f.records()[0].ID)))
+	said := launchSays(t, c)
+	if !strayRunning(pids["cleared"]) || !strings.Contains(said, "(pid "+strconv.Itoa(pids["cleared"])+")") ||
+		!strings.Contains(said, "can no longer be checked") || strings.Contains(said, "not about a run of this role") {
+		t.Errorf("runs %v\n%s", strayRunning(pids["cleared"]), said)
+	}
+}
+
 // Switched off, a desk runs, switched on again: the record has waited.
 func TestKeptStraysWaitWhileOff(t *testing.T) {
 	f := newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")

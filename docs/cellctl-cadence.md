@@ -253,7 +253,8 @@ file proves never stands in the way of a launch: it is stopped with the rest on 
 cannot be stopped, or cannot be proved any more, is named. When no record has to be cleared,
 nothing is asked about it at all; it is named and left. What a stop would leave is named in both
 cases, and so is a file that cannot be used: one that is damaged, is not a plain file, or is not
-about a run of the role. The file goes when the
+about a run of the role. When that run's scratch record is gone, the run can no longer be
+checked: what still runs is then named, and not stopped. The file goes when the
 desk starts, once all it proves has been named. When that could not be done, for example because
 `ps` does not run, the launch says so and the file is put aside as `strays-unread-<time>.json`
 for the next one.

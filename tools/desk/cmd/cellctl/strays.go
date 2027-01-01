@@ -243,7 +243,7 @@ func (c *Cell) stopKept(plan *reconcilePlan) (say func(last *reconcilePlan)) {
 		}
 		for _, path := range c.keptFiles(w.Role) {
 			rep := cellstop.StopKept(path, c.ranAs(w.Role), c.liveLeaseHolders)
-			if errors.Is(rep.Err, cellstop.ErrUnusable) {
+			if rep.Err != nil && saidAll(rep.Err) {
 				continue // the plan has said so
 			}
 			reports = append(reports, keptReport{w.Role, rep})
@@ -268,21 +268,40 @@ func (c *Cell) stopKept(plan *reconcilePlan) (say func(last *reconcilePlan)) {
 	}
 }
 
-// ranAs says whether an id is that of a desk run of role, by the run's own scratch record. A task
+// ranAs checks that an id is that of a desk run of role, by the run's own scratch record. A task
 // nested in a desk has an id of its own, whatever it is called, so it cannot stand in for one.
-func (c *Cell) ranAs(role string) func(id string) bool {
-	return func(id string) bool {
+func (c *Cell) ranAs(role string) func(id string) error {
+	return func(id string) error {
+		notOurs := fmt.Errorf("it is not about a run of this role: %w", cellstop.ErrUnusable)
 		if id == "" || id != filepath.Base(id) {
-			return false
+			return notOurs
 		}
 		p := filepath.Join(c.Dir, "run", "scratch", id, "record.json")
-		if st, err := os.Lstat(p); err != nil || !st.Mode().IsRegular() || st.Size() > 1<<16 {
-			return false
+		st, err := os.Lstat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w, its scratch record is gone", cellstop.ErrRunGone)
+		}
+		if err != nil {
+			return err
+		}
+		if !st.Mode().IsRegular() || st.Size() > 1<<16 {
+			return notOurs
 		}
 		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
 		var r cellscratch.Record
-		return err == nil && json.Unmarshal(b, &r) == nil && r.ID == id && r.Task == role
+		if json.Unmarshal(b, &r) != nil || r.ID != id || r.Task != role {
+			return notOurs
+		}
+		return nil
 	}
+}
+
+// saidAll reports whether nothing more will ever come of a kept file than err and what was named.
+func saidAll(err error) bool {
+	return err == nil || errors.Is(err, cellstop.ErrUnusable) || errors.Is(err, cellstop.ErrRunGone)
 }
 
 // addKeptStrays adds, for each role whose lease is free, what its killed supervisor had watched
@@ -303,7 +322,7 @@ func (c *Cell) addKeptStrays(marked []cellstop.Marked, unattributed map[int][]ce
 		}
 		for _, path := range c.keptFiles(role) {
 			strays, rep := cellstop.KeptStrays(path, role, c.ranAs(role), protect)
-			if rep.Err == nil || errors.Is(rep.Err, cellstop.ErrUnusable) {
+			if saidAll(rep.Err) {
 				c.told(path) // every caller prints the plan, or asks again before a desk starts
 			}
 			// What carries the marker is listed with the orphans, or as what keeps a record alive.

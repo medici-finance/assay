@@ -510,10 +510,11 @@ func (c *Cell) liveLeaseHolders() []int {
 func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig) error {
 	m := c.cellMarker()
 	var last *reconcilePlan
+	// Said at the end: the steps below may still stop some of it, and the last look may find what
+	// the first could not.
+	say := c.stopKept(plan)
+	defer func() { say(last) }()
 	if len(plan.Watched) > 0 {
-		// Said at the end: the steps below may still stop some of it.
-		say := c.stopKept(plan)
-		defer func() { say(last) }()
 		plan = c.reconcileInventory(roles, comms)
 		if why := plan.blocked(); why != "" {
 			return fmt.Errorf("after stopping what was left running: %s", why)
