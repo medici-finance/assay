@@ -97,17 +97,18 @@ type stagedUpdate struct {
 // symbolic ref — removing its reflog and the directories that leaves empty; then it writes every staged
 // value to its real destination under git's rules. It returns an error wrapping
 // ErrRefsNotUpdated naming every destination it refused or could not write and every stale
-// ref it could not prune; everything else is still applied.
+// ref it could not prune; everything else is still applied. Without an error it returns
+// every advertised value: each was written or was already there.
 //
 // The order is git's (prune before update) and it matters: a stale tracking ref whose NAME
 // conflicts with a new one — upstream replaced branch X with X/a, or X/a with X — cannot
 // coexist with it on disk, so updating first would refuse the new name and leave the stale
 // one in place on every run.
-func (r *Repo) applyStaged(stage string, specs []stagedSpec, prune bool) error {
+func (r *Repo) applyStaged(stage string, specs []stagedSpec, prune bool) ([]ReceivedRef, error) {
 	st := r.repo.Storer
 	iter, err := st.IterReferences()
 	if err != nil {
-		return fmt.Errorf("gitcore: fetch: list refs: %w", err)
+		return nil, fmt.Errorf("gitcore: fetch: list refs: %w", err)
 	}
 	var updates []stagedUpdate
 	advertised := map[plumbing.ReferenceName]bool{}
@@ -135,7 +136,7 @@ func (r *Repo) applyStaged(stage string, specs []stagedSpec, prune bool) error {
 	})
 	iter.Close()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	sort.SliceStable(updates, func(i, j int) bool { return updates[i].dst < updates[j].dst })
 
@@ -219,9 +220,13 @@ func (r *Repo) applyStaged(stage string, specs []stagedSpec, prune bool) error {
 	}
 
 	if len(refused) > 0 {
-		return fmt.Errorf("gitcore: fetch: %w: %s", ErrRefsNotUpdated, strings.Join(refused, ", "))
+		return nil, fmt.Errorf("gitcore: fetch: %w: %s", ErrRefsNotUpdated, strings.Join(refused, ", "))
 	}
-	return nil
+	received := make([]ReceivedRef, 0, len(updates)) // none was refused: each is in its place
+	for _, u := range updates {
+		received = append(received, ReceivedRef{Name: u.dst.String(), Object: u.hash.String()})
+	}
+	return received, nil
 }
 
 // refNameSet is the set of ref names in the repository, kept current as applyStaged prunes

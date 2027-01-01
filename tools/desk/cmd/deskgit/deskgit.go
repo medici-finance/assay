@@ -589,7 +589,9 @@ func cmdFetch(args []string) (err error) {
 			auth = gitcore.BasicAuth(token)
 		}
 	}
+	var received []gitcore.ReceivedRef
 	if ferr := fetchFn(dir, gitcore.FetchOpts{
+		Received: func(refs []gitcore.ReceivedRef) { received = refs },
 		URL:      originURL,
 		RefSpecs: refSpecs,
 		Auth:     auth,
@@ -597,6 +599,7 @@ func cmdFetch(args []string) (err error) {
 	}); ferr != nil {
 		return deskkit.Unverifiable("fetch failed", ferr)
 	}
+	noteOnServer(dir, received, originURL)
 	// Record the EFFECTIVE origin URL on the success path (security review). Without it
 	// the audit line for a legitimate refresh, a foreign-host fetch and the residual-2
 	// insteadOf-to-local-path smuggle are byte-identical in every security-relevant field
@@ -745,9 +748,15 @@ func cmdPush(args []string) (err error) {
 	pushArgs := append(append([]string{}, argvPrefix...),
 		"push", "--porcelain", "--receive-pack=git-receive-pack", "--no-recurse-submodules", "origin",
 		"refs/heads/"+branch+":refs/heads/"+branch)
+	pushed := branchObject(dir, branch)
 	out, perr := runGitWithEnv(dir, env, pushArgs...)
 	if perr != nil {
 		return deskkit.Unverifiable("git push failed", perr)
+	}
+	// The branch is read again: only a value it had before and after the push is the one
+	// the server accepted.
+	if pushed != "" && pushAccepted(out, branch) && branchObject(dir, branch) == pushed {
+		noteOnServer(dir, []gitcore.ReceivedRef{{Name: "refs/heads/" + branch, Object: pushed}}, dests[0])
 	}
 	// Audit records role/repo/branch and the effective origin URL — never the token or its
 	// path's contents. deskkit.RedactRemoteUserinfo masks any userinfo in the echoed URL.
