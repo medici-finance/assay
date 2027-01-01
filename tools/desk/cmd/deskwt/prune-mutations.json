@@ -173,7 +173,7 @@
       "name": "the stale-registration pass's content gate is dropped (a husk whose branch is gone is cleared with the reflog that still names its commits)",
       "file": "cmd/deskwt/stalereg.go",
       "old": "\t\t\tv.holdReason = staleRegContentHold(guard.sharedCheckout, admin)\n",
-      "new": ""
+      "new": "\t\t\t_ = staleRegContentHold(guard.sharedCheckout, admin)\n"
     },
     {
       "name": "the lock-reclaim pass unlocks a content-held husk (the post-reclaim bookkeeping prune drops the registration the content gate held)",
