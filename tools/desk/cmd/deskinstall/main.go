@@ -74,15 +74,26 @@ var installFn = Install
 // resolved and runs the selected mode. Every refusal and exit code here is the one the
 // hand-rolled parser had; the command tree only parses.
 func dispatch(o options, stdout, stderr io.Writer) int {
+	if o.stage != "" || o.pins != "" {
+		if o.stage == "" || o.pins == "" || o != (options{stage: o.stage, pins: o.pins}) {
+			_, _ = fmt.Fprintln(stderr, "deskinstall: --stage and --pins go together, and nothing goes beside them")
+			return deskkit.ExitRefused
+		}
+		if err := stageRelease(o.stage, o.pins, detectPlatform(), kept{progress: stdout}, Options{Out: io.Discard}); err != nil {
+			_, _ = fmt.Fprintf(stderr, "deskinstall: REFUSED — %v\n", err)
+			return deskkit.ExitRefused
+		}
+		return deskkit.ExitOK
+	}
 	if o.pinned != "" {
-		if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot}) {
-			_, _ = fmt.Fprintln(stderr, "deskinstall: --pinned takes only --allow-older, --claude-config-dirs and --cells-root beside it")
+		if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot, assets: o.assets, commit: o.commit, back: o.back}) || o.back && (o.assets == "" || o.commit != "") || !o.back && (o.assets == "") != (o.commit == "") {
+			_, _ = fmt.Fprintln(stderr, "deskinstall: --pinned takes only --allow-older, --claude-config-dirs, --cells-root and --assets beside it, and --assets needs either --commit or --back")
 			return deskkit.ExitRefused
 		}
 		return newPinnedInstall(stdout, stderr).exit(o)
 	}
-	if o.allowOlder || o.configDirs != "" || o.cellsRoot != "" {
-		_, _ = fmt.Fprintln(stderr, "deskinstall: --allow-older, --claude-config-dirs and --cells-root require --pinned")
+	if o.allowOlder || o.configDirs != "" || o.cellsRoot != "" || o.assets != "" || o.commit != "" || o.back {
+		_, _ = fmt.Fprintln(stderr, "deskinstall: --allow-older, --claude-config-dirs, --cells-root, --assets, --commit and --back require --pinned")
 		return deskkit.ExitRefused
 	}
 	if o.harness != "" {

@@ -138,7 +138,7 @@ func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRo
 		return deskkit.ReadAheadIssueComments(r.forge, r.repo, ns)
 	})
 	carried := map[int][]string{} // the labels that the listing gives, which a history must lead to
-	histories := newReadAhead(deskkit.ItemBatchSize, func(ns []int) (map[int]*deskkit.LabelHistory, bool, error) {
+	histories := newReadAhead(deskkit.BatchSize(deskkit.ItemLabelMarks), func(ns []int) (map[int]*deskkit.LabelHistory, bool, error) {
 		return deskkit.ReadAheadIssueLabels(full, r.repo, ns, carried)
 	})
 	histories.dropped = func(n int) { deskkit.NoteLabelsAlone(deskkit.LabelsNotAnswered, n) }

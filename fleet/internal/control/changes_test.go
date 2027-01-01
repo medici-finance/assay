@@ -407,6 +407,10 @@ func TestWhatEachStepChanges(t *testing.T) {
 			r.sql(t, `UPDATE jobs SET approved_sha='', approved_by='' WHERE id=$1`, n)
 			return func() error { return c.Approve(ctx, "ann", n, fmt.Sprint("head", n)) }
 		}},
+		{"the owner sends it back", "ready", "check", func(int64) func() error {
+			want("approve_pr push claim")
+			return func() error { return c.SendBack(ctx, "ann", n, fmt.Sprint("head", n), "Do it.") }
+		}},
 		{"the owner releases", "held", "", func(int64) func() error {
 			return func() error { return c.Release(ctx, "ann", n) }
 		}},

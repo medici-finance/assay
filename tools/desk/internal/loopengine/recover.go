@@ -79,7 +79,7 @@ func Recover(cfg Config, loop Loop) {
 	// event this feature recovers from) makes recovery UNAVAILABLE and falls back to the
 	// age-only heuristic. That is the fail-closed direction; it is not the same as "nothing to
 	// recover".
-	entries, err := deskkit.LoadEntries()
+	entries, err := deskkit.SelectEntries(journalLines)
 	if err != nil {
 		cfg.logf("recover: journal unreadable — fail-closed, conservative fallback (NO reclassification): %v", err)
 		return
@@ -165,6 +165,9 @@ func Recover(cfg Config, loop Loop) {
 		cfg.logf("recover: reclassified %d completed + %d in-flight claim(s) for loop %q", released, reclaimed, loopName)
 	}
 }
+
+// journalLines selects the ledger lines parseJournalRecord can take.
+func journalLines(l *deskkit.LedgerLine) bool { return string(l.Tool) == "loopengine" }
 
 // latestByItem returns, per item, the LAST journalled record for the given loop — the
 // record that decides the item's disposition (terminal vs in-flight). Entries are in

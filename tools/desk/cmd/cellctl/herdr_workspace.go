@@ -263,6 +263,11 @@ func (c *Cell) closeHerdrWorkspace() error {
 			return err
 		}
 	}
+	return c.dropHerdrWorkspace(w, state)
+}
+
+// dropHerdrWorkspace forgets a workspace that is closed, or not provably this cell's.
+func (c *Cell) dropHerdrWorkspace(w *herdrWorkspace, state herdrWorkspaceState) error {
 	if state == herdrWorkspaceUntagged {
 		c.warnUntaggedHerdrWorkspace(w, "dropping its receipt without closing it")
 	}

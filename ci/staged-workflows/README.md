@@ -30,6 +30,11 @@ reviewable artifact, not a run.
   with its own line and never reads as "main moved". **Pending promotion**
   (`declared-changes.json` mode `pending`); its push step is tested by
   `statusgen/wiring/pushcred_test.go`.
+- `assay-statusgen.yml` — live workflow twin whose `model-autoflip` job says could-not-check
+  when the forge could not be read, instead of counting 0 and naming a possible crash (#10690).
+  The job is red either way. **Pending promotion** (`declared-changes.json` mode `pending`):
+  check with `diff -u` that only the exit policy of that job differs from the live file, then copy
+  it over the live one and set the mode back to `identical`.
 - `evidence-automerge-tests.yml` — offline refusal-classifier, step-shell and poll suites,
   including the errexit status-capture class guard across staged, activation and live
   workflow copies. The live `ci.yml` build-test job already runs all three suites
@@ -197,7 +202,8 @@ reviewable artifact, not a run.
   to the twin and live workflow must land together through the maintainer lane.
   The separate `release-on-merge.yml` above remains inactive.
 - `assay-statusgen.yml`, `verify-gate-open.yml` and `verify-gate-close.yml` — the board workflows for
-  the rebuilt statusgen. Identical twins of the live files:
+  the rebuilt statusgen. Twins of the live files, identical except where an entry above says
+  **Pending promotion**:
   [the runsheet](../../docs/runsheets/reconcile-lane-hunk.md) says what a maintainer has to set for them.
   - **Reads.** statusgen reads the forge through deskread alone, with the job's own token, whose
     rights each job spells out: `contents`, `issues` and `pull-requests`, read only. No job hands

@@ -20,12 +20,12 @@ func ReadAheadIssueTrust(f Forge, repo ForgeRepo, numbers []int) (map[int]*Trust
 	return readAheadItems(f, repo, ItemIssueTrust, numbers, anyLimit, func(_ int, r ItemRead) *TrustPayload { return r.Trust })
 }
 
-// ReadAheadIssueLabels is IssueLabelHistory of at most ItemBatchSize issues, without Via. The forge
+// ReadAheadIssueLabels is IssueLabelHistory of at most BatchSize(ItemLabelMarks) issues, without Via. The forge
 // gives a shared query the name that a label has today. An issue with a label that was changed since
 // one of its events is therefore missing here, and so is one with more events than one page holds. So is
 // one whose timeline may be too long for IssueLabelHistory, which then says that it is incomplete, or
 // whose answer does not say how long it is, and one whose events do not prove themselves against
-// carried, the labels that the issue has (labelproof.go). NoteLabelsAlone counts each of these.
+// carried, the labels that the issue has (labelscut.go). NoteLabelsAlone counts each of these.
 //
 // An allowance for queries that is used up is no error here: IssueLabelHistory has another one.
 func ReadAheadIssueLabels(f Forge, repo ForgeRepo, numbers []int, carried map[int][]string) (map[int]*LabelHistory, bool, error) {
@@ -34,7 +34,7 @@ func ReadAheadIssueLabels(f Forge, repo ForgeRepo, numbers []int, carried map[in
 	out, goOn, err := readAheadItems(f, repo, ItemLabelMarks, numbers, wait, func(n int, r ItemRead) *LabelHistory {
 		told++
 		h, why := r.proved(carried[n])
-		if h != nil && (r.timeline == nil || *r.timeline > labelTimelineCertain) {
+		if h != nil && (r.timeline == nil || *r.timeline > labelTimelineCertain || *r.timeline < len(h.Events)) {
 			h, why = nil, labelsLong
 		}
 		if why != "" {
@@ -66,7 +66,7 @@ func readAheadItems[T any](f Forge, repo ForgeRepo, kind ItemKind, numbers []int
 			}
 			continue
 		}
-		answered = true
+		answered = answered || kind != ItemLabelMarks || read.marks != nil || read.untold != ""
 		if v := field(n, read); v != nil {
 			out[n] = v
 		}

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,6 +20,9 @@ func autoFlip(c *Call) int {
 	c.Forge = !c.Offline
 	t, err := c.one(want{open: c.DryRun, pulls: c.DryRun})
 	if err != nil {
+		if errors.As(err, new(unread)) { // the job counts the lines of the answer, and this is none of a brief
+			c.say("COULD-NOT-CHECK: the forge could not be read, so no brief was judged")
+		}
 		return c.fail("%v", err)
 	}
 	events, skips := gate.Flip(t, c.actor(t, ""))

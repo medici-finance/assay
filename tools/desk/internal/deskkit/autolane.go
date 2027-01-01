@@ -1056,6 +1056,13 @@ func AutoLaneMergesOn(entries []Entry, repo string, day time.Time) int {
 	return n
 }
 
+// OnAutoLane selects the lines AutoLaneMergesOn and AutoLanePriorEjection look at, by verb.
+func OnAutoLane(verb string) func(*LedgerLine) bool {
+	return func(l *LedgerLine) bool {
+		return string(l.Verb) == verb && CanonicalToolKeyOr(string(l.Tool)) == AutoLaneToolName
+	}
+}
+
 // AutoLanePriorEjection reports whether an ejection is recorded for repo#pr — the one-way
 // latch. ANY autolane:eject line for the PR counts, whatever its result: an ejection that
 // was decided but whose write failed is still a PR the lane decided against, and the latch

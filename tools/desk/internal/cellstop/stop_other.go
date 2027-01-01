@@ -24,3 +24,9 @@ func signalMarked(process, Marker, signalKind) error {
 }
 
 func inventoryAll() (map[int]process, error) { return inventory() }
+
+// AllMarked cannot list the processes here.
+func AllMarked() (map[Marker][]Marked, error) {
+	_, err := inventory()
+	return nil, err
+}

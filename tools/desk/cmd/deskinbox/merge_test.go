@@ -52,6 +52,7 @@ type fakeGitHub struct {
 	page    int
 	width   int            // of the terminal; 0 = wide enough for every line
 	partial bool           // an answer that also names an error
+	refuses string         // an answer that is only this message
 	rest    map[string]any // the answers to other GETs, by path; an int is a status
 	says    string         // the message of such an answer; "" = no
 	asked   []string       // the repositories that a run is started with; nil = both
@@ -115,6 +116,8 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pulls := f.pulls[repo]
 		fail := func(text string) { reply(200, obj{"data": obj{"repository": nil}, "errors": []obj{{"message": text}}}) }
 		switch {
+		case f.refuses != "":
+			reply(200, obj{"message": f.refuses})
 		case !strings.HasPrefix(ask.Query, "query("):
 			f.t.Errorf("not a question: %s", ask.Query)
 		case pulls == nil:
@@ -427,6 +430,14 @@ func TestMergeTrustsNoAnswerWithAnError(t *testing.T) {
 	f.partial = true
 	if _, out := run("\n"); strings.Contains(out, "#1 ") || !waits(out, whyUnread) {
 		t.Error(out)
+	}
+}
+
+func TestMergeSaysWhyGitHubRefuses(t *testing.T) {
+	f, run := mergeWorld(t, good(1))
+	f.refuses = "You have exceeded a secondary rate limit."
+	if code, out := run("\n"); code != deskkit.ExitUnverifiable || !strings.Contains(out, "secondary rate limit") || strings.Contains(out, "cannot see it") {
+		t.Error(code, out)
 	}
 }
 

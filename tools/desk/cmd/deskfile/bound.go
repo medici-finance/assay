@@ -226,11 +226,13 @@ func checkBoundBudget(pr prRef, role string, now time.Time, limit int64, window 
 	if limit <= 0 {
 		return nil
 	}
-	entries, err := deskkit.LoadEntries()
+	cutoff := now.Add(-window)
+	entries, err := deskkit.SelectEntries(func(l *deskkit.LedgerLine) bool {
+		return string(l.Tool) == "deskfile" && string(l.Verb) == boundVerb && !l.Before(cutoff)
+	})
 	if err != nil {
 		return err // already an Unverifiable *DeskError (exit 6)
 	}
-	cutoff := now.Add(-window)
 	var charged []time.Time
 	for _, e := range entries {
 		if e.Tool != "deskfile" || e.Verb != boundVerb {

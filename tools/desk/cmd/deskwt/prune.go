@@ -153,7 +153,7 @@ type pruneOpts struct {
 //	  definition) is held by Step B however certainly its session is gone, and a leftover
 //	  population accumulates that no sweep can ever clear. This arm judges those trees by a
 //	  different, narrower question: does any LIVE session still own this worktree, and is
-//	  removing it provably lossless (clean INCLUDING untracked files, and HEAD already
+//	  removing it provably lossless (no loose file, see Step B, and HEAD already
 //	  reachable from its upstream or from the mainline)? It removes the ones that pass and
 //	  deletes their stale local branch, so the next `deskwt add --branch` cuts fresh from
 //	  origin instead of colliding. A LIVE session's lock still holds its worktree
@@ -164,15 +164,14 @@ type pruneOpts struct {
 //	  ones proven safe — NOT a LOCKED worktree (git will refuse to deregister it, so deleting
 //	  its directory first would strand the registration — issue #264; the lock is checked
 //	  FIRST, ahead of every content heuristic), NOT the shared checkout (identity), NOT the current worktree (cwd),
-//	  tracked-clean, AND fully merged into origin/main (HEAD an ancestor of origin/main → every
+//	  tracked-clean, holding no LOOSE FILE (an untracked file, or a git-ignored file that is
+//	  not on the closed list of rebuildable output — loosefiles.go), AND fully merged into origin/main (HEAD an ancestor of origin/main → every
 //	  commit reachable from HEAD is already on the remote mainline, so nothing is lost). The
 //	  merge check is the ACTIVE-WORKER guard: an unmerged branch (an open PR still in flight)
 //	  is NOT an ancestor of origin/main, so it is LEFT untouched. A worktree whose HEAD IS
 //	  the origin/main tip (zero landed commits — the fresh-worktree case, and the shape a
-//	  reclaim-by-detach leaves behind) must additionally prove it holds NOTHING the
-//	  mainline does not: the untracked-INCLUSIVE status gate runs for exactly these, so a
-//	  pristine detached-at-main tree is removed while one holding uncommitted or untracked
-//	  work is LEFT. Anything failing any check is
+//	  reclaim-by-detach leaves behind) must additionally be older than the
+//	  fresh-worktree safety window. Anything failing any check is
 //	  LEFT and reported as skipped with a reason. There is NO --force anywhere.
 //
 //	Step C (default ON, --no-branches to skip / --branches-only to run alone): the
@@ -1140,6 +1139,15 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			// which may still clear it under the merge rule. The reap arm only ever ADDS
 			// removals; it takes none away.
 			res.plan = append(res.plan, v)
+			if v.loose != "" {
+				// The ordinary arm removes no such tree either, and would report an unmerged
+				// one without naming the files. The plan is printed only by a dry run.
+				res.skips = append(res.skips, skipEntry{rt, v.loose})
+				if isLocked {
+					res.lockedHeld++
+				}
+				continue
+			}
 		}
 
 		// Lock gate FIRST: a locked worktree is never deleted, whatever its content state
@@ -1191,20 +1199,20 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// Fresh-worktree guard (prune-only), CONTENT-AWARE: a worktree whose HEAD is
 		// exactly at the origin/main tip (zero landed commits) is removed only when THREE
 		// at-tip gates all pass, each answering a question the ancestry and tracked-clean
-		// gates cannot:
+		// gates cannot. The first is asked here; the other two are the loose-file gate every
+		// candidate passes below, reported with this guard's prefix:
 		//
 		//   1. AGE — the fresh-worktree safety window. `deskwt add` never locks the tree
 		//      it creates, so a JUST-CREATED pristine tree (the verifier/reviewer shape)
 		//      is content-identical to reclaim residue; only the admin entry's age tells
 		//      them apart. Younger than the window → HELD as too fresh. An unreadable age
 		//      fails closed.
-		//   2. CONTENT — the untracked-INCLUSIVE status (the dead-session arm's own
-		//      dirtyAnyIn): tracked-clean deliberately ignores untracked files, so the
+		//   2. CONTENT — tracked-clean deliberately ignores untracked files, so the
 		//      only way an at-tip tree can hold committed-form work is as uncommitted or
-		//      untracked content. Any present → HELD with this guard's reason.
+		//      untracked content. Any present → HELD.
 		//   3. IGNORED PAYLOAD — git-ignored files exist in no commit and no status, so a
 		//      tree carrying them is not byte-redundant with the mainline. Any present →
-		//      HELD. (The dead-session arm's review path checks the same inventory.)
+		//      HELD, unless all of it is on the closed list of rebuildable output.
 		//
 		// The blanket hold this design replaced kept EVERY at-tip worktree, pristine ones
 		// included — and a pristine at-tip tree is the exact shape a reclaim-by-detach
@@ -1214,7 +1222,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// FALLS THROUGH: the merge gate passes it (the tip is a member of its own
 		// ancestor set) and the tracked-clean gate passes it (a fully clean tree is
 		// tracked-clean), so it is removed — losslessly, since everything in it is
-		// either on origin/main or absent. remove (human-named single path) is not gated.
+		// on origin/main, rebuildable or absent. remove (human-named single path) has no
+		// age gate.
 		atTip, tipErr := headAtOriginMainTip(sc, rt)
 		if tipErr != nil {
 			res.skips = append(res.skips, skipEntry{rt, "unverifiable origin/main position: " + tipErr.Error()})
@@ -1231,24 +1240,6 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 					" ago — inside the " + freshWorktreeSafetyWindow.String() + " safety window for a just-created worktree)"})
 				continue
 			}
-			anyDirty, aErr := dirtyAnyIn(sc, rt)
-			if aErr != nil {
-				res.skips = append(res.skips, skipEntry{rt, "unverifiable working-tree status: " + errText(aErr)})
-				continue
-			}
-			if anyDirty != "" {
-				res.skips = append(res.skips, skipEntry{rt, "fresh worktree at origin/main (no landed commits — holds uncommitted or untracked work)"})
-				continue
-			}
-			ignored, iErr := ignoredReviewFiles(rt)
-			if iErr != nil {
-				res.skips = append(res.skips, skipEntry{rt, "unverifiable ignored-payload inventory: " + errText(iErr)})
-				continue
-			}
-			if ignored != "" {
-				res.skips = append(res.skips, skipEntry{rt, "fresh worktree at origin/main (no landed commits — holds git-ignored payload the mainline does not)"})
-				continue
-			}
 		}
 
 		// Merge gate — the active-worker protection. HEAD must be an ancestor of origin/main.
@@ -1262,7 +1253,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			continue
 		}
 
-		// Tracked-clean gate — identical to remove's (untracked build artifacts ignored).
+		// Tracked-clean gate — identical to remove's. Untracked files are the next gate's.
 		dirtyOut, derr := dirtyTrackedIn(sc, rt)
 		if derr != nil {
 			// Fail closed for THIS worktree: cannot verify → leave it, note it, keep going.
@@ -1270,11 +1261,26 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			continue
 		}
 		if dirtyOut != "" {
-			res.skips = append(res.skips, skipEntry{rt, "dirty (uncommitted tracked changes)"})
+			why := "dirty (uncommitted tracked changes)"
+			if atTip {
+				why = "fresh worktree at origin/main (no landed commits — holds uncommitted or untracked work)"
+			}
+			res.skips = append(res.skips, skipEntry{rt, why})
 			continue
 		}
 
-		// Proven safe: tracked-clean, NOT at origin/main tip, AND fully merged into origin/main.
+		// Loose-file gate (loosefiles.go): untracked files, and ignored files that nothing
+		// rebuilds, exist only here. It is last because it starts two git processes.
+		if hold := looseHold(sc.commonDir, rt); hold != "" {
+			if atTip {
+				hold = "fresh worktree at origin/main (no landed commits): " + hold
+			}
+			res.skips = append(res.skips, skipEntry{rt, hold})
+			continue
+		}
+
+		// Proven safe: nothing in it that git or a build cannot give back, AND fully merged
+		// into origin/main.
 		// --dry-run stops here: count it as a would-remove, delete nothing.
 		if opts.dryRun {
 			res.removed++
@@ -1301,6 +1307,11 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		delete(sc.repos, rt)
 		if hasReviewReceipt(admins[rt]) {
 			res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
+			continue
+		}
+		// Asked again: the hook, or anything still running, may have written since.
+		if hold := looseHold(sc.commonDir, rt); hold != "" {
+			res.skips = append(res.skips, skipEntry{rt, "changed during the sweep: " + hold})
 			continue
 		}
 		if rmErr := removeWorktreeTree(rt); rmErr != nil {
@@ -1399,7 +1410,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 // has already proven ownerless, clean and pushed, and returns the stale local branch that
 // should be deleted once the batch deregistration has run (or "" when there is none).
 //
-// The unlock comes first and is not optional: `git worktree prune` will not drop the admin
+// The unlock comes before the delete and is not optional: `git worktree prune` will not drop the admin
 // entry of a LOCKED worktree, so deleting the directory of one without unlocking it strands
 // the registration — the half-destroyed outcome of #264, reached from the other side.
 //
@@ -1407,13 +1418,10 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 // worktree's own HEAD and upstream config, which stop being readable the moment the tree
 // goes. The sweep's handle on rt is dropped for the same reason the ordinary arm drops it:
 // nothing reads the tree again, and holding a repo handle on a deleted path is a footgun.
+//
+// The loose-file check is asked once more after that and before the unlock, so a tree that
+// gained a file since it was judged is kept with its lock.
 func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
-	if isLocked {
-		if _, uerr := runGit(dir, "worktree", "unlock", rt); uerr != nil {
-			return "", deskkit.Unverifiable("cannot unlock the dead session's worktree "+rt, uerr)
-		}
-	}
-
 	// A branch that cannot be resolved is not a reason to abandon the reap — the worktree
 	// itself is what wedges the queue. The unresolvable branch is reported as a warning by
 	// the caller only if a DELETE fails; an unreadable one simply yields "" and is left.
@@ -1421,6 +1429,15 @@ func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
 	if repo, oerr := sc.open(rt); oerr == nil {
 		if b, berr := branchSafeToDelete(repo); berr == nil {
 			branch = b
+		}
+	}
+
+	if hold := looseHold(sc.commonDir, rt); hold != "" {
+		return "", deskkit.Refused("changed during the sweep: " + hold)
+	}
+	if isLocked {
+		if _, uerr := runGit(dir, "worktree", "unlock", rt); uerr != nil {
+			return "", deskkit.Unverifiable("cannot unlock the dead session's worktree "+rt, uerr)
 		}
 	}
 
@@ -1534,14 +1551,11 @@ func unmergedReason(sc *sweepCtx, rt string) string {
 }
 
 // headAtOriginMainTip reports whether the worktree's HEAD is exactly at the remote mainline
-// tip (zero landed commits). Fresh worktrees at the tip may hold untracked new work
-// — `dirtyTracked` intentionally ignores untracked files so build artifacts (node_modules,
-// build/, dist/) don't block, but in an automatic sweep this means a fresh worktree
-// with new source files would be wrongly removed. The caller therefore pairs an affirmative
-// answer with three more gates — the fresh-worktree safety window (admin-entry age), the
-// untracked-INCLUSIVE status, and the ignored-payload inventory: an at-tip tree drains only
-// when it is old enough to be no session's just-created workspace and provably holds nothing
-// the mainline does not. This guard is prune-only: remove is a
+// tip (zero landed commits). A tree at the tip may be a session's just-created workspace,
+// which no content gate can tell from residue. The caller therefore pairs an affirmative
+// answer with the fresh-worktree safety window (admin-entry age), ahead of the gates every
+// candidate passes: an at-tip tree drains only when it is old enough and holds nothing that
+// git or a build cannot give back. This guard is prune-only: remove is a
 // human-named single-path deletion where the caller affirms the path is safe.
 //
 // Like mergedToOriginMain, the tip is spelled FULLY QUALIFIED (`refs/remotes/origin/main`)

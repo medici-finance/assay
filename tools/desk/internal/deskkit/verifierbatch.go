@@ -3,6 +3,7 @@ package deskkit
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -158,7 +159,11 @@ func (g *GitHubForge) verifierAttestations(f Forge, repo ForgeRepo, numbers []in
 			observations[n] = &verifierBatchObservation{}
 		}
 		for stage, query := range []string{verifierIssueBatchQuery, verifierHistoryBatchQuery, verifierIssueBatchQuery, verifierLabelsBatchQuery} {
-			raw, failures, err := g.githubReadBatch(repo, chunk, query)
+			read := g.githubReadBatch
+			if stage == 3 {
+				read = g.githubReadLabelBatch
+			}
+			raw, failures, err := read(repo, chunk, query)
 			for _, n := range chunk {
 				o := observations[n]
 				switch {
@@ -266,6 +271,29 @@ func (g *GitHubForge) githubReadBatch(repo ForgeRepo, numbers []int, selection s
 		} else {
 			raw[n] = v
 		}
+	}
+	return raw, failures, nil
+}
+
+// githubReadLabelBatch is githubReadBatch for label events. It asks again for each half of the issues
+// where the answer may lack some.
+func (g *GitHubForge) githubReadLabelBatch(repo ForgeRepo, numbers []int, selection string) (map[int]json.RawMessage, map[int]error, error) {
+	raw, failures, err := g.githubReadBatch(repo, numbers, selection)
+	given := map[string]json.RawMessage{}
+	for n, v := range raw {
+		given[fmt.Sprint(n)] = v
+	}
+	if err != nil || len(numbers) < 2 || !labelEventsCut(given, "timelineItems") {
+		return raw, failures, err
+	}
+	raw, failures = map[int]json.RawMessage{}, map[int]error{}
+	for _, half := range [][]int{numbers[:len(numbers)/2], numbers[len(numbers)/2:]} {
+		some, failed, err := g.githubReadLabelBatch(repo, half, selection)
+		if err != nil {
+			return nil, nil, err
+		}
+		maps.Copy(raw, some)
+		maps.Copy(failures, failed)
 	}
 	return raw, failures, nil
 }

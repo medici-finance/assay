@@ -20,8 +20,13 @@ gate-why: >-
   brief only, with four human approvals and two models. It also adds a route for
   ordinary tables, which have none today. Keep raw logs private.
 decision-trigger: creation
+decision-issue: 9527
+ruling: "https://github.com/medici-finance/assay/issues/9527#issuecomment-8001121024"
+design: DR-fail-first-proof
 issues: [9527]
 regression-of: "medici-finance/assay#5910"
+delivery:
+  - {in: "assay#9617", covers: partial, note: "refuses credit for a parent failure of a consumer report or of an empty Go test selection, in the runner, the gate and the board, and adds the comparison rules without a caller; the other refusals at the parent, the typed observations, the comparison route and checks 2 to 6 remain owed"}
 schema: brief-v2
 version: 1
 id: 412050b9-1cae-466a-9967-941932e99cf8
@@ -38,45 +43,28 @@ sources:
 exec-tier: strong
 exec-tier-why: "(a, b, c, d) A recurring verification defect crosses runner, evidence and closure. An incorrect approval rule can silently accept missing isolation checks."
 consumers:
-  - "statusgen/evaluation/selectedclosure.go: follow-up statusgen/56 (one pure proof decision)"
-  - "statusgen/failfirst.go: follow-up statusgen/56 (classify base observations)"
-  - "statusgen/verifyrun.go: follow-up statusgen/56 (bind head and base)"
-  - "statusgen/containerbracket.go: follow-up statusgen/56 (same decision on import)"
-  - "statusgen/witnessgate.go: follow-up statusgen/56 (check proof at closure)"
-  - "statusgen/consumerdelivery.go: follow-up statusgen/56 (distinguish refusal and evaluated mismatch)"
-  - "statusgen/hostbaseline.go: follow-up statusgen/56 (host base run uses the same observations)"
-  - "statusgen/protectedbaseline.go: follow-up statusgen/56 (protected parent comparison reads the base state)"
-  - "statusgen/heldscope.go: follow-up statusgen/56 (parses the Base cell)"
-  - "statusgen/acceptanceadoption.go: follow-up statusgen/56 (reads the base state; adoption rules unchanged)"
-  - "statusgen/acceptancecontrols.go: follow-up statusgen/56 (reads the base state; coordinator authority unchanged)"
-  - "statusgen/controlpairs.go: follow-up statusgen/56 (extract the shared comparison steps; coordinator inventory unchanged)"
-  - "statusgen/protectedclosure.go: follow-up statusgen/56 (only if ruling 1 widens R-original-table-closure)"
-  - "statusgen/evaluation/coverage.go: follow-up statusgen/56 (credits the result; shared with the I-2 slice of statusgen/37)"
-  - "docs/witness-readers.md: follow-up statusgen/56 (reader inventory held by TestWitnessReaderCensus)"
+  - "statusgen/runner/base.go: follow-up statusgen/56 (classify parent observations)"
+  - "statusgen/runner/runner.go: follow-up statusgen/56 (keep the test watch active on the parent)"
+  - "statusgen/runner/order.go: follow-up statusgen/56 (reject unsupported pod claims)"
+  - "statusgen/gate/checks.go: follow-up statusgen/56 (review recorded results on both credit paths)"
+  - "statusgen/board/wait.go: follow-up statusgen/56 (report the same gaps as the gate)"
+  - "statusgen/evaluation/comparison.go: follow-up statusgen/56 (validate independently supplied comparisons)"
   - "docs/protected-paths.md: follow-up statusgen/56 (only if ruling 1 widens R-original-table-closure)"
   - "docs/contracts.md: follow-up statusgen/56 (extend S-evidence-coverage; amend R-original-table-closure only under ruling 1)"
   - "existing Verify tables, marked or not: out-of-scope (each amendment needs separate review and landed approval)"
 files:
-    - statusgen/failfirst.go
-    - statusgen/failfirst_absent.go
-    - statusgen/verifyrun.go
-    - statusgen/consumerdelivery.go
-    - statusgen/hostbaseline.go
-    - statusgen/containerbracket.go
-    - statusgen/evaluation/selectedclosure.go
-    - statusgen/witnessgate.go
-    - statusgen/protectedbaseline.go
-    - statusgen/heldscope.go
-    - statusgen/acceptanceadoption.go
-    - statusgen/acceptancecontrols.go
-    - statusgen/controlpairs.go
-    - statusgen/protectedclosure.go
-    - statusgen/evaluation/coverage.go
-    - statusgen/evaluation/failfirstproof_test.go
-    - statusgen/failfirstproof_test.go
+    - statusgen/needs/consumers.go
+    - statusgen/needs/gotest.go
+    - statusgen/gowatch/gowatch.go
+    - statusgen/runner/base.go
+    - statusgen/runner/runner.go
+    - statusgen/runner/order.go
+    - statusgen/gate/checks.go
+    - statusgen/board/wait.go
+    - statusgen/evaluation/baseproof.go
+    - statusgen/evaluation/comparison.go
     - docs/contracts.md
     - docs/protected-paths.md
-    - docs/witness-readers.md
 checks:
   - id: "1"
     class: ci
@@ -154,6 +142,11 @@ design-fit:
   why-add: Extend the existing decision and reuse unproven. A shell rewrite at each site leaves imported witnesses unchecked.
 
 ## Human decision
+
+[Option 1b](https://github.com/medici-finance/assay/issues/9527#issuecomment-8001121024)
+authorizes implementation on marked and unmarked tables. The [decision
+record](../decisions/DR-fail-first-proof.md) grants no check approval or
+acceptance. The alternatives below document the original question.
 
 A failed check at the previous revision can mean either a missing feature or a
 broken test setup. A check for unchanged behaviour should normally pass there.

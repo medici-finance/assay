@@ -143,7 +143,8 @@ func (g *GitHubForge) issueCommentEvents(repo ForgeRepo, numbers []int) (map[int
 		if err != nil {
 			return nil, err
 		}
-		pages, meta, wireFailed, decodeErr := readCommentBatch(resp.Body, aliases, repo)
+		var start answerStart
+		pages, meta, wireFailed, decodeErr := readCommentBatch(io.TeeReader(resp.Body, &start), aliases, repo)
 		if capture != nil && capture.body != nil {
 			points := perfrec.Points{Coverage: perfrec.CoverageFailed, Unit: perfrec.UnitGitHubPoints}
 			if !wireFailed {
@@ -154,6 +155,9 @@ func (g *GitHubForge) issueCommentEvents(repo ForgeRepo, numbers []int) (map[int
 		}
 		resp.Body.Close()
 		if decodeErr != nil {
+			if json.Valid(start) {
+				decodeErr = cmp.Or(GraphQLAnswer(start), decodeErr)
+			}
 			return nil, Unverifiable("cannot read complete issue comment batch", decodeErr)
 		}
 		for _, n := range numbers {

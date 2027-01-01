@@ -40,6 +40,7 @@ import (
 	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 const fixtureRoster = `ASSAY_HOME_REPO=example-org/tracker
@@ -120,7 +121,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic("cannot install the test-fixture roster: " + err.Error())
 	}
-	code := gitquiet.Run(m)
+	code := testbin.Run(func() int { return gitquiet.Run(m) })
 	cleanup()
 	os.Exit(code)
 }

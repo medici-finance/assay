@@ -9,6 +9,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/needs"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -552,13 +553,15 @@ func (w *waiting) again() string {
 	return ""
 }
 
-// closeGaps lists the checks whose pass would not survive closing the brief: no output shows that
-// they ran, or they guard a risk and were never shown to fail without the change.
+// closeGaps lists the checks that another run can make ready for closing the brief: no output shows
+// that they ran, or they guard a risk and were never shown to fail without the change. No run shows
+// that of a consumer report, so the gate sends such a check to its author.
 func closeGaps(b *tree.Brief) []string {
 	var out []string
 	for _, c := range b.Checks {
 		r := b.State.Result[c.ID]
-		if r.Output == "" && c.Run != "" || r.Base != fact.Fail && gate.FailsFirst(b, c) {
+		unproven := gate.FailsFirst(b, c) && !gate.BaseFailed(c, r)
+		if r.Output == "" && c.Run != "" || unproven && !needs.ConsumerCheck(c.Run) {
 			out = append(out, c.ID)
 		}
 	}

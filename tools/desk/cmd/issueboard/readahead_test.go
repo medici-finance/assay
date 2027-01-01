@@ -252,11 +252,7 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 			is := s.issues[n]
 			node := map[string]any{"number": n, "repository": home}
 			if kind == "labels" {
-				marks := s.marks(is).(map[string]any)
-				if !strings.Contains(in.Query, "filteredCount") {
-					delete(marks, "filteredCount")
-				}
-				node["marks"] = marks
+				node["marks"] = s.marks(is)
 				if strings.Contains(in.Query, " all:timelineItems(first:1){totalCount}") {
 					node["all"] = map[string]any{"totalCount": len(is.events) + is.talk}
 				}
@@ -279,6 +275,7 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 			}
 			repository[slot] = node
 		}
+		cutEvents(repository)
 		body := map[string]any{"data": map[string]any{"repository": repository}}
 		if len(errs) > 0 {
 			body["errors"] = errs
@@ -289,6 +286,36 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 	return reply(500, header, nil)
 }
 
+// appEvents is how many label events GitHub puts into one answer to an app.
+const appEvents = 310
+
+// cutEvents leaves out the label events that are too many, as GitHub does: without an error, and without
+// a word that a list goes on. The last issues lose all of theirs, and the first ones lose the newest.
+func cutEvents(repository map[string]any) {
+	var lists []map[string]any
+	over := -appEvents
+	for i := range deskkit.ItemBatchSize {
+		if node, _ := repository[fmt.Sprintf("a%d", i)].(map[string]any); node != nil {
+			if marks, _ := node["marks"].(map[string]any); marks != nil {
+				lists = append(lists, marks)
+				over += len(marks["nodes"].([]any))
+			}
+		}
+	}
+	lose := func(marks map[string]any, n int) {
+		nodes := marks["nodes"].([]any)
+		n = min(n, len(nodes))
+		marks["nodes"], marks["pageInfo"] = nodes[:len(nodes)-n], map[string]bool{"hasNextPage": false}
+		over -= n
+	}
+	for i := len(lists) - 1; i >= 0 && over > 10; i-- {
+		lose(lists[i], over)
+	}
+	for i := 0; i < len(lists) && over > 0; i++ {
+		lose(lists[i], 1)
+	}
+}
+
 func (s *snapshotForge) marks(is *snapshotIssue) any {
 	rows := []any{}
 	for _, e := range is.events[:min(100, len(is.events))] {
@@ -296,7 +323,7 @@ func (s *snapshotForge) marks(is *snapshotIssue) any {
 			"createdAt": e.at, "label": map[string]string{"name": e.now, "updatedAt": e.changed},
 			"actor": map[string]any{"login": "shared-agent", "__typename": "User", "databaseId": 2002}})
 	}
-	return map[string]any{"filteredCount": len(is.events), "pageInfo": map[string]bool{"hasNextPage": len(is.events) > 100}, "nodes": rows}
+	return map[string]any{"pageInfo": map[string]bool{"hasNextPage": len(is.events) > 100}, "nodes": rows}
 }
 
 var boardViews = map[string][]string{
@@ -314,7 +341,7 @@ func TestReadAheadSameBoardFewRequests(t *testing.T) {
 	// Requests for the tracker alone: 17 pages of issues, then the shared reads. The other
 	// repositories of the roster are empty and cost one request each. A server that gives no cursors is
 	// asked for pages that overlap, which are 19.
-	most := map[string]int{"default": 36, "intake": 36, "work-ready": 32, "to worker": 20, "inbox": 18}
+	most := map[string]int{"default": 73, "intake": 73, "work-ready": 68, "to worker": 20, "inbox": 18}
 	s.fault = func(kind string, numbers []int) (int, map[int]string) {
 		for _, n := range numbers {
 			if q := n % 40; (q == 1 || q == 3) && !strings.HasPrefix(kind, "trust") {

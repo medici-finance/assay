@@ -69,7 +69,7 @@ func TestPerfV3GraphQLCostCoverage(t *testing.T) {
 	if !strings.Contains(queries[3], "_assayPerf:queryComplexity{score}") {
 		t.Fatal("complexity metadata missing")
 	}
-	for _, next := range []string{`{"data":{"_assayPerf":{"cost":5}}}`, `{"data":{}}`, `{"data":{"_assayPerf":{"cost":"bad"}}}`} {
+	for _, next := range []string{`{"data":{"repository":{},"_assayPerf":{"cost":5}}}`, `{"data":{"repository":{}}}`, `{"data":{"repository":{},"_assayPerf":{"cost":"bad"}}}`} {
 		response = next
 		if err := g.doJSON("POST", "/graphql", in, &out); err != nil {
 			t.Fatal("optional metadata changed business error", err)
@@ -366,9 +366,9 @@ func testForgeSample(t *testing.T, graphql bool) {
 			}
 			g := &GitHubForge{Token: "fixture", Observer: observer, Client: &http.Client{Transport: observeRT(func(*http.Request) (*http.Response, error) {
 				sends[mode]++
-				payload := `{"result":"same"}`
+				payload := `{"result":"same","data":{"repository":{}}}`
 				if graphql && mode == 1 {
-					payload = `{"result":"same","data":{"_assayPerf":{"cost":2}}}`
+					payload = `{"result":"same","data":{"repository":{},"_assayPerf":{"cost":2}}}`
 				}
 				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(payload))}, nil
 			})}}

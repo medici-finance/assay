@@ -212,8 +212,8 @@ Three facts are not in the listing: the trust events of an untrusted author's
 issue, the comments of a decision-owed or addressed issue, and the label history
 of un-briefed work. On the explicitly capable GitHub composition the board plans
 these from the listing and asks for many issues at once, each time with one fixed,
-read-only GraphQL document: up to 100 issues for trust and for label histories, up
-to 50 for comments. The rows are still judged one by one in the order of the
+read-only GraphQL document: up to 100 issues for trust, 50 for
+comments and 25 for label histories. The rows are still judged one by one in the order of the
 listing, and a shared read is sent only when the first of its issues is reached.
 An unknown decorator, another provider (GitLab included), and a listing that names
 an issue twice keep the single reads. Nothing is kept for another repository or
@@ -231,16 +231,18 @@ after the event. The REST read gives up after 4,000 entries and the row is then
 held as could-not-check, which a shared query for label events alone would not
 show.
 
-A label history must also prove itself. GitHub has left events out of shared
-answers without a sign of it, a hold among them: for ten issues in one run over
-1,600, and for the same ten in the next. The cause is not known. So its events must
-be as many as the forge counts for the query (`filteredCount`), and, one after the
-other, must lead to the labels that the listing gives for the issue. A history
-without events of an issue without labels proves nothing, and is read by itself
-too. What this cannot see is a label put on and taken off again where GitHub leaves
-out both events and does not count them either. The records of `deskread` follow the
-same rule and leave such a history out. The board says on stderr how many histories
-it read by themselves, and why.
+Label histories have a cap of their own. Asked by an app, GitHub puts at most 310
+label events into one answer, over all of its issues together. It leaves the others out
+with HTTP 200, no error and no next page, and its counts are cut too (observed on 1
+January 2027, when ten issues lost the hold of a removed `needs-decision` that way). So
+the board asks for 25 issues at a time, and an answer with 250 or more label events is
+not used: each half of its issues is asked for again. As a second check the events of
+an issue, one after the other, must lead to the labels that the listing gives for it,
+and no events of an issue without labels prove nothing. Where that fails, the issue is
+read by itself. Every shared query for label events obeys the same rule
+(`internal/deskkit/labelscut.go`), also the records of `deskread` and the batch of
+verifier attestations. The board says on stderr how many histories it read by
+themselves, and why.
 
 As to labels: the shared query gives a label's name of today, and only the
 REST history has the name that it had then. So the saving depends on labels that

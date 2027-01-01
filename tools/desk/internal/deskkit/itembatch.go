@@ -20,10 +20,14 @@ import (
 const ItemBatchSize = 100
 
 // BatchSize is how many items one query of a kind asks for. A change record holds the whole text of
-// a change and of all that was said on it, and the forge cuts large answers off.
+// a change and of all that was said on it, and the forge cuts large answers off. Of issues
+// with their label histories it asks for so few that the forge rarely cuts the answer (labelscut.go).
 func BatchSize(kind ItemKind) int {
-	if kind == ItemChangeRecord {
+	switch kind {
+	case ItemChangeRecord, ItemIssueRecord:
 		return 50
+	case ItemLabelMarks:
+		return 25
 	}
 	return ItemBatchSize
 }
@@ -88,24 +92,11 @@ type ItemRead struct {
 	Failed   map[ItemKind]error
 	Err      error
 
-	unnamed []gqlCommit // of Commits, whose accounts are still to be found
-
-	// The history of an ItemLabelMarks, which is not in Labels before it has proved itself (labelproof.go).
-	marks    *LabelHistory
-	counted  *int   // how many events the forge says that it has; nil when not said
-	timeline *int   // how many entries of all kinds there are; nil when not said
+	unnamed []gqlCommit   // of Commits, whose accounts are still to be found
+	marks   *LabelHistory // of ItemLabelMarks, and not in Labels before it is proved (labelscut.go)
+	// timeline is how many entries of all kinds an ItemLabelMarks says that there are; nil when not said.
+	timeline *int
 	untold   string // why there are no marks
-}
-
-// proved is the history of labels if it leads to the labels that the issue carries, or else the reason.
-func (r ItemRead) proved(carried []string) (*LabelHistory, string) {
-	if r.marks == nil {
-		return nil, cmp.Or(r.untold, LabelsNotAnswered)
-	}
-	if why := labelDoubt(r.marks, r.counted, carried); why != "" {
-		return nil, why
-	}
-	return r.marks, ""
 }
 
 // take puts the answer of one part into a record.
@@ -119,7 +110,7 @@ func (r *ItemRead) take(part ItemKind, p ItemRead) {
 	}
 	r.Issue, r.Comments, r.Trust = cmp.Or(r.Issue, p.Issue), append(r.Comments, p.Comments...), cmp.Or(r.Trust, p.Trust)
 	r.States, r.Change, r.Reviews = cmp.Or(r.States, p.States), cmp.Or(r.Change, p.Change), append(r.Reviews, p.Reviews...)
-	r.marks, r.counted, r.untold = cmp.Or(r.marks, p.marks), cmp.Or(r.counted, p.counted), cmp.Or(r.untold, p.untold)
+	r.marks, r.untold = cmp.Or(r.marks, p.marks), cmp.Or(r.untold, p.untold)
 }
 
 // spent is the error that says that the forge's limit is used up, or nil.
@@ -273,7 +264,7 @@ var itemBatchKinds = map[ItemKind]itemBatchKind{
 		[]string{"reviews"}, itemReadReviews},
 	ItemIssueEdit:  {"issue", `lastEditedAt`, nil, itemReadEdit},
 	ItemChangeEdit: {"pullRequest", `lastEditedAt`, nil, itemReadEdit},
-	ItemLabelMarks: {"issue", `marks:timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){filteredCount ` + itemPage + ` nodes{__typename ...on LabeledEvent` + itemLabelEvent + ` ...on UnlabeledEvent` + itemLabelEvent + `}}`,
+	ItemLabelMarks: {"issue", `marks:timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){` + itemPage + ` nodes{__typename ...on LabeledEvent` + itemLabelEvent + ` ...on UnlabeledEvent` + itemLabelEvent + `}}`,
 		[]string{"marks"}, itemReadMarks},
 	ItemChangeCommits: {"pullRequest", `commits(first:100){totalCount ` + itemPage + ` nodes{commit{` + commitSelection + `}}}`,
 		[]string{"commits"}, itemReadCommits},
@@ -397,7 +388,7 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 		if len(group) == 1 && !kind.record() {
 			one := g.ownRead(repo, kind, group[0], limits)
 			got = map[int]ItemRead{group[0]: one}
-			answered = answered || one.Err == nil
+			answered = answered || one.Err == nil && kind != ItemLabelMarks // which no own read asks for
 		} else if got, err = g.itemGroup(repo, kind, group, limits); err == nil {
 			answered = true
 		}
@@ -413,10 +404,14 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 		}
 		var again errAsk
 		var refused errAlone
+		var cut errCut
 		switch {
 		case errors.As(err, &refused) && kind != ItemIssueThread:
 			alone(slices.Concat(append([][]int{group}, queue...)...))
 			queue = nil
+		case errors.As(err, &cut):
+			answered = true
+			queue = append(queue, group[:len(group)/2], group[len(group)/2:])
 		case errors.As(err, &again) && len(group) == 1 && kind == ItemIssueThread:
 			maps.Copy(out, itemFailures(group, err))
 		case errors.As(err, &again) && len(group) == 1:
@@ -530,6 +525,8 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, li
 			return nil, fail(spent, err)
 		case ghReadClass(err) == pager.Transient || IsForgeBodyOverCap(err):
 			return nil, errAsk{fail("the forge did not finish the answer", err)}
+		case forgeAPIStatus(err) == http.StatusOK:
+			return nil, fail("the forge answered nothing", err)
 		}
 		return nil, errAlone{fail("the read failed", err)}
 	}
@@ -568,6 +565,9 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, li
 	}
 
 	home := string(wire.Data.Repository["nameWithOwner"]) // not repo itself: a renamed one says its new name
+	if len(numbers) > 1 && slices.Contains(kind.Parts(), ItemLabelMarks) && labelEventsCut(wire.Data.Repository, "marks") {
+		return nil, errCut{fail("the answer may lack label events", nil)}
+	}
 	out := map[int]ItemRead{}
 	for slot, n := range at {
 		lost := func(why string) {
@@ -847,8 +847,7 @@ func itemReadEdit(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 	var w struct {
 		Marks struct {
-			FilteredCount *int
-			Nodes         []struct {
+			Nodes []struct {
 				Typename  string `json:"__typename"`
 				CreatedAt string
 				Actor     *gqlActor
@@ -873,7 +872,7 @@ func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 		}
 		out.Events = append(out.Events, LabelEvent{Name: e.Label.Name, AppliedBy: by.Login, AppliedByID: by.ID, CreatedAt: e.CreatedAt, Removed: e.Typename == "UnlabeledEvent"})
 	}
-	return ItemRead{marks: out, counted: w.Marks.FilteredCount, timeline: w.All.TotalCount}, true
+	return ItemRead{marks: out, timeline: w.All.TotalCount}, true
 }
 
 func itemReadCommits(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {

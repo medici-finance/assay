@@ -41,7 +41,8 @@ const SIZES = [[360, 740], [720, 1000], [1400, 900]];
   for (let i = 0; i < 400; i++) { sim.tick(500); if (i % 9 === 0) for (const j of sim.jobs) if (j.state === 'ready' && j.id % 3) j.approved_sha = j.head_sha; }
   const monday = new Date(); monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
   [2, 1, 3, 2, 9, 17, 26, 34].forEach((done, i) => { const d = new Date(monday); d.setUTCDate(d.getUTCDate() - 7 * (8 - i)); sim.weeks.push({week: d.toISOString().slice(0, 10), data_class: 'real', done, first_time: Math.round(done * .7)}); });
-  const {srv, calls, url} = await serve(sim), clock = setInterval(() => sim.tick(100), 100);
+  const {srv, calls, url} = await serve(sim);
+  let clock = setInterval(() => sim.tick(100), 100);
   const p = await open(1400, 900, 'light', url);
   await p.screenshot({path: path.join(out, 'login.png')});
   await p.fill('#token', 'wrong'); await p.keyboard.press('Enter'); await p.waitForSelector('#login-error:not(:empty)');
@@ -62,6 +63,28 @@ const SIZES = [[360, 740], [720, 1000], [1400, 900]];
   ok('cancel goes through', calls.some(([u]) => u === `/api/jobs/${cid}/cancel`));
   await p.fill('#max_workers', '12'); await wait(1300); ok('typing in settings survives a refresh', await p.inputValue('#max_workers') === '12');
   await p.click('#save'); await wait(300); ok('settings send only what changed', calls.some(([u, b]) => u === '/api/settings' && JSON.stringify(b) === '{"max_workers":12}'));
+  // Keep the simulated job ready while the board polls the two commits.
+  clearInterval(clock);
+  { const b = p.locator('#needs-list li').filter({has: p.locator('button.primary:visible:enabled')}).first(), at = await b.locator('button.primary').getAttribute('data-head'), n = await b.locator('button.primary').getAttribute('data-id');
+    await b.locator('button.title').click(); await p.waitForSelector('#words'); const send = p.getByRole('button', {name: 'Send back', exact: true});
+    ok('nothing is sent back without a word', await send.isDisabled());
+    await p.click('#words'); await p.keyboard.type('The old test'); sim.jobs[n - 1].title += ' (new)'; await wait(1600); await p.keyboard.type(' fails.');
+    ok('typing goes on through a refresh', await p.inputValue('#words') === 'The old test fails.' && /\(new\)/.test(await p.textContent('#detail-h')));
+    // Two commits can have the same short name. A draft belongs to the full commit the owner read.
+    const other = at.slice(0, -1) + (at.endsWith('0') ? '1' : '0');
+    sim.jobs[n - 1].head_sha = other;
+    await p.waitForSelector(`.send button[data-head="${other}"][data-fresh=""]`);
+    ok('a new commit needs its own message', await p.inputValue('#words') === '' && await send.isDisabled());
+    await p.fill('#words', 'For the other commit.');
+    sim.jobs[n - 1].head_sha = at;
+    await p.waitForSelector(`.send button[data-head="${at}"][data-fresh=""]`);
+    ok('the original draft returns with its commit', await p.inputValue('#words') === 'The old test fails.');
+    for (const [w, h] of SIZES) { await p.setViewportSize({width: w, height: h}); await wait(100); await fits(p, 'sending back at ' + w); await p.screenshot({path: path.join(out, `sendback-${w}.png`)}); }
+    await send.click();
+    await p.locator('#detail-body .timeline li').filter({hasText: 'The old test fails.'}).waitFor();
+    ok('it is sent back with the words and the exact commit', calls.some(([u, b]) => u === `/api/jobs/${n}/sendback` && b.head === at && b.text === 'The old test fails.'));
+    ok('and the history says so', /Sent back by the operator, commit: \w{7}.*The old test fails\./s.test(await p.textContent('#detail-body')) && !await p.isVisible('#words')); }
+  clock = setInterval(() => sim.tick(100), 100);
   await p.locator('.job-list button').first().click(); await wait(300); await p.screenshot({path: path.join(out, 'live-detail.png')});
   { const said = await p.textContent('#detail-body'), n = (await p.locator('.job-list button .k').first().textContent()).match(/^Job (\d+) · /);
     ok('a job shows its number in the list and on its page', !!n && said.includes('Job ' + n[1]));

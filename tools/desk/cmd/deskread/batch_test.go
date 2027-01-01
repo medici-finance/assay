@@ -256,11 +256,7 @@ func TestARecordNamesTheKindItDidNotGet(t *testing.T) {
 		"an entry is null":          {after: func(a obj) { in(a, "a1")["timelineItems"].(obj)["nodes"] = []any{nil} }, want: map[string]string{"issue-states": "missing"}},
 		"an error about a list":     {after: fault("comments", "nodes", 0), want: map[string]string{"comments": "internal"}},
 		"an error about the labels": {after: fault("marks", "nodes", 0, "label"), untold: true},
-		"no label events at all": {after: func(a obj) {
-			in(a, "a1")["marks"] = obj{"filteredCount": 0, "pageInfo": obj{"hasNextPage": false}, "nodes": []any{}}
-		}, untold: true},
-		"fewer events than counted": {after: func(a obj) { in(a, "a1")["marks"].(obj)["filteredCount"] = 3 }, untold: true},
-		"no count of the events":    {after: func(a obj) { delete(in(a, "a1")["marks"].(obj), "filteredCount") }, untold: true},
+		"no label events at all":    {after: func(a obj) { in(a, "a1")["marks"].(obj)["nodes"] = []any{} }, untold: true},
 		"an error about the item":   {after: fault("author"), all: true},
 		"the item is null":          {after: func(a obj) { a["data"].(obj)["repository"].(obj)["a1"] = nil }, all: true},
 		"the item is another":       {after: func(a obj) { in(a, "a1")["number"] = 303 }, all: true},
@@ -385,6 +381,10 @@ func TestBatchNamesWhatItDidNotGet(t *testing.T) {
 		}, lost: []int{301, 302, 303}, why: "rate limit is used up"},
 		"the second limit": {before: func(w http.ResponseWriter, _ string, _ obj) bool {
 			refuse(w, http.StatusTooManyRequests, "slow down")
+			return true
+		}, lost: []int{301, 302, 303}, why: "rate limit is used up"},
+		"the second limit, with status 200": {before: func(w http.ResponseWriter, _ string, _ obj) bool {
+			refuse(w, http.StatusOK, "You have exceeded a secondary rate limit.")
 			return true
 		}, lost: []int{301, 302, 303}, why: "rate limit is used up"},
 		"not allowed": {before: func(w http.ResponseWriter, _ string, _ obj) bool {

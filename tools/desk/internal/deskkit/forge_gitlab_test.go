@@ -1311,10 +1311,11 @@ func glCases() []glCase {
 			},
 		},
 		{
-			// The branch→change lookup: source_branch + state=opened, single match.
+			// The branch→change lookup: source_branch + state=opened, single match. A fork's branch of
+			// the same name is another branch.
 			name: "open_change_for_branch", method: "OpenChangeForBranch",
 			setup: func(s *glServer) {
-				s.mrList = []map[string]any{glMR(map[string]any{"iid": 7})}
+				s.mrList = []map[string]any{glMR(map[string]any{"iid": 8, "source_project_id": 2, "target_project_id": 1}), glMR(map[string]any{"iid": 7})}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.OpenChangeForBranch(glRepo, "feat/x") },
 		},

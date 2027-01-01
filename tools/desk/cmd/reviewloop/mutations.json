@@ -156,6 +156,12 @@
       "file": "internal/deskkit/reviewfinding.go",
       "old": "\t\tif f.blocking() && f.Blocker == BlockerCodeContent && f.State != StateResolved {",
       "new": "\t\tif f.blocking() && f.State != StateResolved {"
+    },
+    {
+      "name": "#10207 — a board with an unread blessing reads as idle",
+      "file": "internal/reviewflow/idlegate.go",
+      "old": "if len(b.UnreadTrust) > 0 {",
+      "new": "if false && len(b.UnreadTrust) > 0 {"
     }
   ]
 }
