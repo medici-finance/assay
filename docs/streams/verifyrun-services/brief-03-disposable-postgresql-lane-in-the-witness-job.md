@@ -252,10 +252,31 @@ checks:
     text: and the printed summary `4 corroborated, 0 disproved, 3 unchecked`; fixed-here sites and follow-up references corroborate; the three out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
   - id: "12"
     class: host
-    run: '(grep -Fx ''ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427432320"'' docs/streams/verifyrun-services/brief-03-disposable-postgresql-lane-in-the-witness-job.md && m=524d6f3939b635e0ee49faf1c012e3ce923d3157 && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) && trap ''rm -rf "$d"'' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && git -C "$d/src" update-ref refs/remotes/origin/main "$m^1" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E ''^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$'' "$d/log" && grep -F ''diff-lint: notice-ratchet: 0 new actionable notice(s)'' "$d/log")'
+    tags: [mutation]
+    run: |-
+      s=docs/streams/verifyrun-services
+      f=$s/brief-03-disposable-postgresql-lane-in-the-witness-job.md
+      m=524d6f3939b635e0ee49faf1c012e3ce923d3157
+      grep -Fx 'ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427432320"' "$f" || exit 1
+      git merge-base --is-ancestor "$m" HEAD || { echo 'the delivery is not in this commit'; exit 1; }
+      base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) || exit 1
+      trap 'rm -rf "$d"' 0
+      g() { git -C "$d/src" -c user.name=replay -c user.email=replay@example.invalid -c commit.gpgsign=false "$@"; }
+      replay() {
+        cp "$f" "$d/src/$f" && g add -- "$f" && g commit --quiet -m replay || { echo "$1: no replay"; exit 1; }
+        statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1
+        echo "$1 rc=$?"; grep -E '^(PROBLEM|LINT): ' "$d/log" | sed "s/^/$1: /"
+      }
+      git clone --quiet --shared --no-checkout . "$d/src" && g update-ref refs/remotes/origin/main "$m^1" || exit 1
+      g checkout --quiet --detach "$m^2" && replay 'with the work'
+      g checkout --quiet --detach "$base" && g checkout --quiet "$m^2" -- "$s/README.md" && replay 'without the work'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed
+      - {kind: lines, op: contains, value: 'with the work rc=0'}
+      - {kind: lines, op: contains, value: 'with the work: LINT: PASS'}
+      - {kind: lines, op: contains, value: 'without the work rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^without the work: PROBLEM: verifyrun-services/03 \(statusgen/verifyrun-netns-mutations\.json: fixed-here\): '}
+    text: 'the lint of the delivered branch is replayed against its base, with the brief as it stands now, and brings no problem: `LINT: PASS`. The brief as it was delivered called `statusgen/netns.go` `fixed-here`, which the delivery did not change; its consumers line has said out-of-scope since, and with the old line this check fails. The command then plants the fault itself: the same brief and the same delivered board row on the base, without the work. There the lint must fail and name a file that the work was to change'
   - id: F2
     class: model
     target: 'Do checks 1, 8 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutations: accept the flag alone; drop the witness cell; each must fail the named test. Check 8: mutation: listen on a non-loopback address, and the named test must fail. Check 9: mutation: create the cluster with `initdb`''s default client authentication, and the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
