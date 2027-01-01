@@ -47,7 +47,7 @@ type pruneResult struct {
 	// worktree directory present but its .git gitdir file gone. Clearing deletes the
 	// admin dir (.git/worktrees/<id>/), so it happens only behind the pass's three gates:
 	// the scope gates every arm enforces, an admin-HEAD proof that its target remains retained
-	// (a positively resolving branch, or a detached commit with a ref, savecommits.go), and — for a locked husk — a lock the
+	// (a positively resolving branch, or a detached commit with a ref, lockedentry.go), and — for a locked husk — a lock the
 	// reclaim pass retired THIS sweep. The directory is always left on disk, untouched.
 	staleRegs []staleRegEntry
 
@@ -138,7 +138,7 @@ type pruneOpts struct {
 //	  every other arm (never the shared checkout, never the current worktree, never
 //	  outside the sanctioned prefixes), and clears a registration only when its admin
 //	  HEAD target is retained (a positively resolving branch, or a detached commit that has a
-//	  ref or gets one, savecommits.go) AND it is not locked — the default sweep never
+//	  ref, and nothing else in the entry, lockedentry.go) AND it is not locked — the default sweep never
 //	  retires a lock; a locked husk clears only when --reclaim-stale-locks has proven
 //	  the lock stale this sweep. The directory is always left on disk, untouched. Each
 //	  cleared entry prints its own line, and the summary gains a
@@ -941,8 +941,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// admin entry of a LOCKED worktree — those entries are exactly the ones a permanent lock
 	// makes immortal, and they only become droppable once the lock is gone.
 	//
-	// The exclusion is Step A1's content-held LOCKED husks: unlocking one would feed it to
-	// that second bookkeeping prune, which drops the registration the content gate just held.
+	// The exclusion is Step A1's content-held LOCKED husks, and every broken entry that holds more
+	// than a HEAD that is safe elsewhere (lockedentry.go): unlocking one would feed it to that
+	// second bookkeeping prune, which drops the registration the content gate just held.
 	//
 	// Under --dry-run this pass REPORTS what it would unlock and unlocks nothing: a dry run
 	// that silently retired locks would be a worse surprise than one that silently pruned
@@ -951,26 +952,21 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// is read once per sweep. A failed read is kept, not returned: the sweep continues and
 	// every tree it cannot map is held below, never judged idle or free of a review handoff.
 	admins, adminsErr := guard.worktreeAdminDirs()
+	var entryHeld map[string]string
 	if opts.reclaimStaleLocks {
+		entryHeld = brokenLockedHolds(guard, dir, cwd, locked)
+		for i, v := range staleVerdicts {
+			if why := entryHeld[v.entry.path]; why != "" {
+				staleVerdicts[i].holdReason = why
+			}
+		}
 		except := staleRegHeldLocked(staleVerdicts)
 		if except == nil {
 			except = map[string]bool{}
 		}
-		var broken, entries []string
 		for rt := range locked {
 			// With no readable registry, any lock may belong to a pending review.
-			if adminsErr != nil || admins[rt] == "" || hasReviewReceipt(admins[rt]) {
-				except[rt] = true
-			} else if _, err := os.Lstat(filepath.Join(rt, ".git")); err != nil && !except[rt] {
-				broken, entries = append(broken, rt), append(entries, filepath.Base(admins[rt]))
-			}
-		}
-		// The commits behind these locks are saved while the locks still hold, or the locks stay.
-		commits, unsaved := saveCommits(guard, dir, entries, opts.dryRun)
-		saved = append(saved, commits...)
-		for i, rt := range broken {
-			if err := unsaved[entries[i]]; err != nil {
-				res.warns = append(res.warns, "the lock of "+rt+" stays, because its commit could not be saved: "+err.Error())
+			if adminsErr != nil || admins[rt] == "" || entryHeld[rt] != "" || hasReviewReceipt(admins[rt]) {
 				except[rt] = true
 			}
 		}
@@ -1242,7 +1238,11 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// Lock gate FIRST: a locked worktree is never deleted, whatever its content state
 		// says (a live agent's worktree was spared here only by luck of a content heuristic).
 		if isLocked {
-			res.skips = append(res.skips, skipEntry{rt, lockedReason(reason)})
+			why := lockedReason(reason)
+			if held := entryHeld[rt]; held != "" {
+				why += ": " + held
+			}
+			res.skips = append(res.skips, skipEntry{rt, why})
 			res.lockedHeld++
 			continue
 		}

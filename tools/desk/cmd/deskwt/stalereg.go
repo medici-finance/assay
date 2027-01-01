@@ -32,8 +32,8 @@ package main
 //     loss of the worktree's .git file, and clearing the registration deletes it. A
 //     branch-pointing HEAD must name a valid branch that resolves to a commit. Missing,
 //     invalid or unreadable branch targets hold the registration and its lock. A DETACHED
-//     HEAD does not hold: its commit gets a ref before the lock is retired, unless a branch, a
-//     tag or a remote-tracking ref has it (savecommits.go). Anything unreadable or unclassifiable is held as
+//     HEAD must be on a branch, a tag or a remote-tracking ref before the lock is retired, and
+//     nothing else may be in the entry that would go with it (lockedentry.go). Anything unreadable or unclassifiable is held as
 //     could-not-check. A content-held husk is also excluded from the lock-reclaim pass:
 //     an unlock there would feed it to the post-reclaim bookkeeping prune, which drops
 //     what this gate just held.
@@ -77,7 +77,7 @@ type staleRegEntry struct {
 
 // staleRegVerdict is phase 1's judgement for one in-scope stale registration:
 // holdReason == "" means the CONTENT gate proves the HEAD target is retained by a
-// resolving branch, or gets a ref before the clear; anything else is the reported hold reason.
+// resolving branch; lockedentry.go judges a detached HEAD before any unlock. Anything else is the reported hold reason.
 type staleRegVerdict struct {
 	entry staleRegEntry
 	// holdReason is the CONTENT hold only. The lock question is phase 2's, because it
@@ -131,14 +131,14 @@ func judgeStaleRegistrations(guard *pathGuard, sc *sweepCtx, cwd string, roots [
 }
 
 // staleRegContentHold reads the husk's admin HEAD and returns "" when clearing the
-// HEAD target is retained by a resolving branch or can be saved, else a hold.
+// HEAD target is retained by a resolving branch or is a commit, else a hold.
 //
 // A branch-pointing HEAD ("ref: refs/heads/...") must positively resolve to a commit:
 // syntax alone does not prove the branch exists. The branch lives in the shared git
 // dir, not the admin dir, and the local-branch GC only
 // ever deletes a branch proven on the mainline. A DETACHED HEAD is the admin dir's only
-// ref to its commit; it does not hold, because the clear gives that commit a ref first
-// (savecommits.go). Anything else (unreadable, unparseable) is a could-not-check hold.
+// ref to its commit. It does not hold here, because only a retired lock leads to the clear, and
+// brokenLockedHolds keeps the lock unless the commit is safe (lockedentry.go). Anything else (unreadable, unparseable) is a could-not-check hold.
 func staleRegContentHold(dir, admin string) string {
 	return adminHeadHold(dir, admin, func(string) string { return "" })
 }
@@ -209,7 +209,7 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		}
 		if e.wasLocked {
 			if _, unlocked := reclaimed[e.path]; !unlocked {
-				why := "locked — the default sweep never retires a lock; --reclaim-stale-locks clears this registration once the lock is PROVEN stale, or past --lock-ttl"
+				why := "locked — the default sweep never retires a lock; --reclaim-stale-locks clears this registration once the lock is PROVEN stale, or past --lock-ttl, if the entry holds no more than a HEAD that is safe elsewhere"
 				switch strings.TrimSpace(e.lockReason) {
 				case gitInitLockReason:
 					why = "locked with git's in-flight `worktree add` lock (\"initializing\") — never retired by any sweep arm"

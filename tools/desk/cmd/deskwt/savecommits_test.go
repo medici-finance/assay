@@ -213,42 +213,6 @@ func ageAdminEntry(t *testing.T, work, target string) {
 	}
 }
 
-// A retired lock opens the way to the same prune, so the commit is saved before the unlock. A
-// plain sweep retires no lock and has nothing to save.
-// regression: #2660
-func TestReclaimSavesUnpushedCommit(t *testing.T) {
-	for name, wholeFolder := range map[string]bool{"git-file-gone": false, "folder-gone": true} {
-		t.Run(name, func(t *testing.T) {
-			work := newRepo(t)
-			withEnv(t, work)
-			target, sha := detachedOnlyCopy(t, work, "locked-"+name)
-			mustGit(t, work, "worktree", "lock", target)
-			unlink(t, target, wholeFolder)
-			onGit(t, func(args []string) error {
-				if len(args) > 1 && args[1] == "unlock" && len(savedCommits(t, work)) != 1 {
-					t.Error("the lock is retired before the commit is saved")
-				}
-				return nil
-			})
-
-			if out := pruneOK(t); !registered(t, work, target) || len(savedCommits(t, work)) != 0 || strings.Contains(out, "lost worktrees") {
-				t.Fatalf("a plain sweep touched a locked entry:\n%s", out)
-			}
-			args := []string{"--reclaim-stale-locks", "--lock-ttl", "1ns", "--no-singleton"}
-			if plan := pruneOK(t, append(args, "--dry-run")...); !strings.Contains(plan, "1 would be saved now") || len(savedCommits(t, work)) != 0 {
-				t.Fatalf("the dry run does not announce the saved commit, or saved it:\n%s", plan)
-			}
-			out := pruneOK(t, args...)
-			if registered(t, work, target) || !slices.Equal(savedCommits(t, work), []string{sha}) || !strings.Contains(out, "locks-reclaimed 1") {
-				t.Fatalf("saved %v, want %s and no registration:\n%s", savedCommits(t, work), sha, out)
-			}
-			if !wholeFolder {
-				assertExists(t, filepath.Join(target, "work.txt"))
-			}
-		})
-	}
-}
-
 // The shape a cleaner of old files in /tmp leaves behind, many times: the .git file is gone, the
 // lock and the other files stay, and the commits are on refs, not on main. One sweep clears them
 // all, saves nothing, asks git twice at most (before the unlock and before the prune), and leaves the
