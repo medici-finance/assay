@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // `cellctl up` converges the cell (example-stream/17). Before it composes any window it classifies
@@ -91,14 +91,22 @@ func (p upProbe) class() string { return p.observation().Class() }
 
 func (p upProbe) planned() bool { return p.observation().Plannable() }
 
-// watchedToo names what the apply also stops: what the role's killed desk left. Its counterpart is
-// namedOnly.
-func (p upProbe) watchedToo() string {
-	var names []string
+// watchedTops are what the role's killed desk left and the apply also stops, without what runs beneath
+// another of them: that goes with it.
+func (p upProbe) watchedTops() (tops []cellstop.Marked) {
 	for _, o := range p.Watched {
 		if !slices.ContainsFunc(p.Watched, func(above cellstop.Marked) bool { return above.PID == o.Parent }) {
-			names = append(names, fmt.Sprintf("pid %d (%q)", o.PID, o.Identity))
+			tops = append(tops, o)
 		}
+	}
+	return tops
+}
+
+// watchedToo names them for the operator. What the apply goes by is leftPreconditions.
+func (p upProbe) watchedToo() string {
+	var names []string
+	for _, o := range p.watchedTops() {
+		names = append(names, fmt.Sprintf("pid %d (%q)", o.PID, o.Identity))
 	}
 	if len(names) == 0 {
 		return ""
@@ -106,23 +114,59 @@ func (p upProbe) watchedToo() string {
 	return ", and what its killed desk left running: " + strings.Join(names, ", ") + ", with what runs beneath"
 }
 
-var reNamedPID = regexp.MustCompile(`\bpid ([0-9]+) \(`)
+// leftKey is the key of a precondition about one process that a killed desk left; its value is the
+// process's start time. Together they are the only list of what the apply may stop of these: the
+// summary is for a person, and holds names that the processes chose.
+func leftKey(role string) string { return roleKey(role, "left-running") + "/" }
 
-// namedOnly spares what a killed desk left and the plan's summary, which is what the operator said yes
-// to, neither names nor has beneath one that it names.
-func namedOnly(summary string, watched []cellstop.Marked) func(cellstop.Marked) bool {
-	named := map[string]bool{}
-	for _, m := range reNamedPID.FindAllStringSubmatch(summary, -1) {
-		named[m[1]] = true
+func (p upProbe) leftPreconditions() (left []cellop.Precondition) {
+	for _, o := range p.watchedTops() {
+		left = append(left, cellop.Precondition{Key: leftKey(p.Role) + strconv.Itoa(o.PID), Value: o.Start})
 	}
-	for range watched {
-		for _, o := range watched {
-			if named[strconv.Itoa(o.Parent)] {
-				named[strconv.Itoa(o.PID)] = true
+	return left
+}
+
+// plannedLeft reads them back from the action.
+func plannedLeft(role string, a cellop.Action) (left []cellstop.ID) {
+	for _, pc := range a.Preconditions {
+		if pid, ok := strings.CutPrefix(pc.Key, leftKey(role)); ok {
+			if n, err := strconv.Atoi(pid); err == nil {
+				left = append(left, cellstop.ID{PID: n, Start: pc.Value})
 			}
 		}
 	}
-	return func(o cellstop.Marked) bool { return o.Watched && !named[strconv.Itoa(o.PID)] }
+	return left
+}
+
+// measureLeft measures them again. One that has ended since needs no new plan; a pid that is another
+// process's now does.
+func measureLeft(role string, a cellop.Action) (now []cellop.Precondition, err error) {
+	for _, id := range plannedLeft(role, a) {
+		start, gone, err := deskkit.ProcessStart(id.PID)
+		value := id.Start
+		switch v := cellcadence.JudgeProcess(id.Start, cellcadence.ProcessProbe{Start: start, Gone: gone, Err: err}); {
+		case v.Unknown():
+			return nil, fmt.Errorf("pid %d cannot be told from another process: %w", id.PID, err)
+		case v == cellcadence.ProcessReused:
+			value = start
+		}
+		now = append(now, cellop.Precondition{Key: leftKey(role) + strconv.Itoa(id.PID), Value: value})
+	}
+	return now, nil
+}
+
+// plannedOnly spares what a killed desk left and the plan neither names nor has beneath one that it
+// names.
+func plannedOnly(planned []cellstop.ID, watched []cellstop.Marked) func(cellstop.Marked) bool {
+	may := map[int]bool{}
+	for range watched {
+		for _, o := range watched {
+			if may[o.Parent] || slices.Contains(planned, cellstop.ID{PID: o.PID, Start: o.Start}) {
+				may[o.PID] = true
+			}
+		}
+	}
+	return func(o cellstop.Marked) bool { return o.Watched && !may[o.PID] }
 }
 
 // observation is the probe as the lifecycle model judges it.
@@ -481,7 +525,7 @@ func (c *Cell) upActions(probes []upProbe, comms *reconcileEntry) (actions []cel
 		actions = append(actions, cellop.Action{
 			ID: reconcilePrefix + p.Role, Cell: c.Name,
 			Summary:       "clear " + p.Role + "'s stale checkpoint and stop its marked orphans" + p.watchedToo() + " (never a live process)",
-			Preconditions: planPreconditions(p.Role, p.observation()),
+			Preconditions: append(planPreconditions(p.Role, p.observation()), p.leftPreconditions()...),
 		})
 	}
 	if comms != nil {
@@ -551,7 +595,8 @@ func upVerb(comms *deskCommsConfig, dry bool) cellopVerb {
 				return planPreconditions(role, obs), nil
 			}
 			probes, _ := c.probeUpRoles([]string{role}, nil)
-			return planPreconditions(role, probes[0].observation()), nil
+			left, err := measureLeft(role, a)
+			return append(planPreconditions(role, probes[0].observation()), left...), err
 		},
 		Run: func(c *Cell, a cellop.Action) (string, error) {
 			if dry {
@@ -571,7 +616,7 @@ func upVerb(comms *deskCommsConfig, dry bool) cellopVerb {
 			if why := plan.blocked(); why != "" {
 				return "", errors.New(why)
 			}
-			plan.spare = namedOnly(a.Summary, plan.Watched)
+			plan.spare = plannedOnly(plannedLeft(role, a), plan.Watched)
 			if err := c.reconcileApply(plan, roles, cfg, os.Stdout); err != nil {
 				return "", err
 			}

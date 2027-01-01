@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpgradeNamesKeptStrays|TestReconcileQuotesNames|TestRunIDIsNoOtherFolder|TestUpgradeSaysWhatRunsInAProgram|TestKeptHelperIsNamedAfterApply|TestKeptStrayHoldsItsDesksScratch|TestUnreadableKeptStraysHoldTheirRole|TestKeptStraysAreNamedBeforeEndedDesks|TestEndedGroupMemberKeepsNoRecordAlive|TestUpgradeNamesLateLoopOnce|TestSparedOrphanComesBeforeKeptStrays)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpPlanIsNotReadFromNames|TestUpPlanMeasuresLeftovers|TestUpgradeNamesKeptStrays|TestReconcileQuotesNames|TestRunIDIsNoOtherFolder|TestUpgradeSaysWhatRunsInAProgram|TestKeptHelperIsNamedAfterApply|TestKeptStrayHoldsItsDesksScratch|TestUnreadableKeptStraysHoldTheirRole|TestKeptStraysAreNamedBeforeEndedDesks|TestEndedGroupMemberKeepsNoRecordAlive|TestUpgradeNamesLateLoopOnce|TestSparedOrphanComesBeforeKeptStrays)$'",
   "control": {
     "name": "CONTROL - nothing kept is ever read",
     "file": "cmd/cellctl/strays.go",
@@ -50,9 +50,9 @@
       "new": "\tvar last"
     },
     {
-      "name": "apply an up plan to more than its summary names",
+      "name": "apply an up plan to more than it carries",
       "file": "cmd/cellctl/up_converge.go",
-      "old": "\t\t\tplan.spare = namedOnly(a.Summary, plan.Watched)\n",
+      "old": "\t\t\tplan.spare = plannedOnly(plannedLeft(role, a), plan.Watched)\n",
       "new": ""
     },
     {
@@ -156,6 +156,24 @@
       "file": "cmd/cellctl/strays.go",
       "old": "id != \"..\" && id",
       "new": "id"
+    },
+    {
+      "name": "read what an up plan names back out of its words",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "plannedOnly(plannedLeft(role, a), plan.Watched)",
+      "new": "func(o cellstop.Marked) bool {\n\t\t\t\treturn o.Watched && !strings.Contains(a.Summary, fmt.Sprintf(\"pid %d (\", o.PID))\n\t\t\t}"
+    },
+    {
+      "name": "take a planned pid that is another process now",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "\t\t\tvalue = start\n",
+      "new": "\t\t\t_ = start\n"
+    },
+    {
+      "name": "call a plan stale because a leftover has ended",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "\t\tcase v == cellcadence.ProcessReused:",
+      "new": "\t\tcase v != cellcadence.ProcessSame:"
     }
   ]
 }

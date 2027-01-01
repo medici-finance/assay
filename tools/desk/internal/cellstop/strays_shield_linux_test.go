@@ -503,8 +503,14 @@ func TestKeptStraysUnknownSocketsReported(t *testing.T) {
 	}
 	t.Cleanup(func() { readSockets = listeners })
 	got, rep := KeptStrays(d.kept, "worker-desk", only(d.w.nonce), nil)
-	if len(got) != 0 || len(rep.Left) != 1 || rep.Left[0].PID != pid || !strings.Contains(rep.Left[0].Why, socketsUnknown) {
+	at := slices.IndexFunc(rep.Left, func(l Left) bool { return l.PID == pid }) // the command it waits for may be there too
+	if len(got) != 0 || at < 0 || !strings.Contains(rep.Left[at].Why, socketsUnknown) {
 		t.Errorf("listed %v, report %+v", got, rep)
+	}
+	for _, l := range rep.Left {
+		if l.PID != pid && l.Name != "sleep" {
+			t.Errorf("%+v is left too", l)
+		}
 	}
 }
 

@@ -2799,7 +2799,7 @@ helper's environment keeps that one helper. See
 
 After a `kill -9` of the desk's own cellctl, the question of the next launch, the plan of `up --plan`
 and the question of `cellctl upgrade` name what they would end of what it left. Your yes, or the apply,
-ends only those, with what they start after that. What stays, such as a server or a shared helper, the
+ends only those, with what they start after that. The plan carries each of them by pid and start time. What stays, such as a server or a shared helper, the
 question of a launch names too; the plan and the upgrade leave that to the next launch of the desk.
 
 ## `cellctl upgrade` — a cell on the newest release

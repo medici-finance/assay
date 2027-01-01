@@ -316,8 +316,8 @@
     {
       "name": "give up on a listing with a gap",
       "file": "internal/cellstop/marked.go",
-      "old": "n == scanLooks || !errors.Is(err, errGap) && (err",
-      "new": "n == scanLooks || err != nil || (err"
+      "old": "!errors.Is(err, errGap) && (err",
+      "new": "(errors.Is(err, errGap) || err"
     },
     {
       "name": "give up on an orphan that one look missed",

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 	"io"
 	"os"
 	"os/exec"
@@ -897,13 +899,75 @@ func TestUpPlanNamesKeptStrays(t *testing.T) {
 			t.Errorf("%s (pid %d) is not in %q", n, pids[n], a.Summary)
 		}
 	}
-	a.Summary = strings.Replace(a.Summary, "pid "+strconv.Itoa(pids["cleared"])+" (", "(", 1)
+	cleared := leftKey("worker-desk") + strconv.Itoa(pids["cleared"])
+	with := len(a.Preconditions)
+	a.Preconditions = slices.DeleteFunc(a.Preconditions, func(p cellop.Precondition) bool { return p.Key == cleared })
+	if len(a.Preconditions) != with-1 {
+		t.Fatalf("the action does not carry %s: %+v", cleared, a.Preconditions)
+	}
 	said := captureStdout(t, func() {
 		if _, err := upVerb(nil, false).Run(c, a); err != nil {
 			t.Error(err)
 		}
 	})
 	runsAndNamed(t, pids, said, "cleared")
+}
+
+// A process chooses its name. One whose name reads like the mention of another puts that one into no
+// plan: what the plan carries counts, and not its words.
+func TestUpPlanIsNotReadFromNames(t *testing.T) {
+	c := reconcileCell(t)
+	kept := c.keptStraysPath("worker-desk")
+	late := keptOf(t, c, keptLoop, "/bin/bash")[0]
+	both, err := os.ReadFile(kept)
+	must(t, err)
+	liar := filepath.Join(t.TempDir(), fmt.Sprintf("pid %d (", late)) // at most 15 letters, as the kernel keeps
+	bash, err := os.ReadFile("/bin/bash")
+	must(t, err)
+	must(t, os.WriteFile(liar, bash, 0o700))
+	named := keptOf(t, c, keptLoop, liar)[0]
+	probes, plan := c.probeUpRoles([]string{"worker-desk"}, nil)
+	actions, _ := c.upActions(probes, commsStale(plan))
+	if len(actions) != 1 || !strings.Contains(actions[0].Summary, fmt.Sprintf("pid %d (", late)) {
+		t.Fatalf("the name is not in the plan: %+v", actions)
+	}
+	// Only now does the record prove the other one too.
+	start, _, err := deskkit.ProcessStart(named)
+	must(t, err)
+	must(t, os.WriteFile(kept, bytes.Replace(both, []byte(`"seen":[`), fmt.Appendf(nil, `"seen":[{"pid":%d,"start":%q},`, named, start), 1), 0o600))
+	said := captureStdout(t, func() {
+		_, err := upVerb(nil, false).Run(c, actions[0])
+		must(t, err)
+	})
+	if strayRunning(named) || !strayRunning(late) || !strings.Contains(said, "(pid "+strconv.Itoa(late)+")") {
+		t.Errorf("the named one runs %v, the other %v:\n%s", strayRunning(named), strayRunning(late), said)
+	}
+}
+
+// A leftover that ends before the apply makes no plan stale; a pid that is another process's does.
+func TestUpPlanMeasuresLeftovers(t *testing.T) {
+	c := reconcileCell(t)
+	pid := keptOf(t, c, keptLoop, "/bin/bash")[0]
+	probes, plan := c.probeUpRoles([]string{"worker-desk"}, nil)
+	actions, _ := c.upActions(probes, commsStale(plan))
+	if len(actions) != 1 || len(plannedLeft("worker-desk", actions[0])) != 1 {
+		t.Fatalf("actions %+v", actions)
+	}
+	same := func(when string, want bool) {
+		t.Helper()
+		now, err := upVerb(nil, false).Measure(c, actions[0])
+		if must(t, err); slices.Equal(now, actions[0].Preconditions) != want {
+			t.Errorf("%s: measured %v, planned %v", when, now, actions[0].Preconditions)
+		}
+	}
+	same("it runs", true)
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	for strayRunning(pid) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	same("it has ended", true)
+	actions[0].Preconditions = append(actions[0].Preconditions[:2], cellop.Precondition{Key: leftKey("worker-desk") + strconv.Itoa(os.Getpid()), Value: "1"})
+	same("its pid is another's", false)
 }
 
 // What only the record proves is in the question of an upgrade. One that no yes was for is waited
@@ -984,6 +1048,7 @@ func TestKeptHelperIsNamedAfterApply(t *testing.T) {
 		},
 		"upgrade": func(t *testing.T, programs ...string) (*Cell, []int) {
 			w := newUpgradeWorld(t, "gitlab")
+			w.programs()
 			pids := keptOf(t, w.cell(), loop, programs...)
 			if err := w.types("y\n", false); err != nil {
 				t.Fatalf("%v\n%s", err, w.said)
@@ -1013,6 +1078,7 @@ func TestKeptHelperIsNamedAfterApply(t *testing.T) {
 // named once with what ends it, however many commands it starts meanwhile.
 func TestUpgradeNamesLateLoopOnce(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
+	w.programs()
 	pids := keptOf(t, w.cell(), `while :; do sleep 0.05; done`, "/bin/bash")
 	w.sh(w.dir, "mv", "cells/acme/run/cadence/worker-desk", "ends-at-cellctl-down")
 	said := make(chan string, 1)
