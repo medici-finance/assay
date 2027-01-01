@@ -29,12 +29,18 @@ func (r *Repo) verifiedObject(t plumbing.ObjectType, id string, limit int64) ([]
 		return nil, fmt.Errorf("gitcore: %q is not a full object id", id)
 	}
 	hash := plumbing.NewHash(id)
+	if limit > 0 { // from the object's header: what is too large is not unpacked
+		size, err := r.repo.Storer.EncodedObjectSize(hash)
+		if err != nil {
+			return nil, fmt.Errorf("gitcore: %s %s: %w", t, id, err)
+		}
+		if size > limit {
+			return nil, fmt.Errorf("gitcore: %s %s has %d bytes, more than %d", t, id, size, limit)
+		}
+	}
 	obj, err := r.repo.Storer.EncodedObject(t, hash)
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: %s %s: %w", t, id, err)
-	}
-	if limit > 0 && obj.Size() > limit {
-		return nil, fmt.Errorf("gitcore: %s %s has %d bytes, more than %d", t, id, obj.Size(), limit)
 	}
 	rd, err := obj.Reader()
 	if err != nil {
@@ -50,14 +56,53 @@ func (r *Repo) verifiedObject(t plumbing.ObjectType, id string, limit int64) ([]
 	return data, nil
 }
 
+// verifiedReads is what one answer may still read of commits and trees. Their number alone says
+// little: a name, a header or a message can have any length.
+type verifiedReads struct {
+	repo *Repo
+	left int64 // bytes
+}
+
+// verifiedReadsMax is for all commits and trees of one answer together, each one counted as often
+// as it is used. An interval of 30 merges in a repository of 11,000 files reads 3 MB.
+const verifiedReadsMax = 32 << 20
+
+func (r *Repo) verifiedReads() *verifiedReads {
+	return &verifiedReads{repo: r, left: verifiedReadsMax}
+}
+
+// take counts an object of size bytes.
+func (v *verifiedReads) take(size int64) error {
+	if size > v.left {
+		return fmt.Errorf("gitcore: the commits and trees of one answer have more than %d bytes", verifiedReadsMax)
+	}
+	v.left -= size
+	return nil
+}
+
+// object returns the content of a commit or a tree, and refuses it by its size before it is read.
+func (v *verifiedReads) object(t plumbing.ObjectType, id string) ([]byte, error) {
+	if !plumbing.IsHash(id) {
+		return nil, fmt.Errorf("gitcore: %q is not a full object id", id)
+	}
+	size, err := v.repo.repo.Storer.EncodedObjectSize(plumbing.NewHash(id))
+	if err != nil {
+		return nil, fmt.Errorf("gitcore: %s %s: %w", t, id, err)
+	}
+	if err := v.take(size); err != nil {
+		return nil, err
+	}
+	return v.repo.verifiedObject(t, id, 0)
+}
+
 type verifiedCommit struct {
 	tree    string
 	parents []string
 	when    int64 // the committer's time; 0 when it does not read
 }
 
-func (r *Repo) verifiedCommit(id string) (c verifiedCommit, err error) {
-	raw, err := r.verifiedObject(plumbing.CommitObject, id, 0)
+func (v *verifiedReads) commit(id string) (c verifiedCommit, err error) {
+	raw, err := v.object(plumbing.CommitObject, id)
 	if err != nil {
 		return c, err
 	}
@@ -92,13 +137,24 @@ const (
 	modeCommit  = "160000"
 )
 
-// verifiedTreeCap is how many decoded trees one Repo keeps between verified reads.
-const verifiedTreeCap = 4096
+// verifiedTree is a tree as it is kept between reads.
+type verifiedTree struct {
+	entries map[string]verifiedEntry
+	size    int64 // of the object
+}
 
-// verifiedTree returns a tree's entries by name; the empty id is the empty tree. The answer is
+// One Repo keeps decoded trees between verified reads as long as they take less than
+// verifiedTreesMax. verifiedEntryCost is about what an entry takes beside its name.
+const (
+	verifiedTreesMax  = 64 << 20
+	verifiedEntryCost = 200
+)
+
+// tree returns a tree's entries by name; the empty id is the empty tree. The answer is
 // kept and shared: callers only read it. A tree that Git would not write itself is an error, not
 // a guess at how Git reads it: a mode in another spelling, a name twice, or a name with a slash.
-func (r *Repo) verifiedTree(id string) (map[string]verifiedEntry, error) {
+func (v *verifiedReads) tree(id string) (map[string]verifiedEntry, error) {
+	r := v.repo
 	entries := map[string]verifiedEntry{}
 	if id == "" {
 		return entries, nil
@@ -107,12 +163,13 @@ func (r *Repo) verifiedTree(id string) (map[string]verifiedEntry, error) {
 	kept, ok := r.verifiedTrees[id]
 	r.verifiedMu.Unlock()
 	if ok {
-		return kept, nil
+		return kept.entries, v.take(kept.size)
 	}
-	raw, err := r.verifiedObject(plumbing.TreeObject, id, 0)
+	raw, err := v.object(plumbing.TreeObject, id)
 	if err != nil {
 		return nil, err
 	}
+	whole := int64(len(raw))
 	size := len(plumbing.ZeroHash)
 	for len(raw) > 0 {
 		head, rest, ok := bytes.Cut(raw, []byte{0})
@@ -135,17 +192,24 @@ func (r *Repo) verifiedTree(id string) (map[string]verifiedEntry, error) {
 	}
 	r.verifiedMu.Lock()
 	defer r.verifiedMu.Unlock()
-	if r.verifiedTrees == nil || len(r.verifiedTrees) >= verifiedTreeCap {
-		r.verifiedTrees = map[string]map[string]verifiedEntry{}
+	cost := whole + int64(len(entries)+1)*verifiedEntryCost
+	if cost > verifiedTreesMax {
+		return entries, nil
 	}
-	r.verifiedTrees[id] = entries
+	if r.verifiedTrees == nil || r.verifiedCost+cost > verifiedTreesMax {
+		r.verifiedTrees, r.verifiedCost = map[string]verifiedTree{}, 0
+	}
+	if _, ok := r.verifiedTrees[id]; !ok {
+		r.verifiedTrees[id] = verifiedTree{entries, whole}
+		r.verifiedCost += cost
+	}
 	return entries, nil
 }
 
 // Bounds of one comparison of trees beside its limit of paths. A few stored trees can name any
-// number of paths, or none at any depth, and a name can have any length, so the work and the memory
-// have limits of their own, for all commits of an interval together. Past one of them there is no
-// answer.
+// number of paths, or none at any depth, and one folder's long name stands in every path below it,
+// so the work and the memory have limits of their own, for all commits of an interval together.
+// Past one of them there is no answer.
 const (
 	treeWalkDepth   = 512       // folders in one another
 	treeWalkEntries = 4_000_000 // entries looked at in one interval, a tree counted each time
@@ -154,7 +218,7 @@ const (
 
 // treeWalk collects the paths that differ between trees, and stops as soon as a limit is passed.
 type treeWalk struct {
-	repo    *Repo
+	reads   *verifiedReads
 	paths   map[string]bool
 	limit   int // of paths
 	entries int // that may still be looked at
@@ -170,11 +234,11 @@ func (w *treeWalk) changed(prefix string, depth int, from, to string) error {
 	if depth > treeWalkDepth {
 		return fmt.Errorf("gitcore: tree %s is more than %d folders deep", to, treeWalkDepth)
 	}
-	before, err := w.repo.verifiedTree(from)
+	before, err := w.reads.tree(from)
 	if err != nil {
 		return err
 	}
-	after, err := w.repo.verifiedTree(to)
+	after, err := w.reads.tree(to)
 	if err != nil {
 		return err
 	}
@@ -235,11 +299,12 @@ func (r *Repo) FirstParentPaths(base, tip string, limit IntervalLimits) (map[str
 		return paths, nil
 	}
 	// The commits first: an interval that is no answer, as after a force-push, compares no trees.
-	last, err := r.verifiedCommit(base)
+	reads := r.verifiedReads()
+	last, err := reads.commit(base)
 	if err != nil {
 		return nil, err
 	}
-	cur, err := r.verifiedCommit(tip)
+	cur, err := reads.commit(tip)
 	if err != nil {
 		return nil, err
 	}
@@ -255,16 +320,16 @@ func (r *Repo) FirstParentPaths(base, tip string, limit IntervalLimits) (map[str
 		if id == base {
 			break
 		}
-		if cur, err = r.verifiedCommit(id); err != nil {
+		if cur, err = reads.commit(id); err != nil {
 			return nil, err
 		}
 		trees = append(trees, cur.tree)
 	}
-	if err := r.atMostAhead(base, tip, limit.Commits); err != nil {
+	if err := reads.atMostAhead(base, tip, limit.Commits); err != nil {
 		return nil, err
 	}
 	trees = append(trees, last.tree)
-	w := treeWalk{repo: r, limit: limit.Paths, entries: treeWalkEntries, text: treeWalkText}
+	w := treeWalk{reads: reads, limit: limit.Paths, entries: treeWalkEntries, text: treeWalkText}
 	for i, tree := range trees[:len(trees)-1] {
 		w.paths = map[string]bool{}
 		if err := w.changed("", 1, trees[i+1], tree); err != nil {
@@ -278,7 +343,7 @@ func (r *Repo) FirstParentPaths(base, tip string, limit IntervalLimits) (map[str
 // atMostAhead is an error when tip has more than limit commits that base, an ancestor of it, does
 // not have. It goes back from both, newest first, until all that is left is base's. Commit times
 // only order the walk: wrong ones make it count too many or give up, never too few.
-func (r *Repo) atMostAhead(base, tip string, limit int) error {
+func (v *verifiedReads) atMostAhead(base, tip string, limit int) error {
 	type node struct {
 		verifiedCommit
 		ofBase, done bool
@@ -290,7 +355,7 @@ func (r *Repo) atMostAhead(base, tip string, limit int) error {
 		if len(seen) >= 10*limit {
 			return fmt.Errorf("gitcore: the commits between %s and %s cannot be counted within %d reads", base, tip, 10*limit)
 		}
-		c, err := r.verifiedCommit(id)
+		c, err := v.commit(id)
 		if err != nil {
 			return err
 		}
@@ -344,13 +409,14 @@ func (r *Repo) verifiedEntryAt(commit, path string) (e verifiedEntry, ok bool, e
 			return e, false, fmt.Errorf("gitcore: %q is not a path inside a commit", path)
 		}
 	}
-	c, err := r.verifiedCommit(commit)
+	reads := r.verifiedReads()
+	c, err := reads.commit(commit)
 	if err != nil {
 		return e, false, err
 	}
 	tree := c.tree
 	for i, name := range names {
-		entries, err := r.verifiedTree(tree)
+		entries, err := reads.tree(tree)
 		if err != nil {
 			return e, false, err
 		}
@@ -403,7 +469,7 @@ func (r *Repo) VerifiedFiles(commit, dir string) ([]string, error) {
 	if err != nil || !ok || e.mode != modeTree {
 		return nil, err
 	}
-	w := treeWalk{repo: r, paths: map[string]bool{}, limit: verifiedFilesMax, entries: treeWalkEntries, text: treeWalkText}
+	w := treeWalk{reads: r.verifiedReads(), paths: map[string]bool{}, limit: verifiedFilesMax, entries: treeWalkEntries, text: treeWalkText}
 	if err := w.changed(dir+"/", 1, "", e.id); err != nil {
 		return nil, err
 	}
@@ -413,7 +479,7 @@ func (r *Repo) VerifiedFiles(commit, dir string) ([]string, error) {
 // VerifiedMessage returns a commit's message as it is stored. One that says it is not UTF-8 is an
 // error.
 func (r *Repo) VerifiedMessage(commit string) (string, error) {
-	raw, err := r.verifiedObject(plumbing.CommitObject, commit, 0)
+	raw, err := r.verifiedReads().object(plumbing.CommitObject, commit)
 	if err != nil {
 		return "", err
 	}

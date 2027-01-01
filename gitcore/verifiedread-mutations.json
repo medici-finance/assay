@@ -22,8 +22,8 @@
     {
       "name": "only the first-parent chain is counted",
       "file": "verifiedread.go",
-      "old": "r.atMostAhead(base, tip, limit.Commits); err != nil {",
-      "new": "r.atMostAhead(base, tip, limit.Commits); err != nil && base == tip {"
+      "old": "reads.atMostAhead(base, tip, limit.Commits); err != nil {",
+      "new": "reads.atMostAhead(base, tip, limit.Commits); err != nil && base == tip {"
     },
     {
       "name": "the base's side is not told from the tip's",
@@ -84,6 +84,30 @@
       "file": "verifiedread.go",
       "old": "\t\tw.paths = map[string]bool{}\n",
       "new": "\t\tw.paths, w.text = map[string]bool{}, treeWalkText\n"
+    },
+    {
+      "name": "what is read has no limit",
+      "file": "verifiedread.go",
+      "old": "if size > v.left {",
+      "new": "if size > v.left && size < 0 {"
+    },
+    {
+      "name": "kept trees cost an answer nothing",
+      "file": "verifiedread.go",
+      "old": "return kept.entries, v.take(kept.size)",
+      "new": "return kept.entries, nil"
+    },
+    {
+      "name": "an object is unpacked before its size is known",
+      "file": "verifiedread.go",
+      "old": "\tif err := v.take(size); err != nil {\n\t\treturn nil, err\n\t}\n\treturn v.repo.verifiedObject(t, id, 0)",
+      "new": "\tdata, err := v.repo.verifiedObject(t, id, 0)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn data, v.take(size)"
+    },
+    {
+      "name": "the trees that are kept have no limit",
+      "file": "verifiedread.go",
+      "old": "r.verifiedCost+cost > verifiedTreesMax {",
+      "new": "r.verifiedCost+cost < 0 {"
     },
     {
       "name": "folders may be nested to any depth",

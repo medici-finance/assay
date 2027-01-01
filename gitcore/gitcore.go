@@ -87,7 +87,8 @@ type Repo struct {
 
 	// verifiedTrees holds trees whose content was checked against their id (verifiedread.go).
 	verifiedMu    sync.Mutex
-	verifiedTrees map[string]map[string]verifiedEntry
+	verifiedTrees map[string]verifiedTree
+	verifiedCost  int64 // about the bytes they take
 }
 
 // Open opens the repository rooted at dir (an exact repo/worktree root — like

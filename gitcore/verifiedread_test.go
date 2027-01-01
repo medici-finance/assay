@@ -219,10 +219,10 @@ func TestAtMostAheadCountsAsGit(t *testing.T) {
 					continue
 				}
 				n, _ := strconv.Atoi(g.git("rev-list", "--count", ids[base]+".."+ids[tip]))
-				if err := r.atMostAhead(ids[base], ids[tip], n-1); err == nil {
+				if err := r.verifiedReads().atMostAhead(ids[base], ids[tip], n-1); err == nil {
 					t.Errorf("lying=%v: %d..%d has %d commits and passed the limit %d", lying, base, tip, n, n-1)
 				}
-				if err := r.atMostAhead(ids[base], ids[tip], n); err != nil && !lying {
+				if err := r.verifiedReads().atMostAhead(ids[base], ids[tip], n); err != nil && !lying {
 					t.Errorf("%d..%d has %d commits: %v", base, tip, n, err)
 				}
 			}
@@ -412,7 +412,7 @@ func TestTreeWalkStopsAtItsLimits(t *testing.T) {
 		{"as deep as allowed", nest(file, treeWalkDepth-1, 1), 1, 10_000, 10_000, true},
 		{"too deep", nest(file, treeWalkDepth, 1), 1, 10_000, 10_000, false},
 	} {
-		w := treeWalk{repo: r, paths: map[string]bool{}, limit: tc.limit, entries: tc.entries, text: treeWalkText}
+		w := treeWalk{reads: r.verifiedReads(), paths: map[string]bool{}, limit: tc.limit, entries: tc.entries, text: treeWalkText}
 		if err := w.changed("", 1, "", tc.tree); (err == nil) != tc.ok {
 			t.Errorf("%s: %d paths, error %v", tc.name, len(w.paths), err)
 		}
@@ -422,35 +422,123 @@ func TestTreeWalkStopsAtItsLimits(t *testing.T) {
 	}
 }
 
-// Long names count by their bytes, for all commits of an interval together: few paths, each within
-// every other limit, must not fill the memory.
+// rawCommit writes a commit with a message of any length.
+func (g gitDir) rawCommit(tree, parent, message string) string {
+	g.t.Helper()
+	text := "tree " + tree + "\n"
+	if parent != "" {
+		text += "parent " + parent + "\n"
+	}
+	text += "author a <a@example.com> 1 +0000\ncommitter a <a@example.com> 1 +0000\n\n" + message
+	id := plumbing.ComputeHash(plumbing.CommitObject, []byte(text)).String()
+	if err := os.MkdirAll(filepath.Join(g.dir, ".git", "objects", id[:2]), 0o755); err != nil {
+		g.t.Fatal(err)
+	}
+	g.plant(id, "commit", text)
+	return id
+}
+
+// The long name of one folder stands in every path below it. The paths count by their bytes, for
+// all commits of an interval together.
 func TestFirstParentPathsBoundsTheText(t *testing.T) {
+	g := newGitDir(t)
+	folder := func(files int, digit string) string {
+		var entries [][3]string
+		for i := range files {
+			entries = append(entries, [3]string{modeRegular, fmt.Sprint(i), strings.Repeat(digit, len(plumbing.ZeroHash)*2)})
+		}
+		return g.rawTree([3]string{modeTree, strings.Repeat("n", 1<<20), g.rawTree(entries...)})
+	}
+	base := g.rawCommit(g.rawTree(), "", "")
+	one := g.rawCommit(folder(40, "1"), base, "")
+	two := g.rawCommit(folder(40, "2"), one, "")
+	r, err := Open(g.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.FirstParentPaths(base, one, wide); err != nil || len(got) != 40 {
+		t.Errorf("40 long paths: %d paths, error %v", len(got), err)
+	}
+	for name, tip := range map[string]string{"in one commit": g.rawCommit(folder(70, "1"), base, ""), "in two commits": two} {
+		if got, err := r.FirstParentPaths(base, tip, wide); err == nil || !strings.Contains(err.Error(), "the paths to compare") {
+			t.Errorf("more than 64 MB of paths %s: %d paths, error %v", name, len(got), err)
+		}
+	}
+}
+
+// What does not change is read too: a name beside the changed file, or a message. All of it counts,
+// also when the trees are kept from an earlier answer, and what is kept has a limit of its own.
+func TestFirstParentPathsBoundsWhatItReads(t *testing.T) {
 	g := newGitDir(t)
 	blob := strings.Repeat("1", len(plumbing.ZeroHash)*2)
 	long := strings.Repeat("n", 1<<20)
-	commit := func(tree, parent string) string {
-		args := []string{"commit-tree", tree, "-m", "x"}
-		if parent != "" {
-			args = append(args, "-p", parent)
-		}
-		return g.git(args...)
+	r, err := Open(g.dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	base := commit(g.rawTree(), "")
-	head, fits := base, base
-	for i := range 70 { // each commit renames one file of a megabyte of name: two paths
-		head = commit(g.rawTree([3]string{modeRegular, fmt.Sprint(i) + long, blob}), head)
-		if i == 9 {
-			fits = head
+	chain := func(name, message string, commits int) (base, tip string) {
+		base = g.rawCommit(g.rawTree(), "", "")
+		tip = base
+		for i := range commits {
+			entries := [][3]string{{modeRegular, fmt.Sprint(i), blob}}
+			if name != "" {
+				entries = append(entries, [3]string{modeRegular, name, blob})
+			}
+			tip = g.rawCommit(g.rawTree(entries...), tip, message)
 		}
+		return base, tip
+	}
+	for _, tc := range []struct{ what, name, message string }{
+		{"a name that stays", long, ""},
+		{"a message", "", long},
+	} {
+		for range 2 { // the second time the trees are kept
+			base, tip := chain(tc.name, tc.message, 8)
+			if got, err := r.FirstParentPaths(base, tip, wide); err != nil || len(got) < 8 {
+				t.Errorf("%s of a megabyte in 8 commits: %d paths, error %v", tc.what, len(got), err)
+			}
+			base, tip = chain(tc.name, tc.message, 40)
+			if got, err := r.FirstParentPaths(base, tip, wide); err == nil || !strings.Contains(err.Error(), "of one answer") {
+				t.Errorf("%s of a megabyte in 40 commits: %d paths, error %v", tc.what, len(got), err)
+			}
+		}
+	}
+
+	for i := range 10 {
+		base, tip := chain(fmt.Sprint("x", i)+long, "", 10)
+		if _, err := r.FirstParentPaths(base, tip, wide); err != nil {
+			t.Fatal(err)
+		}
+		kept := int64(0)
+		for _, tree := range r.verifiedTrees {
+			for name := range tree.entries {
+				kept += int64(len(name)) + verifiedEntryCost
+			}
+		}
+		if kept == 0 || kept > verifiedTreesMax || kept > r.verifiedCost {
+			t.Fatalf("after %d answers the trees kept have %d bytes, counted as %d, want at most %d", i+1, kept, r.verifiedCost, verifiedTreesMax)
+		}
+	}
+}
+
+// An object past the limit is refused by the size in its header. Nothing of it is unpacked.
+func TestVerifiedReadsRefuseBySizeFirst(t *testing.T) {
+	g := newGitDir(t)
+	id := g.rawTree([3]string{modeRegular, "f", strings.Repeat("1", len(plumbing.ZeroHash)*2)})
+	head := g.rawCommit(id, "", "")
+	var buf bytes.Buffer
+	z := zlib.NewWriter(&buf)
+	_, _ = fmt.Fprintf(z, "tree %d\x00", int64(verifiedReadsMax)+1) // and no content: reading it fails in another way
+	_ = z.Close()
+	file := filepath.Join(g.dir, ".git", "objects", id[:2], id[2:])
+	if err := errors.Join(os.Remove(file), os.WriteFile(file, buf.Bytes(), 0o444)); err != nil {
+		t.Fatal(err)
 	}
 	r, err := Open(g.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.FirstParentPaths(base, fits, wide); err != nil || len(got) != 10 {
-		t.Errorf("10 commits with a long name each: %d paths, error %v", len(got), err)
-	}
-	if got, err := r.FirstParentPaths(base, head, wide); err == nil || !strings.Contains(err.Error(), "bytes") {
-		t.Errorf("70 commits with a long name each: %d paths, error %v, want a refusal for their length", len(got), err)
+	if _, err := r.VerifiedKind(head, "f"); err == nil || !strings.Contains(err.Error(), "of one answer") {
+		t.Errorf("a tree that says it is too large: %v", err)
 	}
 }
