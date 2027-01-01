@@ -408,6 +408,23 @@ func TestUpgradeKnowsRootsToolsBehindALink(t *testing.T) {
 	}
 }
 
+// A project's own plugin sync writes into the Claude folder of a cell with other desks too.
+func TestUpgradeNamesTheFolderOfTheSync(t *testing.T) {
+	for _, syncs := range []bool{false, true} {
+		w := newUpgradeWorld(t, "gitlab")
+		w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"CELL_HARNESS=codex\n")
+		if syncs {
+			w.write("app/tools/plugin-sync.sh", "exit 0\n")
+			w.commit("The sync")
+		}
+		_ = w.types("n\n", false)
+		list, _, asked := strings.Cut(strings.ReplaceAll(w.said, realPath(w.dir), w.dir), "Go on?")
+		if !asked || strings.Contains(list, "\n  "+w.dir+"/.claude\n") != syncs {
+			t.Errorf("sync %t:\n%s", syncs, w.said)
+		}
+	}
+}
+
 // What another cell calls its own stays, and the project's plugin sync is told of this cell alone where it
 // would write into another one's checkouts. All that is written to is on the screen before the question.
 func TestUpgradeLeavesOtherCells(t *testing.T) {

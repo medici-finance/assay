@@ -597,7 +597,7 @@ func (u *upgrade) tools() error {
 	}
 	// Root reads the pins at this very commit, here on the disk. It fetches nothing, as its session may have no login.
 	args := []string{"--pinned", u.c.Repo, "--assets", u.assets(), "--commit", u.main}
-	if _, err := fileAt(u.c.Repo, u.main, "tools/plugin-sync.sh"); err == nil {
+	if u.syncs() {
 		root, err := u.syncRoot()
 		if err != nil {
 			return err
@@ -620,6 +620,12 @@ func (u *upgrade) tools() error {
 	}
 	u.programs = toolsDir
 	return nil
+}
+
+// syncs: the project brings its own plugin sync, which writes into the Claude folder whatever the desks run.
+func (u *upgrade) syncs() bool {
+	_, err := fileAt(u.c.Repo, u.main, "tools/plugin-sync.sh")
+	return err == nil
 }
 
 // syncRoot is the folder of cells for the project's own plugin sync, which also writes into the desks'
@@ -773,7 +779,7 @@ func (u *upgrade) belongs(dir string) bool {
 // tellFolders names all that the upgrade and the way back write into, besides the project on the forge.
 func (u *upgrade) tellFolders() {
 	dirs := append([]string{u.c.Dir, u.c.Repo, filepath.Dir(u.rosterPath()), releaseCache()}, u.oldFolders()...)
-	if u.c.Harness == "claude" {
+	if u.c.Harness == "claude" || !u.back && !u.placed() && u.syncs() {
 		dirs = append(dirs, u.config())
 	}
 	msg := "\n  " + filepath.Dir(toolsDir) + ", as root, and temporary files beside it"

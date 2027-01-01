@@ -119,7 +119,7 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		t.Fatal(err)
 	}
 	for _, name := range strings.Fields("basename cat chmod cp cut dirname env grep gzip id kill ln mkdir mktemp mv ps rm sed sh sha256sum shasum sleep sort stty tar touch true tty uname") {
-		if p, err := findIn(machine, name); err == nil {
+		if p, err := findIn("/usr/bin:/bin:"+machine, name); err == nil { // a stand-in on the PATH may look for the next one
 			if err := os.Symlink(p, filepath.Join(w.dir, "system", name)); err != nil {
 				t.Fatal(err)
 			}
@@ -206,6 +206,7 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		}
 		return deskkit.GitLabVersion(f)
 	}
+	t.Cleanup(w.own) // before all that is put back
 	return w
 }
 
@@ -334,9 +335,22 @@ func (w *upgradeWorld) strange() (out []string) {
 		dirs = append(dirs, slices.DeleteFunc(filepath.SplitList(value), func(p string) bool { return !filepath.IsAbs(p) || strings.HasPrefix(p, "//") })...)
 	}
 	dirs = append(dirs, deskToolsBin(envWithFileForCursor(filepath.Join(w.dir, "cells/acme/cell.env"), nil))) // the machine's own if there is no line
+	_ = filepath.WalkDir(home, func(p string, e fs.DirEntry, err error) error { // such as the roster
+		if err == nil && e.Type() == fs.ModeSymlink && filepath.Dir(p) != filepath.Join(home, "system") {
+			dirs = append(dirs, p)
+		}
+		return nil
+	})
 	for _, dir := range dirs {
 		at := dir
-		for ; !exists(at); at = filepath.Dir(at) { // what is not there yet would be made there
+		for range 99 { // what is not there yet would be made there
+			if to, err := os.Readlink(at); err == nil && !filepath.IsAbs(to) {
+				at = filepath.Join(filepath.Dir(at), to)
+			} else if err == nil {
+				at = to
+			} else if !exists(at) {
+				at = filepath.Dir(at)
+			}
 		}
 		if at, err := filepath.EvalSymlinks(at); err != nil || !strings.HasPrefix(at+"/", home+"/") && at != "/proc" { // there nothing can be made
 			out = append(out, dir)
@@ -345,12 +359,19 @@ func (w *upgradeWorld) strange() (out []string) {
 	return out
 }
 
-// types runs the command as a person who answers with these lines.
-func (w *upgradeWorld) types(answers string, back bool) error {
+// own fails the test when an upgrade would find a folder that is not of this world, or has found one.
+func (w *upgradeWorld) own() {
 	w.t.Helper()
 	if dirs := w.strange(); len(dirs) > 0 {
 		w.fatal(fmt.Sprintf("this upgrade would change %s, which is not of this test", dirs))
 	}
+}
+
+// types runs the command as a person who answers with these lines.
+func (w *upgradeWorld) types(answers string, back bool) error {
+	w.t.Helper()
+	w.own()
+	defer w.own() // what it runs may have changed the PATH
 	in, out := filepath.Join(w.dir, "in"), filepath.Join(w.dir, "out")
 	w.write("in", answers)
 	r, err := os.Open(in)
@@ -625,11 +646,12 @@ func TestUpgradeWorldIsItsOwn(t *testing.T) {
 	if entries, err := os.ReadDir(theirs); err != nil || len(entries) != 3 || isLink(filepath.Join(theirs, "cellctl")) {
 		t.Errorf("the installed programs were changed: %v %v", entries, err)
 	}
-	link := filepath.Join(w.dir, "link")
+	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(theirs, link); err != nil {
 		t.Fatal(err)
 	}
 	mine, tools, env := os.Getenv("PATH"), toolsDir, w.read("cells/acme/cell.env")
+	roster, names := filepath.Join(w.dir, "config/roster.env"), w.read("config/roster.env")
 	for name, plant := range map[string]func(){
 		"on the PATH":     func() { t.Setenv("PATH", mine+":"+theirs) },
 		"behind a link":   func() { t.Setenv("PATH", link+":"+mine) },
@@ -637,26 +659,55 @@ func TestUpgradeWorldIsItsOwn(t *testing.T) {
 		"another HOME":    func() { t.Setenv("HOME", theirs) },
 		"by no setting":   func() { w.write("cells/acme/cell.env", "") },
 		"in the settings": func() { w.write("cells/acme/cell.env", "DESK_TOOLS_BIN="+theirs+"\n") },
+		"the roster": func() {
+			if err := errors.Join(os.Remove(roster), os.Symlink(filepath.Join(theirs, "cellctl"), roster)); err != nil {
+				t.Fatal(err)
+			}
+		},
 	} {
 		if plant(); len(w.strange()) != 1 {
 			t.Errorf("%s: %q", name, w.strange())
 		}
 		refused, done := false, make(chan struct{})
+		w.said = ""
 		w.fatal = func(...any) { refused = true; runtime.Goexit() }
 		go func() {
 			defer close(done)
 			_ = w.types("n\n", false)
 		}()
-		if <-done; !refused {
+		if <-done; !refused || w.said != "" { // before it, not only after it
 			t.Errorf("%s: it ran", name)
 		}
 		t.Setenv("PATH", mine)
 		t.Setenv("HOME", w.dir)
 		toolsDir = tools
 		w.write("cells/acme/cell.env", env)
+		_ = os.Remove(roster)
+		w.write("config/roster.env", names)
 	}
+	w.fatal = t.Fatal
 	if got := w.strange(); got != nil {
 		t.Errorf("%q is strange", got)
+	}
+	for _, when := range []string{"in the run", "after it"} {
+		seen, other := 0, t.TempDir()
+		t.Run(when, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.fatal = func(...any) { seen++ }
+			if when == "after it" { // the end of the world sees it
+				if err := os.Symlink(other, filepath.Join(w.dir, "link")); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			before := os.Getenv("PATH")
+			w.onRequest = func() { _ = os.Setenv("PATH", before+":"+other) }
+			_ = w.types("y\n", false)
+			_ = os.Setenv("PATH", before)
+		})
+		if seen != 1 {
+			t.Errorf("%s: seen %d times", when, seen)
+		}
 	}
 }
 
