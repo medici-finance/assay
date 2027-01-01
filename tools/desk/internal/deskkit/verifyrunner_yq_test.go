@@ -48,7 +48,7 @@ const (
 
 // yqCurlRe is the one download shape allowed: https only, redirects included,
 // one output file, and the release URL for the build platform.
-var yqCurlRe = regexp.MustCompile(`^curl -fsSL ` + regexp.QuoteMeta(gitCurlHTTPSOnly) +
+var yqCurlRe = regexp.MustCompile(`^curl -fsSL ` + regexp.QuoteMeta(gitCurlFlags) +
 	` --tlsv1\.2 -o /tmp/yq "https://github\.com/mikefarah/yq/releases/download/v([0-9]+\.[0-9]+\.[0-9]+)/yq_linux_\$\{TARGETARCH\}"$`)
 
 // namesYq finds `yq` as a word or path component: a package name (apt, pip),
@@ -246,7 +246,7 @@ func TestVerifyRunnerImageInstallsYq(t *testing.T) {
 	amdLine := "      amd64) yq_sha=" + rec.amd64 + " ;; \\\n"
 	armLine := "      arm64) yq_sha=" + rec.arm64 + " ;; \\\n"
 	otherLine := "      *) echo \"verify-runner: no pinned yq checksum for '${TARGETARCH:-}'\" >&2; exit 1 ;; \\\n"
-	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --tlsv1.2 -o /tmp/yq \\\n"
+	curlLine := "    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 --tlsv1.2 -o /tmp/yq \\\n"
 	urlLine := "      \"https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_${TARGETARCH}\"; \\\n"
 	checkLine := "    echo \"${yq_sha}  /tmp/yq\" | sha256sum -c -; \\\n"
 	installLine := "    install -o 0 -g 0 -m 0755 /tmp/yq /usr/local/bin/yq; \\\n"
@@ -287,7 +287,7 @@ func TestVerifyRunnerImageInstallsYq(t *testing.T) {
 		"sha256 check in an if":     swap(checkLine, strings.Replace(strings.Replace(checkLine, "echo ", "if echo ", 1), "sha256sum -c -;", "sha256sum -c -; then :; fi;", 1)),
 		"install before check":      strings.Replace(swap(installLine, ""), checkLine, installLine+checkLine, 1),
 		"file replaced after check": swap(checkLine, checkLine+"    cp /etc/hostname /tmp/yq; \\\n"),
-		"refetch after check": swap(checkLine, checkLine+"    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --tlsv1.2 -o /tmp/yq "+
+		"refetch after check": swap(checkLine, checkLine+"    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 --tlsv1.2 -o /tmp/yq "+
 			"\"https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_${TARGETARCH}\"; \\\n"),
 		"https-only dropped":         swap(curlLine, "    curl -fsSL --tlsv1.2 -o /tmp/yq \\\n"),
 		"other host":                 swap(urlLine, strings.Replace(urlLine, "github.com/mikefarah", "example.com/mikefarah", 1)),

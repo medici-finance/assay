@@ -49,7 +49,7 @@ RUN set -eux; \
         zlib1g-dev; \
     rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
-    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
         "https://www.kernel.org/pub/software/scm/git/git-${GIT_VERSION}.tar.xz" -o /tmp/git.txz; \
     echo "${GIT_TARBALL_SHA256}  /tmp/git.txz" | sha256sum -c -; \
     tar -C /tmp -xJf /tmp/git.txz; \
@@ -96,7 +96,7 @@ RUN set -eu; \
       arm64) node_arch=arm64 node_sha="${NODE_ARM64_SHA256}" ;; \
       *) echo "verify-runner: no pinned node checksum for '${TARGETARCH:-}'" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --tlsv1.2 -o /tmp/node.txz \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 --tlsv1.2 -o /tmp/node.txz \
       "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_arch}.tar.xz"; \
     echo "${node_sha}  /tmp/node.txz" | sha256sum -c -; \
     mkdir /tmp/node; \
@@ -264,7 +264,7 @@ RUN set -eu; \
       *) echo "verify-runner: no pinned tool checksums for '${TARGETARCH:-}'" >&2; exit 1 ;; \
     esac; \
     fetch() { \
-      curl -fsSL --proto '=https' --retry 5 --retry-all-errors --tlsv1.2 -o /tmp/tool.tar.gz "$1"; \
+      curl -fsSL --proto '=https' --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 --tlsv1.2 -o /tmp/tool.tar.gz "$1"; \
       echo "$2  /tmp/tool.tar.gz" | sha256sum -c -; \
       tar -xzf /tmp/tool.tar.gz -C /usr/local/bin --no-same-owner "$3"; \
       chmod 0755 "/usr/local/bin/$3"; \
@@ -295,7 +295,7 @@ RUN set -eu; \
       arm64) yq_sha=189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b ;; \
       *) echo "verify-runner: no pinned yq checksum for '${TARGETARCH:-}'" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --tlsv1.2 -o /tmp/yq \
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60 --tlsv1.2 -o /tmp/yq \
       "https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_${TARGETARCH}"; \
     echo "${yq_sha}  /tmp/yq" | sha256sum -c -; \
     install -o 0 -g 0 -m 0755 /tmp/yq /usr/local/bin/yq; \

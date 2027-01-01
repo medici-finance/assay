@@ -258,7 +258,7 @@ func fetchWords(sg string) int {
 // fixed flags, one quoted https URL (or "$url"), and one `-o <file>`. Any other
 // flag (`--output`, `-O`, `-oX`, `-K`, …) could write a second, unchecked file
 // or read more options, so it is refused rather than parsed.
-var allowedCurl = regexp.MustCompile(`^curl -fsSL ` + regexp.QuoteMeta(gitCurlHTTPSOnly) +
+var allowedCurl = regexp.MustCompile(`^curl -fsSL ` + regexp.QuoteMeta(gitCurlFlags) +
 	` "(?:\$url|https://[A-Za-z0-9._/${}-]+)" -o (/tmp/[A-Za-z0-9._-]+)$`)
 
 // plainCurlFile returns the file a command downloads when it is exactly the
@@ -568,7 +568,7 @@ func TestBaseImagePinsTarballs(t *testing.T) {
 		"curl in a substitution":     "RUN set -eux; v=\"$(curl -fsSL https://example.com/v)\"; echo \"$v\"\n",
 		"ADD from a URL":             "ADD https://example.com/t.tgz /tmp/t.tgz\n",
 		"COPY --from unpinned image": "COPY --from=alpine:3.21 /bin/busybox /bin/busybox\n",
-		"git tarball in final stage": "RUN set -eux; curl -fsSL " + gitCurlHTTPSOnly + " https://example.com/g.txz -o /tmp/git.txz\n",
+		"git tarball in final stage": "RUN set -eux; curl -fsSL " + gitCurlFlags + " https://example.com/g.txz -o /tmp/git.txz\n",
 		// A fetch is a curl or wget anywhere in a command, not only at its start.
 		"curl after then":                 "RUN set -eux; if true; then curl -fsSL https://example.com/t.tgz -o /tmp/t.tgz; fi\n",
 		"curl under timeout":              "RUN set -eux; timeout 300 curl -fsSL https://example.com/t.tgz -o /tmp/t.tgz\n",
@@ -599,11 +599,11 @@ func TestBaseImagePinsTarballs(t *testing.T) {
 	}
 	gitShaArg := once("ARG GIT_TARBALL_SHA256=" + gitSha + "\n")
 	mutants["class: curl chained before an allowed one"] = swap(gitShaArg, gitShaArg+
-		"RUN set -eux; curl -fsSL https://example.com/t.tgz -o /tmp/t.tgz && curl -fsSL "+gitCurlHTTPSOnly+" https://example.com/g.txz -o /tmp/git.txz\n")
+		"RUN set -eux; curl -fsSL https://example.com/t.tgz -o /tmp/t.tgz && curl -fsSL "+gitCurlFlags+" https://example.com/g.txz -o /tmp/git.txz\n")
 	// The gitbuild download is held to the same exact curl shape and the same
 	// no-reassignment rule as the three tool downloads.
-	gitCurl := once("    curl -fsSL " + gitCurlHTTPSOnly + " \\\n")
-	mutants["class: gitbuild curl second output -O"] = swap(gitCurl, "    curl -fsSL "+gitCurlHTTPSOnly+" -O https://example.com/t.tgz \\\n")
+	gitCurl := once("    curl -fsSL " + gitCurlFlags + " \\\n")
+	mutants["class: gitbuild curl second output -O"] = swap(gitCurl, "    curl -fsSL "+gitCurlFlags+" -O https://example.com/t.tgz \\\n")
 	mutants["class: gitbuild shell assignment overrides sha"] = swap(gitCurl, "    GIT_TARBALL_SHA256="+strings.Repeat("0", 64)+"; \\\n"+gitCurl)
 	for _, tl := range basePinnedTools {
 		rec := knownToolTarballs[tl.arg]
@@ -621,7 +621,7 @@ func TestBaseImagePinsTarballs(t *testing.T) {
 		tarLine := "    " + tl.tar + "; \\\n"
 		amdWord := `sha="${` + tl.arg + `_SHA256_AMD64}"`
 		armWord := `sha="${` + tl.arg + `_SHA256_ARM64}"`
-		curlLine := "    curl -fsSL " + gitCurlHTTPSOnly + ` "$url" -o ` + tl.file + "; \\\n"
+		curlLine := "    curl -fsSL " + gitCurlFlags + ` "$url" -o ` + tl.file + "; \\\n"
 		shaCmd := func(repl string) string {
 			return swap(shaLine, strings.Replace(shaLine, "sha256sum -c -;", repl, 1))
 		}
