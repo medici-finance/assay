@@ -221,6 +221,8 @@ type gqlText struct {
 	frags map[string][]gqlField
 }
 
+var wordStart = regexp.MustCompile(`([a-z])([A-Z])`)
+
 var gqlWord = regexp.MustCompile(`\.\.\.|@?\$?\w+|[{}()\[\]:!]`)
 
 func (g *gqlText) next() string {
@@ -510,7 +512,7 @@ func value(v any, f gqlField, vars obj) any {
 	case []any:
 		var list []any
 		for _, x := range v {
-			kind := regexp.MustCompile(`([a-z])([A-Z])`).ReplaceAllString(fmt.Sprint(x.(obj)["__typename"]), "${1}_$2")
+			kind := wordStart.ReplaceAllString(fmt.Sprint(x.(obj)["__typename"]), "${1}_$2")
 			if want := f.args["itemTypes"]; want == "" || strings.Contains(want, strings.ToUpper(kind)) {
 				list = append(list, x)
 			}

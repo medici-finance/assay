@@ -19,13 +19,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/testbin"
@@ -49,6 +49,9 @@ func defaultHostHits() []string {
 }
 
 func TestMain(m *testing.M) {
+	if os.Getenv("GOGC") == "" { // a small heap that is collected again and again costs a sixth of this process
+		debug.SetGCPercent(400)
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defaultHost.mu.Lock()
 		defaultHost.paths = append(defaultHost.paths, r.Method+" "+r.URL.Path)
@@ -879,10 +882,7 @@ func TestCITransportActivatesWithEnvRoster(t *testing.T) {
 		t.Skip("builds the binary")
 	}
 	binToken := "gh" + "p_not_an_install_tok"
-	bin := filepath.Join(t.TempDir(), "deskread")
-	if out, err := goquiet.Cmd(exec.Command("go", "build", "-o", bin, ".")).CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	bin := toolBinary(t)
 	home := t.TempDir()
 	env := []string{
 		"HOME=" + home, "USERPROFILE=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
