@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/61",
+  "at": "2027-01-01T06:14:24.635401Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "e552a270822cac8fd99f97dc295a5645dedf94d8",
+    "new": "53add52261f6af923bc5d0a2fb1fafe9e9f8fb16",
+    "why": "It names two fixed commits, so it also passed without the delivery, which proves nothing for a brief with a risk. It asks first again that the registry file is there, as it did before the commits were named. The rest is unchanged."
+  }
+}
