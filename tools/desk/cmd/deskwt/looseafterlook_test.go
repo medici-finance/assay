@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/gitcore/gittest"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -34,26 +35,27 @@ func settle(t *testing.T, rt string) {
 	mustGit(t, rt, "update-index", "-q", "--refresh")
 }
 
-func lookAt(t *testing.T, rt string) gitcore.TrackedLook {
+func lookAt(t *testing.T, rt string) *judgedTree {
 	t.Helper()
 	repo, err := gitcore.Open(rt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	look, err := lookTracked(repo)
+	look, err := repo.LookTracked()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return look
+	return &judgedTree{look, repo}
 }
 
 // sameAfterLook compares the check after a look with the check that takes the whole inventory. It
 // returns the look.
 func sameAfterLook(t *testing.T, work, rt string) gitcore.TrackedLook {
 	t.Helper()
-	look := lookAt(t, rt)
+	seen := lookAt(t, rt)
+	look := seen.look
 	common := resolvePath(filepath.Join(work, ".git"))
-	if got, want := looseHold(common, rt, &look), looseHold(common, rt, nil); look.Changed == "" && got != want {
+	if got, want := looseHold(common, rt, seen), looseHold(common, rt, nil); look.Changed == "" && got != want {
 		t.Fatalf("after %+v the hold is %q, without it %q", look, got, want)
 	}
 	return look
@@ -96,6 +98,26 @@ func TestLooseFilesAfterALookSayTheSame(t *testing.T) {
 			mustGit(t, rt, "config", "--worktree", "filter.x.clean", "false")
 			put("notes.md")(t, rt)
 		}, "filter.x.clean"},
+		{"the user's ignore file is a directory", func(t *testing.T, rt string) {
+			mustGit(t, rt, "config", "core.excludesFile", t.TempDir())
+		}, "could-not-check"},
+		{"the user's ignore file is a directory, and modules", all(put("node_modules/p/x.js"), func(t *testing.T, rt string) {
+			mustGit(t, rt, "config", "core.excludesFile", t.TempDir())
+		}), "could-not-check"},
+		{"the repository's own ignore file is a directory", func(t *testing.T, rt string) {
+			exclude := filepath.Join(mustGit(t, rt, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude")
+			_ = os.Remove(exclude)
+			if err := os.MkdirAll(exclude, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, "could-not-check"},
+		{"staged at a marked path, and the index notes HEAD's trees", func(t *testing.T, rt string) {
+			writeFile(t, filepath.Join(rt, "docs", "guide"), "edited\n")
+			mustGit(t, rt, "add", "docs")
+			mustGit(t, rt, "update-index", "--skip-worktree", "docs/guide")
+			settle(t, rt)
+			gittest.PlantStaleTreeNotes(t, rt)
+		}, "docs/guide"},
 		{"second name of a tracked file", func(t *testing.T, rt string) {
 			_ = os.Link(filepath.Join(rt, "docs", "guide"), filepath.Join(rt, "docs", "GUIDE")) // where case counts
 		}, ""},
@@ -183,8 +205,9 @@ func TestLooseFilesAfterALookRandom(t *testing.T) {
 	}
 }
 
-// What a dry run starts git for, by tree: nothing for one with a change or with no file of its own,
-// one question for one with files beside the tracked ones. The check before a delete asks git again.
+// What a dry run starts git for, by tree: nothing for one with a change, and one question for any
+// other, about the files beside the tracked ones or about none. The check before a delete asks git
+// about the whole tree.
 func TestPruneAsksGitOnlyForWhatTheLookLeavesOpen(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("here no look is exact")
@@ -216,8 +239,8 @@ func TestPruneAsksGitOnlyForWhatTheLookLeavesOpen(t *testing.T) {
 	// The note is asked about by name, and as it is neither ignored nor tracked, the names of the
 	// tracked files are needed once, to tell it from another spelling of one.
 	slices.Sort(asked["status"])
-	if len(asked["status"]) != 2 || len(asked["ls-files"]) != 1 ||
-		!strings.HasSuffix(asked["status"][0], " -- node_modules") || !strings.HasSuffix(asked["status"][1], " -- notes.md") {
+	if len(asked["status"]) != 3 || len(asked["ls-files"]) != 1 || !strings.HasSuffix(asked["status"][0], " -- .git") ||
+		!strings.HasSuffix(asked["status"][1], " -- node_modules") || !strings.HasSuffix(asked["status"][2], " -- notes.md") {
 		t.Fatalf("a dry run asked git %q", asked)
 	}
 	clear(asked)

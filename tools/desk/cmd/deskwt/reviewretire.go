@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitmaintenance"
 	"github.com/medici-finance/assay/tools/desk/internal/reviewhome"
@@ -252,6 +253,17 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 			return err.Error()
 		}
 		if status != "" {
+			return "tracked, untracked or ignored files require handoff"
+		}
+		// Git takes the word of the index for what is staged, and so will the removal (stagedIn).
+		// The handle is a new one: HEAD and the index are read now.
+		repo, err := gitcore.OpenInPass(rt, &sc.config, sc.packs)
+		if err != nil {
+			return err.Error()
+		}
+		if staged, err := repo.StagedPaths(); err != nil {
+			return err.Error()
+		} else if len(staged) > 0 {
 			return "tracked, untracked or ignored files require handoff"
 		}
 		return ""

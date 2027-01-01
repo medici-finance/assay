@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -360,7 +359,7 @@ func TestLooseFilesInventoryFailureHolds(t *testing.T) {
 			work := looseRepo(t)
 			rt := arm.make(t, work)
 			orig := looseFilesIn
-			looseFilesIn = func(string, string, *gitcore.TrackedLook) (looseFiles, error) {
+			looseFilesIn = func(string, string, *judgedTree) (looseFiles, error) {
 				return looseFiles{}, errors.New("planted failure")
 			}
 			t.Cleanup(func() { looseFilesIn = orig })
@@ -566,8 +565,8 @@ func TestLooseFileCreatedBeforeDeleteHolds(t *testing.T) {
 			t.Setenv("DESK_SESSION", "")
 			rt := arm.make(t, work)
 			orig, reads := looseFilesIn, 0
-			looseFilesIn = func(common, dir string, look *gitcore.TrackedLook) (looseFiles, error) {
-				l, err := orig(common, dir, look)
+			looseFilesIn = func(common, dir string, seen *judgedTree) (looseFiles, error) {
+				l, err := orig(common, dir, seen)
 				if reads++; reads == 1 {
 					put("late.md")(t, rt)
 				}
@@ -603,9 +602,9 @@ func TestLooseFilesReadOnlyForSurvivors(t *testing.T) {
 	fresh := addWorktree(t, "r-fresh")
 	reads := map[string]int{}
 	orig := looseFilesIn
-	looseFilesIn = func(common, rt string, look *gitcore.TrackedLook) (looseFiles, error) {
+	looseFilesIn = func(common, rt string, seen *judgedTree) (looseFiles, error) {
 		reads[rt]++
-		return orig(common, rt, look)
+		return orig(common, rt, seen)
 	}
 	t.Cleanup(func() { looseFilesIn = orig })
 	if rc, stderr := runCapErr(t, []string{"prune"}); rc != deskkit.ExitOK {

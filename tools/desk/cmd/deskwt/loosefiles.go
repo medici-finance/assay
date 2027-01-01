@@ -12,6 +12,7 @@ package main
 //   - An untracked file, an uncommitted change or an untracked nested repository holds the tree.
 //   - A git-ignored file holds it too, unless EVERY ignored entry is on the closed list below:
 //     things a build or a package manager writes again from what is committed.
+//   - What is staged holds it, also where git status takes it for committed (stagedIn).
 //   - What git status cannot show holds it: a file marked assume-unchanged or skip-worktree
 //     whose content is not what the index records, and a submodule directory with anything
 //     in it but a .git file. deskwt's own tracked-status read writes that file for a
@@ -156,16 +157,22 @@ func nameSome(paths []string) string {
 	return s
 }
 
+// judgedTree is what the tracked-clean gate found in a worktree just before, and its handle on it.
+type judgedTree struct {
+	look gitcore.TrackedLook
+	repo *gitcore.Repo
+}
+
 // looseFilesIn takes the inventory of rt, a linked worktree of the repository whose common Git
-// directory is common. look is what the tracked-clean gate found there just before, or nil to take
+// directory is common. seen is what the tracked-clean gate found there just before, or nil to take
 // the whole inventory anew, as the last check before a delete does. It is a package-level var so a
 // test can count the reads, fail one, or change the tree between the judgement and the delete.
 var looseFilesIn = readLooseFiles
 
 // looseHold is looseFilesIn as a hold reason: "" lets the removal go on, and an inventory
 // that could not be taken is a hold.
-func looseHold(common, rt string, look *gitcore.TrackedLook) string {
-	loose, err := looseFilesIn(common, rt, look)
+func looseHold(common, rt string, seen *judgedTree) string {
+	loose, err := looseFilesIn(common, rt, seen)
 	if hold := (configHoldError{}); errors.As(err, &hold) {
 		return hold.why
 	}
@@ -190,23 +197,24 @@ func refuseLooseFiles(common, rt string) error {
 	return nil
 }
 
-func readLooseFiles(common, rt string, look *gitcore.TrackedLook) (looseFiles, error) {
+func readLooseFiles(common, rt string, seen *judgedTree) (looseFiles, error) {
 	admin, err := linkedAdminDir(common, rt)
 	if err != nil {
 		return looseFiles{}, err
 	}
-	// An exact look leaves git nothing to add about the tracked files: no submodule, no index mark
-	// and no change, and each folder that has one was listed. Git is asked only what it makes of
-	// the names beside them, and with none, only its configuration is judged.
-	exact := look != nil && look.Exact
-	if exact && len(look.Untracked) == 0 {
-		return looseFiles{}, worktreeConfigHold(common, admin)
-	}
+	// An exact look leaves git nothing to add about the tracked files: no submodule, no index mark,
+	// nothing staged and no change, and each folder that has one was listed. Git is asked only what
+	// it makes of the names beside them. With none it is asked about .git, which it never lists: it
+	// still says whether it could read all it goes by, such as the ignore file of the user, and a
+	// dry run has to hold what the check before the delete will hold.
+	exact := seen != nil && seen.look.Exact
 	var l looseFiles
 	var index map[string]string
 	beside, only := []string{""}, []string(nil)
 	if exact {
-		if beside = look.Untracked; len(beside) <= looseNamesAsked {
+		if beside = seen.look.Untracked; len(beside) == 0 {
+			only = []string{"--", ".git"}
+		} else if len(beside) <= looseNamesAsked {
 			only = append([]string{"--"}, beside...)
 		}
 	} else if l, index, err = readLooseIndex(common, admin, rt); err != nil {
@@ -269,8 +277,29 @@ func readLooseFiles(common, rt string, look *gitcore.TrackedLook) (looseFiles, e
 			judged[rel] = true
 		}
 	}
-	l.nested, err = nestedRepositories(rt, beside, judged)
+	if l.nested, err = nestedRepositories(rt, beside, judged); err != nil || exact || l.reason() != "" {
+		return l, err
+	}
+	// Git found nothing, but it takes the word of the index for what is staged (stagedIn).
+	l.changed, err = stagedIn(seen, rt)
 	return l, err
+}
+
+// stagedIn lists what is staged in rt by comparing the entries of its index with HEAD.
+//
+// git status does not: the index notes the tree of each folder, and where the note is HEAD's git
+// looks no further. GitPython stages a file and leaves the old notes in place, so git status calls
+// the tree clean, and so does the check of its own that `git worktree remove` makes. The entry is
+// then the only thing that leads to the content, if the file on disk was changed or deleted since.
+func stagedIn(seen *judgedTree, rt string) ([]string, error) {
+	if seen != nil {
+		return seen.repo.StagedPaths()
+	}
+	repo, err := gitcore.Open(rt)
+	if err != nil {
+		return nil, err
+	}
+	return repo.StagedPaths()
 }
 
 // looseNamesAsked bounds the names git is asked about one by one. A command line has a limit, and

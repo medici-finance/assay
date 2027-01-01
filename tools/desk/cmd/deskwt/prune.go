@@ -704,6 +704,9 @@ type sweepCtx struct {
 
 	transports map[string]*transportAnswer // one per checkout base, read lazily (sweepbase.go)
 
+	// replaced says whether the repository has replace refs, asked once (judged).
+	replaced *bool
+
 	// mainAncestors is nil when the set could not be built; ancestorErr then says why.
 	mainAncestors map[string]struct{}
 	mainOrder     []string // the same commits, newest first
@@ -768,6 +771,27 @@ var logOriginMain = func(sc *sweepCtx, dir string) ([]string, error) {
 	}
 	sc.mainTip = tip.String()
 	return repo.Log(sc.mainTip)
+}
+
+// judged is what the loose-file check takes over from look at rt, or nil for the whole inventory.
+//
+// Git reads another object in place of one that has a replace ref, and gitcore does not. So in a
+// repository that has any, git's word on a tree can be another one than the look's, and the dry run
+// would promise a removal that the check before the delete then holds.
+func (sc *sweepCtx) judged(dir, rt string, look gitcore.TrackedLook) (*judgedTree, error) {
+	if sc.replaced == nil {
+		out, err := forEachRef(dir, "%(refname)", "refs/replace/")
+		if err != nil {
+			return nil, err
+		}
+		some := out != ""
+		sc.replaced = &some
+	}
+	if *sc.replaced {
+		return nil, nil
+	}
+	repo, err := sc.open(rt)
+	return &judgedTree{look, repo}, err
 }
 
 // close lets go of the pack files the sweep read. An error loses nothing: they were only read.
@@ -1284,7 +1308,12 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// Loose-file gate (loosefiles.go): untracked files, and ignored files that nothing
 		// rebuilds, exist only here. It is last because it may start git, for what the gate above
 		// did not settle.
-		if hold := looseHold(sc.commonDir, rt, &look); hold != "" {
+		seen, serr := sc.judged(dir, rt, look)
+		if serr != nil {
+			res.skips = append(res.skips, skipEntry{rt, "unverifiable tracked status: " + errText(serr)})
+			continue
+		}
+		if hold := looseHold(sc.commonDir, rt, seen); hold != "" {
 			if atTip {
 				hold = "fresh worktree at origin/main (no landed commits): " + hold
 			}
@@ -1301,6 +1330,13 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			continue
 		}
 
+		// Asked again, of git about the whole tree and with nothing taken over from the gates above.
+		// It comes before the hook: a tree that is kept after all must not run one.
+		if hold := looseHold(sc.commonDir, rt, nil); hold != "" {
+			res.skips = append(res.skips, skipEntry{rt, "changed during the sweep: " + hold})
+			continue
+		}
+
 		// before_remove — runs before each deletion. LOGGED failure class: a hook failure is
 		// reported but the removal PROCEEDS (a cleanup hook must never wedge the sweep).
 		ran, herr := runLifecycleHook(deskkit.HookBeforeRemove, deskkit.HookEnv{
@@ -1309,6 +1345,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		if herr != nil {
 			res.warns = append(res.warns, "before_remove hook failed for "+rt+" (removal proceeds): "+herr.Error())
 		}
+		ran = ran || herr != nil
 		if ran {
 			sc.forgetTransports()
 		}
@@ -1326,11 +1363,12 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
 			continue
 		}
-		// Asked again, of git and with nothing taken over from before: the hook, or anything still
-		// running, may have written since.
-		if hold := looseHold(sc.commonDir, rt, nil); hold != "" {
-			res.skips = append(res.skips, skipEntry{rt, "changed during the sweep: " + hold})
-			continue
+		// And once more after a hook, which may have written since.
+		if ran {
+			if hold := looseHold(sc.commonDir, rt, nil); hold != "" {
+				res.skips = append(res.skips, skipEntry{rt, "changed during the sweep: " + hold})
+				continue
+			}
 		}
 		if rmErr := removeWorktreeTree(rt); rmErr != nil {
 			res.skips = append(res.skips, skipEntry{rt, "removal failed: " + rmErr.Error()})
@@ -1497,8 +1535,8 @@ func protectedReason(guard *pathGuard, cwd, rt string) string {
 }
 
 // dirtyTrackedIn runs the tracked-clean gate against the sweep's own handle on rt, so the
-// sweep never opens a worktree twice. It is the SAME check `remove` runs — see
-// lookTracked, which both reach.
+// sweep never opens a worktree twice. It is the SAME check `remove` runs (dirtyTracked), but for one
+// thing: it stops at a change, as the sweep does not print the changes.
 //
 // It is a package-level var so a test can count how many times the gate actually ran. That
 // count is the only way to assert the gate REORDER did what it claims: a test that measured
@@ -1509,7 +1547,11 @@ var dirtyTrackedIn = func(sc *sweepCtx, rt string) (gitcore.TrackedLook, error) 
 	if err != nil {
 		return gitcore.TrackedLook{}, deskkit.Unverifiable("cannot check the worktree's tracked status", err)
 	}
-	return lookTracked(repo)
+	look, err := repo.LookUntilChanged()
+	if err != nil {
+		return look, deskkit.Unverifiable("cannot check the worktree's tracked status", err)
+	}
+	return look, nil
 }
 
 // errText renders an error for a report line, tolerating nil.

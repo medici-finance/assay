@@ -239,29 +239,18 @@ func (g *pathGuard) lockedWorktrees(dir string) (map[string]string, error) {
 // dirtyTracked returns the porcelain listing of a worktree's uncommitted TRACKED changes
 // (empty string = clean). Untracked files are left out: the loose-file check (loosefiles.go)
 // judges them, with the ignored ones, once this gate has passed. This is the SINGLE
-// implementation of the tracked-clean gate, shared by `remove` and `prune` so neither can
-// drift from the other.
+// implementation of the tracked-clean gate for the verbs that take one tree; `prune` runs the
+// same check on its own handles (dirtyTrackedIn).
 func dirtyTracked(rt string) (string, error) {
 	repo, err := gitcore.Open(rt)
 	if err != nil {
 		return "", deskkit.Unverifiable("cannot check the worktree's tracked status", err)
 	}
-	look, err := lookTracked(repo)
-	return look.Changed, err
-}
-
-// lookTracked is the same gate over an ALREADY-OPEN repository handle. `prune` sweeps
-// many worktrees in one pass and opens each exactly once (sweepCtx), so it reaches the gate
-// through this form rather than opening the worktree a second time; `remove` opens one
-// worktree and reaches it through dirtyTracked. Both run the identical check — the single
-// implementation the two verbs must not drift apart on is here. `prune` also hands the rest of
-// the answer to the loose-file check, which need not look at the same files again.
-func lookTracked(repo *gitcore.Repo) (gitcore.TrackedLook, error) {
-	look, err := repo.LookTracked()
+	out, err := repo.DirtyTrackedPorcelain()
 	if err != nil {
-		return look, deskkit.Unverifiable("cannot check the worktree's tracked status", err)
+		return "", deskkit.Unverifiable("cannot check the worktree's tracked status", err)
 	}
-	return look, nil
+	return out, nil
 }
 
 // worktreePathsFn is the seam for the registration listing the deregistration check reads.
