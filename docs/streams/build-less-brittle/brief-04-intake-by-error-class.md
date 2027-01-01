@@ -68,7 +68,7 @@ checks:
     text: (the verb the skill names exists)
   - id: "6"
     class: host
-    run: grep -cE -- '^[[:space:]]*validBriefStatus[[:space:]]*=.*"blocked":[[:space:]]*true' statusgen/checks.go
+    run: 'grep -cE ''^[[:space:]]*\{key: "status", enum: oneOf\(.*"blocked"'' statusgen/rules/schema.go'
     expect:
       - {kind: stdout, op: ==, value: "1"}
     text: (the status token the skill uses is valid)
