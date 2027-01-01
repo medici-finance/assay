@@ -70,11 +70,11 @@ func WriteKept(path, magic string, body []byte) {
 		_ = os.Remove(tmp.Name())
 		return
 	}
-	pruneKept(dir, filepath.Base(path), time.Now())
+	dropStaleKept(dir, filepath.Base(path), time.Now())
 }
 
-// pruneKept removes this kind's other files that nobody has rewritten for keptStale.
-func pruneKept(dir, keep string, now time.Time) {
+// dropStaleKept removes this kind's other files that nobody has rewritten for keptStale.
+func dropStaleKept(dir, keep string, now time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return

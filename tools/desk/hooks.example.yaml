@@ -13,7 +13,8 @@
 #   after_run     — each attempt end, any outcome (desksupervise, when a claim is released or
 #                   landed). Failure is LOGGED; the run's result stands.
 #   before_remove — before a worktree is deleted (deskwt remove / prune). Failure is LOGGED;
-#                   the deletion PROCEEDS.
+#                   the deletion PROCEEDS. It runs after the check for untracked and ignored
+#                   files, which is then repeated: a file the hook leaves stops the deletion.
 #
 # ── ENVIRONMENT ──────────────────────────────────────────────────────────────
 # Every hook runs via /bin/sh with cwd = the worktree, and sees a FIXED set of variables —
@@ -53,5 +54,5 @@ after_run: |
   echo "after_run $ASSAY_RUN_KEY ($ASSAY_REPO) ended $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 # before_remove: nothing by default — a documented empty slot. Failure here is logged and the
-# deletion proceeds regardless, so a cleanup command placed here can never strand a worktree.
+# deletion proceeds, but an untracked or ignored file left in the worktree stops it.
 before_remove: ""

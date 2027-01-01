@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
@@ -56,7 +57,14 @@ func TestMain(m *testing.M) {
 	defaultHost.url = srv.URL
 	forgeAPIBase = srv.URL
 	restore := deskkit.SetCITokenAPIBaseForTest(srv.URL)
+	home, err := os.MkdirTemp("", "deskread-home-") // the reads keep lists there
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("HOME", home)
+	_ = os.Setenv("USERPROFILE", home)
 	code := gitquiet.Run(m)
+	_ = os.RemoveAll(home)
 	restore()
 	srv.Close()
 	if hits := defaultHostHits(); len(hits) > 0 {
@@ -136,7 +144,7 @@ func (s *recSrv) seen() []seenReq {
 }
 
 // custodyCalls counts the custody seams. Under the CI transport both must stay at zero.
-type custodyCalls struct{ role, mint int }
+type custodyCalls struct{ role, mint atomic.Int64 } // the reads of one run call them side by side
 
 // ciSetup puts the process into a CI job for ciRepo with the opt-in token present, points the CI
 // backend at srv, resolves ciRepo and ciOtherRepo to GitHub, and swaps the custody seams for
@@ -163,8 +171,8 @@ func ciSetup(t *testing.T, srv *recSrv) *custodyCalls {
 
 	c := &custodyCalls{}
 	prevRole, prevMint := sessionRoleFn, mintTokenFn
-	sessionRoleFn = func(string) (string, string, error) { c.role++; return "worker-desk", "", nil }
-	mintTokenFn = func(string, string) (string, string, error) { c.mint++; return testToken, "", nil }
+	sessionRoleFn = func(string) (string, string, error) { c.role.Add(1); return "worker-desk", "", nil }
+	mintTokenFn = func(string, string) (string, string, error) { c.mint.Add(1); return testToken, "", nil }
 	t.Cleanup(func() { sessionRoleFn, mintTokenFn = prevRole, prevMint })
 	return c
 }
@@ -242,8 +250,8 @@ func TestCITransportReadsOwnRepository(t *testing.T) {
 			t.Errorf("request %s carried Authorization %q, want the CI token", r.path, r.auth)
 		}
 	}
-	if c.role != 0 || c.mint != 0 {
-		t.Errorf("custody seams called under the CI transport: role=%d mint=%d, want 0/0", c.role, c.mint)
+	if c.role.Load() != 0 || c.mint.Load() != 0 {
+		t.Errorf("custody seams called under the CI transport: role=%d mint=%d, want 0/0", c.role.Load(), c.mint.Load())
 	}
 }
 
@@ -256,8 +264,8 @@ func TestCITransportRefusedWithoutFlag(t *testing.T) {
 	if code != deskkit.ExitOK {
 		t.Fatalf("the custody run without the flag: exit=%d, want %d; stderr=%s", code, deskkit.ExitOK, stderr)
 	}
-	if c.role == 0 || c.mint == 0 {
-		t.Errorf("the custody path did not run: role=%d mint=%d (exit %d; %s)", c.role, c.mint, code, stderr)
+	if c.role.Load() == 0 || c.mint.Load() == 0 {
+		t.Errorf("the custody path did not run: role=%d mint=%d (exit %d; %s)", c.role.Load(), c.mint.Load(), code, stderr)
 	}
 	var env Envelope
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
@@ -321,7 +329,7 @@ func TestCITransportRefusedOutsideCI(t *testing.T) {
 			t.Setenv(tc.key, tc.val)
 			stdout, stderr, code := runCI(t, "issues", "--repo", ciRepo, "--ci-workflow-token")
 			wantRefusal(t, tc.name, tc.layer, code, stdout, stderr, srv)
-			if c.role != 0 || c.mint != 0 {
+			if c.role.Load() != 0 || c.mint.Load() != 0 {
 				t.Errorf("custody seams called on a refused CI run: %+v", c)
 			}
 		})
@@ -487,7 +495,7 @@ func TestCITransportServesEachKindAsARead(t *testing.T) {
 					t.Errorf("%s was not asked with the job's token", r.path)
 				}
 			}
-			if custody.role != 0 || custody.mint != 0 {
+			if custody.role.Load() != 0 || custody.mint.Load() != 0 {
 				t.Errorf("the CI read used custody: %+v", custody)
 			}
 
@@ -662,7 +670,7 @@ func TestCITransportReadsAttestationHistory(t *testing.T) {
 			if len(reqs) != 1 || reqs[0].path != path || reqs[0].auth != "token "+ciTestToken {
 				t.Fatal("expected one request to the attestation endpoint using the CI token")
 			}
-			if custody.role != 0 || custody.mint != 0 {
+			if custody.role.Load() != 0 || custody.mint.Load() != 0 {
 				t.Fatalf("CI read used custody: %+v", custody)
 			}
 		})
@@ -721,7 +729,7 @@ func TestCITransportFlagWithoutTokenRefused(t *testing.T) {
 	t.Setenv(ciTokenEnv, "")
 	stdout, stderr, code := runCI(t, "issues", "--repo", ciRepo, "--ci-workflow-token")
 	wantRefusal(t, "no token", layerNoToken, code, stdout, stderr, srv)
-	if c.role != 0 || c.mint != 0 {
+	if c.role.Load() != 0 || c.mint.Load() != 0 {
 		t.Errorf("flag without token fell back to custody: %+v", c)
 	}
 }
@@ -736,8 +744,8 @@ func TestCustodyPathUnchangedByCITransport(t *testing.T) {
 	if code != deskkit.ExitOK {
 		t.Fatalf("exit=%d; stderr=%s", code, stderr)
 	}
-	if c.role != 1 || c.mint != 1 {
-		t.Errorf("custody seams called role=%d mint=%d, want exactly 1/1", c.role, c.mint)
+	if c.role.Load() != 1 || c.mint.Load() != 1 {
+		t.Errorf("custody seams called role=%d mint=%d, want exactly 1/1", c.role.Load(), c.mint.Load())
 	}
 	saw := false
 	for _, r := range srv.seen() {

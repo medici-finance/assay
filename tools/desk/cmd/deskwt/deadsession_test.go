@@ -233,6 +233,9 @@ func TestReapHoldsUnlockedUntrackedOnly(t *testing.T) {
 	if !strings.Contains(errout, "dead-session-reaped 0") {
 		t.Fatalf("a worktree holding untracked new work was reaped; got:\n%s", errout)
 	}
+	if !strings.Contains(errout, "dirty (uncommitted or untracked files present): ") {
+		t.Fatalf("the reap arm's own clean gate did not hold it:\n%s", errout)
+	}
 }
 
 // --- 4. unlocked and UNPUSHED → KEPT, with the reason ---------------------------
@@ -485,7 +488,7 @@ func TestIgnoredReviewFilesIgnoresInheritedGitRouting(t *testing.T) {
 	if err != nil || wrong != "" {
 		t.Fatalf("fixture did not redirect the ordinary Git read: %q %v", wrong, err)
 	}
-	got, err := ignoredReviewFiles(target)
+	got, err := ignoredReviewFiles(resolvePath(filepath.Join(work, ".git")), resolvePath(target))
 	if err != nil || !strings.Contains(got, "review-evidence.txt\x00") {
 		t.Fatalf("candidate evidence hidden by inherited routing: %q %v", got, err)
 	}

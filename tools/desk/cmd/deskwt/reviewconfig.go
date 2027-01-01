@@ -90,8 +90,9 @@ func reviewConfigFileHold(sc *sweepCtx, dir, rt, path string) string {
 		return "per-worktree configuration is unreadable"
 	}
 	// `--file` reads the plain file and follows no include, so an include key is listed, not
-	// loaded. Each record is the name, then a newline and the value when there is one.
-	out, err := reviewInventory(rt, "config", "--file", path, "--null", "--list")
+	// loaded. Each record is the name, then a newline and the value when there is one. It is
+	// started in the checkout base, so the judged checkout's links are not followed.
+	out, err := reviewInventory(dir, "config", "--file", path, "--null", "--list")
 	if err != nil {
 		return "per-worktree configuration is unreadable: " + err.Error()
 	}

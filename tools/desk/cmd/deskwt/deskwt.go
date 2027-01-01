@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -236,10 +237,10 @@ func (g *pathGuard) lockedWorktrees(dir string) (map[string]string, error) {
 }
 
 // dirtyTracked returns the porcelain listing of a worktree's uncommitted TRACKED changes
-// (empty string = clean). Untracked build artifacts (node_modules, build/, dist/) are
-// deliberately excluded (--untracked-files=no) — a check that fired on every real worktree
-// would kill the verb. This is the SINGLE implementation of the tracked-clean gate, shared
-// by `remove` and `prune` so neither can drift from the other.
+// (empty string = clean). Untracked files are left out: the loose-file check (loosefiles.go)
+// judges them, with the ignored ones, once this gate has passed. This is the SINGLE
+// implementation of the tracked-clean gate, shared by `remove` and `prune` so neither can
+// drift from the other.
 func dirtyTracked(rt string) (string, error) {
 	repo, err := gitcore.Open(rt)
 	if err != nil {
@@ -272,7 +273,7 @@ var worktreePathsFn = func(g *pathGuard, dir string) (map[string]bool, error) {
 // removeWorktreeDir deletes a proven-safe worktree directory and drops its now-dangling
 // admin entry, then positively verifies it is gone. The delete is a plain recursive
 // remove — there is NO --force and no code path that overrides a failed guard. Callers MUST
-// have already passed the path/identity + tracked-clean + pushed/merged gates; this helper
+// have already passed the path/identity + tracked-clean + loose-file + pushed/merged gates; this helper
 // performs the destructive step only, and is the SINGLE implementation shared by `remove`
 // and `prune`.
 func removeWorktreeDir(guard *pathGuard, dir, rt string) error {
@@ -769,7 +770,7 @@ func runAdd(o addOpts) (err error) {
 }
 
 // runRemove implements `deskwt remove <path>`: refuse unless the RESOLVED path is a
-// sanctioned, registered worktree that is clean (tracked), fully pushed, and NOT the
+// sanctioned, registered worktree that is clean, holds no loose file, is fully pushed, and is NOT the
 // shared checkout; then `git worktree remove` + prune. There is no --force flag.
 func runRemove(o removeOpts) (err error) {
 	ac := &auditCtx{verb: "remove"}
@@ -857,9 +858,8 @@ func runRemove(o removeOpts) (err error) {
 		fmt.Println("removed " + path)
 		return nil
 	}
-	// Dirty TRACKED tree blocks removal (the uncommitted-work guard).
-	// Untracked build artifacts (node_modules, build/, dist/) do NOT block — a
-	// refusal that fired on every real worktree would kill the verb.
+	// Dirty TRACKED tree blocks removal (the uncommitted-work guard). Untracked and ignored
+	// files are asked about below, once the cheaper gates have passed.
 	dirtyOut, derr := dirtyTracked(rt)
 	if derr != nil {
 		return derr
@@ -917,12 +917,15 @@ func runRemove(o removeOpts) (err error) {
 		}
 	}
 
-	// Local-only verb: NO AllowWrite and NO --force anywhere. git's own `worktree remove` refuses whenever untracked files are
-	// present — and EVERY real worktree carries build artifacts (node_modules, build/,
-	// dist/) — so relying on it would force a --force, which the weakest-verb rule forbids.
-	// Instead the tool's OWN precise guards above are the safety gate: the path is proven
-	// to be a sanctioned, registered worktree that is tracked-clean and fully pushed, so
-	// the only thing lost is untracked artifacts. removeWorktreeDir does the plain recursive
+	if err := startedInsideHold(guard, dir, rt); err != nil {
+		return err
+	}
+
+	// Local-only verb: NO AllowWrite and NO --force anywhere. git's own `worktree remove` is
+	// not the gate: it deletes ignored files without a word. The tool's OWN guards are: the
+	// path is proven to be a sanctioned, registered worktree that is tracked-clean and fully
+	// pushed, and refuseLooseFiles below proves it holds no untracked file and no ignored
+	// file but rebuildable output. removeWorktreeDir does the plain recursive
 	// remove + prune + positive-gone verification — the SAME primitive `prune` uses;
 	// there is no code path that overrides a failed guard.
 
@@ -933,12 +936,11 @@ func runRemove(o removeOpts) (err error) {
 	// before the delete. Every other lock on the target is refused with the tree untouched — including one
 	// whose roster beacon looks old: a beacon is stamped only when its session mutates the
 	// roster, so a long-quiet beacon is no evidence the owner is gone, and this tree still
-	// holds content (untracked files the gates above do not count) with no open-handle probe
-	// behind it. A dead session's tree goes through `deskwt prune --reap-dead-sessions`, which
-	// holds on untracked files. Because the session id is self-asserted and inherited, the
+	// has no open-handle probe behind it. A dead session's tree goes through `deskwt prune --reap-dead-sessions`, which
+	// holds on the same loose files. Because the session id is self-asserted and inherited, the
 	// own-lock arm also refuses a tree whose `git status` lists anything. The lock check covers the
-	// TARGET's lock only: what git ignores (including a worktree nested under an ignored path,
-	// whose own lock, if it has one, is not judged) is deleted with the tree.
+	// TARGET's lock only; a worktree nested inside it, under an ignored path or not, is a loose
+	// file to the check below and refuses the removal.
 	locked, lerr := guard.lockedWorktrees(dir)
 	if lerr != nil {
 		return lerr
@@ -969,14 +971,18 @@ func runRemove(o removeOpts) (err error) {
 			return deskkit.Refused("refused: " + rt + " is locked (" + lockReasonText(lockReason) + ") and " + why)
 		}
 		// The same read the recipe tells the session to run: git's own status, with untracked
-		// files forced on whatever status.showUntrackedFiles says and submodules compared in
-		// full. go-git's status is NOT used here: it ignores core.excludesFile and, in a linked
-		// worktree, info/exclude, so it refused a tree the recipe's command reports clean.
+		// files forced on whatever status.showUntrackedFiles says. A submodule's own files are
+		// refuseLooseFiles' business below. go-git's status is NOT used here: it ignores
+		// core.excludesFile and, in a linked worktree, info/exclude, so it refused a tree the
+		// recipe's command reports clean.
 		// The read is bound to the target: every inherited GIT_* variable (GIT_DIR,
 		// GIT_WORK_TREE, GIT_CONFIG_*) is dropped, which would otherwise point this destructive
 		// gate at another tree or another exclude file (deadsession.go states the rule). The
 		// fsmonitor hook is turned off so the gate runs no configured program.
-		dirty, derr := targetGitStatus(rt)
+		dirty, derr := targetGitStatus(guard.commonDir, rt)
+		if hold := (configHoldError{}); errors.As(derr, &hold) {
+			return deskkit.Refused("refused: " + rt + " was not removed: " + hold.why)
+		}
 		if derr != nil {
 			return deskkit.Unverifiable("cannot check "+rt+" for untracked files before retiring its lock", derr)
 		}
@@ -984,6 +990,10 @@ func runRemove(o removeOpts) (err error) {
 			return deskkit.Refused("refused: " + rt + " holds untracked or uncommitted files that removing it would delete — commit or move them first:\n" + capRows(rows, 10))
 		}
 		lockNote = "; lock retired: " + why
+	}
+	// Untracked files, and ignored files nothing rebuilds, exist only here (loosefiles.go).
+	if err := refuseLooseFiles(guard.commonDir, rt); err != nil {
+		return err
 	}
 	if claim.releasedOwner() {
 		// The claim was read before the status gate above; a resume may have re-acquired it
@@ -1004,6 +1014,11 @@ func runRemove(o removeOpts) (err error) {
 		fmt.Fprintln(os.Stderr, "deskwt: before_remove hook failed (deletion proceeds): "+herr.Error())
 	}
 
+	// Asked again: the hook, or anything still running, may have written since. It comes before
+	// the unlock, so a refusal leaves the lock as it was.
+	if err := refuseLooseFiles(guard.commonDir, rt); err != nil {
+		return err
+	}
 	if isLocked {
 		if _, uerr := runGit(dir, "worktree", "unlock", rt); uerr != nil {
 			return deskkit.Unverifiable("could not unlock "+rt+" before removing it", uerr)
@@ -1211,16 +1226,47 @@ func capRows(rows string, n int) string {
 // targetGitStatus runs git's own `status --porcelain` in the target with the caller's GIT_*
 // variables dropped, and returns the output UNTRIMMED: the first row's leading status column
 // (" M vendor") is part of the row, and deskkit.Run would strip it.
-func targetGitStatus(rt string) (string, error) {
-	cmd := execCommand("git", "-c", "core.fsmonitor=false", "status", "--porcelain",
-		"--untracked-files=normal", "--ignore-submodules=none")
-	cmd.Dir = rt
-	cmd.Env = scrubbedGitEnv()
-	out, err := cmd.Output()
+//
+// common is the repository's own common Git directory. A tree whose links lead to another
+// repository is not read: that repository's configuration would apply (linkedAdminDir).
+func targetGitStatus(common, rt string) (string, error) {
+	admin, err := linkedAdminDir(common, rt)
 	if err != nil {
 		return "", err
 	}
-	return string(out), nil
+	out, _, err := targetGit(common, admin, rt, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty")
+	if err != nil {
+		return "", err
+	}
+	return out, nil
+}
+
+// targetGit is the one launch behind the reads a removal is decided on: git on the worktree rt,
+// its admin directory and the repository's common directory, as linkedAdminDir checked them.
+// Git is told all three, so it follows no .git file, no commondir and no core.worktree, and no
+// inherited GIT_* variable reaches it.
+//
+// It starts nothing in a tree whose own configuration could name a program
+// (worktreeConfigHold). It also turns off what no read here needs: the fsmonitor program,
+// hooks, the index refresh (which would read as activity to the next sweep) and every remote
+// protocol, so that a missing object cannot start a fetch. Callers must not ask for more of a
+// submodule than --ignore-submodules=dirty: git would enter it and obey its configuration.
+//
+// The stat comparison is git's full default, so core.trustctime or core.checkStat cannot make
+// an edit of the same size and time look unchanged. Both streams come back untrimmed.
+func targetGit(common, admin, rt string, args ...string) (stdout, stderr string, err error) {
+	if err := worktreeConfigHold(common, admin); err != nil {
+		return "", "", err
+	}
+	var out, said bytes.Buffer
+	cmd := execCommand("git", append([]string{"--no-optional-locks",
+		"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull,
+		"-c", "core.trustctime=true", "-c", "core.checkStat=default"}, args...)...)
+	cmd.Dir, cmd.Env = rt, append(scrubbedGitEnv(), "LC_ALL=C", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none",
+		"GIT_DIR="+admin, "GIT_COMMON_DIR="+common, "GIT_WORK_TREE="+rt)
+	cmd.Stdout, cmd.Stderr = &out, &said
+	err = cmd.Run()
+	return out.String(), said.String(), err
 }
 
 var runLifecycleHook = deskkit.RunHook
