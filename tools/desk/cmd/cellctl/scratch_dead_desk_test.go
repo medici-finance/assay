@@ -289,4 +289,8 @@ func TestScratchReconcileRecognises(t *testing.T) {
 	if got := scratchState(t, root, id); got != "recovered" {
 		t.Fatalf("restart check left the scratch task %s", got)
 	}
+	// Where a caller keeps the check's words to itself, as `cellctl upgrade` does, these too.
+	if !strings.Contains(out.String(), "[reconcile] scratch: 1 ended desks recorded ("+id+")") {
+		t.Fatalf("not said where the rest is said:\n%s", out.String())
+	}
 }

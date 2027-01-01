@@ -573,10 +573,10 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 	// the started desk looks again.
 	ended, err := c.recogniseEndedDesks(context.Background(), "reconcile", nil)
 	if len(ended) > 0 {
-		fmt.Printf("[reconcile] scratch: %d ended desks recorded (%s)\n", len(ended), strings.Join(ended, " "))
+		_, _ = fmt.Fprintf(out, "[reconcile] scratch: %d ended desks recorded (%s)\n", len(ended), strings.Join(ended, " "))
 	}
 	if err != nil {
-		fmt.Printf("[reconcile] scratch: could-not-check which desks have ended: %v\n", err)
+		_, _ = fmt.Fprintf(out, "[reconcile] scratch: could-not-check which desks have ended: %v\n", err)
 	}
 	return nil
 }
