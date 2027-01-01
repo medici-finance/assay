@@ -306,8 +306,9 @@ type MilestoneHistory struct {
 	Unchecked bool
 }
 type MilestoneAssessment struct {
-	History               []MilestoneHistory
-	State                 string
+	History []MilestoneHistory
+	State   string
+	// AcceptanceOutstanding is false for an Unchecked entry too: alone it says nothing of support.
 	AcceptanceOutstanding bool
 	Blockers              []string
 	Unknowns              []string
@@ -455,7 +456,7 @@ func RecordedMilestone(m MilestoneManifest, digest string, in MilestoneInputs, l
 	if len(m.Contributors) != len(def.Contributors) || len(m.Prerequisites) != len(def.Prerequisites) || len(m.Criteria) != len(def.Criteria) {
 		block("contract-set")
 	}
-	unseen := map[string]bool{}
+	unseen := map[string][]EvidencePointer{} // and what the receipt lists as its evidence
 	lineages := map[string]bool{}
 	selected := map[EvidencePointer]map[string]bool{}
 	for _, pin := range def.Contributors {
@@ -472,7 +473,7 @@ func RecordedMilestone(m MilestoneManifest, digest string, in MilestoneInputs, l
 		if idx < 0 {
 			doubt("contributor-unavailable")
 			present++
-			unseen[c.Brief] = true
+			unseen[c.Brief] = c.Evidence
 			continue
 		}
 		o := in.Briefs[idx]
@@ -546,8 +547,8 @@ func RecordedMilestone(m MilestoneManifest, digest string, in MilestoneInputs, l
 		mapped := func(brief string) bool { return selected[c.Provenance][brief] }
 		if listed := slices.Contains(c.Evidence, c.Provenance); !listed || !slices.ContainsFunc(def.CriterionContributors[c.ID], mapped) {
 			doubt("criterion-provenance")
-			if listed && slices.ContainsFunc(def.CriterionContributors[c.ID], func(brief string) bool { return unseen[brief] }) {
-				present++ // who proved it is what could not be observed
+			if listed && slices.ContainsFunc(def.CriterionContributors[c.ID], func(brief string) bool { return slices.Contains(unseen[brief], c.Provenance) }) {
+				present++ // one who may have proved it could not be observed
 			}
 		}
 		observed, _ := time.Parse(time.RFC3339, c.ObservedAt)

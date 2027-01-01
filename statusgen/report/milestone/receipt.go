@@ -24,6 +24,7 @@ type Sources interface {
 	// Protected: the commit can be reached from the protected default branch. Missing: it cannot.
 	Protected(domain.EvidencePointer) domain.Completeness
 	// Contract gives the policy that the record's "Acceptance authority" selects, and what the repository held at that commit.
+	// Without an error, nil paths say that the policy is known and the files are not.
 	Contract(domain.EvidencePointer) (authority domain.EvidencePointer, paths map[string]tree.PathKind, err error)
 	Brief(domain.MilestoneContributor) (domain.MilestoneBriefObservation, error)
 	// Prerequisite gives an error where that receipt's own acceptance is Unchecked: nobody can say then
@@ -53,8 +54,17 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 		return held("receipt-selection")
 	}
 	exactly := func(p domain.EvidencePointer) ([]byte, bool) {
+		if p.Validate() != nil {
+			return nil, false // the host is asked for files only
+		}
 		raw, err := src.ReadAt(p)
 		return raw, err == nil && domain.ContentDigest(raw) == p.Digest
+	}
+	protected := func(p domain.EvidencePointer) domain.Completeness {
+		if p.Validate() != nil {
+			return domain.CouldNotCheck
+		}
+		return src.Protected(p)
 	}
 	var lost domain.MilestoneLost
 	in := sel.Current
@@ -65,6 +75,9 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 		// It is looked for as the receipt of what is asked about.
 		m.Milestone, m.Contract = in.CurrentMilestone, in.CurrentContract
 		m.Authority.Repository = m.Contract.Repository
+		if m.Contract.Validate() != nil {
+			return held("receipt-selection")
+		}
 	} else if payload(raw, &m) != nil {
 		return held("receipt-payload")
 	} else if canonical, err := m.Canonical(); err != nil || !bytes.Equal(raw, canonical) {
@@ -79,8 +92,9 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 	}
 	authority, paths, err := src.Contract(m.Contract)
 	if err != nil {
-		lost.Selection, authority, paths = true, m.Authority, nil
+		authority, paths = m.Authority, nil
 	}
+	lost.Selection = paths == nil
 	if lost.Manifest {
 		m.Authority = authority
 	}
@@ -95,14 +109,11 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 	} else {
 		defined = r.ref()
 	}
-	gaps := len(p.unknown)
-	if lost.Selection {
-		gaps -= p.unlisted // the text was read, and only whether its files were there is not known
-	}
 	in.Owner, in.Registry = *sc.owner, sc.reg
-	in.ContractProtected, in.AuthorityProtected = src.Protected(m.Contract), src.Protected(authority)
+	in.ContractProtected, in.AuthorityProtected = protected(m.Contract), protected(authority)
 	in.Definition = domain.MilestoneDefinition{Milestone: defined, Source: m.Contract, Authority: authority, Contributors: r.contributes,
-		CoverageKnown: gaps == 0, CriterionContributors: map[string][]string{}}
+		CoverageKnown:         len(p.unknown) == p.unlisted, // the rest is lost.Selection: nobody listed the files
+		CriterionContributors: map[string][]string{}}
 	for _, q := range r.requires {
 		in.Definition.Prerequisites = append(in.Definition.Prerequisites, pin(q))
 	}
