@@ -39,6 +39,7 @@ func TestReadAheadUsesOnlyAHistoryThatProvesItself(t *testing.T) {
 		{"all are missing of an issue without labels", nil, []snapshotEvent{put, off}, []snapshotEvent{}, 0, nothing, hold},
 		{"no count", []string{"bug"}, []snapshotEvent{bug, put, off}, []snapshotEvent{bug}, -1, count, hold},
 		{"a label without an event", []string{"bug", "area"}, []snapshotEvent{bug}, []snapshotEvent{bug}, 1, labels, "CREATE-PLACEHOLDER"},
+		{"more than the page, and the count does not say so", []string{"bug"}, []snapshotEvent{bug, put, off}, []snapshotEvent{bug}, 1, "more than one page", hold},
 		{"a whole history", []string{"bug"}, []snapshotEvent{bug, put, off}, []snapshotEvent{bug, put, off}, 3, "", hold},
 		{"a label that was put on twice", []string{"bug"}, []snapshotEvent{put, bug, put, bug, off}, []snapshotEvent{put, bug, put, bug, off}, 5, "", hold},
 		{"no event for a hold", []string{"bug"}, []snapshotEvent{bug}, []snapshotEvent{bug}, 1, "", "CREATE-PLACEHOLDER"},
@@ -57,6 +58,9 @@ func TestReadAheadUsesOnlyAHistoryThatProvesItself(t *testing.T) {
 				marks := s.marks(&snapshotIssue{events: c.given}).(map[string]any)
 				if marks["filteredCount"] = c.count; c.count < 0 {
 					delete(marks, "filteredCount")
+				}
+				if strings.HasPrefix(c.name, "more than the page") {
+					marks["pageInfo"] = map[string]bool{"hasNextPage": true}
 				}
 				node["marks"] = marks
 			}
