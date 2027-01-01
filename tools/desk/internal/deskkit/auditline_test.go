@@ -212,6 +212,8 @@ func FuzzLedgerLine(f *testing.F) {
 // The rows a question gets are those it would have picked from the whole parse, in its order, and a
 // ledger the whole parse refuses is refused in the same words.
 func TestSelectEntriesAnswersLikeTheWholeParse(t *testing.T) {
+	defer func(n int) { halfRowTries = n }(halfRowTries)
+	halfRowTries = 0 // nobody writes here, and many of these ledgers end without a newline
 	now := time.Now()
 	hourAgo := now.Add(-time.Hour)
 	questions := map[string]struct {
@@ -343,6 +345,7 @@ func TestSelectEntriesBesideWriters(t *testing.T) {
 			}
 		}()
 	}
+	defer wg.Wait() // also after a failure: the next test has a ledger of its own
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
 	for {
@@ -361,6 +364,53 @@ func TestSelectEntriesBesideWriters(t *testing.T) {
 			return
 		default:
 		}
+	}
+}
+
+// A reader that comes while the last row is half written waits for the rest of it, from both ends of the
+// ledger; a row that never gets its end is still refused.
+func TestLedgerRowHalfWritten(t *testing.T) {
+	dir := ledgerDir(t)
+	path := filepath.Join(dir, "audit.jsonl")
+	line := `{"ts":"2026-11-01T00:00:00Z","tool":"deskpost","repo":"example-org/repo","pr":1,"result":"ok"}` + "\n"
+	for name, read := range map[string]func() (int, error){
+		"whole": func() (int, error) { got, err := LoadEntries(); return len(got), err },
+		"tail": func() (int, error) {
+			lines, _, err := TailLines(2)
+			for _, l := range lines {
+				if err == nil {
+					err = json.Unmarshal([]byte(l), &Entry{})
+				}
+			}
+			return len(lines), err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(line+line[:40]), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := read(); err == nil {
+				t.Fatal("a row without its end was taken for a whole one")
+			}
+			f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			wrote := make(chan error, 1)
+			go func() {
+				time.Sleep(10 * time.Millisecond)
+				_, err := f.WriteString(line[40:])
+				wrote <- err
+			}()
+			n, err := read()
+			if werr := <-wrote; werr != nil {
+				t.Fatal(werr)
+			}
+			if err != nil || n != 2 {
+				t.Fatalf("%d rows, want 2: %v", n, err)
+			}
+		})
 	}
 }
 
