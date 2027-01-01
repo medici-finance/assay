@@ -420,7 +420,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | measured-status | 06 [exec:strong] | implemented | 2500 | 0 | 45d | operator | run where it can: `cd tools/desk && go test ./internal/deskkit/ -count=1` | 2026-12-30 assay-verifier-app[bot] @ b23b0deda | — |
 | forge-neutral | 14 [exec:strong] | implemented | 2300 | 0 | 47d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14 again | 2026-09-28 assay-verifier-app[bot] @ e1afb99ac | — |
 | intake-class-routing | 01 [exec:strong] | implemented | 2300 | 0 | 45d | operator | run where it can: `o=$(mktemp) && statusgen --root . --next-up --span 100000 > "$o" && jq -e type "$o" > /dev/null && n=$(grep -c '"stream": *"issue-loop"' "$o"; test $? -le 1) && s=$(jq '.heldByStreamCap // 0' "$o") && w=$(jq '.heldByDriveWorkerCap // 0' "$o") && echo "rows=$n heldByStreamCap=$s heldByDriveWorkerCap=$w" && if test "$n" -eq 0 && test $((s+w)) -gt 0; then exit 3; fi` | 2026-12-30 assay-verifier-app[bot] @ 10d091dcc | — |
-| desk-tools | 69 [exec:strong] | verified | 2070 | 2 | 7d | operator | environment blocker, cite 4: timed out; then run checks 4, 5 again | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
+| desk-tools | 69 [exec:strong] | verified | 2070 | 2 | 8d | operator | environment blocker, cite 4: timed out; then run checks 4, 5 again | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | agent-execution | 10 [exec:strong] | implemented | 1800 | 1 | 44d | operator | environment blocker, cite 1: the shell could not run the command (exit 127): sh: 1: tsc: not found; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, Q1 again | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
 | desk-supervision | 31 [exec:strong] | implemented | 1800 | 1 | 47d | operator | environment blocker, cite 1: timed out; then run checks 1, 10 again | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
 | desk-supervision | 32 [exec:strong] | implemented | 1800 | 1 | 47d | operator | environment blocker, cite 1: timed out; then run checks 1, 7, 10 again | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
@@ -477,8 +477,8 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | milestone-support | 11 [exec:strong] | verified | 2300 | 2 | 41d | CI auto-flip | none; stuck after one main run → file | 2026-11-21 assay-verifier-app[bot] @ 2aafcfe48 | — |
 | statusgen | 23 [exec:strong] | verified | 2300 | 2 | 47d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | graph-execution | 08 [exec:strong] | verified | 2020 | 0 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
-| intake-class-routing | 03 | verified | 2010 | 0 | 46h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ ab287ccfa | — |
-| intake-class-routing | 04 [exec:strong] | verified | 2010 | 0 | 46h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
+| intake-class-routing | 03 | verified | 2010 | 0 | 47h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ ab287ccfa | — |
+| intake-class-routing | 04 [exec:strong] | verified | 2010 | 0 | 47h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
 | desk-supervision | 19 [exec:strong] | verified | 1800 | 1 | 47d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | desktools-go-git | 06 | verified | 1800 | 1 | 47d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 20 [exec:strong] | implemented | 1800 | 1 | 47d | CI auto-flip | none: every check passed, the next flip run moves it | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
@@ -490,7 +490,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desktools-v2 | 44 [exec:strong] | verified | 1520 | 1 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 47 [exec:strong] | verified | 1520 | 1 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 48 [exec:strong] | verified | 1520 | 1 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desktools-v2 | 22 [exec:strong] | verified | 1510 | 1 | 46h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 22 [exec:strong] | verified | 1510 | 1 | 47h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-containers | 05 | verified | 1300 | 0 | 47d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-tools | 15 | verified | 1300 | 0 | 47d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 999d29769 | — |
 | desk-tools | 33 [exec:strong] | implemented | 1300 | 0 | 37d | CI auto-flip | none: every check passed, the next flip run moves it | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -502,7 +502,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | agent-execution | 07 [exec:strong] | verified | 1020 | 0 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | desk-tools | 56 [exec:strong] | verified | 1020 | 0 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | harness-portability | 15 [exec:strong] | verified | 1020 | 0 | 2d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desk-tools | 54 [exec:strong] | implemented | 1000 | 0 | 23h | verify runner | none | — | — |
+| desk-tools | 54 [exec:strong] | implemented | 1000 | 0 | 24h | verify runner | none | — | — |
 
 ### Desk-actionable (40)
 
@@ -547,7 +547,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | harness-portability | 07 | implemented | 1300 | 0 | 47d | verify-desk | run checks 5, 7a: no run has answered them as they are written now | 2026-12-31 assay-verifier-app[bot] @ ddbcde58f | — |
 | harness-portability | 10 [exec:strong] | implemented | 1300 | 0 | 47d | verify-desk | no issue names the recorded blocker; file one: 3: a human answers this check; then run checks 3 again | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | iso-9001 | 06 [exec:strong] | implemented | 1300 | 0 | 47d | verify-desk | the changed checks are approved; medici-finance/assay#7869 may still ask a person for more; then run checks 1, 2, 6, 7, 8, 9, 10 again | 2026-12-05 assay-verifier-app[bot] @ 9354d68a5 | — |
-| desk-tools | 73 | implemented | 1000 | 0 | 18h | verify-desk | dispatch one judge | — | — |
+| desk-tools | 73 | implemented | 1000 | 0 | 19h | verify-desk | dispatch one judge | — | — |
 
 ## Signed off, but the last run did not pass (30)
 
