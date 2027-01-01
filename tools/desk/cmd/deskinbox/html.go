@@ -149,13 +149,17 @@ func runHTML(stdout, stderr io.Writer, outPath string, repos []string, now time.
 		_, _ = fmt.Fprintf(stderr, "deskinbox: QUERY FAILED for %s: %v\n", f.Repo, diagText(f.Err))
 	}
 
+	details := readDetails(items, observers...)
 	cards := make([]cardData, 0, len(items))
 	for i, it := range items {
-		fr := deskkit.ForgeRepo{}
-		if owner, name, ok := splitRepo(it.Repo); ok {
-			fr = deskkit.ForgeRepo{Owner: owner, Name: name}
+		d, read := details[i]
+		if !read {
+			fr := deskkit.ForgeRepo{}
+			if owner, name, ok := splitRepo(it.Repo); ok {
+				fr = deskkit.ForgeRepo{Owner: owner, Name: name}
+			}
+			d = fetchDetail(fr, it.Number, observers...)
 		}
-		d := fetchDetail(fr, it.Number, observers...)
 		r := buildRendered(it, d, i, len(items), now)
 		cards = append(cards, cardData{Item: it, Index: i + 1, Total: len(items), Rendered: r})
 	}

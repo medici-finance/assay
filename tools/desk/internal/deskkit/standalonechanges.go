@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/forgeread/adapters"
@@ -49,9 +48,9 @@ type StandaloneChanges struct {
 }
 
 var (
-	standalonePathSegment = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
-	standaloneRepoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	standaloneSHAPattern  = regexp.MustCompile(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
+	standalonePathSegment = lazyRegexp(`^[A-Za-z0-9_.-]+$`)
+	standaloneRepoPattern = lazyRegexp(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	standaloneSHAPattern  = lazyRegexp(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
 )
 
 func standaloneHTTPSURL(raw string) (*url.URL, bool) {

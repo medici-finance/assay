@@ -6,7 +6,10 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/medici-finance/assay/deskcore/riskpath"
 	"github.com/medici-finance/assay/fleet/internal/api"
@@ -110,7 +113,7 @@ func Undeclared(text string, changed, existing []string) string {
 	if len(out) == 0 {
 		return ""
 	}
-	return "the change touches files that its brief does not name: " + some(out)
+	return unnamed + Names(out)
 }
 
 var (
@@ -179,10 +182,10 @@ func NotLow(text string, changed, own []string) string {
 	if out, err := outside(text, changed); err != nil {
 		why = append(why, err.Error())
 	} else if len(out) > 0 {
-		why = append(why, "it changes files that its brief does not name: "+some(out))
+		why = append(why, "it changes files that its brief does not name: "+Names(out))
 	}
 	of := func(is func(p string) bool) string {
-		return some(slices.DeleteFunc(slices.Clone(changed), func(p string) bool { return !is(strings.ToLower(p)) }))
+		return Names(slices.DeleteFunc(slices.Clone(changed), func(p string) bool { return !is(strings.ToLower(p)) }))
 	}
 	if l := of(func(p string) bool {
 		return slices.ContainsFunc(riskpath.Union(riskpath.Base(), own), func(r string) bool { return riskpath.Match(strings.ToLower(r), p) })
@@ -198,11 +201,24 @@ func NotLow(text string, changed, own []string) string {
 	return "Not low risk: " + strings.Join(why, "; ") + "."
 }
 
-func some(l []string) string {
-	if n := len(l); n > 5 {
-		l = append(l[:5:5], fmt.Sprintf("%d more", n-5))
+// MostNamed is how many files a text about them names. Then it only says how many more there are.
+const MostNamed = 5
+
+// Names lists files for people. A name that could be taken for more than one, or for the words around it, stands in quotes; what does not
+// show is written out.
+func Names(l []string) string {
+	var out []string
+	for i, p := range l {
+		if i == MostNamed {
+			out = append(out, fmt.Sprintf("%d more", len(l)-i))
+			break
+		}
+		if p == "" || !utf8.ValidString(p) || strings.ContainsFunc(p, func(r rune) bool { return !unicode.IsPrint(r) || strings.ContainsRune(" ,;:()\"\\", r) }) {
+			p = strconv.Quote(p)
+		}
+		out = append(out, p)
 	}
-	return strings.Join(l, ", ")
+	return strings.Join(out, ", ")
 }
 
 // Foreign are those of the files that the brief does not name.
@@ -224,11 +240,11 @@ func CheckPaths(changed []string, ownBrief string) (hold string) {
 		if w == "" {
 			continue
 		}
-		if len(why) == 5 {
+		if len(why) == MostNamed {
 			more++
 			continue
 		}
-		why = append(why, p+" ("+w+")")
+		why = append(why, Names([]string{p})+" ("+w+")")
 	}
 	if len(why) == 0 {
 		return ""
@@ -236,5 +252,18 @@ func CheckPaths(changed []string, ownBrief string) (hold string) {
 	if more > 0 {
 		why = append(why, "and more")
 	}
-	return "the change touches " + strings.Join(why, ", ")
+	return touches + strings.Join(why, ", ")
+}
+
+const (
+	touches = "the change touches "
+	unnamed = "the change touches files that its brief does not name: "
+)
+
+// OnceIsEnough: hold and scope are what CheckPaths and Undeclared say of this one file. A person who has let it go on need not be asked about
+// the same content again. That is only for fixtures under testdata and files that the brief does not name. What any other file holds can act
+// or loosen a check before anybody looks at the merge, so a person is asked each time.
+func OnceIsEnough(p, hold, scope string) bool {
+	name := Names([]string{p})
+	return (hold == "" || hold == touches+name+" (a golden fixture)") && (scope == "" || scope == unnamed+name)
 }

@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/58",
+  "at": "2026-12-30T19:29:02Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "b23b0deda616fad856034c61e230ce78f39f4bf8",
+  "basis": "recorded",
+  "run": {
+    "tree": "9095725650f351049f8e53e331d49e0d79778f5c",
+    "checks": [
+      {
+        "id": "F2",
+        "hash": "d88266a7aa5242897aaadeb79b8477ca6e2ff97a",
+        "result": "pass",
+        "answer": {
+          "asked": "11d58f9f64a497f10ab44d134d8e679e48ba3707",
+          "path": "tools/desk/internal/credential/provider_test.go",
+          "lines": "175-254",
+          "reason": "Each alone; removed: PASS. C1 second cache path: provider_test.go:185; expired cache reused: :253. Value on stdout: C1's test passes, but the committed cmd/desktoken/mutations.json test fails (gitlab_concurrency_test.go:294, coverage_test.go:320; App arm: desktoken_test.go:611) and so does C4 (provider_parity_test.go:108). C2 exec fallback: credentialprovider_test.go:167. C4 guards out: provider_parity_test.go:71 and :74; audit row dropped: :93. Provider guard alone out: C4 passes, C3 fails."
+        }
+      }
+    ],
+    "started": "2026-12-30T19:29:02Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

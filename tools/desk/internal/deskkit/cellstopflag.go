@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
@@ -33,7 +32,7 @@ const (
 // cellNameRe is the cell-name rule a marker must satisfy before any flag path is built from
 // it: lower-case letters, digits and '-', nothing else — so a marker can never carry a '/',
 // a '.' or a '..' into a file name under the state directory.
-var cellNameRe = regexp.MustCompile(`^[a-z0-9-]+$`)
+var cellNameRe = lazyRegexp(`^[a-z0-9-]+$`)
 
 // ValidCellName reports whether name satisfies the cell-name rule cell-scoped stop flags use.
 func ValidCellName(name string) bool { return cellNameRe.MatchString(name) }

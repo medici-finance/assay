@@ -1,7 +1,6 @@
 package deskkit
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -87,13 +86,13 @@ var OneWayLabels = []string{"human-only", "security", "gate:human", "gate: human
 // lower-cased title+body, the short name it is reported as, and the one-way class it
 // evidences.
 type OneWayPattern struct {
-	Re       *regexp.Regexp
+	Re       matcher
 	Name     string
 	Category string
 }
 
 func owp(expr, name, category string) OneWayPattern {
-	return OneWayPattern{Re: regexp.MustCompile(expr), Name: name, Category: category}
+	return OneWayPattern{Re: lazyRegexp(expr), Name: name, Category: category}
 }
 
 // OneWayPatterns widen HumanOnlySignals to the full one-way set the desk skills name — merge,
@@ -325,7 +324,7 @@ func wordBoundaryContains(hay, needle string) bool {
 // characters — the separator alphabet a subject's own spelling of a multi-word needle might
 // use in place of the plain space every ReversibleSignals/NoticeLaneShapeOnlyNeedles entry is
 // written with ("lint_level", "lint-level", "lint.level", "lint  level" for "lint level").
-var separatorRunRe = regexp.MustCompile(`[\s_./-]+`)
+var separatorRunRe = lazyRegexp(`[\s_./-]+`)
 
 // collapseSeparators rewrites every RUN of separatorRunRe's alphabet to a single space, so a
 // needle and a hay written with different (or doubled) separators still compare equal. Round
@@ -381,7 +380,7 @@ func subjectContainsVetoNeedle(subject, needle string) bool {
 // ("lint level for pin-consistency: notice or error?" names no noun this regexp lists).
 // Deliberately broad, per this file's own fail-closed direction: a false refusal costs one
 // item staying on the driver's queue.
-var ciCheckOrJobRe = regexp.MustCompile(`(?i)\b\w+[- ](?:sweep|check)\b|\b(?:checks?|jobs?|workflows?|pipelines?)\b`)
+var ciCheckOrJobRe = lazyRegexp(`(?i)\b\w+[- ](?:sweep|check)\b|\b(?:checks?|jobs?|workflows?|pipelines?)\b`)
 
 // namesCICheckOrJob is ciCheckOrJobRe read twice: on subject as given, and on subject with
 // collapseSeparators applied. Round 7.2 (security review sec-1688-S1 advisory): the needle
@@ -479,9 +478,9 @@ func NoticeLaneVerdict(title, body, subject string, labels []string) (admit bool
 // once, beside the block's shared parse/render.
 
 // deskDecidedHeadingRe matches the tool-written `## Desk-decided` heading, any level.
-var deskDecidedHeadingRe = regexp.MustCompile(`(?i)^\s*#{1,6}\s*Desk-decided\s*$`)
+var deskDecidedHeadingRe = lazyRegexp(`(?i)^\s*#{1,6}\s*Desk-decided\s*$`)
 
-var anyMDHeadingRe = regexp.MustCompile(`^\s*#{1,6}(\s|$)`)
+var anyMDHeadingRe = lazyRegexp(`^\s*#{1,6}(\s|$)`)
 
 // StripDeskDecidedBlock returns body without the tool-written `## Desk-decided` section
 // (heading through the next heading or EOF) when that section carries the marker, in any

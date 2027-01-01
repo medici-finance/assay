@@ -308,5 +308,7 @@ func TestHeldWorkIsNotPublishedOverAForeignClaim(t *testing.T) {
 	if err := c.Release(ctx, "test", 1); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "reviewed", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='ready'`) == 1 })
+	ok(t, c.Approve(ctx, "test", 1, r.text(t, `SELECT head_sha FROM jobs`))) // what was held for its files waits for a person before it lands
 	eventually(t, "landed", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='done' AND NOT claimed`) == 1 })
 }

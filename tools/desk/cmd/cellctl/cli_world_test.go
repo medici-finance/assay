@@ -69,7 +69,9 @@ func newCLIWorld(t *testing.T, extraEnv string) *cliWorld {
 	w.writeHouseEnv(t, extraEnv)
 	scrub := "CELL=scrub\nCELL_KIND=scrubbed\nCELL_REPO=" + w.repoDir + "\nCELL_REPO_SLUG=example-org/example-repo\n" +
 		"CELL_ROOTS=example-org/example-repo=" + w.repoDir + "\nROLES=\"the-desk worker-desk\"\nCELL_HARNESS=claude\n" +
-		"DESK_MODEL_DEFAULT=sonnet\nDESK_MODEL_the_desk=fable\nDESKD=0\n"
+		"DESK_MODEL_DEFAULT=sonnet\nDESK_MODEL_the_desk=fable\nDESKD=0\n" +
+		// baseEnv exports it too, but a scrubbed cell takes it from its own configuration only.
+		"DESK_TOOLS_BIN=" + w.deskToolsDir() + "\n"
 	if err := os.WriteFile(filepath.Join(scrubDir, "cell.env"), []byte(scrub), 0o644); err != nil {
 		t.Fatal(err)
 	}
