@@ -616,7 +616,8 @@ func TestScratchDeadDeskGitFirst(t *testing.T) {
 	s := scratchStore(t)
 	quietSystem(s)
 	r := expiredDesk(t, s)
-	forge.clone(filepath.Join(r.Work(), "a")) // before "build"
+	must(t, os.Remove(filepath.Join(r.Work(), "build"))) // ordinary entries go before repositories
+	forge.clone(filepath.Join(r.Work(), "copy"))
 	if row := rowOf(t, s, r, true); row.Action != "reclaim-work" || workWidth(t, r) != 0 {
 		t.Fatalf("left behind: %+v", row)
 	}
