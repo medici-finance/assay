@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2027-01-01T08:09:52.885077Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "12",
+    "old": "a768df8fe0063c2fa8a212883331aef0fc0d5c8c",
+    "new": "e85d9ac866aa98b62701431fcc8cf70d675a50b0",
+    "why": "the two summary lines it looked for are no longer printed, so it could not pass; it now wants LINT: PASS for the delivered branch with the consumers line as corrected on main, and a failing lint that names an untouched file when the work is left out"
+  }
+}

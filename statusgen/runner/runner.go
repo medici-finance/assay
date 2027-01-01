@@ -286,7 +286,7 @@ type session struct {
 	warmed   map[string]bool
 	warming  bool
 	spoiled  string // why no later check can be answered
-	stuck    string // the same for those that need a service
+	stuck    string // a service may still be running, even for a check that never requested it
 	modcache string
 	ready    map[string]error // sandbox name → can it be used
 	modules  *fetcher
@@ -578,10 +578,11 @@ func (s *session) answer(ctx context.Context, c fact.Check, at source, without *
 	if s.spoiled != "" {
 		return unknown(BlockEnvironment, s.spoiled)
 	}
+	if s.stuck != "" {
+		return unknown(BlockEnvironment, s.stuck)
+	}
 	if shared := slices.Contains(uses, needs.Database) || cluster; shared && lane.Fresh == nil && without != nil {
 		return unknown(BlockEnvironment, "the parent would meet what this check has just left in the service, so nothing it answers shows that the work was missing")
-	} else if shared && s.stuck != "" {
-		return unknown(BlockEnvironment, s.stuck)
 	}
 	near, why := s.neighbours(ctx, c, without != nil, cluster)
 	if why != "" {

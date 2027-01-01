@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2026-12-28T20:56:04.009057Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "2bb3ea687ab93666efd2af91faa4ad074917d5f9",
+    "new": "d61d31ffbc38e2f4acf9ea99bdd5b3a2a2c43481",
+    "why": "Exercise cleanup after success, failure and timeout and refuse a surviving process."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2026-12-28T20:56:04.011057Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "54b062e837735c330e6e151a864507b30f34bf18",
+    "new": "92253fb62291e5a542775f8548d1fb8f8ab33ede",
+    "why": "Check credential masking in the stored digest and diagnostics and enforce a non-superuser role."
+  }
+}
