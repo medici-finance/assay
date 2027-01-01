@@ -42,6 +42,12 @@
       "file": "cmd/deskevidence/batch.go",
       "old": "\tac.reads.tips = nil\n",
       "new": ""
+    },
+    {
+      "name": "where the branch stood for an entry that was left out is remembered for those after it",
+      "file": "cmd/deskevidence/batch.go",
+      "old": "\t\t\tclear(ac.reads.tips)\n",
+      "new": ""
     }
   ]
 }

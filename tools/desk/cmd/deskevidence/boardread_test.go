@@ -112,6 +112,31 @@ func TestBatchSeesTheBranchMove(t *testing.T) {
 	}
 }
 
+// TestBatchSeesTheBranchMoveAfterAnEntryLeftOut: the branch moves while the first entry is judged,
+// and that entry is refused. The others are judged on the board as it stands now, and land.
+func TestBatchSeesTheBranchMoveAfterAnEntryLeftOut(t *testing.T) {
+	r, board := staleRound(t, 3, 2)
+	judged := 0
+	r.lint = func(string, []string) []string {
+		if judged++; judged > 1 {
+			return nil
+		}
+		r.f.commitSHAs["main"] = boardTipMoved
+		r.f.setFile(board[1], "somebody moved the gate")
+		return []string{"PROBLEM: planted"}
+	}
+	r.land(deskkit.ExitOK)
+	r.landed(r.targets[1:]...)
+	r.says("refused " + r.targets[0])
+	// One more than a batch of three that all join: the second entry asked again, the third did not.
+	still, _ := staleRound(t, 3, 2)
+	still.land(deskkit.ExitOK)
+	still.landed(still.targets...)
+	if got, want := r.f.getCommitCalls, still.f.getCommitCalls; got != want {
+		t.Errorf("asked where the branch stands %d times, want %d: one more in the preparation, one less in the write window", got, want)
+	}
+}
+
 // TestBoardReadFromTheHomesObjects: a blob the forge lists at the tip is taken from the home when
 // the home holds those bytes, whatever the home would replace them by. One that it lacks, one
 // whose bytes are damaged and one that is no plain file are asked of the forge, which words any

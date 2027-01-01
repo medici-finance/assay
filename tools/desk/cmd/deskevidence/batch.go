@@ -186,6 +186,11 @@ func landBatch(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, owner, name str
 			about[l.event.Brief] = true
 			runs = append(runs, l)
 		}
+		if len(runs) == 0 {
+			// Nothing in the batch rests on where the branch stood yet, and it may have moved
+			// while this entry was judged: the next one asks again.
+			clear(ac.reads.tips)
+		}
 	}
 	ac.reads.tips = nil
 	newestLast(runs)
