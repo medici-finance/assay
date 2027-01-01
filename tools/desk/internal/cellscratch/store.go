@@ -996,12 +996,16 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		// Remove the workspace before retiring its ownership record and receipt.
 		// RemoveAll(task) may otherwise unlink record.json first and fail on a
 		// workspace file, leaving a large tree that no later sweep may authorize.
-		err = s.setAside(c.r.ID, c.git, c.build, c.seen)
 		for _, next := range targets {
-			if err != nil {
+			if next == targets[0] { // every proved Git entry gets its new name before anything goes
+				if err = s.setAside(c.r.ID, c.git, c.build, c.seen); err != nil {
+					break
+				}
+				next = targets[0] // the new name, if this is one of them
+			}
+			if err = s.remove(next, c.seen); err != nil {
 				break
 			}
-			err = s.remove(next, c.seen)
 		}
 		if err != nil {
 			var left int64

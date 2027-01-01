@@ -834,6 +834,18 @@
       "file": "internal/cellscratch/servers.go",
       "old": "err == nil && command != \"\"",
       "new": "err == nil && command == \"never\""
+    },
+    {
+      "name": "remove the first repository under the name it no longer has",
+      "file": "internal/cellscratch/store.go",
+      "old": "next = targets[0] //",
+      "new": "_ = targets[0] //"
+    },
+    {
+      "name": "remove the first entries before the repositories are set aside",
+      "file": "internal/cellscratch/store.go",
+      "old": "if next == targets[0] {",
+      "new": "if next == targets[len(targets)-1] {"
     }
   ]
 }

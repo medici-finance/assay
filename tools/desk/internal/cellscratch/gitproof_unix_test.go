@@ -608,6 +608,20 @@ func TestScratchDeadDeskCounts(t *testing.T) {
 	}
 }
 
+// The first entry to go can be a repository: it goes under the name it was set aside with.
+//
+// regression: #5353
+func TestScratchDeadDeskGitFirst(t *testing.T) {
+	forge := newProofForge(t)
+	s := scratchStore(t)
+	quietSystem(s)
+	r := expiredDesk(t, s)
+	forge.clone(filepath.Join(r.Work(), "a")) // before "build"
+	if row := rowOf(t, s, r, true); row.Action != "reclaim-work" || workWidth(t, r) != 0 {
+		t.Fatalf("left behind: %+v", row)
+	}
+}
+
 // A proved repository under a work dir its owner may not write is still reclaimed.
 //
 // regression: #5353
