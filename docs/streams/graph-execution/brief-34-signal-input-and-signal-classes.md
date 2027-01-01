@@ -260,6 +260,20 @@ checks:
     expect:
       - {kind: exit, op: ==, value: "1"}
     text: (a declared class the signal input does not list is refused, so no class escapes the rules that range over the input's classes)
+  - id: "25"
+    class: ci
+    tags: [mutation]
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp workflow/contract/testdata/patterns/bad-effect-around-containment.yaml "$T/r/spec/workflow-patterns/" || exit 3; "$T/awf" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-containment-set]' "$T/out" || exit 4; exit $e)
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: (one edge around the containment decision to a node with effects is refused, though another path passes the decision)
+  - id: "26"
+    class: ci
+    tags: [mutation]
+    run: (T=$(mktemp -d); (cd workflow && GOWORK=off go build -o "$T/awf" ./cmd/assay-workflow) || exit 3; mkdir -p "$T/r/spec/workflow-patterns" && cp workflow/contract/testdata/patterns/bad-effect-on-signal-node.yaml "$T/r/spec/workflow-patterns/" || exit 3; "$T/awf" patterns --lint --root "$T/r" > "$T/out" 2>&1; e=$?; grep -Fq '[pattern-containment-set]' "$T/out" || exit 4; exit $e)
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: (an effect on the node that reads the signal is refused, because it comes before the containment decision)
   - id: Q1
     class: model
     target: Can an effect of a signal pattern happen only after the human decision, and does a row prove it? A good answer follows every path to a node with an effect through the schema and the lint, before any such pattern is activated.
@@ -494,7 +508,7 @@ design-fit:
    - `pattern-containment-set`: a node's `containment` is exactly the five values, each once; the
      node is `kind: decision`, `role: human`, with no `effects` and no `default` (no outcome of
      the containment step is pre-selected, `none-needed` included); and a pattern with a signal
-     input has exactly one such node.
+     input has exactly one such node, which every path from the signal input to an effect passes.
    Register all eight in `statusgen/enforcementstatus.go` as `StatusFatal`, then regenerate the
    enforcement tables with `statusgen enforcement-status` and `make skillslint` (never by hand).
 7. **Spec text** in `spec/workflow-pattern-v1.md`: add `signal-classes` to the §3 table
@@ -649,7 +663,7 @@ design-fit:
 Rows run from the repository root on the implementation head, in a POSIX shell. Exit 3 means
 could-not-check (setup failed); exit 4 means the expected finding was missing. Neither is a pass.
 Fail-first: on the base each bad fixture reports only `[pattern-schema-violation]` (or nothing),
-so rows 3-11 and 17-24 exit 4 there.
+so rows 3-11 and 17-26 exit 4 there.
 
 
 ## Pre-mortem
@@ -668,6 +682,7 @@ so rows 3-11 and 17-24 exit 4 there.
 | The admission or floor rule keys on reachability, so an effect-bearing node no edge reaches escapes both | row 23 (and `pattern-signal-input` refuses the disconnected node itself) |
 | A declared class is left out of the signal input's `classes`, so a rule that ranges over the listed classes skips it | row 24 |
 | A mechanical exit ships with no culprit record | row 18 |
+| A pattern has its containment node, but an edge around it, or an effect on the signal node, lets an effect come before the person's decision | rows 25 and 26, and `TestPatternsEffectAfterContain` for longer paths |
 | A class whose exit is not a mechanical exit escapes the gate-configuration floor | row 20 |
 | A runtime runs a node off a class's route, admits a run that fails admission, or ignores a could-not-check liveness check | not caught here, and no runtime exists to catch it until graph-execution/35 lands (graph-execution/01 reads no pattern; auto-triage/01 covers gate-red admission only). The lint rules do not depend on it (rows 19-23 key on presence), and step 7's spec text forbids activating a signal pattern until a dispatch brief enforces all three |
 | The generated enforcement table is hand-edited or left stale | row 14 (`make skillslint`) |

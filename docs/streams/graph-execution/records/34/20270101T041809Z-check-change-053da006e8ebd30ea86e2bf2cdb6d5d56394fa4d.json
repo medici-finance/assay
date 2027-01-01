@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "graph-execution/34",
+  "at": "2027-01-01T04:18:09.15995Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "26",
+    "old": "",
+    "new": "96ca51edc6047474b8ebdd7b38cdabe70435594d",
+    "why": "No check covered an effect on the node that reads the signal, which comes before the containment decision. The lint reported such a pattern clean. This one does."
+  }
+}

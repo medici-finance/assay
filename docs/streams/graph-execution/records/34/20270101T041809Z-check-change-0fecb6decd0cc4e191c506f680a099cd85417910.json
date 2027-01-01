@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "graph-execution/34",
+  "at": "2027-01-01T04:18:09.159946Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "25",
+    "old": "",
+    "new": "4d16fcf05c65aba4fc44fef7d95646a7f7de0619",
+    "why": "The lint asked for one containment decision but not for its place, so a pattern with an edge around it to a node with effects was reported clean, and no check covered that. This one does."
+  }
+}

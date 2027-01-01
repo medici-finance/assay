@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -411,6 +412,129 @@ func TestPatternsDecisionOptions(t *testing.T) {
 
 func TestPatternsContainmentSet(t *testing.T) {
 	assertSignalRule(t, rulePatternContainmentSet, "bad-containment-open", "bad-containment-default")
+}
+
+// No path from the signal input reaches an effect without passing the
+// containment decision, whichever edge or node opens it.
+// regression: #10031
+func TestPatternsEffectAfterContain(t *testing.T) {
+	assertSignalRule(t, rulePatternContainmentSet, "bad-effect-around-containment", "bad-effect-on-signal-node")
+
+	const early = "without passing the containment node"
+	lastEdge := "  - {from: contain, to: judge}\n"
+	tests := []struct {
+		name, old, repl string
+		want            []string // the nodes named, in order
+	}{
+		{"unchanged", lastEdge, lastEdge, nil},
+		{"edge around containment", lastEdge, lastEdge + "  - {from: intake, to: propose}\n", []string{"propose"}},
+		{"longer path around containment", lastEdge, lastEdge + "  - {from: intake, to: root-cause}\n", []string{"propose"}},
+		{"cycle back from behind containment", lastEdge, lastEdge + "  - {from: review, to: contain}\n", nil},
+		{"path without an effect", lastEdge, lastEdge + "  - {from: intake, to: judge}\n", nil},
+		{"effect on the signal node", "    outputs: [signal-record]\n",
+			"    outputs: [signal-record, b]\n    effects: [{kind: push, target: b}]\n", []string{"intake"}},
+		{"kind effect that lists no effects", "  - id: intake\n    kind: check\n", "  - id: intake\n    kind: effect\n", []string{"intake"}},
+		{"containment moved behind the fix path", "  - {from: intake, to: contain}\n  - {from: contain, to: root-cause}\n",
+			"  - {from: intake, to: root-cause}\n  - {from: root-cause, to: contain}\n", []string{"propose"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, v := range signalVariant(t, tc.old, tc.repl) {
+				if strings.Contains(v, early) {
+					if !strings.Contains(v, "["+rulePatternContainmentSet+"]") {
+						t.Errorf("finding without the rule's tag: %s", v)
+					}
+					got = append(got, strings.Split(v, `"`)[1])
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("nodes reached before containment = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A node id names one node. Were two allowed, an effect node that shares the
+// containment node's id would leave the graph with it and go unseen.
+// regression: #10031
+func TestPatternsNodeIDUnique(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "patterns", "good-signal-example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := string(raw)
+	cut := func(from, to string) string {
+		i, j := strings.Index(good, from), strings.Index(good, to)
+		if i < 0 || j < i {
+			t.Fatalf("anchors %q and %q not found in order in the good fixture", from, to)
+		}
+		return good[i:j]
+	}
+	intake := cut("  - id: intake\n", "  - id: contain\n")
+	contain := cut("  - id: contain\n", "  - id: root-cause\n")
+	// effect is a node that reads the signal and pushes, under the given id.
+	effect := func(id string) string {
+		return strings.NewReplacer(
+			"id: intake", "id: "+id,
+			"kind: check", "kind: effect",
+			"outputs: [signal-record]\n", "outputs: [signal-record, b]\n    effects: [{kind: push, target: b}]\n",
+		).Replace(intake)
+	}
+	// second is a pushing node that reads no signal, under the id contain.
+	const second = "  - {id: contain, kind: effect, role: worker, outputs: [b], effects: [{kind: push, target: b}]}\n"
+	noIntake := strings.Replace(good, "  - {from: intake, to: contain}\n", "", 1)
+
+	// emptyID renames contain, its edges included, to the empty string.
+	emptyID := strings.NewReplacer("id: contain,", `id: "",`, "id: contain\n", "id: \"\"\n",
+		"from: contain,", `from: "",`, "to: contain}", `to: ""}`).Replace
+
+	const dup, early = "is declared more than once", "without passing the containment node"
+	tests := []struct {
+		name, doc string
+		want      []string // one substring per finding, in order
+	}{
+		{"unique ids", good, nil},
+		{"effect before containment", strings.Replace(noIntake, intake+contain, effect("contain")+contain, 1), []string{dup}},
+		{"effect after containment", strings.Replace(noIntake, intake+contain, contain+effect("contain"), 1), []string{dup}},
+		{"second node beside the signal node", strings.Replace(good, contain, contain+second, 1), []string{dup}},
+		{"id declared three times", strings.Replace(good, contain, second+contain+second, 1), []string{dup}},
+		{"empty id, effect before containment", emptyID(strings.Replace(noIntake, intake+contain, effect("contain")+contain, 1)), []string{dup}},
+		{"empty id, effect after containment", emptyID(strings.Replace(noIntake, intake+contain, contain+effect("contain"), 1)), []string{dup}},
+		{"empty id, second node beside the signal node", emptyID(strings.Replace(good, contain, contain+second, 1)), []string{dup}},
+		{"empty id on one node", emptyID(good), nil},
+		{"control: effect beside an empty containment id", emptyID(strings.Replace(good, intake, effect("intake"), 1)), []string{early}},
+		{"control: effect under its own id", strings.Replace(good, intake, effect("intake"), 1), []string{early}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.want != nil && tc.doc == good {
+				t.Fatal("the edit did not change the good fixture")
+			}
+			got := lintSignalDoc(t, tc.doc)
+			if len(got) != len(tc.want) {
+				t.Fatalf("findings = %q, want %d", got, len(tc.want))
+			}
+			for i, w := range tc.want {
+				if !strings.Contains(got[i], w) {
+					t.Errorf("finding %q does not say %q", got[i], w)
+				}
+				if w == dup && !strings.Contains(got[i], "["+rulePatternSchemaViolation+"]") {
+					t.Errorf("finding without the rule's tag: %s", got[i])
+				}
+			}
+		})
+	}
+
+	// The rule holds for every pattern, not only one with a signal input.
+	plain, err := os.ReadFile(filepath.Join("testdata", "patterns", "good-research-v1.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := strings.Replace(string(plain), "nodes:\n", "nodes:\n  - {id: twin, kind: artifact, role: worker}\n  - {id: twin, kind: artifact, role: worker}\n", 1)
+	if got := lintSignalDoc(t, doc); len(got) != 1 || !strings.Contains(got[0], dup) {
+		t.Errorf("pattern without a signal input: findings = %q, want one that says %q", got, dup)
+	}
 }
 
 // The shipped signal-triggered pattern lints clean, and each mutation of it under

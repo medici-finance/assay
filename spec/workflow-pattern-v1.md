@@ -58,7 +58,7 @@ be represented as one.
 
 | Field | Type | Requirement |
 |---|---|---|
-| `id` | string | REQUIRED. Unique within the pattern. |
+| `id` | string | REQUIRED. Unique within the pattern: an id declared on two nodes is a finding (`pattern-schema-violation`), because every rule that follows `edges` finds a node by its id. |
 | `kind` | string | REQUIRED. Exactly one of `artifact`, `check`, `decision`, `effect`. |
 | `role` | string | REQUIRED. Exactly one of `desk`, `reviewer`, `verifier`, `worker` — a `topology.yaml` `apps:` role name — or `human`. `human` is not a topology role and binds no identity; it is permitted only on effect-free `kind: decision` nodes, closed by an external authenticated human act (instance §8). A node names a role, never a login or an id: binding a role to an identity is the roster's job, not the pattern's. |
 | `inputs` | array of `{artifact, revision?}` or `{signal: {source, liveness-check, classes}}` | OPTIONAL. What the node needs before it runs. Each item names exactly one of `artifact` (an artifact kind the node consumes) or `signal` (an external signal that starts an instance; §4.3). In a `signal`, `source` names where the signal comes from, `liveness-check` states in words a verifier can check how a dead source is detected, and `classes` (at least one) names the `signal-classes` ids the input admits. |
@@ -281,7 +281,11 @@ also refuses the same node:
 8. `pattern-containment-set`: a node's `containment` is exactly the five values, each once;
    the node is `kind: decision`, `role: human`, with no `effects` and no `default` (no
    outcome of the containment step is pre-selected, `none-needed` included); and a pattern
-   with a signal input has exactly one such node.
+   with a signal input has exactly one such node. Every path along `edges` from the
+   signal-input node to an effect-bearing node, or to a `kind: effect` node that lists no
+   effects, passes that node first. So the signal-input node has no effect of its own, and
+   one edge around the containment node to a node before an effect is a finding even when
+   another path does pass it: edges carry no condition.
 
 **The shipped signal pattern.** `spec/workflow-patterns/signal-triggered-v1.yaml` is the
 one signal pattern this document's reference implementation ships. A signal, not an
@@ -299,7 +303,8 @@ silent source therefore never reads as a quiet one. No activating brief exists f
 pattern yet, so nothing runs it through the signal gate: the file is a reviewed
 definition, and until a brief activates it the lint and review of the file are its only
 enforcement. The lint covers
-part of it. `pattern-containment-set` holds `contain` to an effect-free human decision,
+part of it. `pattern-containment-set` holds `contain` to an effect-free human decision
+that every path to an effect passes,
 `pattern-judgement-no-default` holds the gate-red judgement exit `judge` to a human
 decision with a default, and `pattern-effect-exceeds-role` bounds every node's effects to
 §7, so no node can merge or deploy. No rule requires `file` or the outage exit `mitigate`
