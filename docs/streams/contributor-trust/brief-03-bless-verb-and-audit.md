@@ -87,6 +87,7 @@ files:
     - tools/desk/internal/deskkit/scancoupling_test.go
     - tools/desk/internal/deskkit/assertedhumans_test.go
     - tools/desk/internal/deskkit/forge_gitlab_trust_test.go
+    - tools/desk/internal/deskkit/testdata/forge_gitlab_golden/
     - tools/desk/internal/deskkit/audittoolkey.go
     - tools/desk/internal/gitexec/gitexec.go
     - tools/desk/cmd/deskboard/board.go
@@ -183,14 +184,14 @@ checks:
   - id: "8"
     class: host
     tags: [mutation]
-    run: cd tools/desk && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'x' --fixture cmd/deskbless/testdata/not-authority.json; echo rc=$?
+    run: cd tools/desk && GOWORK=off go build ./cmd/deskbless && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'x' --fixture cmd/deskbless/testdata/not-authority.json; echo rc=$?
     expect:
       - {kind: stdout, op: contains, value: rc=5}
       - {kind: output, op: excludes, value: blessed-once}
     text: output contains `rc=5`; output does not contain `blessed-once`
   - id: "9"
     class: host
-    run: cd tools/desk && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'x' --fixture cmd/deskbless/testdata/unreadable-item.json; echo rc=$?
+    run: cd tools/desk && GOWORK=off go build ./cmd/deskbless && ./deskbless --dry-run --repo example-org/example --item 1 --reason 'x' --fixture cmd/deskbless/testdata/unreadable-item.json; echo rc=$?
     expect:
       - {kind: stdout, op: contains, value: rc=6}
       - {kind: stdout, op: excludes, value: rc=0}
@@ -337,6 +338,9 @@ files:
   and `forge_gitlab_trust_test.go` in `deskkit`, and `statusgen/intake/scan_test.go` — their
   fixtures admit on a plain comment today. Check 2 runs the last one and is red until that file is
   edited. `statusgen/intake/trust_test.go` (planned) is new.
+- `tools/desk/internal/deskkit/testdata/forge_gitlab_golden/` — the recorded GitLab queries. They
+  hold the query text, so seven cases of `TestForgeGitlabGolden` turn red once the comment bodies
+  are fetched. Record them again with `-update` and read the difference: only `body` may be new.
 - `docs/contributor-trust.md` — the sanctioned admission path and the ledger's place, added to the published model.
 - `CONTRIBUTING.md` — its bullet "How an item is admitted" says that a maintainer's comment admits.
 - The skills `intake-desk`, `the-desk` and `worker-desk` under `plugins/assay/skills/` — one
@@ -544,7 +548,10 @@ NEEDS_CONTEXT. Do not start before #10371 is merged: it decides which of several
    damaged line, a ledger without a final newline, an account number that cannot be read (the
    author's, and the caller's), no ledger path, a dry run without `--fixture`, a ledger write that
    fails, the second run after it, and the audit line of a refusal. Build the checkouts in a
-   temporary directory and fake the forge; no test reads the network. A `--fixture` file supplies
+   temporary directory and fake the forge; no test reads the network. Keep the tests' own git calls
+   in there too: no inherited `GIT_*` variable and a made-up `HOME`, as `FixtureEnv` and
+   `IsolateGit` in `tools/desk/internal/regression/fixtureenv.go` do. One remote URL carries a user
+   part, which must not be printed. A `--fixture` file supplies
    everything that the verb would read elsewhere: the caller, the item, the ledger's path and the
    visibility of each remote's repository. Checks 3, 8 and 9 then give the same answer on every
    host. `--fixture` without `--dry-run` is refused with exit 5, so no made-up answer can lead to
