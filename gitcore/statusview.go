@@ -257,8 +257,9 @@ func newIgnoreRule(line string, domain []string) ignoreRule {
 }
 
 // plainText reports whether git and go-git surely read s alike. They differ in how they take [!x],
-// a backslash, a "?" for a letter outside ASCII, a tab at the end, a byte order mark and a zero
-// byte, and git may spell a letter outside ASCII in another way than the disk does.
+// a backslash, a "?" for a letter outside ASCII, a byte order mark and a zero byte, and git may spell
+// a letter outside ASCII in another way than the disk does. Any other control character counts as
+// doubt too.
 func plainText(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r > '~' || strings.ContainsRune(`\[?`, r) })
 }
