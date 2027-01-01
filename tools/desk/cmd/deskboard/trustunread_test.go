@@ -129,3 +129,42 @@ func TestUnreadTrustIsADelta(t *testing.T) {
 		}
 	}
 }
+
+// A review depth counted without a PR whose blessing was not read is a lower bound that names the
+// PR, whether the sweep finished or --deadline cut it short.
+//
+// regression: #10207
+func TestThroughputUnreadTrust(t *testing.T) {
+	throughputFixture(t)
+	t.Setenv("DESKBOARD_GH_PR_REPO", "example-org/tracker")
+	t.Setenv("DESKBOARD_GH_PRLIST_JSON", trustUnreadPRs)
+	forgeHooks.trustErrs = map[int]error{80: errors.New("simulated timeout")}
+	check := func(t *testing.T, rep throughputReport) stageRow {
+		t.Helper()
+		rev := stage(t, rep, "review")
+		if rev.Depth == nil || !strings.Contains(rev.Partial, "example-org/tracker#80") {
+			t.Errorf("review depth %v partial %q, want a lower bound that names #80", rev.Depth, rev.Partial)
+		}
+		if strings.Contains(rev.Partial, "#82") {
+			t.Errorf("partial %q names #82, whose blessing was read", rev.Partial)
+		}
+		if !strings.HasPrefix(rep.Advice, "COVERAGE-GAP") || rep.Bottleneck != "" {
+			t.Errorf("bottleneck %q advice %q, want no width advice", rep.Bottleneck, rep.Advice)
+		}
+		return rev
+	}
+	t.Run("complete sweep", func(t *testing.T) { check(t, runThroughput(t)) })
+	t.Run("cut by the deadline", func(t *testing.T) {
+		var slow string
+		for _, repo := range deskkit.AllowedRepos() {
+			if repo != "example-org/tracker" {
+				slow = repo
+				break
+			}
+		}
+		hangQueues(t, func(repo string) bool { return repo == slow })
+		if rev := check(t, cutThroughput(t, "--deadline", "8s")); !strings.Contains(rev.Partial, slow) {
+			t.Errorf("partial %q does not name the repository that was not read, %s", rev.Partial, slow)
+		}
+	})
+}

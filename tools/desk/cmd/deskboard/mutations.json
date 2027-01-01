@@ -288,6 +288,18 @@
       "file": "cmd/deskboard/throughput.go",
       "old": "f, err := readBy(stop, func() (frozen, error) {",
       "new": "f, err := readBy(time.Time{}, func() (frozen, error) {"
+    },
+    {
+      "name": "#10207 `throughput` — the depth of a finished sweep hides an unread blessing",
+      "file": "cmd/deskboard/deadline.go",
+      "old": "return reviewRows(av.Rows), unreadBlessings(av.External), nil",
+      "new": "return reviewRows(av.Rows), \"\", nil"
+    },
+    {
+      "name": "#10207 `throughput` — the depth of a sweep cut by --deadline hides an unread blessing",
+      "file": "cmd/deskboard/deadline.go",
+      "old": "if why := unreadBlessings(external); why != \"\" {",
+      "new": "if why := unreadBlessings(external); false && why != \"\" {"
     }
   ]
 }

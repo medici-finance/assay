@@ -2263,6 +2263,7 @@ there was no way to say which stage that was — nor any value to move once you 
   order standing orders, stream roots, verify, dispatch, review. A stage not read in time is
   `could-not-check` with no depth. A review sweep cut short reports the count from the
   repositories that finished as a lower bound and names the others, so no widening is advised.
+  The same holds, in a finished sweep too, for a PR whose blessing could not be read.
   A read left behind is not cancelled: its result is dropped, and a `statusgen` already started
   runs to its own end. Throughput does not read default-branch health or policy drift, which it
   never printed.
