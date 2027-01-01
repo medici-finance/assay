@@ -1,6 +1,9 @@
 package tree
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -29,8 +32,12 @@ func askedIn(home string) {
 
 // readConfig reads the roster. In CI it comes from the environment; anywhere else only from the
 // file, so that a stray export cannot widen trust. One bad entry empties all of it.
-func readConfig(env []string) (*Config, []string) {
+func readConfig(env []string) (conf *Config, problems []string) {
 	vals, file, copied := map[string]string{}, "", false
+	defer func() {
+		b, _ := json.Marshal([]any{vals, conf.Unread, conf.Bad, problems})
+		conf.digest = digest(string(b))
+	}()
 	take := func(env []string) {
 		for _, kv := range env {
 			if k, v, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "ASSAY_") && strings.TrimSpace(v) != "" {
@@ -79,6 +86,14 @@ func readConfig(env []string) (*Config, []string) {
 		return &Config{Bad: true, RiskPaths: c.RiskPaths, RiskWords: c.RiskWords}, bad // they can only add risk
 	}
 	return c, nil
+}
+
+// Digest tells two reads of the roster apart: another one admits other people.
+func (c *Config) Digest() string { return c.digest }
+
+func digest(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
 }
 
 // RosterProblems is what is wrong with the roster, when it is Bad.

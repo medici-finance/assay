@@ -25,13 +25,11 @@ package deskkit
 // the roster-pinned blessing authority, which is a network act each tool performs for
 // itself. A file in the caller's own worktree can only change WHICH URL gets fetched.
 
-import "regexp"
-
 // CommentPermalinkRe parses a GitHub issue/PR comment permalink into (owner, repo,
 // kind, item number, comment id). Anchorless URLs do not match: a link to a whole
 // THREAD is not an authorization, because a thread's content is written by whoever
 // shows up.
-var CommentPermalinkRe = regexp.MustCompile(
+var CommentPermalinkRe = lazyRegexp(
 	`^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(issues|pull)/(\d+)#issuecomment-(\d+)$`)
 
 // ReadRulingSignOff extracts rulingID's sign-off URL from the rulings register at path,

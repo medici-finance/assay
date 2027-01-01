@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // iconBase is where the default role icons are fetched from (a variable so the scenario
@@ -449,6 +451,7 @@ func (p *provisioner) projectBlock() error {
 		p.say("[dry-run] would set approvals: merge_requests_author_approval=false, merge_requests_disable_committers_approval=true")
 		p.say("[dry-run] would protect tags '%s' with create_access_level=%s (Maintainers)", protectedTagGlob, protectedTagCreateLevel)
 		p.say("[dry-run] would set only_allow_merge_if_pipeline_succeeds=true and only_allow_merge_if_all_discussions_are_resolved=true")
+		p.say("[dry-run] would put the description of a merge request into its merge commit, unless the project has a template of its own")
 		for _, l := range fleetLabels {
 			p.say("[dry-run] would create project label '%s' (POST /projects/:id/labels, idempotent)", l.Name)
 		}
@@ -995,6 +998,27 @@ func (p *provisioner) configureMergeSettings() {
 	if disc != "true" {
 		p.say("NOTICE: only_allow_merge_if_all_discussions_are_resolved reads %s, intended true", disc)
 		p.record("only_allow_merge_if_all_discussions_are_resolved read back as %s, intended true", disc)
+	}
+	p.configureMergeText(projPath, hasString(v, "merge_commit_template", "unknown"))
+}
+
+// configureMergeText puts the description of a merge request into its merge commit. It names the brief
+// that the change delivers, and the board job reads that in the history. A text of your own stays.
+func (p *provisioner) configureMergeText(projPath, now string) {
+	switch now {
+	case "unknown":
+		p.record("the merge commit template could not be read, so it stays as it is — check that it is GitLab's own with %%{description} added below %%{title}, or the board job cannot tell what a merge delivered")
+	case "", "null":
+		if st, _ := p.api.call(http.MethodPut, projPath, object("merge_commit_template", deskkit.GitLabMergeText)); st != "200" {
+			p.warn("error: setting the merge commit template failed (HTTP %s)", st)
+			p.record("the merge commit template could not be set (HTTP %s) — the board job records no merge until it has %%{description} in it", st)
+			return
+		}
+		p.say("configured: a merge commit has the description of its merge request, so the board job can record the brief, if .gitlab-ci.yml has that job: see 2f-1 in docs/adopting-assay-gitlab.md")
+	default:
+		if lacks := deskkit.GitLabMergeTextLacks(now); lacks != "" {
+			p.record("%s", lacks)
+		}
 	}
 }
 

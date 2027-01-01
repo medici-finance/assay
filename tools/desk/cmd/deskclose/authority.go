@@ -190,7 +190,7 @@ func fetchCommentAt(link deskkit.CommentLink, url string, kind deskkit.TargetKin
 	if err := linkMatchesForge(link, url, fg, fr); err != nil {
 		return ghComment{}, err
 	}
-	comments, err := fg.ListCommentsTyped(fr, link.Item.Number, kind)
+	comments, err := taken[[]deskkit.Comment](fg, fr, askedFor{repo: link.Item.Repo, op: opThread, n: link.Item.Number, kind: kind})
 	if err != nil {
 		return ghComment{}, deskkit.Unverifiable(
 			"could-not-check: the authorizing comment at "+deskkit.StripControl(url)+

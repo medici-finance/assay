@@ -20,7 +20,6 @@ package deskkit
 // refuses.
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -46,7 +45,7 @@ func (u ToolUpgrade) Trailer() string {
 type MainToolPin func() (tag, source string, err error)
 
 // stampedRelease is the only release-tag shape an upgrade may name.
-var stampedRelease = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\+[0-9A-Za-z.-]+)?$`)
+var stampedRelease = lazyRegexp(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\+[0-9A-Za-z.-]+)?$`)
 
 // releaseCore parses a stamped release tag (a `desk-tools/` prefix is dropped, as admitTool
 // drops it) into its three numbers. ok is false for anything else.

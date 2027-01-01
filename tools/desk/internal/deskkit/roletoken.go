@@ -471,6 +471,7 @@ func RoleTokenForOwner(role, owner string) (token, path string, err error) {
 		entry.expires = exp
 	}
 	storeRoleTokenMemo(key, entry)
+	NoteGitHubTokenFile(token, path)
 	return token, path, nil
 }
 

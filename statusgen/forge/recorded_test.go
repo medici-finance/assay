@@ -57,7 +57,7 @@ func openIssuesOf(t *testing.T, repo, printed string) (map[int]*tree.Issue, stri
 		said = nil // the read itself is refused
 	}
 	f := Load(context.Background(), Need{Repo: repo, OpenAll: true, Run: fake(&asked, said)})
-	if !slices.Contains(asked, "deskread issues --repo "+repo) {
+	if !slices.Contains(asked, "deskread issues --repo "+repo+" --live") {
 		t.Fatalf("asked %v", asked)
 	}
 	return f.Issues, f.Missing["issues"]

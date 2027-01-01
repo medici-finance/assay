@@ -41,7 +41,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -1240,7 +1239,7 @@ func listedDetail(refs []*plumbing.Reference) string {
 // Match through isRejection, never rejectionRe directly on raw transport text:
 // gitcore's errors name the request URL, and digits in a URL's port or path are
 // not a status the forge answered.
-var rejectionRe = regexp.MustCompile(`(?i)(permission denied|denied to |\b403\b|\b401\b|authentication failed|not authorized|resource not accessible|protected branch|pre-receive hook declined|refusing to allow|blocked by|permission to .* denied)`)
+var rejectionRe = lazyRegexp(`(?i)(permission denied|denied to |\b403\b|\b401\b|authentication failed|not authorized|resource not accessible|protected branch|pre-receive hook declined|refusing to allow|blocked by|permission to .* denied)`)
 
 // addressRe matches the places transport text carries an address rather than an
 // answer, and ONLY the address:
@@ -1260,7 +1259,7 @@ var rejectionRe = regexp.MustCompile(`(?i)(permission denied|denied to |\b403\b|
 // shapes it does not blank (a port with no host, a hostname label such as
 // "git-403.internal", a scheme-less path, a bare count) are still judged as text:
 // there a 401 or 403 can still read as a denial, as it did before.
-var addressRe = regexp.MustCompile(
+var addressRe = lazyRegexp(
 	`[A-Za-z][A-Za-z0-9+.-]*://(?:\[[0-9A-Fa-f:.]+(?:%[\w.-]+)?\]|[^\s"'<>,|;()\[\]:]|:\d)*` +
 		`|(?:[\w-]+(?:\.[\w-]+)+|localhost|\[[0-9A-Fa-f:.]+(?:%[\w.-]+)?\]):\d+\b`)
 
@@ -1276,7 +1275,7 @@ func isRejection(text string) bool {
 
 // noreplyRe splits an App noreply commit email into its numeric prefix and its
 // login half: "<bot-user-id>+<app-slug>[bot]@users.noreply.github.com".
-var noreplyRe = regexp.MustCompile(`^(\d+)\+(.+)@users\.noreply\.github\.com$`)
+var noreplyRe = lazyRegexp(`^(\d+)\+(.+)@users\.noreply\.github\.com$`)
 
 // checkCommitIdentity proves this worktree would commit under an email whose
 // numeric prefix is the role's BOT USER id — not its App id (#638).
@@ -1541,13 +1540,13 @@ func briefMatchesClaim(briefPath, claim string) bool {
 // siblingRe extracts a sibling checkout root from an out-of-repo declaration:
 // "../tracker/docs/x.md" → "../tracker". Only the ../<name> head is taken — the check is
 // "is the checkout there", not "is that one file there".
-var siblingRe = regexp.MustCompile(`\.\./([A-Za-z0-9][A-Za-z0-9._-]*)`)
+var siblingRe = lazyRegexp(`\.\./([A-Za-z0-9][A-Za-z0-9._-]*)`)
 
 // awaitingRe matches a stream-README brief row whose Status is in the Awaiting
 // queue. Rows outside the queue are NOT scanned: a sibling declared by a brief
 // nobody is about to claim is not an envelope failure, and treating it as one
 // would make preflight red for work that is not queued.
-var awaitingRe = regexp.MustCompile(`(?i)\|\s*(implemented|verified)\s*\|`)
+var awaitingRe = lazyRegexp(`(?i)\|\s*(implemented|verified)\s*\|`)
 
 // QueuedSiblings reads the sibling checkouts declared by the briefs currently in
 // the Awaiting queue under <root>/docs/streams/.
@@ -2499,7 +2498,7 @@ func WorldInstruments(root string, commands []string) []string {
 	return dedupe(out)
 }
 
-var commandSegments = regexp.MustCompile(`&&|\|\||[;|]`)
+var commandSegments = lazyRegexp(`&&|\|\||[;|]`)
 
 // DeclaredSiblings returns the ../<name> checkouts a brief's `out-of-repo
 // files:` declaration names.

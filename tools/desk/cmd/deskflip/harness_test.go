@@ -27,7 +27,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -67,6 +69,16 @@ type prFixture struct {
 type stub struct {
 	srv      *httptest.Server
 	requests []recordedReq
+
+	// mu serves one request at a time: the verb sends several together, and the knobs and
+	// counters below are plain fields.
+	mu sync.Mutex
+	// answerAfter holds every answer back this long, so that requests sent together overlap.
+	// With it set, peak is the most requests in flight at once and rounds the longest chain of
+	// requests each of which was sent only after the one before it had been answered.
+	answerAfter            time.Duration
+	inFlight, peak, rounds int
+	roundOf                []int // the round of each entry of requests
 
 	pr     prFixture
 	rollup []rollupEntry
@@ -229,8 +241,12 @@ func (s *stub) install(t *testing.T) string {
 		s.pr.NodeID = "PR_stub_node_id"
 	}
 
-	s.srv = httptest.NewServer(http.HandlerFunc(s.handle(t)))
+	s.srv = httptest.NewServer(s.counted(s.handle(t)))
 	t.Cleanup(s.srv.Close)
+
+	oldWait := waitForUnusedReads
+	waitForUnusedReads = true
+	t.Cleanup(func() { waitForUnusedReads = oldWait })
 
 	oldBase := forgeAPIBase
 	forgeAPIBase = s.srv.URL
@@ -250,6 +266,26 @@ func (s *stub) install(t *testing.T) string {
 	t.Cleanup(func() { execCommand = oldExec })
 
 	return root
+}
+
+// counted keeps the overlap counters around the handler and runs it one request at a time.
+func (s *stub) counted(next http.Handler) http.Handler {
+	answered := 0 // the longest chain that has been answered so far
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		round := answered + 1
+		s.rounds = max(s.rounds, round)
+		s.inFlight++
+		s.peak = max(s.peak, s.inFlight)
+		s.mu.Unlock()
+		time.Sleep(s.answerAfter)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.roundOf = append(s.roundOf, round)
+		next.ServeHTTP(w, r)
+		s.inFlight--
+		answered = max(answered, round)
+	})
 }
 
 func (s *stub) handle(t *testing.T) http.HandlerFunc {
@@ -411,6 +447,11 @@ func (s *stub) handle(t *testing.T) http.HandlerFunc {
 
 		case s.adminFreeBranch != "" && strings.Contains(path, "/branches/"):
 			_, _ = w.Write([]byte(s.adminFreeBranch))
+
+		case strings.Contains(path, "/branches/"):
+			// The verb asks for the branch beside the legacy endpoint and uses the answer only
+			// on that endpoint's 403, which adminFreeBranch serves.
+			enc(map[string]any{"protected": true})
 
 		case strings.HasSuffix(path, "/status"):
 			enc(s.servedStatuses())

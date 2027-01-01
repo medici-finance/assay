@@ -21,6 +21,7 @@ import (
 type Landing struct {
 	Cite
 	Hash, Subject string
+	Pull          string // see Commit
 	At            time.Time
 	Authors       []fact.Actor
 	Briefs        []fact.ID // briefs of this repository that it names itself
@@ -112,21 +113,60 @@ func (l *loader) landedThere(ctx context.Context) {
 type neighbour struct {
 	dir, main string // main is "" when there is no such clone, or it has none
 	log       *Git
+	at        Beside
 }
 
-// neighbours reads each of them once, whoever asks.
-func (t *Tree) neighbours(ctx context.Context) func(repo string) *neighbour {
+// Beside is where a clone of another repository stood when a tree was read. The rest of what it says
+// follows from its main: a commit does not change.
+type Beside struct {
+	Repo       string `json:"repo"`
+	Registered bool   `json:"registered,omitempty"`
+	Dir        string `json:"dir,omitempty"`
+	Main       string `json:"main,omitempty"`
+	Shallow    bool   `json:"shallow,omitempty"`
+}
+
+// Again is where the same clone stands now, for the tree at root under the roster c.
+func (b Beside) Again(ctx context.Context, root string, c *Config) Beside {
+	return besideOf(ctx, root, c, b.Repo, b.Registered)
+}
+
+func besideOf(ctx context.Context, root string, c *Config, repo string, registered bool) Beside {
+	b := Beside{Repo: repo, Registered: registered, Dir: cloneOf(ctx, root, c, repo, registered)}
+	b.Main = mainOf(ctx, b.Dir)
+	b.Shallow = b.Dir != "" && isShallow(b.Dir)
+	return b
+}
+
+// neighbours reads each of them once, whoever asks. seen are those that somebody asked for.
+func (t *Tree) neighbours(ctx context.Context) (of func(repo string) *neighbour, seen func() []Beside) {
 	var known sync.Map
-	return func(repo string) *neighbour {
+	of = func(repo string) *neighbour {
 		read, _ := known.LoadOrStore(strings.ToLower(repo), sync.OnceValue(func() *neighbour {
-			n := &neighbour{dir: t.Clone(ctx, repo)}
-			if n.main = mainOf(ctx, n.dir); n.main != "" {
+			n := &neighbour{at: besideOf(ctx, t.Root, t.Config, repo, t.Registered(repo))}
+			if n.dir, n.main = n.at.Dir, n.at.Main; n.main != "" {
 				n.log = scanLog(ctx, n.dir, nil, "--first-parent", n.main)
 			}
 			return n
 		}))
 		return read.(func() *neighbour)()
 	}
+	return of, func() (out []Beside) {
+		known.Range(func(_, read any) bool {
+			out = append(out, read.(func() *neighbour)().at)
+			return true
+		})
+		slices.SortFunc(out, func(a, b Beside) int { return strings.Compare(a.Repo, b.Repo) })
+		return out
+	}
+}
+
+// Beheld are the clones of other repositories that this tree was judged with, those that are not there too.
+func (t *Tree) Beheld() []Beside {
+	if t.beheld == nil {
+		return nil
+	}
+	return t.beheld()
 }
 
 // changes tells what each of these commits brought to main, with the files. Of those with one parent
@@ -173,15 +213,19 @@ func (n *neighbour) wrote(ctx context.Context) func(*Commit) bool {
 // this one and under its name. It is "" when there is none, or when its origin does not say that it
 // is that repository.
 func (t *Tree) Clone(ctx context.Context, repo string) string {
-	dir := cmp.Or(deskRoot(repo), filepath.Join(filepath.Dir(t.Root), path.Base(repo)))
+	return cloneOf(ctx, t.Root, t.Config, repo, t.Registered(repo))
+}
+
+func cloneOf(ctx context.Context, root string, c *Config, repo string, registered bool) string {
+	dir := cmp.Or(deskRoot(repo), filepath.Join(filepath.Dir(root), path.Base(repo)))
 	if up, err := git(ctx, dir, "rev-parse", "--show-prefix"); err != nil || strings.TrimSpace(string(up)) != "" {
 		return "" // git would search upwards and answer for a repository around it
 	}
-	origin, err := git(ctx, dir, "config", "--local", "--get", "remote.origin.url")
+	origin, err := originAddress(ctx, dir)
 	if err != nil && !absent(err) {
 		return ""
 	}
-	if of := t.Config.repoOf(string(origin)); !strings.EqualFold(of, repo) && (of != "" || !t.Registered(repo)) {
+	if of := c.repoOf(origin); !strings.EqualFold(of, repo) && (of != "" || !registered) {
 		return ""
 	}
 	return dir
@@ -249,7 +293,7 @@ func mainOf(ctx context.Context, dir string) string {
 // holds something of its own, or may do so. They come last then: whoever worked on the branch did in any case.
 func (t *Tree) landing(g *Git, c Cite, wrote bool) Landing {
 	m := g.Commits[0]
-	x := Landing{Cite: c, Hash: m.Hash, Subject: m.Subject, At: m.At}
+	x := Landing{Cite: c, Hash: m.Hash, Subject: m.Subject, Pull: m.Pull, At: m.At}
 	did := Together(m, g.Commits, true)
 	x.Files, _ = did.Files()
 	x.Work = did.IsWork()
@@ -342,7 +386,7 @@ func (t *Tree) readNextDoor(ctx context.Context) (found map[fact.ID][]Landing, u
 		}
 		var claims []claim
 		for _, c := range n.log.Commits {
-			x := claim{Landing: Landing{Cite: Cite{repo, c.PR}, Hash: c.Hash, Subject: c.Subject, At: c.At}}
+			x := claim{Landing: Landing{Cite: Cite{repo, c.PR}, Hash: c.Hash, Subject: c.Subject, Pull: c.Pull, At: c.At}}
 			for _, id := range t.saysOf(c, theirs) {
 				if b := want[id]; b != nil && !t.settledThere(b, x.Landing) {
 					x.ids = append(x.ids, id)
@@ -413,7 +457,7 @@ func pagesOf(ctx context.Context, dir, rev string) (map[string]bool, error) {
 // branch or its trailer. In a sentence of the message one may stand for any reason. One without a
 // repository is theirs if they have such a page.
 func (t *Tree) saysOf(c *Commit, theirs map[string]bool) (out []fact.ID) {
-	words := strings.FieldsFunc(c.Subject+" "+c.pull, func(r rune) bool {
+	words := strings.FieldsFunc(c.Subject+" "+c.Pull, func(r rune) bool {
 		return !strings.ContainsRune("/:-_.@", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 	for _, v := range c.Trailers["brief"] {

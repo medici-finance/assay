@@ -105,7 +105,15 @@ func (r *reader) labelled(ctx context.Context, label, area, what string) []forge
 		} `json:"repos"`
 		Partial []forgeread.Unavailable `json:"partial"`
 	}
-	if err := r.ask(ctx, &env, &env.Schema, "issue-list", "--repo", r.Repo, "--state", "all", "--label", label); err != nil {
+	read := r.live
+	if label == bugLabel { // which is only counted
+		read = func(ctx context.Context, args ...string) ([]byte, error) { return r.Run(ctx, "deskread", args...) }
+	}
+	raw, err := read(ctx, "issue-list", "--repo", r.Repo, "--state", "all", "--label", label)
+	if err == nil {
+		err = decode(raw, &env, &env.Schema)
+	}
+	if err != nil {
 		r.lost("issue-list", area, err.Error())
 		return nil
 	}

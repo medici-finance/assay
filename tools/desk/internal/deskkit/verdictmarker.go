@@ -26,7 +26,6 @@ package deskkit
 // half reopens the gap this file closes.
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -81,7 +80,7 @@ func HasSecurityReviewFail(body string) bool {
 // A fence DELIMITER line (``` or ~~~) is never a candidate under either policy: it is
 // punctuation, and treating it as content is what let an inline triple-backtick span on
 // its own line reduce to a bare marker.
-func HasVerdictMarkerLine(body string, re *regexp.Regexp, fp FencePolicy) bool {
+func HasVerdictMarkerLine(body string, re matcher, fp FencePolicy) bool {
 	inFence := false
 	for _, ln := range strings.Split(body, "\n") {
 		if isFenceDelimiter(ln) {
@@ -109,7 +108,7 @@ func HasVerdictMarkerLine(body string, re *regexp.Regexp, fp FencePolicy) bool {
 // It returns EVERY match, not the first, because the number of matches is itself part of
 // the answer: a body carrying two different values for one marker is ambiguous, and the
 // caller (SoleVerdictMarkerValue) refuses rather than picking one.
-func VerdictMarkerValues(body string, re *regexp.Regexp, fp FencePolicy) []string {
+func VerdictMarkerValues(body string, re matcher, fp FencePolicy) []string {
 	var out []string
 	inFence := false
 	for _, ln := range strings.Split(body, "\n") {
@@ -134,7 +133,7 @@ func VerdictMarkerValues(body string, re *regexp.Regexp, fp FencePolicy) []strin
 // `Blocked-On-Check:` lines naming different checks is a body whose claim cannot be
 // established, and an unestablished claim must withhold the grant, not pick a value out of
 // it. "" is likewise never a value — an empty marker names nothing.
-func SoleVerdictMarkerValue(body string, re *regexp.Regexp, fp FencePolicy) string {
+func SoleVerdictMarkerValue(body string, re matcher, fp FencePolicy) string {
 	vals := VerdictMarkerValues(body, re, fp)
 	if len(vals) == 0 {
 		return ""
@@ -155,7 +154,7 @@ func SoleVerdictMarkerValue(body string, re *regexp.Regexp, fp FencePolicy) stri
 // an inline code SPAN rather than a fence — and therefore, under a strict reading, a
 // candidate marker line. Both readings of that line are punctuation-wrapped quotation, not
 // a verdict, so the reader refuses to treat either as one.
-var fenceDelim = regexp.MustCompile("^[ \t]*(```|~~~)")
+var fenceDelim = lazyRegexp("^[ \t]*(```|~~~)")
 
 func isFenceDelimiter(line string) bool { return fenceDelim.MatchString(line) }
 
@@ -259,8 +258,8 @@ func isAlnumByte(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-var secReviewPass = regexp.MustCompile(`(?i)^[ \t]*Security-Review:[ \t]*pass[ \t\r]*$`)
-var secReviewFail = regexp.MustCompile(`(?i)^[ \t]*Security-Review:[ \t]*fail[ \t\r]*$`)
+var secReviewPass = lazyRegexp(`(?i)^[ \t]*Security-Review:[ \t]*pass[ \t\r]*$`)
+var secReviewFail = lazyRegexp(`(?i)^[ \t]*Security-Review:[ \t]*fail[ \t\r]*$`)
 
 // HasCorrectnessVerdictLine reports whether body carries a correctness verdict line
 // (`Verdict: approve|request-changes`), read as the lane classifier reads it
@@ -275,10 +274,10 @@ func HasCorrectnessVerdictLine(body string) bool {
 	return HasVerdictMarkerLine(body, correctnessVerdict, SkipFenced)
 }
 
-var correctnessVerdict = regexp.MustCompile(`(?i)^[ \t]*Verdict:[ \t]*(approve|request-changes)[ \t\r]*$`)
+var correctnessVerdict = lazyRegexp(`(?i)^[ \t]*Verdict:[ \t]*(approve|request-changes)[ \t\r]*$`)
 
-var correctnessApprove = regexp.MustCompile(`(?i)^[ \t]*Verdict:[ \t]*approve[ \t\r]*$`)
-var correctnessRequestChanges = regexp.MustCompile(`(?i)^[ \t]*Verdict:[ \t]*request-changes[ \t\r]*$`)
+var correctnessApprove = lazyRegexp(`(?i)^[ \t]*Verdict:[ \t]*approve[ \t\r]*$`)
+var correctnessRequestChanges = lazyRegexp(`(?i)^[ \t]*Verdict:[ \t]*request-changes[ \t\r]*$`)
 
 // CorrectnessNoteState maps the correctness `Verdict:` line a body carries to the review
 // STATE a GitHub review of the same verdict would report — "APPROVED",

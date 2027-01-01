@@ -34,7 +34,6 @@ package deskkit
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 )
 
@@ -64,7 +63,7 @@ type RunCredential struct {
 }
 
 // runBindingNameRe is the shape of a bound human's name.
-var runBindingNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var runBindingNameRe = lazyRegexp(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // parseRunCredentials parses ASSAY_RUN_CREDENTIALS, a TRUST key: every problem goes to bad,
 // parseConfig's trust-surface closure, so a malformed entry, an unknown value, a bare basename or
