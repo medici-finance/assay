@@ -16,8 +16,8 @@
     {
       "name": "the tracked-clean gate stops holding a dirty worktree (the gate reorder drops a hold instead of moving it)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif dirtyOut != \"\" {",
-      "new": "\t\tif dirtyOut == \"THIS WILL NEVER MATCH\" {"
+      "old": "\t\tif look.Changed != \"\" {",
+      "new": "\t\tif look.Changed == \"THIS WILL NEVER MATCH\" {"
     },
     {
       "name": "the batched deregistration stops DEMOTING a path that is still registered (an unverified removal is counted as removed)",
@@ -136,14 +136,14 @@
     {
       "name": "the fresh-worktree guard holds an at-tip tree without ever checking its content (pristine reclaim residue is immortal again — the defect this change fixes)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tif atTip {",
-      "new": "\t\tif hold := looseHold(sc.commonDir, rt); atTip || hold != \"\" {\n\t\t\tif atTip {"
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt, &look); hold != \"\" {\n\t\t\tif atTip {",
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt, &look); atTip || hold != \"\" {\n\t\t\tif atTip {"
     },
     {
       "name": "the loose-file gate is dropped where prune judges a tree (a dry run plans to delete a tree holding a note, and only the check before the delete is left)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tif atTip {",
-      "new": "\t\tif hold := looseHold(sc.commonDir, rt); false && hold != \"\" {\n\t\t\tif atTip {"
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt, &look); hold != \"\" {\n\t\t\tif atTip {",
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt, &look); false && hold != \"\" {\n\t\t\tif atTip {"
     },
     {
       "name": "a cleared stale registration ALSO goes through the candidate loop (reported twice, and as a misleading unverifiable hold)",
@@ -346,19 +346,19 @@
     {
       "name": "prune stops asking about loose files again just before the delete (a file written during the sweep is lost)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed",
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt, nil); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed",
       "new": "\t\tif hold := \"\"; hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed"
     },
     {
       "name": "the reap stops asking about loose files again just before the unlock and the delete",
       "file": "cmd/deskwt/prune.go",
-      "old": "\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\treturn \"\", deskkit.Refused(",
+      "old": "\tif hold := looseHold(sc.commonDir, rt, nil); hold != \"\" {\n\t\treturn \"\", deskkit.Refused(",
       "new": "\tif hold := \"\"; hold != \"\" {\n\t\treturn \"\", deskkit.Refused("
     },
     {
       "name": "the dead-session arm stops asking about ignored files (a clean pushed tree is reaped with its .env)",
       "file": "cmd/deskwt/deadsession.go",
-      "old": "\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\tv.loose = hold\n",
+      "old": "\tif hold := looseHold(sc.commonDir, rt, nil); hold != \"\" {\n\t\tv.loose = hold\n",
       "new": "\tif hold := \"\"; hold != \"\" {\n\t\tv.loose = hold\n"
     },
     {
@@ -454,8 +454,8 @@
     {
       "name": "status enters a populated submodule and obeys its configuration",
       "file": "cmd/deskwt/loosefiles.go",
-      "old": "\"--ignored=matching\", \"--ignore-submodules=dirty\")",
-      "new": "\"--ignored=matching\", \"--ignore-submodules=none\")"
+      "old": "\"--ignored=matching\", \"--ignore-submodules=dirty\"}",
+      "new": "\"--ignored=matching\", \"--ignore-submodules=none\"}"
     },
     {
       "name": "remove's own-lock status enters a populated submodule",
@@ -538,8 +538,8 @@
     {
       "name": "the reap's own status read keeps a tree the ordinary sweep removes (output only the user's excludes file ignores)",
       "file": "cmd/deskwt/deadsession.go",
-      "old": "if hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tv.loose = what + hold",
-      "new": "if hold := looseHold(sc.commonDir, rt); true {\n\t\t\tv.loose = what + hold"
+      "old": "if hold := looseHold(sc.commonDir, rt, nil); hold != \"\" {\n\t\t\tv.loose = what + hold",
+      "new": "if hold := looseHold(sc.commonDir, rt, nil); true {\n\t\t\tv.loose = what + hold"
     },
     {
       "name": "a link this process reads otherwise than git is accepted (commits judged in one repository, files in another: an unpushed commit is deleted)",
@@ -552,6 +552,36 @@
       "file": "cmd/deskwt/looseconfig.go",
       "old": "\t\tif strings.HasPrefix(strings.ToLower(name), \"filter.\") {",
       "new": "\t\tif false {"
+    },
+    {
+      "name": "an exact look lets a tree go whose own configuration could name a program",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "\t\treturn looseFiles{}, worktreeConfigHold(common, admin)\n",
+      "new": "\t\treturn looseFiles{}, nil\n"
+    },
+    {
+      "name": "a look that settled nothing is taken for the whole inventory (a hidden edit, a submodule or a file as new as the index goes unasked)",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "exact := look != nil && look.Exact",
+      "new": "exact := look != nil"
+    },
+    {
+      "name": "the check before the delete takes over what was seen when the tree was judged",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt, nil); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed",
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt, &look); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed"
+    },
+    {
+      "name": "a repository of its own is not looked for beside the tracked files after an exact look",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "\t\tif beside = look.Untracked; len(beside) <= looseNamesAsked {\n\t\t\tonly = append([]string{\"--\"}, beside...)\n\t\t}\n",
+      "new": "\t\tif beside = nil; len(look.Untracked) <= looseNamesAsked {\n\t\t\tonly = append([]string{\"--\"}, look.Untracked...)\n\t\t}\n"
+    },
+    {
+      "name": "a name beside the tracked files is asked about as a pattern",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "\"--literal-pathspecs\", ",
+      "new": ""
     }
   ],
   "select": {

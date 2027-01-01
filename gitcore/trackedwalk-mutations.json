@@ -1,0 +1,138 @@
+{
+  "build": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null .",
+  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=300s -run '^(TestTrackedWalk.*|TestPackReader.*)$' .",
+  "control": {
+    "name": "CONTROL no change in a file is seen",
+    "file": "trackedwalk.go",
+    "old": "\treturn git.Modified, false, nil\n",
+    "new": "\treturn git.Unmodified, true, nil\n"
+  },
+  "mutations": [
+    {
+      "name": "a file as new as the index is taken for unchanged by its times",
+      "file": "trackedwalk.go",
+      "old": "mtime.Before(written) &&",
+      "new": "!written.IsZero() &&"
+    },
+    {
+      "name": "the time of the last change of any kind is not compared, so an edit that puts the times back is exact",
+      "file": "trackedwalk.go",
+      "old": "return e.ctime == [2]uint32{uint32(sec), uint32(nsec)} && e.inode",
+      "new": "return sec|nsec != 0 && e.inode"
+    },
+    {
+      "name": "a changed mode is not a change",
+      "file": "trackedwalk.go",
+      "old": "if mode == e.mode && w.hash(e.name, fi) == e.hash {",
+      "new": "if w.hash(e.name, fi) == e.hash {"
+    },
+    {
+      "name": "a folder that is a link is read as the folder",
+      "file": "trackedwalk.go",
+      "old": "\t\tcase at < 0 != e.IsDir():\n\t\t\treturn errIndexUnknown // a file where a folder was, or the other way round\n",
+      "new": ""
+    },
+    {
+      "name": "a file counts as there although the folder it is in is not listed (another spelling opens it)",
+      "file": "trackedwalk.go",
+      "old": "if code == 0 || !w.folders[^w.names[parentFolder(e.name)]].listed {",
+      "new": "if code == 0 {"
+    },
+    {
+      "name": "an assume-unchanged mark leaves the look exact",
+      "file": "trackedwalk.go",
+      "old": "look.Exact = look.Exact && !e.assumed",
+      "new": "_ = e.assumed"
+    },
+    {
+      "name": "a skip-worktree mark leaves the look exact",
+      "file": "trackedwalk.go",
+      "old": "look := TrackedLook{Exact: len(staged) == 0 && !w.folders[0].skipped}",
+      "new": "look := TrackedLook{Exact: len(staged) == 0}"
+    },
+    {
+      "name": "a staged change leaves the look exact",
+      "file": "trackedwalk.go",
+      "old": "look := TrackedLook{Exact: len(staged) == 0 && !w.folders[0].skipped}",
+      "new": "look := TrackedLook{Exact: !w.folders[0].skipped}"
+    },
+    {
+      "name": "git's note of a folder is believed whatever it was made from",
+      "file": "trackedwalk.go",
+      "old": "return ok && noted.tree == tree && noted.entries == to-from",
+      "new": "return ok && noted.tree == tree && from <= to"
+    },
+    {
+      "name": "what is only in the index is not staged",
+      "file": "trackedwalk.go",
+      "old": "\t\t\td.found[w.idx.entries[i].name] = git.Added\n",
+      "new": "\t\t\t_ = i\n"
+    },
+    {
+      "name": "a path removed from the index only is called deleted, which go-git calls it only where git ignores it",
+      "file": "trackedwalk.go",
+      "old": "if _, err := os.Lstat(filepath.Join(d.top, filepath.FromSlash(name))); !os.IsNotExist(err) {",
+      "new": "if false {"
+    },
+    {
+      "name": "an index written while the walk ran is answered from",
+      "file": "trackedwalk.go",
+      "old": "if now, err := os.Lstat(indexPath); err != nil ||",
+      "new": "if now, err := os.Lstat(indexPath); false && err != nil && now.Mode().IsRegular() ||  false &&"
+    },
+    {
+      "name": "the submodules go-git reads from .gitmodules are passed over",
+      "file": "trackedwalk.go",
+      "old": "if _, err := os.Lstat(filepath.Join(w.top, \".gitmodules\")); !os.IsNotExist(err) {",
+      "new": "if false {"
+    },
+    {
+      "name": "a name go-git refuses is walked",
+      "file": "trackedwalk.go",
+      "old": "if name := lastName(p); !ordinaryName(name) {",
+      "new": "if name := lastName(p); false && name != \"\" {"
+    },
+    {
+      "name": "a conflict or a path that is only to be added is an ordinary entry",
+      "file": "indexfile.go",
+      "old": "if flags&entryStage != 0 ||",
+      "new": "if"
+    },
+    {
+      "name": "an extension git may not skip is skipped (a split index)",
+      "file": "indexfile.go",
+      "old": "if len(raw) < 8 || raw[0] < 'A' || raw[0] > 'Z' {",
+      "new": "if len(raw) < 8 {"
+    },
+    {
+      "name": "a damaged index is read",
+      "file": "indexfile.go",
+      "old": "!bytes.Equal(got[:], sum) {",
+      "new": "!bytes.Equal(got[:0], sum[:0]) {"
+    },
+    {
+      "name": "a folder of HEAD that is lost goes unnoticed once git's note settles the question",
+      "file": "alternates.go",
+      "old": "\treturn root.Hash, r.treeCompleteIn(store, packs, root)\n",
+      "new": "\treturn root.Hash, nil\n"
+    },
+    {
+      "name": "an object the shared reader does not find is not looked for in the store of the Repo",
+      "file": "packreader.go",
+      "old": "; err == nil {\n\t\t\treturn o, nil\n\t\t}\n",
+      "new": "; err == nil || len(s.packs.whole) > 0 {\n\t\t\treturn o, err\n\t\t}\n"
+    },
+    {
+      "name": "a reader answers for another repository",
+      "file": "packreader.go",
+      "old": "\tif p.common == common {\n\t\ttolerant.packs = p\n\t}\n",
+      "new": "\ttolerant.packs = p\n"
+    },
+    {
+      "name": "each worktree reads the packs for itself",
+      "file": "packreader.go",
+      "old": "\tif p.common == common {\n\t\ttolerant.packs = p\n\t}\n",
+      "new": ""
+    }
+  ]
+}

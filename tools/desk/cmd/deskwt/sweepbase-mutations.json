@@ -34,8 +34,8 @@
     {
       "name": "every worktree parses the shared config for itself",
       "file": "cmd/deskwt/prune.go",
-      "old": "gitcore.OpenWithConfig(rt, sc.objects, &sc.config)",
-      "new": "gitcore.OpenWithConfig(rt, sc.objects, nil)"
+      "old": "gitcore.OpenInPass(rt, &sc.config, sc.packs)",
+      "new": "gitcore.OpenInPass(rt, nil, sc.packs)"
     },
     {
       "name": "the origin the claims were taken in is parsed again for every home",
