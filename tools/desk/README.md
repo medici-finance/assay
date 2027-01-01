@@ -95,7 +95,7 @@ changed or discarded.
 | `opmetrics` | (no verbs) — operator-layer collector: reads transcripts/beacons/claims, writes one **aggregates-only** day-file | local-only (strictly read-only against every input) | no |
 | `deskusage` | `record` reported counts at worker completion; `summary --by item\|tier [--json]` aggregates only; never reads transcripts, prompts, stdin or tool output | local-only counts write, outside Git worktrees; no network | no |
 | `deskperf` | `report` (command costs ranked by accumulated invocation wall within separate timing cohorts, readable durations, outcomes and CPU/HTTP coverage; existing per-tool details, top-N slowest and forge-call views), `boot` (deskboot's per-step cost, per role), `reruns` (verification re-runs per brief from the verify-outcome register, joined to verifier perf rows) — reads the opt-in local perf history; see [Local performance history](#local-performance-history--deskperf) | read-only (local perf files, plus the verify-outcome register and brief file under `--root` for `reruns`; no network; the shared kill-switch guard still writes its audit row) | no |
-| `deskwt` | `add`, `remove`, `prune` under sanctioned prefixes; `maintain objects` inventories and compacts the common Git directory offline; `add` runs the `after_create` [lifecycle hook](../../docs/desk-tools/hooks.md) (fatal — a failure rolls the new worktree back), `remove`/`prune` run `before_remove` (logged, deletion proceeds); inspection takes `--dry-run` | local-only | no |
+| `deskwt` | `add`, `remove`, `prune` under sanctioned prefixes; `maintain objects` inventories and compacts the common Git directory offline; `add` runs the `after_create` [lifecycle hook](../../docs/desk-tools/hooks.md) (fatal — a failure rolls the new worktree back), `remove`/`prune` run `before_remove` (a failure is logged and the deletion proceeds; a file it writes stops the deletion); inspection takes `--dry-run` | local-only | no |
 | `deskgit` | `fetch` (bare / `--prune` / `--pr <N>` / `--branch <B>`) — the only git verb | local-only (inbound refs) | no |
 | `desktoken` | `<role>` — mint/reuse an App installation token | local-only (token cache) | no |
 | `deskapps` | `init` — the GitHub App Manifest-flow installer: serves the loopback page, posts the tier's manifests, converts the callback code, writes the PEM/records/role bindings. `resume`/`status`/`avatar` are later briefs (03/04/06) | local-only + loopback HTTP (no outward GitHub write of its own — the App is created by GitHub on the person's own click) | no |
@@ -3314,9 +3314,10 @@ inventory and lists every observable change.
   refusal, which says which clause failed.
 
 - **`remove`** refuses a dirty TRACKED tree, unpushed commits, a no-upstream branch, an
-  unregistered path, or anything resolving outside the prefixes; untracked build artifacts
-  (`node_modules`, `target/dist`, …) do NOT block. It shares its tracked-clean check and its
-  delete+prune+verify step with `prune` (one implementation, no drift).
+  unregistered path, or anything resolving outside the prefixes. It also refuses a tree that
+  holds a **loose file** (see [Loose files](#loose-files-hold-a-worktree) below) and names it;
+  there is no flag that skips this. It shares its tracked-clean check, its loose-file check and
+  its delete+prune+verify step with `prune` (one implementation, no drift).
   A dispatched home (one recording `assay.runKey`) is judged by its dispatch claim, read in
   the repository the home records as `assay.claimRepo`: this checkout's origin, or, for a
   cross-repository verifier's home, its tracking repository at the address origin's URL gives
@@ -3370,19 +3371,17 @@ inventory and lists every observable change.
   3. **Step A2 (opt-in, `--reclaim-stale-locks`):** the lock lifecycle — see below.
   4. **Step B (safe gate):** walk the registered worktrees under the sanctioned prefixes and
      remove — via the exact same safe primitive as `remove` — ONLY those it can prove safe:
-     **not** the shared checkout, **not** the current worktree, **tracked-clean**, AND
+     **not** the shared checkout, **not** the current worktree, **tracked-clean**, holding
+     **no loose file** (see [Loose files](#loose-files-hold-a-worktree)), AND
      **fully merged into `origin/main`** (`git merge-base --is-ancestor HEAD origin/main`; a
      detached HEAD that is an ancestor also qualifies). The merge check is the
      **active-worker guard** — an UNMERGED branch (an open PR still in flight) is never an
      ancestor of `origin/main`, so it is LEFT untouched. A worktree whose HEAD **is** the
      `origin/main` tip (zero landed commits — the fresh-worktree case, and the shape a
-     reclaim-by-detach leaves behind) must additionally pass three at-tip gates: **old
+     reclaim-by-detach leaves behind) must additionally be **old
      enough** to be no session's just-created workspace (the fresh-worktree safety window —
      `deskwt add` never locks what it creates, so a new pristine tree is otherwise
-     indistinguishable from residue), **nothing uncommitted or untracked** (the
-     untracked-INCLUSIVE status), and **no git-ignored payload** (ignored files exist in no
-     commit). An at-tip tree passing all three drains; any other is LEFT with the reason
-     named. Dirty / unpushed / unmerged / the
+     indistinguishable from residue). Dirty / unpushed / unmerged / the
      current worktree / out-of-prefix are all LEFT and reported as skipped with a reason.
      Every unlocked candidate must ALSO pass the **activity gate**: a tree whose newest
      activity evidence is younger than `--min-idle` (default `1h`) is HELD with its age
@@ -3608,9 +3607,9 @@ independent gates, both of which must hold:
   A **live** session's lock holds its worktree unconditionally, past any TTL. A worktree with
   no lock at all is **unowned** — the lock is what a live session takes — and continues to the
   safety gate, which is then the only thing between it and removal.
-- **Safety.** The tree must be clean with **untracked files counted** — stricter than Step B's
-  tracked-only gate on purpose, because an untracked file is reachable from no commit and this
-  directory is its only copy — *and* HEAD must already be reachable from its own upstream, or
+- **Safety.** The tree must be clean and hold **no loose file** (see
+  [Loose files](#loose-files-hold-a-worktree)), because this directory is its only copy —
+  *and* HEAD must already be reachable from its own upstream, or
   (no upstream) from `refs/remotes/origin/main`. Detached review heads instead require
   a named session lock judged inactive and reachability from a remote-tracking ref,
   so a squash merge does not strand them while
@@ -3630,11 +3629,70 @@ its upstream, with the non-force `git branch -d` — whose own merged-into-upstr
 second, independent layer over the ancestry check the sweep already made. Without that, the
 next `deskwt add --branch` collides on the leftover ref instead of on the worktree.
 
-Anything that fails a gate is **listed with the reason that failed it** (dirty / unpushed /
+Anything that fails a gate is **listed with the reason that failed it** (dirty / loose files / unpushed /
 no-upstream-and-not-on-main / could-not-check) and left alone — never silently skipped. Pair
 it with `--dry-run` first: that prints the whole plan — path, session (or `unowned`),
 `REAP`/`KEEP`, reason — for every registered worktree, including the ones the identity
 refusals put out of reach, and changes nothing at all.
+
+### Loose files hold a worktree
+
+A file that is in no commit exists only in its worktree. Every arm that deletes a worktree
+(plain `prune`, `--reap-dead-sessions`, `remove`, `role-clean`) runs one check for such files
+after the cheaper gates, and again just before the delete. `role-clean` runs it once: it judges
+and deletes in one step.
+
+- **Any untracked file**, uncommitted change or nested Git repository keeps the tree. That
+  includes a repository started in a directory that has tracked files, which git itself lists
+  nowhere, and a file whose name differs from a tracked one only by case, unless it is a hard
+  link to that tracked file: then it is the same file under a second name.
+- **Any git-ignored file** keeps it too, whichever ignore file names it, unless every ignored
+  entry is on this closed list:
+
+  | Entry | Where | What it may hold |
+  |---|---|---|
+  | `node_modules/` | any depth | anything a package manager put there. A file directly inside it that is not the package manager's own state file keeps the tree, and so does a dotenv file at any depth (`.env`, `.env.local`, `.envrc`, `prod.env`; not `.env.example`); any other file inside a package counts as that package's |
+  | `__pycache__/` | any depth | compiled `*.pyc` files only; a `.DS_Store` beside them keeps the tree |
+  | `tools/desk/dist/`, `deskd/dist/` | those exact paths | executables only (by the file's header), each named after a directory of the `cmd/` beside it (`deskwt`, `deskwt.exe`) |
+
+  `build`, `dist`, `bin`, `target`, `.venv` and the like are **not** on the list as names: a
+  person may keep hand-made files there. A listed directory keeps the tree when it is a symlink
+  or contains a Git repository. An empty ignored directory loses nothing and does not count.
+- **What git status hides** keeps it: a submodule directory with anything in it but its `.git` file
+  (push its commits and copy out any other file, then run `git submodule deinit` on it in that
+  worktree; deleting the directory reads as an edit),
+  and an edited file marked assume-unchanged or skip-worktree.
+- **An inventory that fails, warns or is cut short** keeps it, as `could-not-check`.
+  `status.showUntrackedFiles`, `core.fsmonitor` and `core.untrackedCache` cannot hide a file,
+  nor `core.ignorecase` a file, nor `core.trustctime` or `core.checkStat` an edit.
+- **A worktree whose own configuration could name a program** keeps it, unread. `git status` runs
+  the clean filter its configuration names, and `config.worktree` is written by whoever worked
+  there, so no `git status` is started in a tree whose `config.worktree` sets anything but keys known to
+  be harmless to a local read: identity (`user.*`, `author.*`, `committer.*` names and emails),
+  `assay.*`, `credential.*` helpers and user names, `remote.<name>.url`, `pushurl` and `fetch`,
+  the sparse-checkout switches, `extensions.worktreeConfig`, `core.bare`, `core.worktree`,
+  `status.showUntrackedFiles` and `codex.localEnvironmentConfigPath`. The remote and credential
+  keys are harmless because these reads are denied every protocol: they never use the network, in
+  a partial clone either. The reason names the key. `git worktree add` copies the
+  `config.worktree` of the checkout it runs in, so an unlisted key set there is in every worktree
+  cut from it and holds each of them until it is unset in that worktree. Git is never let into a
+  submodule, whose own configuration could name a program too, nor through a `.git` file or an
+  admin directory that leads to another repository: those links must name this repository's own
+  registry entry and common directory, by file identity, and git is then given the directories
+  that were checked instead of following the links itself. This repository means the one the
+  command was started in. Started inside the worktree it is to delete, `remove` and `role-clean`
+  know the repository only from that worktree's own links, and a redirected worktree is then an
+  ordinary one of the repository it names. They refuse if that repository's configuration names a
+  filter, which git would run, and say to start from the main checkout; the other checks are made
+  against that repository. Programs from the shared repository, user and system
+  configuration are the desk's own and are not covered.
+
+The reason names up to five paths of each kind and a count, never content, and is the same in a
+live sweep and under `--dry-run`. To let a worktree go, commit or copy out what should be kept
+and delete the named paths (a submodule is deinitialised instead); no flag skips the check.
+A merged worktree at main's tip follows the same rule: one that holds only entries of the list
+above is removed once it is past the fresh-worktree window. A file created while the final delete is
+already running is still lost.
 
 ### Offline repository indexes — `deskwt maintain`
 
