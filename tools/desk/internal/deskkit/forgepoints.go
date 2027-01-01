@@ -30,6 +30,9 @@ func ghPointQuery(query string) string {
 			return withPoints(query)
 		}
 	}
+	if query == ghKeptIssuesQuery || query == ghKeptChangesQuery || query == ghKeptLabelsQuery {
+		return withPoints(query)
+	}
 	for kind := range itemBatchKinds {
 		if query == itemBatchQuery(kind) {
 			return withPoints(query)

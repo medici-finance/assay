@@ -321,7 +321,7 @@ func TestWhatIsReadAboutABranch(t *testing.T) {
 func TestLoadReadsEachKindOnce(t *testing.T) {
 	var asked []string
 	f := Load(context.Background(), need(&asked, answers))
-	if len(asked) != 10 {
+	if len(asked) != 11 { // with the record of the one pull request, which is refused here
 		t.Errorf("%d reads: %v", len(asked), asked)
 	}
 	for _, a := range asked {
@@ -658,7 +658,7 @@ func TestNeedOfALaterChangeOfThePage(t *testing.T) {
 func TestTheReadsSayWhatTheyCost(t *testing.T) {
 	var asked []string
 	all := maps.Clone(answers)
-	all["issue-record"] = `{"schema":1,"items":[]}`
+	all["issue-record"], all["change-record"] = `{"schema":1,"items":[]}`, `{"schema":1,"items":[]}`
 	n := need(&asked, all)
 	if f := Load(context.Background(), n); !strings.Contains(f.Used, "did not say how many requests they took") {
 		t.Errorf("a read that names no cost: %q", f.Used)

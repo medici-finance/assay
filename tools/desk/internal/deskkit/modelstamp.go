@@ -449,6 +449,9 @@ type LabelEvent struct {
 	// did not say, which is could-not-check and never "by hand". Additive: read by the label
 	// history (op 64) only.
 	Via string `json:",omitempty"`
+	// AppliedByNode is the forge's global id of that account, "" where the forge gave none. Only the
+	// kept label histories (keptlabels.go) read it, to ask what the account is called now.
+	AppliedByNode string `json:",omitempty"`
 }
 
 const (

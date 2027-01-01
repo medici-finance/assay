@@ -96,7 +96,8 @@ type boardOptions struct {
 	table, delta, quiet, json, html           bool
 	out, tier, reviewObservation, feedbackOut string
 	minAge, floor                             int
-	merge, unreviewed                         time.Duration
+	merge, unreviewed, deadline               time.Duration
+	deadlineSet                               bool
 	ordersDesk                                string
 	ordersCheck                               []string
 }
@@ -113,6 +114,7 @@ func boardBindings() []cli.Binding {
 		{Key: "delta", Kind: cli.Bool, Flag: "delta", Persistent: true, Default: false, Usage: "only changed rows (prs/actions/queue/nextup)"},
 		{Key: "quiet", Kind: cli.Bool, Flag: "quiet", Persistent: true, Default: false, Usage: "summary line (prs/actions/queue/nextup)"},
 		{Key: "review-observation", Kind: cli.String, Flag: "review-observation", Persistent: true, Usage: "throughput only: reuse a complete fresh review observation; no review recollection on hold"},
+		{Key: "deadline", Kind: cli.String, Flag: "deadline", Persistent: true, Default: defaultThroughputDeadline, Usage: "throughput only: print what was read after this long and name what was not; 0 waits for every read"},
 		{Key: "out", Kind: cli.String, Flag: "out", Persistent: true, Default: "", Usage: "write a fresh file in the directory returned by deskboard scratch"},
 		{Key: "min-age-hours", Kind: cli.String, Flag: "min-age-hours", Persistent: true, Default: "48", Usage: "stalled draft window in positive hours"},
 		{Key: "merge-now-threshold", Kind: cli.String, Flag: "merge-now-threshold", Persistent: true, Default: "20m", Usage: "MERGE-NOW approved-age decay duration"},
@@ -194,6 +196,9 @@ func executeRecorded(args []string, stdout, stderr io.Writer, pre func(io.Writer
 				}
 				if o.reviewObservation != "" && sub != "throughput" {
 					return deskkit.Refused("deskboard: --review-observation is supported only by throughput")
+				}
+				if o.deadlineSet && sub != "throughput" {
+					return deskkit.Refused("deskboard: --deadline is supported only by throughput")
 				}
 				if o.out != "" && (o.delta || o.quiet) {
 					fmt.Fprintln(stderr, "deskboard: --out is not supported together with --delta/--quiet")
@@ -326,6 +331,11 @@ func resolveBoard(set *cli.Set) (boardOptions, error) {
 	if err != nil {
 		return o, deskkit.Refused("deskboard: --unreviewed-threshold: invalid duration")
 	}
+	o.deadline, err = time.ParseDuration(v.String("deadline"))
+	if err != nil || o.deadline < 0 {
+		return o, deskkit.Refused("deskboard: --deadline: must be a duration, 0 or more")
+	}
+	o.deadlineSet = v.Source("deadline") == cli.Flag
 	raw, source := v.String("rate-floor"), "--rate-floor"
 	if !v.IsSet("rate-floor") {
 		raw, source = strings.TrimSpace(v.String("rate-floor-env")), rateFloorEnv
@@ -358,6 +368,7 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 	table, delta, quiet, jsonOut := o.table, o.delta, o.quiet, o.json
 	minAgeHours, mergeNowThreshold, unreviewedThreshold, outPath := o.minAge, o.merge, o.unreviewed, o.out
 	rateFloor = o.floor
+	throughputDeadline = o.deadline
 	lastSweepCost = nil
 	hdr := boardHeader()
 

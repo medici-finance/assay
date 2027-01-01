@@ -2256,6 +2256,14 @@ there was no way to say which stage that was — nor any value to move once you 
   nothing re-parses the board, so the ratio always describes the queue those desks really work.
   **SLOTS is capacity, not live occupancy**: nothing in the tree counts in-flight agents, and a
   guessed occupancy would look precise while being a guess.
+- **The bound on a run — `--deadline`.** A run waits at most this long for its reads (default
+  `2m`; `0` waits for every one), then prints what it has and exits 0. The reads go in the
+  order standing orders, stream roots, verify, dispatch, review. A stage not read in time is
+  `could-not-check` with no depth. A review sweep cut short reports the count from the
+  repositories that finished as a lower bound and names the others, so no widening is advised.
+  A read left behind is not cancelled: its result is dropped, and a `statusgen` already started
+  runs to its own end. Throughput does not read default-branch health or policy drift, which it
+  never printed.
 - **The knob — `deskroster set --role <loop> --width N`**, read back with
   `deskroster width --role <loop>`. Keyed by canonical LOOP name (`worker-desk`,
   `review-desk`, `verify-desk`, `intake-desk`, `the-desk`) through the same equivalence class
@@ -9109,6 +9117,58 @@ tight-loop poll that trips the forge's secondary rate limit:
 The pace and cap in force are echoed on the `MONITOR-ARMED` line so a transcript records what
 was set. Each script's `.test.sh` runs hermetically against a stubbed `gh` on `PATH`; no test
 touches the network.
+
+### Lists kept on this machine
+
+On GitHub, `deskmonitor inbound` and `deskread` (`issues`, `changes`, `issue-list --label`) keep the
+lists they read, under `kept-lists/` in the desk state directory (files that only their owner can
+read). They hold titles, and for changes the text too. A read asks for what was updated since the last
+one. It uses the kept list only when the forge's answer to that same read confirms it: the same
+repository by its id, as many items as the forge counts, and the same names of labels, accounts and
+forks. Otherwise it reads the whole list again, and when that does not add up either, or anything
+fails, it makes the plain read and gives that answer or that error. The whole list is walked again
+every 12 hours in any case.
+
+**Who shares.** A list is kept per App, installation and granted permissions. Two callers that differ
+in any never see each other's; a token whose grant is not recorded beside it shares with nobody. Only a
+digest of either is stored.
+
+**When a list goes.** Every command that resolves a repository's backend removes the files that nobody
+has used for 7 days, of every repository, whatever it reads itself. When the forge answers a read of
+the repository or of its lists with 403 or 404, all that this caller keeps of it is removed at once. A
+404 about one issue that the caller asked for removes nothing. One that a list needed to name
+the author of an item removes that caller's lists too; they are read again.
+
+**What it costs.** A repeat is one request, up to 5,000 different names of accounts, labels and forks
+in a list; with more, the list is not kept, which is tried once in 12 hours. Where more was updated in the last 20 minutes than one
+request brings (100 issues or 25 changes), it is one for every such page and one more. The first read,
+and one after a name changed, takes one or two requests more than the plain read. When the forge says
+that a limit is used up, nothing more is sent, but for the open issues when only the points for GraphQL
+are used up: their plain read is REST, which has a quota of its own. In an outage of GraphQL a read of
+issues sends one request more than the plain read, and so does a first read of changes.
+
+`deskread label-events` for three or more issues keeps the histories in the same place. It reads an
+issue again when its update time or its last label event has moved, and when an account, an app or a
+label in the history is not certainly still called what it was. Comments, reviews, edits and trust
+data are never kept. Deleting `kept-lists/` is always safe: the next read takes longer. GitLab
+repositories, and jobs that read with a workflow token, keep nothing.
+
+**How stale an answer can be.** Each read goes back 20 minutes before the newest update that the last
+one saw, for updates that the forge serves late. An update that it serves later than that can be
+missing from a kept list if it leaves the count as it is (a label, a title), or if the list is one of
+changes with more than the 500 that are given out. It stays missing until the item is updated again or
+the list is walked whole, so for up to 12 hours. For the readers that decide something:
+
+| Reader | What it uses | How stale |
+|---|---|---|
+| `statusgen`: open issues with their labels, questions to a person (`needs-decision`), sign-off cards | `deskread ... --live` | nothing kept |
+| `statusgen`: who put a trust label on, and who took it off | kept histories, each confirmed up to its last label event by that read | nothing older than the forge's answer |
+| `statusgen`: lists of changes, and of bugs for its reports | kept lists | up to 12 hours, for a late update only |
+| `scanloop`: the trust gate (author and thread) | the forge, in every pass | nothing kept |
+| `scanloop` and `deskmonitor inbound`: which issues are new or updated | the kept list | a late update is reported up to 12 hours late; a late new issue changes the count, so the list is walked |
+
+`deskread --live` reads every list and history from the forge and leaves what is kept alone. A caller
+that decides by a label in a list what is dispatched or trusted must use it.
 
 ## Handoff coverage
 
