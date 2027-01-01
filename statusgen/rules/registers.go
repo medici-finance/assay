@@ -47,9 +47,9 @@ func noWayBack(m meta) bool { return isDeploy(m) && with(m, "rollback", "none-ac
 
 func ackShape(s string) bool { return leadsWithDate(s) && strings.TrimSpace(s[10:]) != "" }
 
-// stampMost is as long as the longest role: a long text that was pasted into a stamp by mistake is
-// not repeated in full in a log that anybody may read.
-const stampMost = len("pr-review-desk")
+// stampMost is the length of the longest role name: a long text that was pasted into a stamp by mistake
+// is not repeated in full in a log that anybody may read.
+const stampMost = 14
 
 // registers is one row per register: where its entries are, what they carry, how they begin.
 var registers = []struct {
