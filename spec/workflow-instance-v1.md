@@ -278,7 +278,32 @@ The reference implementation is `assay-workflow instance validate --file PATH [-
 - The credential scan is pattern-based and catches common formats; it is one layer. The
   roster binding remains what authorizes a write, and no instance or packet ever carries
   the credential that would. Message redaction removes what the scan recognises; a value it
-  does not recognise as credential-shaped is quoted like any other value.
+  does not recognise as credential-shaped is quoted like any other value. The list of forms
+  is not complete. These are known to pass, most of them because they look like ordinary
+  text or like a reference:
+  - away from the start of the value, an authorization header with more text after its value
+    on the line or inside the quotation (a comment that starts with `#` or `//` does not
+    count as more text), or one that stands unquoted inside a sentence. It is refused there
+    only when one of these holds: the scheme is bearer or basic; the scheme is another known
+    one, and its value is a list of `name=value` pairs, or holds a digit, or has 20
+    characters or more; it has no scheme, and its value is a UUID or has an unbroken run of
+    20 letters, digits or `_+=~`, with nothing before the run but parts that end in a dot or
+    a hyphen; or the value has 8 characters or more and follows the colon, or the colon and
+    a scheme, with no space between them that a backslash does not escape. Characters other
+    than letters, digits and `._~+/=-` end the value here;
+  - away from the start of the value, an authorization header whose value is shorter than 8
+    characters or holds `$`, `<`, `{`, a quotation mark or a backslash; whose value is on
+    another line than its name, or is not the first of a list, or is in a list without
+    quotation marks; or that has markup, a comma or an equals sign between its name and its
+    value, as in `Header.Set("Authorization", …)`;
+  - a header whose name only ends in "authorization", such as `X-Authorization`, unless it
+    has the form of one of the refused headers above and a space follows the colon.
+    `Proxy-Authorization` and `HTTP_AUTHORIZATION` count as the header's own name;
+  - a credential whose start is hidden by an escape the scan does not read. It reads a line
+    break or a tab written as `\n`, `\r`, `\t`, or as its `\x`, `\u` or octal number, and no
+    other escape; percent-encoding is one it does not read;
+  - a URL whose user is shorter than 16 characters and has no password, which looks like a
+    user name; and a URL with a longer user whose password is a reference such as `$NAME`.
 - The export seal is an unkeyed digest (§7). It does not authenticate a document: a party
   able to edit an exported document can re-seal it, and import then checks only what the
   document states — its Cell, its trust provenance, its contract. Authenticating where a

@@ -114,6 +114,8 @@ func TestHeldChangeNoNumberIsLoud(t *testing.T) {
 var heldChangeAllowList = map[string]string{
 	"internal/deskkit/heldchange.go:CreateHeldDraftChange": "the choke point: the create paired with OpenMergeHold",
 	"internal/deskkit/outboundforge.go:CreateDraftChange":  "the checking decorator delegating to its backend",
+	"cmd/cellctl/upgrade_do.go:openReady": "the request of `cellctl upgrade`, for its own branch to main: the person who ordered it at " +
+		"the terminal merges it, and no reviewer's verdict comes that could lift a hold",
 }
 
 // draftChangeCallSites walks walkRoot's non-test .go files and returns every selector call

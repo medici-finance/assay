@@ -314,10 +314,10 @@ func cmdReply(args []string) (err error) {
 	}
 
 	// idempotency, key (repo, pr, headSHA, bodyDigest): this exact reply body already
-	// posted at this PR head → noop, no `gh pr comment`. LoadEntries fails CLOSED on a
+	// posted at this PR head → noop, no `gh pr comment`. SelectEntries fails CLOSED on a
 	// corrupt audit file (exit 6) BEFORE the dedup decision, so corruption can never
 	// masquerade as "already done" and skip a needed post.
-	entries, lerr := deskkit.LoadEntries()
+	entries, lerr := deskkit.SelectEntries(deskkit.OnPR(repo, pr))
 	if lerr != nil {
 		return lerr // already an Unverifiable *DeskError (exit 6)
 	}

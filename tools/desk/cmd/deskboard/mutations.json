@@ -118,14 +118,14 @@
     {
       "name": "#2028 trust gate — admit an unblessed outsider instead of quarantining it",
       "file": "cmd/deskboard/board.go",
-      "old": "\t\tif !blessed {\n\t\t\treturn prOutcome{id: id, external:",
-      "new": "\t\tif false && !blessed {\n\t\t\treturn prOutcome{id: id, external:"
+      "old": "\t\tif berr != nil || !blessed {\n\t\t\treturn prOutcome{id: id, external:",
+      "new": "\t\tif berr != nil || false && !blessed {\n\t\t\treturn prOutcome{id: id, external:"
     },
     {
-      "name": "#2028 trust gate — an unreadable trust read admits the PR (fail OPEN) instead of failing the sweep",
+      "name": "#2028 trust gate — an unreadable trust read admits the PR (fail OPEN) instead of quarantining it",
       "file": "cmd/deskboard/board.go",
-      "old": "if berr != nil {\n\t\t\treturn prOutcome{}, berr\n\t\t}",
-      "new": "if berr != nil {\n\t\t\tblessed = true\n\t\t}"
+      "old": "\t\tif berr != nil || !blessed {\n\t\t\treturn prOutcome{id: id, external:",
+      "new": "\t\tif berr == nil && !blessed {\n\t\t\treturn prOutcome{id: id, external:"
     },
     {
       "name": "#2028 trust gate — an overflowed (incomplete) trust thread is read as complete, so a page-1 blessing admits despite unread later events",
@@ -136,8 +136,8 @@
     {
       "name": "#2028 `prs` verb trust gate — admit an unblessed outsider into the `prs` rows",
       "file": "cmd/deskboard/board.go",
-      "old": "\t\t\tif !blessed {\n\t\t\t\tpart.external",
-      "new": "\t\t\tif false && !blessed {\n\t\t\t\tpart.external"
+      "old": "\t\t\tif berr != nil || !blessed {\n\t\t\t\tpart.external",
+      "new": "\t\t\tif berr != nil || false && !blessed {\n\t\t\t\tpart.external"
     },
     {
       "name": "#2028 class — reintroduce the #177 HUMAN-OWNED shape: a trusted human's admitted PR gets no ACTION row",
@@ -236,6 +236,42 @@
       "new": "rs = applyBodyEditReverification(rs, reviews, p.HeadRefOid,"
     },
     {
+      "name": "#10207 `actions` — an unreadable blessing ends the sweep for every other PR",
+      "file": "cmd/deskboard/board.go",
+      "old": "\t\tif berr != nil || !blessed {\n\t\t\treturn prOutcome{id: id, external:",
+      "new": "\t\tif berr != nil {\n\t\t\treturn prOutcome{}, berr\n\t\t}\n\t\tif !blessed {\n\t\t\treturn prOutcome{id: id, external:"
+    },
+    {
+      "name": "#10207 `prs` — an unreadable blessing ends the sweep for every other PR",
+      "file": "cmd/deskboard/board.go",
+      "old": "\t\t\tif berr != nil || !blessed {\n\t\t\t\tpart.external",
+      "new": "\t\t\tif berr != nil {\n\t\t\t\treturn prsPartial{}, berr\n\t\t\t}\n\t\t\tif !blessed {\n\t\t\t\tpart.external"
+    },
+    {
+      "name": "#10207 `queue` — an unreadable blessing ends the sweep for every other issue",
+      "file": "cmd/deskboard/board.go",
+      "old": "\t\t\t\tif berr != nil || !blessed {\n\t\t\t\t\trep.External",
+      "new": "\t\t\t\tif berr != nil {\n\t\t\t\t\treturn nil, berr\n\t\t\t\t}\n\t\t\t\tif !blessed {\n\t\t\t\t\trep.External"
+    },
+    {
+      "name": "#10207 `prs` — an unreadable blessing admits the PR",
+      "file": "cmd/deskboard/board.go",
+      "old": "\t\t\tif berr != nil || !blessed {\n\t\t\t\tpart.external",
+      "new": "\t\t\tif berr == nil && !blessed {\n\t\t\t\tpart.external"
+    },
+    {
+      "name": "#10207 `queue` — an unreadable blessing admits the issue",
+      "file": "cmd/deskboard/board.go",
+      "old": "\t\t\t\tif berr != nil || !blessed {\n\t\t\t\t\trep.External",
+      "new": "\t\t\t\tif berr == nil && !blessed {\n\t\t\t\t\trep.External"
+    },
+    {
+      "name": "#10207 — an unread blessing exits 0, as if the whole board had been read",
+      "file": "cmd/deskboard/board.go",
+      "old": "func(e externalRow) bool { return e.Unread != \"\" }",
+      "new": "func(e externalRow) bool { return false }"
+    },
+    {
       "name": "#9253 — let the verify read run without the deadline (a hung statusgen costs the whole table)",
       "file": "cmd/deskboard/throughput.go",
       "old": "readBy(stop, func() (*nextupReport, error) { return awaitingQueue(hdr, \"awaiting\", rs, true) })",
@@ -252,6 +288,18 @@
       "file": "cmd/deskboard/throughput.go",
       "old": "f, err := readBy(stop, func() (frozen, error) {",
       "new": "f, err := readBy(time.Time{}, func() (frozen, error) {"
+    },
+    {
+      "name": "#10207 `throughput` — the depth of a finished sweep hides an unread blessing",
+      "file": "cmd/deskboard/deadline.go",
+      "old": "return reviewRows(av.Rows), unreadBlessings(av.External), nil",
+      "new": "return reviewRows(av.Rows), \"\", nil"
+    },
+    {
+      "name": "#10207 `throughput` — the depth of a sweep cut by --deadline hides an unread blessing",
+      "file": "cmd/deskboard/deadline.go",
+      "old": "if why := unreadBlessings(external); why != \"\" {",
+      "new": "if why := unreadBlessings(external); false && why != \"\" {"
     }
   ]
 }

@@ -95,14 +95,14 @@ func (w *worker) plant(ctx context.Context, checks []api.Check, took map[string]
 			if len(l) > 1 {
 				format = strings.NewReplacer("read it.", "read them.", " gives ", " give ", "its lists", "their lists").Replace(format)
 			}
-			ask = append(ask, fmt.Sprintf(format, short(l, 4)))
+			ask = append(ask, fmt.Sprintf(format, shortPaths(l, 4)))
 		}
 	}
 	if len(tests) > 0 { // the files are not of this change, and it is enough that the tests notice anything
 		if len(p.noticed) > 0 {
 			return p
 		}
-		only := "The change adds or edits only tests (" + short(tests, 4) + "), and "
+		only := "The change adds or edits only tests (" + shortPaths(tests, 4) + "), and "
 		if l := list(blind, unread); len(l) == len(files) {
 			say(l, only+these+" pass as well when %s gives wrong results.")
 		} else {
@@ -116,10 +116,10 @@ func (w *worker) plant(ctx context.Context, checks []api.Check, took map[string]
 	say(list(unsure), "Whether "+these+" notice wrong results of %s could not be found out. Please read it.")
 	say(list(late), "There was no time to see whether "+these+" notice wrong results of %s. Please read it.")
 	if l := list(together); len(l) > 0 {
-		p.notes = append(p.notes, "The checks notice it when all changed files give wrong results, but for each alone there was no time to see it: "+short(l, 4)+".")
+		p.notes = append(p.notes, "The checks notice it when all changed files give wrong results, but for each alone there was no time to see it: "+shortPaths(l, 4)+".")
 	}
 	if l := list(plain); len(l) > 0 {
-		p.notes = append(p.notes, "Nothing could be made wrong in "+short(l, 4)+", as it gives no values: only the text shows whether it is right.")
+		p.notes = append(p.notes, "Nothing could be made wrong in "+shortPaths(l, 4)+", as it gives no values: only the text shows whether it is right.")
 	}
 	r.closer(ctx, files, found, &p, say)
 	p.ask = strings.Join(ask, " ")
@@ -303,14 +303,14 @@ func (r *planter) closer(ctx context.Context, files []source, found map[string]s
 			}
 		}
 		if len(none) > 0 {
-			p.notes = append(p.notes, "No check notices when this part of "+f.name+" alone gives wrong results: "+short(none, 6)+".")
+			p.notes = append(p.notes, "No check notices when this part of "+brief.Names([]string{f.name})+" alone gives wrong results: "+short(none, 6)+".")
 		}
 	}
 	say(empty, "The checks see only empty lists from %s, or pass as well when its lists are empty.")
 	say(same, "In the checks the answer of %s is always "+answer+", so they do not show that it can be anything else.")
 	say(asked, "The brief names %s, and no check notices when that alone gives wrong results.")
 	if len(untried) > 0 {
-		p.notes = append(p.notes, "There was no time to see whether a check notices wrong results of each function of "+short(untried, 4)+".")
+		p.notes = append(p.notes, "There was no time to see whether a check notices wrong results of each function of "+shortPaths(untried, 4)+".")
 	}
 }
 
@@ -332,6 +332,13 @@ func names(text, unit string) bool {
 }
 
 var plainWord = regexp.MustCompile(`^[A-Z]?[a-z]*$`)
+
+func shortPaths(paths []string, n int) string {
+	if len(paths) > n {
+		return brief.Names(paths[:n]) + fmt.Sprintf(", %d more", len(paths)-n)
+	}
+	return brief.Names(paths)
+}
 
 func short(l []string, n int) string {
 	if len(l) > n {

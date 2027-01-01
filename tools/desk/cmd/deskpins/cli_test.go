@@ -11,47 +11,21 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/clicontract"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // The CLI contract tests (desktools-v2/46). Help and version are exercised on the BUILT binary
 // with a hostile config home and a PATH of recording stubs; the value tests run in-process with
 // the typed handler (pinsFn) replaced by a recorder, so nothing here reads a pin file.
 
-var (
-	binOnce sync.Once
-	binPath string
-	binErr  error
-)
-
 // toolBinary builds this package's binary once per test process.
 func toolBinary(t *testing.T) string {
 	t.Helper()
-	binOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "deskpins-bin-")
-		if err != nil {
-			binErr = err
-			return
-		}
-		out := filepath.Join(dir, "deskpins")
-		if runtime.GOOS == "windows" {
-			out += ".exe"
-		}
-		if b, err := goquiet.Cmd(exec.Command("go", "build", "-o", out, ".")).CombinedOutput(); err != nil {
-			binErr = fmt.Errorf("go build: %v\n%s", err, b)
-			return
-		}
-		binPath = out
-	})
-	if binErr != nil {
-		t.Fatalf("building the binary under test: %v", binErr)
-	}
-	return binPath
+	return testbin.Build(t, "deskpins")
 }
 
 // snapshotTree fingerprints every path under dir: name, mode, size and mtime.

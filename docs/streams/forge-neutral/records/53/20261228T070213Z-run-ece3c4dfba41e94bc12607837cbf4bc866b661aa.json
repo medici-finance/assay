@@ -1,0 +1,117 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/53",
+  "at": "2026-12-28T07:02:13Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "31f4999afcb97a82c456db24f53040c0612c9eb7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:80a5793a903858b8bdb1d6ecceb466498ae0f112d7739ce359d90f18166fb32d",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "327499c3f1fd04d6bb5dba8c0cb59bbb53541f35",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:9377a00496dfccd4c6afe846ebd6bc7d3ad6e1753bff2d12266d3d1e37ea3add",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "584d601bb38304fc95a392a277a977cb17a80b04",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d257e91da5cbcae85c22d55d059cdcb4331c5c5233db2b7843fbf32b3d04b339",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "32ce26e088ddc04a685360554b580515697f804b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1ed0d9d6ec002f1c5c0e6eccec737cfa56ac463a37644b1c7081a993c4506c24",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "e147d10ed137dd0f251c4cec0d6c6eedd43bf5ae",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:fee8b3e9611d760e832f6d7356dee25e84bec4358e87e6f01c945ccddaeb981f",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "6",
+        "hash": "cc9f90ad6c2bcb56aea54507cdebe5e36478bc99",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6561c8cbbfc139620b791eb41dc07d94517bf9b3dc42d901b635a96ca37e18b9",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "7",
+        "hash": "5ae6ea172764a47c1848d137cf8da350ffc93672",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5cead6915117ce0c8b2de1f97d59933b40a0d0284a88b898a39fd28da0cd0a09",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "8",
+        "hash": "7b12f3c7d66078b277cb89193e2c8f5834ac3902",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4768739d39131e8a0b1b45fa6bb765659b325cca646e1a448cfa6401430bc5a7",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "9",
+        "hash": "02d1702c8b173d7e8f253c7ad5b73263248c02d4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:da152ea2eb2453d03776385febd5d0250718afa0908017280bb2bcc00d1bc182",
+        "sandbox": "none"
+      },
+      {
+        "id": "F1",
+        "hash": "7db3a565d749fcf592ca933b68bdfe2c79c3fff5",
+        "result": "fail",
+        "answer": {
+          "asked": "fd726a0148d9ad726619e617efd526fe51c1493d",
+          "path": "tools/desk/internal/deskkit/mirror_attempts_test.go",
+          "lines": "1189-1202",
+          "reason": "Not every named fault is caught. Check 5, missing trigger: with on.pull_request (or on.push) deleted from .github/workflows/ci.yml, check 5 still passes, since an absent event reads as an unfiltered one; also with forgeread dropped from the reads list. A paths filter, a push-only job, a lost shard command and a lost registry row do fail it. The other faults were caught; counting outside a cache only by check 7 (github, gitlab), not by check 1."
+        }
+      }
+    ],
+    "started": "2026-12-28T06:57:05Z",
+    "verdict": "fail",
+    "base_commit": "a51aa18d024c6c1aa4aa083feee315a34da5ffee",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

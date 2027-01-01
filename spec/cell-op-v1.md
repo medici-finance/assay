@@ -284,12 +284,14 @@ These invocations change state, and every one of them is refused off a terminal:
 - `drain`, `pause`, `resume` and `restart`, in every form except `--plan`;
 - `doctor --apply`;
 - `gc --run` and `gc --apply`;
-- `upgrade --apply`;
+- `upgrade`, in every form except `--plan`;
 - any future `--apply`.
 
 Each registers the annotation `cellop:state-changing`: on the command when every form except `--plan` changes state, on the flag otherwise. Apply is reachable **only** through these annotated invocations. `drain`, `pause`, `resume` and `restart` apply on a terminal after the typed confirm.
 
-**Read-only:** `status`, `logs`, bare `doctor`, bare `gc`, bare `upgrade`, and any `--plan`. Bare `doctor` and bare `upgrade` never apply and never write: they print what they would do and write no plan. Their plans come only from `doctor --plan` and `upgrade --plan`, and apply only through `--apply`.
+**Read-only:** `status`, `logs`, bare `doctor`, bare `gc`, and any `--plan`. Bare `doctor` never applies and never writes: it prints what it would do and writes no plan. Its plan comes only from `doctor --plan`, and applies only through `--apply`.
+
+**`upgrade` stores no plan and asks for no typed word.** It is one command that a person types: it says what will change, asks once, and is held up twice more by what only a person can do, the merge of its request and the root password. It can be broken off anywhere and typed again, so a plan made earlier would be out of date; everything is measured again at each start and once more right before the tools are exchanged. The terminal and desk-session refusals below hold for it, `--back` included. `upgrade --plan` prints a `cell-op-result` whose actions are `not-run`, and changes nothing but the cell's own `upgrade` folder.
 
 **Lifecycle primitives `up` and `down` are allowed off a terminal.** `up` only starts roles that are not running; reconciling stale state needs `up --apply`, a state-changing invocation. `down` stops the cell (cadence roles stop at a pass boundary; interactive sessions are ended with the cockpit session), and `down <cell> <role...>` is the per-role stop that refuses unless each role is already paused or drained. Off a terminal, `down` followed by `up` approximates a restart, so the off-terminal refusals of `restart` and `drain --now` are mistake guards against an accidental composite or abrupt stop. They are **not** a security boundary.
 

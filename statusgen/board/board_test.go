@@ -1372,6 +1372,41 @@ func TestTheBoardSaysWhatAPersonAcceptedThatDidNotRun(t *testing.T) {
 	}
 }
 
+// A consumer report that failed at the parent proves nothing however often it runs, so its author
+// is asked to change the check. Only a run that left no output is worth doing again.
+// regression: #9527
+func TestConsumerRefusalIsTheAuthors(t *testing.T) {
+	consumers := fact.Check{ID: "6", Class: "ci", Run: "statusgen --consumers || exit 1", Tags: []string{"risk-bearing"}}
+	file := fact.Check{ID: "7", Class: "ci", Run: "test -f file", Tags: []string{"risk-bearing"}}
+	landed := event(fact.Event{Kind: fact.KDelivery, At: ago(5), Delivery: &fact.Delivery{Repo: "o/here", PR: 4, Merge: strings.Repeat("a", 40)}})
+	for name, c := range map[string]struct {
+		edit func(consumers, file *fact.CheckResult)
+		want string
+		says string
+	}{
+		"failed at the parent":      {func(_, _ *fact.CheckResult) {}, "implementer rework|worker|satisfy-gate", "check 6: a consumer report may refuse the range"},
+		"unknown at the parent":     {func(c, _ *fact.CheckResult) { c.Base = fact.Unknown }, "implementer rework|worker|satisfy-gate", "check 6: a consumer report may refuse the range"},
+		"passed at the parent":      {func(c, _ *fact.CheckResult) { c.Base = fact.Pass }, "implementer rework|worker|satisfy-gate", "check 6: it also passes without the delivery"},
+		"no output":                 {func(c, _ *fact.CheckResult) { c.Output = "" }, "desk-actionable|verify-desk|gather-witness", "run checks 6 again"},
+		"the other check has a gap": {func(_, f *fact.CheckResult) { f.Base = fact.Unknown }, "desk-actionable|verify-desk|gather-witness", "run checks 7 again"},
+	} {
+		br := brief("a/01", fact.Implemented, 3, checks(consumers, file), landed, ran(0, fact.Pass, nil))
+		br.Gate, br.Authored = "human", ago(200)
+		e := &br.Events[len(br.Events)-1]
+		run := e.Run
+		e.Commit = strings.Repeat("a", 40)
+		run.Checks[0].Base, run.Checks[1].Base = fact.Fail, fact.Fail
+		c.edit(&run.Checks[0], &run.Checks[1])
+		x := landing(world(stream("a", "P1", br)))
+		x.Forge.PRs = map[int]*tree.PR{4: {Number: 4, State: "closed", Merge: x.Git.Head, MergedAt: ago(5), Author: human("bob"), BodyRead: true,
+			Comments: tree.Read[tree.Comment](), Reviews: tree.Read[tree.Review]()}}
+		w := Build(x, Options{}).Waiting[0]
+		if got := fmt.Sprintf("%s|%s|%s", w.Bucket, w.Owner, w.Act.Kind); got != c.want || !strings.Contains(w.Act.String(), c.says) {
+			t.Errorf("%s: %s %q, want %s %q", name, got, w.Act, c.want, c.says)
+		}
+	}
+}
+
 // One number can be an issue and a pull request, and then the reference is to the issue.
 func TestWhichNumberIsAPullRequest(t *testing.T) {
 	w := world()
