@@ -49,14 +49,14 @@ consumers:
   - "statusgen/cli/intake.go: follow-up desk-tools/67 (this brief; the command loads the file, checks --pubkey against it and prints the source of each anchor)"
   - "docs/contracts.md: follow-up desk-tools/67 (this brief; a short section on the file, its precedence and the fallback, and a rule-register row for each new refusal)"
   - "docs/adopting-assay.md: follow-up desk-tools/67 (this brief; the paragraph on the key for signed verdicts says what the file adds)"
-  - ".assay-surfaces: follow-up desk-tools/67 (this brief; the file's path becomes a core surface, so a change to it needs a security review and the label-driven merge lanes skip it)"
+  - "./.assay-surfaces: follow-up desk-tools/67 (this brief; the file's path becomes a core surface, so a change to it needs a security review and the label-driven merge lanes skip it)"
   - "tools/desk/internal/deskkit/autolane.go: follow-up desk-tools/67 (this brief; the auto-approve lane never admits a change to the file)"
   - "fleet/internal/brief/protected.go: follow-up desk-tools/67 (this brief; the fleet service never reads a change to the file as low risk)"
   - "statusgen/tree/config.go: out-of-scope (the roster reader stays as it is and is only called; a read at tree load would let a pull request supply the anchors its own checks are judged by)"
   - "statusgen/gate/statement.go: out-of-scope (the gate that re-reads a recorded verdict keeps the configured key and binding, for the same reason; the residual is named in the brief)"
   - "the other commands that read the blessing login or the verifier binding (statusgen/gate/checks.go, statusgen/gate/signed.go, statusgen/gate/unsettled.go, statusgen/obligations/obligations.go, statusgen/tree/risk.go): out-of-scope (the ruling pins the anchors for the transcriber and a CI job only)"
   - "statusgen/evaluation/witness_json.go: out-of-scope (the witness record binds a verdict's outcome, not the transcriber's anchors)"
-  - "tools/desk/internal/deskkit/rosterconfig.go: out-of-scope (the desk tools have a roster reader of their own and do not run the transcriber)"
+  - "tools/desk/internal/deskkit/rosterconfig.go: out-of-scope (the desk tools have a roster reader of their own and do not run the transcriber; the same holds for the other readers of these settings, `deskverdict verify`, the deskd priority roster and the assay-inbox script)"
   - "the workflows that pass the three variables: out-of-scope (they keep passing the Actions copy, which is what the comparison needs)"
   - "the other roster entries (trusted logins, the remaining bot slugs): out-of-scope (they stay as Actions configuration, the residual this brief does not claim to close)"
 files:
@@ -197,10 +197,11 @@ facts:
 - `--lint` and the other gate commands also run in a pull request's own CI, on the pull request's
   own tree. If they took anchors from that tree, a pull request could supply the anchors it is
   judged by. They keep the configured roster.
-- `evidence-automerge.yml`, live and staged, declines a pull request with any file outside
-  `docs/streams/`, so it already leaves the pinned file alone and needs no change. `deskautolane`
-  merges nothing in this release, but the list it will use lives in `autolane.go` and does not name
-  the path. The fleet service does not read `.assay-surfaces`; it has its own list.
+- `evidence-automerge.yml` needs no change here. The staged version's `evidence` kind takes only new
+  record files, and its `versions` kind takes only a head equal to a rebuild from the signed
+  release. `TestAnchorsCommitted` (planned) also runs on every pull request. `deskautolane` merges
+  nothing in this release, but the list it will use lives in `autolane.go` and does not name the
+  path. The fleet service does not read `.assay-surfaces`; it has its own list.
 - The worker App may not write under `.github/workflows/`. A new workflow is staged under
   `ci/staged-workflows/` and a maintainer moves it.
 - Single point of failure: the review of the pull request that changes the file. The owner rule of
@@ -303,7 +304,8 @@ Default if no answer: none — blocks until answered.
      and `**/.assay-trust-anchors`, a line in its comment, and the test `TestAutoLaneAnchorsPath`
      (planned);
    - `steers` in `fleet/internal/brief/protected.go`: the path beside `.assay-surfaces`, and the
-     test `TestAnchorsNotLow` (planned).
+     test `TestAnchorsNotLow` (planned). The test puts the anchors file in the brief's own file list,
+     so that `NotLow` cannot answer for another reason.
 9. Stage the CI job as `ci/staged-workflows/trust-anchors.yml` (planned) in the shape of
    `pin-consistency.yml`, triggered on the pinned file, `statusgen/anchors/` (planned), the
    transcriber's sources and the workflow itself. It runs the `TestAnchors` tests with `-count=1` and
@@ -355,6 +357,7 @@ The verifier records them with `verifyrun --fail-first` against the parent of th
 | A `--pubkey` file overrides the pinned key | row 1 (`TestAnchorsFlagDisagree` (planned)); row 3 (flag-skipped mutant) |
 | A run that fell back to the configuration does not say so | row 1 (`TestAnchorsSourceLine` (planned)) |
 | A repository with no file behaves differently from today | row 1 (`TestAnchorsEnvFallback` (planned)); row 2 (the existing suites pass unchanged) |
+| The committed file is removed, and the lane goes back to the configuration | row 1 (`TestAnchorsCommitted` (planned) fails when this repository's file is missing; `build-test` runs it on every pull request, so no skip condition may cover it) |
 | The file carries a secret or a further role | row 4 (no private-key marker, only the verifier binding) |
 | A lane merges a change to the file without a person | row 6 (all three lists name the path) |
 | A consumer is left out of the delivery | row 5 (every routed consumer is in the delivering diff) |
