@@ -17,7 +17,7 @@ _Repo: `medici-finance/assay`. Other repositories have their own board._
 | [cellctl-windows](docs/streams/cellctl-windows/README.md) | P1 | active | 0/8 | 2026-12-28 | — |
 | [comms-core](docs/streams/comms-core/README.md) | P1 | active | 1/4 | 2026-12-16 | — |
 | [composability](docs/streams/composability/README.md) | P2 | active | 3/6 | 2026-12-31 | — |
-| [contributor-trust](docs/streams/contributor-trust/README.md) | P1 | active | 1/9 | 2026-12-30 | — |
+| [contributor-trust](docs/streams/contributor-trust/README.md) | P1 | active | 1/9 | 2026-12-31 | — |
 | [derived-board](docs/streams/derived-board/README.md) | P1 | active | 4/12 | 2026-12-31 | — |
 | [desk-containers](docs/streams/desk-containers/README.md) | P2 | active | 3/46 | 2026-12-31 | — |
 | [desk-supervision](docs/streams/desk-supervision/README.md) | P2 | active | 10/37 | 2026-12-31 | — |
@@ -27,7 +27,7 @@ _Repo: `medici-finance/assay`. Other repositories have their own board._
 | [forge-gitlab](docs/streams/forge-gitlab/README.md) | P2 | active | 12/18 | 2026-12-31 | 4 closed with no independent run* · 3 closed with a risk-bearing check never run‡ |
 | [forge-neutral](docs/streams/forge-neutral/README.md) | P1 | active | 6/56 | 2026-12-31 | 2 closed with no independent run* · 2 closed with a risk-bearing check never run‡ |
 | [graph-execution](docs/streams/graph-execution/README.md) | P1 | active | 4/40 | 2026-12-31 | 1 withdrawn |
-| [harness-portability](docs/streams/harness-portability/README.md) | P2 | active | 5/16 | 2026-12-30 | 1 withdrawn · 1 closed with a risk-bearing check never run‡ |
+| [harness-portability](docs/streams/harness-portability/README.md) | P2 | active | 5/16 | 2026-12-31 | 1 withdrawn · 1 closed with a risk-bearing check never run‡ |
 | [intake-class-routing](docs/streams/intake-class-routing/README.md) | P1 | active | 0/5 | 2026-12-31 | — |
 | [iso-9001](docs/streams/iso-9001/README.md) | P2 | active | 4/8 | 2026-12-25 | 3 withdrawn |
 | [measured-status](docs/streams/measured-status/README.md) | P1 | active | 0/6 | 2026-12-30 | — |
@@ -96,14 +96,14 @@ _At their stream's limit: statusgen (3)._
 | desk-containers/36 | desk-containers/35 | check 1: it cannot be shown that the runner did not write the delivery | operator |
 | forge-neutral/44 | forge-neutral/42 | awaiting-delivery | producer's worker |
 
-## Checks to run again (19)
+## Checks to run again (18)
 
 These checks passed, but were edited since or their pass does not say which text it answered, so work that depends on their brief is held. _Frees_ counts the briefs that nothing else holds.
 
 | Dependency | Run again | Frees | Holds | Also in the way | Briefs held |
 |---|---|---|---|---|---|
-| desktools-v2/16 | 2, 7, 8 | 12 | 23 | — | comms-core/04, desktools-v2/17, desktools-v2/18, desktools-v2/25, desktools-v2/29, desktools-v2/30, desktools-v2/35, desktools-v2/42, desktools-v2/49, desktools-v2/50, desktools-v2/51, desktools-v2/52, desktools-v2/53, desktools-v2/54, desktools-v2/55, desktools-v2/56, desktools-v2/57, desktools-v2/80, desktools-v2/82, desktools-v2/84, desktools-v2/85, desktools-v2/86, desktools-v2/87 |
 | desktools-v2/03 | 6, 7 | 1 | 1 | — | desktools-v2/06 |
+| desktools-v2/16 | 2 | 0 | 23 | no pass for check 8 and a blocker is recorded that no later run has cleared (8:) | comms-core/04, desktools-v2/17, desktools-v2/18, desktools-v2/25, desktools-v2/29, desktools-v2/30, desktools-v2/35, desktools-v2/42, desktools-v2/49, desktools-v2/50, desktools-v2/51, desktools-v2/52, desktools-v2/53, desktools-v2/54, desktools-v2/55, desktools-v2/56, desktools-v2/57, desktools-v2/80, desktools-v2/82, desktools-v2/84, desktools-v2/85, desktools-v2/86, desktools-v2/87 |
 | desk-containers/15 | 1, 11 | 0 | 8 | no pass for check F2 | cell-api/01, desk-containers/20, desk-containers/21, desk-containers/22, desk-containers/24, desk-containers/28, desk-containers/33, desk-containers/45 |
 | desk-containers/27 | 9 | 0 | 3 | no pass for checks 3, 6, F1 and a blocker is recorded that no later run has cleared (3:) | cell-api/05, desk-containers/29, desk-containers/43 |
 | desk-tools/45 | 5 | 0 | 3 | no pass for check 1 | desk-tools/46, desk-tools/51, graph-execution/27 |
@@ -114,7 +114,6 @@ These checks passed, but were edited since or their pass does not say which text
 | desk-containers/41 | 1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 13, 14 | 0 | 1 | no pass for checks 4, 11 and its last answer was a failure (medici-finance/assay#8389) | desk-containers/42 |
 | desk-tools/61 | 3, 5 | 0 | 1 | no pass for checks 2, 3b, 3c, 4, 7 and its last answer was a failure (medici-finance/assay#6978) | desk-tools/63 |
 | forge-neutral/04 | 4, 6, 7, 10 | 0 | 1 | no pass for checks 1, 3, 8, 11 and its last answer was a failure (1:) | forge-neutral/10 |
-| forge-neutral/09 | 3, 4, 5 | 0 | 1 | no pass for checks 6, 7 and its last answer was a failure (medici-finance/assay#1281) | forge-neutral/10 |
 | forge-neutral/36 | 1, 2, 8, 11 | 0 | 1 | no pass for check F2 and a blocker is recorded that no later run has cleared (medici-finance/assay#7036) | forge-neutral/37 |
 | forge-neutral/55 | 1, 2, 3, 4, 5, 6, 7, 10 | 0 | 1 | no pass for checks 8, 9, F1 and its last answer was a failure (medici-finance/assay#5752) | forge-neutral/56 |
 | forge-neutral/57 | 1, 2, 4, 5, 8 | 0 | 1 | no pass for checks 3, 6, 7 and its last answer was a failure (medici-finance/assay#5817) | forge-neutral/56 |
@@ -277,7 +276,7 @@ _0 untriaged entries._
 | statusgen/49 | Decision: assay:assay:statusgen:49 — Read the latest Verify run as data at the verified flip, with a two-direction regression corpus | medici-finance/assay#8983 | a builder mends what waits: check 2: The new tests don't compare the reason for each wrong example yet.; check 5: The new program looks at the later runs too, so one case of this check has another answer now.; check 7: The examples for the written form of an account have to be made anew for the new program.; check 8: The old evidence tables have a new reader, and this check's faults have to be planted anew for it.; 1 brief behind it |
 | desktools-v2/76 | decide on #4655: no human ruling is recorded; comment "approve desktools-v2/76 design" on the decision issue, with "Ruling-Subject: assay:assay:desktools-v2:b-76@1 card=none" on the next line and nothing else | #4655 | no other brief waits for it |
 
-## Awaiting verification / review (249: 13 for the driver · 4 only a person can do · 90 for workers · 45 for an operator · 55 runner-pending · 42 for the desk)
+## Awaiting verification / review (249: 13 for the driver · 4 only a person can do · 89 for workers · 46 for an operator · 55 runner-pending · 42 for the desk)
 
 _Highest score first: priority + idle days × 10 + value + 500 per brief waiting on it. `*` closed with no independent run; `‡` closed with a risk-bearing check never run._
 
@@ -301,7 +300,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desktools-go-git | 05 | implemented | 1800 | 1 | 46d | driver | answer design in a comment on the sign-off card, then close it | 2026-12-30 assay-verifier-app[bot] @ 295279072 | — |
 | windows-port | 12 | implemented | 1800 | 1 | 46d | driver | close the sign-off card; the run that passed says that a person is needed at 12: a human answers this check | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 
-### Awaiting implementer rework (90)
+### Awaiting implementer rework (89)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
@@ -324,7 +323,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | forge-neutral | 07 [exec:strong] | implemented | 5300 | 6 | 46d | worker | a builder mends what waits: check 6: The record no longer says where the runner's name came from.; check 7: Without a known account the runner is now unknown, and no other source is tried. | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | milestone-support | 05 [exec:strong] | verified | 5300 | 8 | 46d | worker | a builder mends what waits: check 1: A brief that waits for a milestone is held, but the reason no longer names the missing work.; check 2: The board reads no milestones of other repositories any more, which this check is about. | 2026-11-19 assay-verifier-app[bot] @ 84af92982 | — |
 | windows-port | 00 | verified | 5300 | 8 | 46d | worker | a builder mends what waits: check 7: It waits for the mend that ends git's whole process group when a read gets no answer in time.; check 11: The code no longer says that programs a check started on Windows can stay behind. | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| contributor-trust | 02 [exec:strong] | implemented | 4800 | 5 | 46d | worker | fix, cite medici-finance/assay#5210; then run checks 1, 2, 3, 4, 5, 6, 10 again | 2026-12-30 assay-verifier-app[bot] @ 295279072 | — |
+| contributor-trust | 02 [exec:strong] | implemented | 4800 | 5 | 46d | worker | fix, cite medici-finance/assay#5210; then run checks 1, 2, 3, 4, 5, 6, 10 again | 2026-12-31 assay-verifier-app[bot] @ ddbcde58f | — |
 | derived-board | 03 [exec:strong] | implemented | 4800 | 5 | 46d | worker | a builder mends what waits: check 5: The example folder that the lint reads here went with the old statusgen. The check needs a new one.; check 6: No new test has a merged pull request that is taken back and opened again.; check 9: The test that it runs first went with the old statusgen, and no new one covers all these inputs together yet. It has to be written.; check 10: The list of planted faults that it runs went with the old statusgen. A new one has to be made for the new code. | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | tool-refactoring | 01 [exec:strong] | implemented | 4800 | 5 | 40d | worker | fix, cite medici-finance/assay#1702; then run checks 1, 2, 3, 4 again | 2026-11-21 assay-verifier-app[bot] @ 995d1308d | — |
 | graph-execution | 34 [exec:strong] | verified | 4660 | 5 | 16d | worker | mend what made checks Q1 fail: the work, or the check where it asks for the wrong thing | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -342,16 +341,16 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | iso-9001 | 03 [exec:strong] | verified | 3300 | 4 | 46d | worker | a builder mends what waits: check 10: The message no longer says that only the presence of the proof is checked, not its quality. | 2026-12-01 assay-verifier-app[bot] @ afc01d2f9 | — |
 | tool-refactoring | 05 [exec:strong] | implemented | 3300 | 2 | 40d | worker | fix, cite medici-finance/assay#7389; then run checks 1, 2, 3, 4 again | 2026-11-24 assay-verifier-app[bot] @ 034614a8c | — |
 | desk-containers | 09 [exec:strong] | implemented | 2800 | 3 | 46d | worker | mend what made checks Q1, Q2 fail: the work, or the check where it asks for the wrong thing | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| forge-neutral | 09 [exec:strong] | implemented | 2800 | 1 | 46d | worker | fix, cite medici-finance/assay#1281; then run checks 3, 4, 5, 6, 7 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-containers | 41 [exec:strong] | implemented | 2770 | 3 | 27d | worker | fix, cite medici-finance/assay#8389; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 again | 2026-12-04 assay-verifier-app[bot] @ 4cb868b12 | — |
 | measured-status | 05 [exec:strong] | implemented | 2500 | 0 | 46d | worker | a builder mends what waits: check 1: The new tests don't have every case of the old check yet.; check 2: Its tests went with the old statusgen. The new command is written and comes with the next change. It asks a little less than before, and the owner agreed to that.; check 5: The exception from the rule about independence has another form now, and its tests aren't complete yet.; check 6: The exception from the rule about independence has another form now, and this check hasn't been rewritten for it yet. It must then also fail when a planted fault isn't noticed. | 2026-10-27 assay-verifier-app[bot] @ 5c10430cc | — |
 | derived-board | 10 [exec:strong] | implemented | 2300 | 0 | 46d | worker | a builder mends what waits: check 11: The test that collects the pull requests a second time went with the old statusgen. A new one has to be written. | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
 | desk-supervision | 13 [exec:strong] | implemented | 2300 | 2 | 46d | worker | mend what made checks Q1 fail: the work, or the check where it asks for the wrong thing | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
-| desk-supervision | 24 [exec:strong] | implemented | 2300 | 2 | 46d | worker | a builder mends what waits: check 5: Half of this check names files of the old statusgen that are gone.; check 7: The command outcomes split is gone; the conversion turned the whole log into the new records.; check 8: The command outcomes split is gone; the conversion turned the whole log into the new records. | 2026-12-20 assay-verifier-app[bot] @ 3202fd14e | — |
+| desk-supervision | 24 [exec:strong] | implemented | 2300 | 2 | 46d | worker | a builder mends what waits: check 5: Half of this check names files of the old statusgen that are gone.; check 7: The command outcomes split is gone; the conversion turned the whole log into the new records.; check 8: The command outcomes split is gone; the conversion turned the whole log into the new records. | 2026-12-31 assay-verifier-app[bot] @ ddbcde58f | — |
 | desk-tools | 62 [exec:strong] | implemented | 2300 | 2 | 44d | worker | mend what made checks 4 fail: the work, or the check where it asks for the wrong thing | 2026-12-31 assay-verifier-app[bot] @ ddbcde58f | — |
+| forge-neutral | 16 [exec:strong] | implemented | 2300 | 0 | 46d | worker | mend what made checks 1, Q1 fail: the work, or the check where it asks for the wrong thing | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
 | forge-neutral | 17 [exec:strong] | implemented | 2300 | 0 | 46d | worker | mend what made checks 9 fail: the work, or the check where it asks for the wrong thing | 2026-10-25 assay-verifier-app[bot] @ 61eb62a4a | — |
 | harness-portability | 14 [exec:strong] | implemented | 2300 | 2 | 46d | worker | mend what made checks 8, F2 fail: the work, or the check where it asks for the wrong thing | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| intake-class-routing | 02 [exec:strong] | implemented | 2300 | 0 | 36d | worker | a builder mends what waits: check 5: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen. | 2026-12-15 assay-verifier-app[bot] @ 052dd0ac2 | — |
+| intake-class-routing | 02 [exec:strong] | implemented | 2300 | 0 | 37d | worker | a builder mends what waits: check 5: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen. | 2026-12-15 assay-verifier-app[bot] @ 052dd0ac2 | — |
 | measured-status | 04 [exec:strong] | verified | 2300 | 0 | 46d | worker | a builder mends what waits: check 1: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.; check 2: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.; check 3: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.; check 5: The test that looked for a second place asking for a decision issue is gone. | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | verifyrun-services | 02 [exec:strong] | implemented | 2250 | 2 | 25d | worker | mend what made checks 9 fail: the work, or the check where it asks for the wrong thing | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | verifyrun-services | 01 [exec:strong] | implemented | 2180 | 2 | 18d | worker | fix, cite medici-finance/assay#6099; then run checks 6, 7, F2 again | 2026-12-18 assay-verifier-app[bot] @ 88010b489 | — |
@@ -382,7 +381,6 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desktools-v2 | 14 [exec:strong] | verified | 1300 | 0 | 46d | worker | a builder mends what waits: check 3: On Windows the new statusgen starts only /bin/bash and never looks on the PATH. | 2026-10-07 assay-verifier-app[bot] @ 91f04b81b | — |
 | desktools-v2 | 74 [exec:strong] | implemented | 1300 | 0 | 46d | worker | a builder mends what waits: check 4: The closing line for a run in a container, which this check is about, is gone.; check 5: The separate acceptance record, which this check is about, is gone. | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
 | forge-gitlab | 12 [exec:strong] | implemented | 1300 | 0 | 46d | worker | mend what made checks 1 fail: the work, or the check where it asks for the wrong thing | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| forge-gitlab | 18 [exec:strong] | implemented | 1300 | 0 | 46d | worker | fix, cite medici-finance/assay#5782; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 again | 2026-11-08 assay-verifier-app[bot] @ 2e1ddcbd7 | — |
 | harness-portability | 13 [exec:strong] | implemented | 1300 | 0 | 46d | worker | mend what made checks 5, 6, 8a fail: the work, or the check where it asks for the wrong thing | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | statusgen | 05 [exec:strong] | implemented | 1300 | 0 | 46d | worker | a builder mends what waits: check R: The lint gives no notice when only one of two briefs names a dependency. | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | statusgen | 06 [exec:strong] | implemented | 1300 | 0 | 46d | worker | a builder mends what waits: check 5: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.; check 6: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen. | 2026-09-30 assay-verifier-app[bot] @ b00888042 | — |
@@ -394,12 +392,13 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-tools | 68 [exec:strong] | verified | 1120 | 0 | 12d | worker | mend what made checks Q1, Q2 fail: the work, or the check where it asks for the wrong thing | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | statusgen | 50 [exec:strong] | implemented | 1110 | 0 | 11d | worker | fix, cite medici-finance/assay#9063; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 again | 2026-12-20 assay-verifier-app[bot] @ b9e66accc | — |
 | statusgen | 18 | verified | 1090 | 0 | 9d | worker | a builder mends what waits: check 2: When a scan closes a file because of an excluded label, it still says to set its gate to human. | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
-| statusgen | 26 [exec:strong] | verified | 1090 | 0 | 9d | worker | a builder mends what waits: check 1: The new statusgen doesn't write down yet how long its runs take, and the times of the single steps won't come back.; check 2: The new statusgen reads everything once in each run, so there is no reuse to test.; check 3: The new statusgen doesn't write down yet how long its runs take. | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| statusgen | 26 [exec:strong] | verified | 1090 | 0 | 10d | worker | a builder mends what waits: check 1: The new statusgen doesn't write down yet how long its runs take, and the times of the single steps won't come back.; check 2: The new statusgen reads everything once in each run, so there is no reuse to test.; check 3: The new statusgen doesn't write down yet how long its runs take. | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 
-### Environment-blocked (45)
+### Environment-blocked (46)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
+| desktools-v2 | 16 [exec:strong] | implemented | 31800 | 61 | 46d | operator | environment blocker, cite 8: timed out; then run checks 2, 8 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | graph-execution | 41 [exec:strong] | implemented | 23800 | 43 | 37d | operator | environment blocker, cite medici-finance/assay#8271; then run checks 1, 2, 3, 4, 5, 7, 8, F1, F2 again | 2026-12-22 assay-verifier-app[bot] @ 57c720984 | — |
 | forge-neutral | 36 [exec:strong] | implemented | 18800 | 33 | 46d | operator | environment blocker, cite medici-finance/assay#7036; then run checks 1, 2, 8, 11, F2 again | 2026-12-30 assay-verifier-app[bot] @ b23b0deda | — |
 | desk-containers | 15 [exec:strong] | implemented | 15800 | 29 | 46d | operator | read whether a person did what medici-finance/assay#7429 asks; that was not read here; then run checks 1, 11, F2 again | 2026-11-23 assay-verifier-app[bot] @ 52f341a6e | — |
@@ -422,11 +421,10 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | review-profiles | 01 [exec:strong] | implemented | 3660 | 5 | 16d | operator | environment blocker, cite 2: timed out; then run checks 2 again | 2026-12-30 assay-verifier-app[bot] @ ab287ccfa | — |
 | build-less-brittle | 14 [exec:strong] | verified | 3300 | 0 | 46d | operator | environment blocker, cite medici-finance/assay#7292; then run checks 4, 5, 6, Q1 again | 2026-11-20 assay-verifier-app[bot] @ 7e998a46d | — |
 | forge-neutral | 13 [exec:strong] | implemented | 2800 | 1 | 46d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 2, 3, 4, 7, 9, 10, 11, 12, 13, 14, 15, 16 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| statusgen | 20 [exec:strong] | verified | 2800 | 3 | 46d | operator | environment blocker, cite 9: Go modules could not be downloaded: verifyctl: nothing was asked for: mvdan.cc/sh/v3 may be private: its host is not known to be public; then run checks 9, Q1 again | 2026-12-28 assay-verifier-app[bot] @ 3a3763fa0 | — |
 | measured-status | 06 [exec:strong] | implemented | 2500 | 0 | 44d | operator | run where it can: `cd tools/desk && go test ./internal/deskkit/ -count=1` | 2026-12-30 assay-verifier-app[bot] @ b23b0deda | — |
 | forge-neutral | 14 [exec:strong] | implemented | 2300 | 0 | 46d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14 again | 2026-09-28 assay-verifier-app[bot] @ e1afb99ac | — |
-| forge-neutral | 16 [exec:strong] | implemented | 2300 | 0 | 46d | operator | environment blocker, cite medici-finance/assay#8186; then run checks 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 14, 17, Q1 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | intake-class-routing | 01 [exec:strong] | implemented | 2300 | 0 | 44d | operator | run where it can: `o=$(mktemp) && statusgen --root . --next-up --span 100000 > "$o" && jq -e type "$o" > /dev/null && n=$(grep -c '"stream": *"issue-loop"' "$o"; test $? -le 1) && s=$(jq '.heldByStreamCap // 0' "$o") && w=$(jq '.heldByDriveWorkerCap // 0' "$o") && echo "rows=$n heldByStreamCap=$s heldByDriveWorkerCap=$w" && if test "$n" -eq 0 && test $((s+w)) -gt 0; then exit 3; fi` | 2026-12-30 assay-verifier-app[bot] @ 10d091dcc | — |
-| intake-class-routing | 05 | implemented | 2300 | 0 | 44d | operator | run where it can: `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl)` | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
 | desk-tools | 69 [exec:strong] | verified | 2070 | 2 | 7d | operator | environment blocker, cite 4: timed out; then run checks 4, 5 again | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | agent-execution | 10 [exec:strong] | implemented | 1800 | 1 | 43d | operator | environment blocker, cite 1: the shell could not run the command (exit 127): sh: 1: tsc: not found; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, Q1 again | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
 | desk-supervision | 31 [exec:strong] | implemented | 1800 | 1 | 46d | operator | environment blocker, cite 1: timed out; then run checks 1, 10 again | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
@@ -443,6 +441,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-tools | 30 [exec:strong] | implemented | 1300 | 0 | 37d | operator | environment blocker, cite 8: timed out; then run checks 5, 6, 8, 10 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-tools | 55 [exec:strong] | implemented | 1300 | 0 | 30d | operator | environment blocker, cite 3: timed out; then run checks 3 again | 2026-12-30 assay-verifier-app[bot] @ 5ad666877 | — |
 | desktools-v2 | 72 | implemented | 1300 | 0 | 46d | operator | environment blocker, cite 3: timed out; then run checks 3 again | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
+| forge-gitlab | 18 [exec:strong] | implemented | 1300 | 0 | 46d | operator | environment blocker, cite 17: timed out; then run checks 1, 10, 16, 17, 19, 20 again | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
 | agent-execution | 12 [exec:strong] | implemented | 1110 | 0 | 11d | operator | run where it can: `o=$(mktemp) && trap 'rm -f "$o"' 0 && { GOPROXY=off go -C deskd test -count=1 ./internal/terminal ./internal/serve > "$o" 2>&1; c=$?; cat "$o"; if [ "$c" != 0 ] && ! grep -q -e '^--- FAIL' "$o" && grep -q -e 'module lookup disabled by GOPROXY=off' -e 'read-only file system' "$o"; then echo "could-not-check: the module cache lacks a module that deskd needs"; exit 3; fi; exit "$c"; }` | 2026-12-30 assay-verifier-app[bot] @ 10d091dcc | — |
 | desk-supervision | 26 [exec:strong] | implemented | 1020 | 0 | 3d | operator | environment blocker, cite 10: needs a forge login, which is here and was not granted: add --grant forge; then run checks 10 again | 2026-12-30 assay-verifier-app[bot] @ 7c75e7470 | — |
 
@@ -471,25 +470,25 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | cell-api | 08 [exec:strong] | verified | 3300 | 4 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-06 assay-verifier-app[bot] @ 7ded00183 | — |
 | desktools-v2 | 46 [exec:strong] | verified | 3300 | 4 | 42d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 44a02f3dc | — |
 | statusgen | 19 [exec:strong] | verified | 3300 | 4 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-10-20 assay-verifier-app[bot] @ 742839555 | — |
-| statusgen | 20 [exec:strong] | verified | 2800 | 3 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
-| desktools-v2 | 60 [exec:strong] | verified | 2510 | 3 | 32h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 60 [exec:strong] | verified | 2510 | 3 | 33h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | measured-status | 03 [exec:strong] | verified | 2500 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-22 assay-verifier-app[bot] @ e4acd02ff | — |
 | derived-board | 11 [exec:strong] | verified | 2300 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
 | forge-neutral | 15 [exec:strong] | implemented | 2300 | 0 | 46d | CI auto-flip | none: every check passed, the next flip run moves it | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
 | graph-execution | 32 [exec:strong] | verified | 2300 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| intake-class-routing | 05 | implemented | 2300 | 0 | 44d | CI auto-flip | none: every check passed, the next flip run moves it | 2026-12-31 assay-verifier-app[bot] @ ddbcde58f | — |
 | milestone-support | 11 [exec:strong] | verified | 2300 | 2 | 40d | CI auto-flip | none; stuck after one main run → file | 2026-11-21 assay-verifier-app[bot] @ 2aafcfe48 | — |
 | statusgen | 23 [exec:strong] | verified | 2300 | 2 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | graph-execution | 08 [exec:strong] | verified | 2010 | 0 | 31h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | intake-class-routing | 03 | verified | 2010 | 0 | 26h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ ab287ccfa | — |
-| intake-class-routing | 04 [exec:strong] | verified | 2010 | 0 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
+| intake-class-routing | 04 [exec:strong] | verified | 2010 | 0 | 26h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
 | desk-supervision | 19 [exec:strong] | verified | 1800 | 1 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | desktools-go-git | 06 | verified | 1800 | 1 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 20 [exec:strong] | implemented | 1800 | 1 | 46d | CI auto-flip | none: every check passed, the next flip run moves it | 2026-12-31 assay-verifier-app[bot] @ 2a715eee8 | — |
 | statusgen | 17 | verified | 1800 | 1 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | statusgen | 24 [exec:strong] | verified | 1800 | 1 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 19 [exec:strong] | verified | 1510 | 1 | 34h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desktools-v2 | 21 [exec:strong] | verified | 1510 | 1 | 33h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desktools-v2 | 22 [exec:strong] | verified | 1510 | 1 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 21 [exec:strong] | verified | 1510 | 1 | 34h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 22 [exec:strong] | verified | 1510 | 1 | 26h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 44 [exec:strong] | verified | 1510 | 1 | 33h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 47 [exec:strong] | verified | 1510 | 1 | 33h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 48 [exec:strong] | verified | 1510 | 1 | 33h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -501,16 +500,15 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | quality | 19 [exec:strong] | verified | 1300 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f | — |
 | agent-execution | 06 [exec:strong] | verified | 1010 | 0 | 35h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
-| agent-execution | 07 [exec:strong] | verified | 1010 | 0 | 34h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
+| agent-execution | 07 [exec:strong] | verified | 1010 | 0 | 35h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | desk-tools | 56 [exec:strong] | verified | 1010 | 0 | 34h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
-| harness-portability | 15 [exec:strong] | verified | 1010 | 0 | 30h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desk-tools | 54 [exec:strong] | implemented | 1000 | 0 | 2h | verify runner | none | — | — |
+| harness-portability | 15 [exec:strong] | verified | 1010 | 0 | 31h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desk-tools | 54 [exec:strong] | implemented | 1000 | 0 | 3h | verify runner | none | — | — |
 
 ### Desk-actionable (42)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| desktools-v2 | 16 [exec:strong] | implemented | 31800 | 61 | 46d | verify-desk | do what #2240 asks; where only a person may, say so there and label it needs-decision; then run checks 2, 7, 8 again | 2026-10-14 assay-verifier-app[bot] @ 946fd6733 | — |
 | forge-neutral | 46 [exec:strong] | implemented | 17300 | 30 | 44d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7 again with a witness before sign-off | 2026-12-30 assay-verifier-app[bot] @ 5f2e5e3cf | — |
 | graph-execution | 13 [exec:strong] | implemented | 16300 | 28 | 46d | verify-desk | run checks 2, 3 again with a witness before sign-off | 2026-12-30 assay-verifier-app[bot] @ b23b0deda | — |
 | graph-execution | 31 [exec:strong] | implemented | 16300 | 28 | 46d | verify-desk | run checks 1, 2, 3, 4, 5 again with a witness before sign-off | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -528,6 +526,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | contributor-trust | 01 [exec:strong] | implemented | 2800 | 1 | 46d | verify-desk | run checks 6 again with a witness before sign-off | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | contributor-trust | 06 | implemented | 2800 | 1 | 46d | verify-desk | triage, then re-bucket | 2026-12-30 assay-verifier-app[bot] @ 01836458b | — |
 | derived-board | 06 [exec:strong] | implemented | 2800 | 1 | 46d | verify-desk | no issue names the recorded blocker; file one: 7: exit 3 means the command could not look; then run checks 1, 2, 3, 4, 4b, 5, 6, 7, 8, 9 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| forge-neutral | 09 [exec:strong] | implemented | 2800 | 1 | 46d | verify-desk | run checks 1, 2, 8, 9, 11 again with a witness before sign-off | 2026-12-31 assay-verifier-app[bot] @ ddbcde58f | — |
 | iso-9001 | 08 [exec:strong] | implemented | 2800 | 3 | 46d | verify-desk | run checks 1, 2, 3, 4 again with a witness before sign-off | 2026-10-30 assay-verifier-app[bot] @ 5fdae0d07 | — |
 | contributor-trust | 09 [exec:strong] | implemented | 2300 | 0 | 46d | verify-desk | the gate still asks: check 2 last answered held | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-containers | 10 [exec:strong] | implemented | 2300 | 2 | 46d | verify-desk | run checks 1, 2, 3, 4, 5, 7, 9, 10, 12, 13, 14, 15 again with a witness before sign-off | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -538,7 +537,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | measured-status | 01 | implemented | 2300 | 0 | 46d | verify-desk | the changed checks are approved; medici-finance/assay#7869 may still ask a person for more; then run checks 1, 2, 3, 4, 5 again | 2026-12-05 assay-verifier-app[bot] @ 9354d68a5 | — |
 | measured-status | 02 [exec:strong] | implemented | 2300 | 0 | 46d | verify-desk | the changed checks are approved; #4730 may still ask a person for more; then run checks 1, 2, 5 again | 2026-10-30 assay-verifier-app[bot] @ 40925e823 | — |
 | windows-port | 08 [exec:strong] | implemented | 2300 | 2 | 46d | verify-desk | do what medici-finance/assay#1795 asks; where only a person may, say so there and label it needs-decision; then run checks 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desktools-v2 | 03 [exec:strong] | implemented | 1800 | 1 | 46d | verify-desk | run checks 1, 2, 3, 4, 6, 7 again with a witness before sign-off | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 03 [exec:strong] | implemented | 1800 | 1 | 46d | verify-desk | run checks 1, 2, 3, 4, 6, 7 again with a witness before sign-off | 2026-12-31 assay-verifier-app[bot] @ ddbcde58f | — |
 | desktools-v2 | 10 [exec:strong] | implemented | 1800 | 1 | 46d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 again with a witness before sign-off | 2026-12-30 assay-verifier-app[bot] @ b23b0deda | — |
 | forge-gitlab | 11 [exec:strong] | implemented | 1800 | 1 | 46d | verify-desk | do what medici-finance/assay#1794 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 7, 8, 9 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-containers | 30 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | dispatch one judge | 2026-12-20 assay-verifier-app[bot] @ 1b51cc91c | — |
@@ -549,11 +548,11 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-tools | 57 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | the changed checks are approved; medici-finance/assay#7712 may still ask a person for more; then run checks 1, 2, 3, 4 again | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
 | desktools-v2 | 11 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 again with a witness before sign-off | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | forge-gitlab | 05 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | do what medici-finance/assay#1794 asks; where only a person may, say so there and label it needs-decision; then run checks 2, 3, 4 again | 2026-09-27 assay-verifier-app[bot] @ e70bc8647 | — |
-| harness-portability | 07 | implemented | 1300 | 0 | 46d | verify-desk | run checks 5, 7a: no run has answered them as they are written now | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| harness-portability | 07 | implemented | 1300 | 0 | 46d | verify-desk | run checks 5, 7a: no run has answered them as they are written now | 2026-12-31 assay-verifier-app[bot] @ ddbcde58f | — |
 | harness-portability | 10 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | no issue names the recorded blocker; file one: 3: a human answers this check; then run checks 3 again | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | iso-9001 | 06 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | the changed checks are approved; medici-finance/assay#7869 may still ask a person for more; then run checks 1, 2, 6, 7, 8, 9, 10 again | 2026-12-05 assay-verifier-app[bot] @ 9354d68a5 | — |
 
-## Signed off, but the last run did not pass (24)
+## Signed off, but the last run did not pass (26)
 
 | Brief | Status | Last run | Checks that did not pass | Reviewed |
 |---|---|---|---|---|
@@ -564,7 +563,6 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | build-less-brittle/14 | verified | held — 2026-11-20 assay-verifier-app[bot] @ 7e998a46d | 6 | — |
 | desk-containers/01 | done | fail — 2026-09-15  @ | 1 | 2026-09-16 assay-reviewer-app[bot] @ a7eb237eb |
 | desk-supervision/01 | done | fail — 2026-12-31 assay-verifier-app[bot] @ 60a404eff | 2, 3, 6 | 2026-09-04 assay-reviewer-app[bot] @ ee156917a |
-| desk-supervision/06 | done | fail — 2026-09-11  @ | 8 | 2026-09-12 assay-reviewer-app[bot] @ 01843e69c |
 | desk-supervision/07 | done | fail — 2026-12-31 assay-verifier-app[bot] @ 60a404eff | 2, 4 | 2026-09-07 assay-reviewer-app[bot] @ 496796982 |
 | desk-supervision/18 | verified | fail — 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | Q1, Q2 | — |
 | desk-supervision/27 | verified | fail — 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | 1, Q1, Q2 | — |
@@ -580,6 +578,9 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | iso-9001/03 | verified | held — 2026-12-01 assay-verifier-app[bot] @ afc01d2f9 | 9 | — |
 | milestone-support/04 | verified | fail — 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | Q1 | — |
 | statusgen/07 | done | fail — 2026-12-31 assay-verifier-app[bot] @ 60a404eff | 3, 5 | 2026-09-02 assay-reviewer-app[bot] @ 4f37b243e |
+| statusgen/20 | verified | fail — 2026-12-28 assay-verifier-app[bot] @ 3a3763fa0 | 9, Q1 | — |
+| windows-port/02 | done | fail — 2026-12-31 assay-verifier-app[bot] @ 366072b4f | 8 | 2026-09-04 assay-reviewer-app[bot] @ ae22e4fc5 |
+| windows-port/06 | done | fail — 2026-12-31 assay-verifier-app[bot] @ 366072b4f | 8, 12, 16, 17 | 2026-09-15 assay-reviewer-app[bot] @ 2feb7feff |
 | windows-port/13 | done | fail — 2026-12-31 assay-verifier-app[bot] @ a7df2e568 | 2, 8 | 2026-10-01 assay-reviewer-app[bot] @ 2d5668246 |
 
 ## Age at the human gate
@@ -606,7 +607,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | verification-handoff | 46d | 01 |
 | windows-port | 46d | 03 |
 | tool-refactoring | 41d | 06 |
-| intake-class-routing | 36d | 02 |
+| intake-class-routing | 37d | 02 |
 | verifyrun-services | 25d | 02 |
 | comms-core | 15d | 02 |
 

@@ -2256,6 +2256,14 @@ there was no way to say which stage that was — nor any value to move once you 
   nothing re-parses the board, so the ratio always describes the queue those desks really work.
   **SLOTS is capacity, not live occupancy**: nothing in the tree counts in-flight agents, and a
   guessed occupancy would look precise while being a guess.
+- **The bound on a run — `--deadline`.** A run waits at most this long for its reads (default
+  `2m`; `0` waits for every one), then prints what it has and exits 0. The reads go in the
+  order standing orders, stream roots, verify, dispatch, review. A stage not read in time is
+  `could-not-check` with no depth. A review sweep cut short reports the count from the
+  repositories that finished as a lower bound and names the others, so no widening is advised.
+  A read left behind is not cancelled: its result is dropped, and a `statusgen` already started
+  runs to its own end. Throughput does not read default-branch health or policy drift, which it
+  never printed.
 - **The knob — `deskroster set --role <loop> --width N`**, read back with
   `deskroster width --role <loop>`. Keyed by canonical LOOP name (`worker-desk`,
   `review-desk`, `verify-desk`, `intake-desk`, `the-desk`) through the same equivalence class

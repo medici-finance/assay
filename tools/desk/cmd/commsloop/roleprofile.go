@@ -113,9 +113,9 @@ var roleCommandPrefixes = map[string][]string{
 // RoleProfile is one target role's compiled fence: a PermissionPolicy (session/
 // request_permission callbacks) and a FileAccessPolicy (fs/read_text_file,
 // fs/write_text_file callbacks). Both are compiled at dispatch time from the role name
-// plus the session's own worktree — every role's FileAccessPolicy scopes to the SAME
-// worktree (the isolation floor is the session's worktree, not a role distinction; brief
-// facts: "FSRoot = the session's worktree"), while PermissionPolicy differs per role.
+// plus the session's own worktree. Every role's FileAccessPolicy scopes to the session's
+// worktree, and both policies refuse a change from a role that roleAllowsMutation denies:
+// a session can write through either callback, so each must apply the role.
 type RoleProfile struct {
 	Role             string
 	PermissionPolicy acp.PermissionPolicy
@@ -139,7 +139,7 @@ func (l *Loop) roleProfileFor(role string, it loopengine.Item, worktree string) 
 	return RoleProfile{
 		Role:             role,
 		PermissionPolicy: l.rolePermissionPolicy(role, it, worktree),
-		FileAccessPolicy: rootScopedFileAccessComms(worktree),
+		FileAccessPolicy: l.roleFileAccessPolicy(role, it, worktree),
 	}
 }
 
@@ -241,17 +241,29 @@ func extractCommand(req acp.PermissionRequest) string {
 	return ""
 }
 
-// rootScopedFileAccessComms is this package's own root-scoped FileAccessPolicy — a copy
-// of internal/acp's unexported rootScopedFileAccess, needed because RoleProfile compiles
-// its OWN FileAccessPolicy value per the brief's "PermissionPolicy + FileAccessPolicy"
-// contract rather than leaving it to acp.Opts's FSRoot default. Behaviourally identical:
-// allow only a path (lexically) inside root.
-func rootScopedFileAccessComms(root string) acp.FileAccessPolicy {
+// roleFileAccessPolicy is role's compiled FileAccessPolicy: a path must be (lexically)
+// inside the session's worktree, and a write also needs a role that may change files.
+// A session can call fs/write_text_file without a permission request first, so
+// PermissionPolicy alone does not fence writes. A write gets what a permission callback
+// gets: the stop flags and kill switch are re-checked, and the decision is audited.
+// ReadOnlyFS would refuse before this policy runs and so leave no audit line.
+func (l *Loop) roleFileAccessPolicy(role string, it loopengine.Item, root string) acp.FileAccessPolicy {
 	return func(_ context.Context, req acp.FileAccessRequest) bool {
-		if root == "" {
-			return false
+		inside := root != "" && pathUnderComms(root, req.Path)
+		if !req.Write {
+			return inside
 		}
-		return pathUnderComms(root, req.Path)
+		result, reason := deskkit.ResultRefused, "refuse-fs-write-outside-worktree"
+		switch {
+		case l.guard() != nil:
+			reason = "refuse-fs-write-stop-active"
+		case !roleAllowsMutation[canonicalRole(role)]:
+			reason = "refuse-fs-write-out-of-profile"
+		case inside:
+			result, reason = deskkit.ResultOK, "allow-fs-write"
+		}
+		l.auditNative("fs-write", result, it, "role="+role+" "+reason+" "+req.Path)
+		return result == deskkit.ResultOK
 	}
 }
 
