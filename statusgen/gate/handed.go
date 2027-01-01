@@ -60,8 +60,10 @@ func (g *Gate) Handed(b *tree.Brief) Handover {
 		}
 		return Handover{Result: fact.Pass, Landing: at, PR: cmp.Or(m.number, at.PR)}
 	}
-	if !g.t.Forge.Asked("prs") && slices.ContainsFunc(why, func(r Reason) bool { return NeedsForge(r.Code) }) {
+	if i := slices.IndexFunc(why, func(r Reason) bool { return NeedsForge(r.Code) }); i >= 0 && !g.t.Forge.Asked("prs") {
 		return no(fact.Unknown, "operator", Unobserved)
+	} else if i >= 0 && g.t.Forge.Unread("prs") != "" { // it was asked and did not answer, or not in full
+		return no(fact.Unknown, "operator", why[i].Detail)
 	}
 	if got == fact.Unknown {
 		return no(got, "producer's author", "whether a delivery holds the whole work is not known")

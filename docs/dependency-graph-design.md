@@ -244,11 +244,12 @@ with the reason `receipt-unavailable-offline`. Every other `depends:` edge, ever
 a human gate, milestone holds and every release gate are evaluated exactly as before: a receipt
 satisfies none of them. Next-up, the drives and `statusgen --eligibility` read the same verdict.
 
-`statusgen --eligibility --json` gives each receipt with the landing commit on the default branch
-(`landing_commit`), what that commit stood on (`first_parent`), the delivering pull request (`pr`),
-the contract result (`result`) and the record that says it (`source`), and a `digest` over these.
-`main_head` is the head it was worked out against; the digest leaves that out, so that an unrelated
-commit does not change a receipt.
+`statusgen --eligibility --json` gives each receipt with the producer's version
+(`producer_version`), the landing commit on the default branch (`landing_commit`), what that commit
+stood on (`first_parent`), the delivering pull request (`pr`), the contract result (`result`) and
+the record that says it (`source`), and a `digest` over these. `main_head` is the head it was worked
+out against; the digest leaves that out, so that an unrelated commit does not change a receipt.
+Every handoff, held or not, also has its `next` act, and the board shows it.
 
 A receipt is `receipt-stale` when the producer's `version:` changed after landing, when its
 contract row ran against an earlier delivery, or when main undoes the delivery after landing.

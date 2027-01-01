@@ -314,6 +314,7 @@ func deliveryWaits(b *Board, w *md) {
 			}
 			return x.Owner
 		}},
+		{"Next act", func(x Transfer) string { return x.Next }},
 	}, rows)
 }
 

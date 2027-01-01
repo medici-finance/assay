@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/statusgen/tree"
 )
 
 // A receipt named the landing and not what stood there before it, nor the pull request and the
@@ -13,7 +15,7 @@ import (
 func TestConsumerReceiptDerive(t *testing.T) {
 	r := newRepo(t)
 	jobRoster(t)
-	r.write("docs/streams/alpha/brief-01-one.md", brief("01", "depends: []\nhandoffs:\n  - {consumer: alpha/02, needs: the file, contract: c1}\n"))
+	r.write("docs/streams/alpha/brief-01-one.md", brief("01", "version: 2\ndepends: []\nhandoffs:\n  - {consumer: alpha/02, needs: the file, contract: c1}\n"))
 	r.commit(worker, "declare the handoff")
 	r.git("checkout", "-q", "-b", "work")
 	r.write("src/01.txt", "done\n")
@@ -34,11 +36,12 @@ func TestConsumerReceiptDerive(t *testing.T) {
 	type receipts struct { // by the names that other tools read
 		ID       string
 		Handoffs []struct {
-			Producer, Needs, Contract, State, Hold, Reason, Result, Digest, Source string
+			Producer, Needs, Contract, State, Hold, Reason, Next, Result, Digest, Source string
 
 			Landing string `json:"landing_commit"`
 			Parent  string `json:"first_parent"`
 			PR      int    `json:"pr"`
+			Version int    `json:"producer_version"`
 			Main    string `json:"main_head"`
 		}
 	}
@@ -62,6 +65,9 @@ func TestConsumerReceiptDerive(t *testing.T) {
 	if h.State != "satisfied" || h.Producer != "alpha/01" || h.Needs != "the file" || h.Contract != "c1" || h.Digest == "" {
 		t.Fatalf("no receipt: %+v", h)
 	}
+	if h.Version != 2 || h.Next != "pick up; the first consumer test runs against the landing commit" {
+		t.Errorf("version %d of the producer, next act %q", h.Version, h.Next)
+	}
 	if h.Landing != landing || h.Parent != base {
 		t.Errorf("it landed as %s on %s, want %s on %s", h.Landing, h.Parent, landing, base)
 	}
@@ -82,7 +88,13 @@ func TestConsumerReceiptDerive(t *testing.T) {
 		t.Errorf("after a commit that has nothing to do with it: %+v, was %+v", again, h)
 	}
 	// Nobody asked the forge: the word that the desks look for, and nothing to start from.
-	if h := receipt().Handoffs[0]; h.State != "could-not-check" || h.Reason != "receipt-unavailable-offline" || h.Hold+h.Landing+h.Parent+h.Digest+h.Source != "" {
+	if h := receipt().Handoffs[0]; h.State != "could-not-check" || h.Reason != "receipt-unavailable-offline" || h.Next != "derive receipts with --consumer-receipts --forge" || h.Hold+h.Landing+h.Parent+h.Digest+h.Source != "" {
 		t.Errorf("without the forge: %+v", h)
+	}
+	// It was asked and did not answer: nobody knows either, but to ask it is not the advice.
+	silent := r.snapshot(&tree.Forge{At: clock, Missing: map[string]string{"prs": "timeout"}})
+	if h := receipt("--consumer-receipts", "--forge-snapshot", silent).Handoffs[0]; h.State != "could-not-check" || h.Reason == "receipt-unavailable-offline" ||
+		h.Next != "fix the named reason, then derive the receipt again" || h.Hold+h.Landing+h.Digest != "" {
+		t.Errorf("without an answer: %+v", h)
 	}
 }
