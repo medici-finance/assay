@@ -36,7 +36,23 @@ func (s *subject) covered(fact.Status) []Reason {
 		}
 		out = append(out, s.answer(c)...)
 	}
-	return append(out, s.unshown()...)
+	return slices.Concat(out, s.unshown(), s.joined())
+}
+
+// joined: that each part passes alone says nothing about the whole. Where the paths of a work pattern
+// join, one of the checks has to be of the whole flow.
+func (s *subject) joined() (out []Reason) {
+	for _, id := range slices.Sorted(maps.Keys(s.Bound)) {
+		at := s.Bound[id]
+		switch {
+		case !slices.ContainsFunc(s.ids, func(own fact.ID) bool { return normID(own) == normID(id) }):
+		case at.ID == "" || at.Join == "":
+			out = append(out, unknown("node-unread", "operator", "the brief is part of a work pattern, and at which node is not known")...)
+		case at.ID == at.Join && !slices.ContainsFunc(s.b.Checks, func(c fact.Check) bool { return slices.Contains(c.Tags, "flow") }):
+			out = append(out, held("integration-check", "author", "the paths of a work pattern join at "+at.ID+", and no check has the tag flow: add one of the whole flow")...)
+		}
+	}
+	return out
 }
 
 func (s *subject) twice(c fact.Check) []Reason {

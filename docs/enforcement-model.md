@@ -133,6 +133,11 @@ implementer↔reviewer separation or the eligibility gate. It adds one that neit
 "who", not "when", but "did what was required actually happen, and does this exact text still stand
 behind it".
 
+Where the paths of a work pattern join, passes of the separate parts are not enough: one check has to
+have the tag `flow`, or the brief is held for `integration-check`. The gate has to be told which node a
+brief is at (`Gate.Bound`). No command tells it yet, because no instance of a pattern is stored yet;
+graph-execution/19 adds the store and passes the nodes on. Until then this rule holds no brief.
+
 A pass counts only when somebody who did not write the work ran the check as it reads now, on landed
 code that holds the work, and when the forge confirms the account behind the record. The board, the
 queue, the sign-off cards, `verifyrun --check`, `brief --check-verified` and `verifyclosure` all use that

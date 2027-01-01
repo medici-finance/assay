@@ -98,7 +98,14 @@ type Gate struct {
 
 	// Proposed is for the conversion alone: the earlier pages that it is about to put on record.
 	Proposed map[fact.ID]*fact.Earlier
+
+	// Bound comes from whoever keeps the instances of the work patterns: the node that a brief is at. A
+	// brief that is not in it is at none, so an instance without a known node goes in as an empty one.
+	Bound map[fact.ID]Node
 }
+
+// Node is a node of a work pattern, and the one where the paths of that pattern join.
+type Node struct{ ID, Join string }
 
 func New(t *tree.Tree) *Gate {
 	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), counted: map[*tree.Brief]*counting{}, subjects: map[*tree.Brief]*subject{}}

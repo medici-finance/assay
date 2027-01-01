@@ -117,6 +117,13 @@ grandfathered to a NOTICE — the inherited corpus is not retroactively falsifie
 conforming implementation MUST NOT describe a POST-pin `verified`/`done` closure with
 no witness as adequately attested.
 
+**Coverage where a pattern joins (graph-execution/03).** A brief at the `join` node of a
+workflow pattern is covered only when at least one of its checks is of the whole flow (tag
+`flow`), and passed like every other. Without one the claim `integration-check` is missing
+and the brief is held, even when every check of a part passed. A brief that is part of a
+pattern instance, but at a node that is not known, is could-not-check and never counts as
+one outside a pattern.
+
 **The evidence coverage condition (graph-execution/03).** `verified` additionally
 requires that the brief's evidence **coverage** be `released`: the set of mandatory
 claims — every Verify row, plus a bound workflow-pattern-v1 node's own

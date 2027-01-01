@@ -99,10 +99,12 @@ checks:
   - id: "5"
     class: ci
     tags: [flow]
-    run: cd statusgen && go test -run TestCoverageJoinRequiresIntegrationRow ./...
+    run: cd statusgen && GOWORK=off go test ./gate -run '^(TestCoverageJoinRequiresIntegrationRow)$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: No rule asks for a check of the whole flow where the paths of a work pattern join.
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestCoverageJoinRequiresIntegrationRow \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestCoverageJoinRequiresIntegrationRow/at_the_join,_only_checks_of_the_parts \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestCoverageJoinRequiresIntegrationRow/at_the_join,_one_check_of_the_whole_flow \('}
     text: a brief at the pattern's join with only site rows is held on `integration-check`; adding one `+flow` row releases it
   - id: "6"
     class: host

@@ -1,0 +1,2 @@
+### Fixed
+- The gate of statusgen again has the rule for the point where the paths of a work pattern join: a brief there needs a check of the whole flow (tag `flow`), and passes of the separate parts do not verify it (`integration-check`). A brief whose node is not known is held too (`node-unread`). No command tells the gate yet which node a brief is at, so no brief on the board is judged differently today.
