@@ -49,6 +49,7 @@ func shortRole(role string) string {
 // model, and the Opus rule binds the RESOLVED model whether it came from a pin or an override.
 func cmdDesk(c *Cell, role string, o deskInputs) {
 	c.launchStarted = perfrec.ProcessEntry().At()
+	dropInheritedScratchID()
 
 	role = normalizeRole(role)
 	if !valueIn(role, knownRoles) {

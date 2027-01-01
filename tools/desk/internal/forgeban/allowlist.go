@@ -146,7 +146,8 @@ var AllowedInvocations = []Allowance{
 	},
 	{
 		Key: "cmd/deskpushguard/main.go::fetchPR::gh",
-		Reason: "TODO(forge-surface): `pr view <branch> --json state,number` resolves a PR from a BRANCH NAME. " +
+		Reason: "TODO(forge-surface): `api graphql` resolves a PR from a BRANCH NAME, by the query of `pr view <branch>`, " +
+			"which says \"no pull requests found\" when GitHub refuses it. " +
 			"No enumerated op does that — every read on the interface is keyed by number. Needs a typed " +
 			"branch→change lookup, with its GitLab source-branch mapping, in its own brief.",
 	},
