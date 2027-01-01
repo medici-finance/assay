@@ -293,6 +293,30 @@ func TestMergedBranchHoldsNothing(t *testing.T) {
 	}
 }
 
+// What has waited longest for the operator is asked first, wherever the manifest lists it. An act of
+// no date waits since the drive's start, and acts of one day keep the manifest's order.
+//
+// regression: #10180
+func TestDriveActsOldestFirst(t *testing.T) {
+	act := func(ref, since string) map[string]any {
+		return map[string]any{"owner": "operator", "unblocks": ref, "since": since}
+	}
+	w := world(stream("a", "P1", brief("a/01", fact.Todo, 1)))
+	w.Reg.Drives = []tree.Record{drive("go", nil, map[string]any{"owner": "operator", "unblocks": "undated"},
+		act("newer", "2026-11-28"), act("oldest", "2026-11-20"), act("newer too", "2026-11-28"))}
+	b := Build(w, Options{})
+	if len(b.Drives.Status) != 1 {
+		t.Fatal(b.Drives.Refused)
+	}
+	var got []string
+	for _, a := range b.Drives.Status[0].Acts {
+		got = append(got, a.Ref)
+	}
+	if want := []string{"oldest", "undated", "newer", "newer too"}; !slices.Equal(got, want) {
+		t.Errorf("asked in the order %q, want %q", got, want)
+	}
+}
+
 // Where a drive stands follows from its briefs and from what is asked of the operator.
 func TestDriveState(t *testing.T) {
 	act := map[string]any{"owner": "operator", "unblocks": "a/09"}

@@ -261,7 +261,7 @@ func eligibility(c *Call, t *tree.Tree) int {
 	return Yes
 }
 
-const driveBegin, driveEnd = "<!-- drive-snapshot:begin", "<!-- drive-snapshot:end -->"
+const driveBegin, driveEnd = "<!-- drive-snapshot:begin ", "<!-- drive-snapshot:end -->"
 
 // driveSnapshot prints one drive's section; with --check <file> it compares the copy in a page.
 func driveSnapshot(c *Call, t *tree.Tree) int {
@@ -280,17 +280,32 @@ func driveSnapshot(c *Call, t *tree.Tree) int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	_, rest, ok := strings.Cut(string(raw), driveBegin)
-	_, rest, line := strings.Cut(rest, "\n")
-	held, _, closed := strings.Cut(rest, driveEnd)
-	if !ok || !line || !closed {
-		return c.fail("%s has no drive-snapshot region", c.Args[0])
+	held, ok := driveRegion(string(raw), c.Slug)
+	if !ok {
+		return c.fail("%s has no closed drive-snapshot region of drive %q", c.Args[0], c.Slug)
 	}
 	if strings.TrimSpace(held) != text {
 		c.say("%s: the snapshot of %s is out of date", c.Args[0], c.Slug)
 		return No
 	}
 	return Yes
+}
+
+// driveRegion is what a page holds between the marks of one drive. The begin mark names the drive;
+// a commit and a date may follow the name.
+func driveRegion(page, slug string) (string, bool) {
+	for {
+		_, rest, ok := strings.Cut(page, driveBegin)
+		mark, rest, line := strings.Cut(rest, "\n")
+		if !ok || !line {
+			return "", false
+		}
+		if name := strings.Fields(strings.Replace(mark, "-->", " ", 1)); len(name) > 0 && name[0] == slug {
+			held, _, closed := strings.Cut(rest, driveEnd)
+			return held, closed
+		}
+		page = rest
+	}
 }
 
 // launch lists everything a brief waits for, at any distance, and whether it is ready.

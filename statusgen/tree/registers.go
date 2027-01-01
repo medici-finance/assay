@@ -335,6 +335,10 @@ func (t *Tree) siblings() {
 		case a.Unpublished || t.keeps(a.Repo):
 			a.Why = notShown
 		default:
+			if t.boards {
+				b := BoardAt(dir) // before the read, so that a change during it shows too
+				a.board = &b
+			}
 			a.beside(dir, t.Now)
 		}
 		got[i] = a

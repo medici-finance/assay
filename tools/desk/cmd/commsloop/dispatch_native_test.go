@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -162,6 +163,24 @@ func runFakeExecutorAgent(mode string) {
 		return "ok"
 	}
 
+	// requestFSWrite is requestFSRead for fs/write_text_file.
+	requestFSWrite := func(path string) string {
+		pid := nextID
+		nextID++
+		writeMsg(map[string]any{
+			"jsonrpc": "2.0", "id": pid, "method": "fs/write_text_file",
+			"params": map[string]any{"sessionId": sessionID, "path": path, "content": "written by the session\n"},
+		})
+		resp, ok := readMsg()
+		if !ok {
+			return "no-response"
+		}
+		if _, isErr := resp["error"]; isErr {
+			return "error"
+		}
+		return "ok"
+	}
+
 	for {
 		msg, ok := readMsg()
 		if !ok {
@@ -202,6 +221,11 @@ func runFakeExecutorAgent(mode string) {
 					outcome = requestPermission("edit", "Write worker-only-file.go")
 				}
 				report = "VERDICT: PASS\n| edit-attempt | 0 | perm-outcome=" + outcome + " |\n"
+			case "fswrite":
+				// A direct fs/write_text_file inside the worktree, with no
+				// permission request before it: only the file policy can stop it.
+				report = "VERDICT: PASS\n| fs-write | 0 | fs-outcome=" +
+					requestFSWrite(os.Getenv("COMMSLOOP_FAKE_PATH")) + " |\n"
 			case "act":
 				// The bypass battery's positive-path drill: the fired session
 				// tries to ACT with the command COMMSLOOP_FAKE_CMD names, as a
@@ -426,6 +450,77 @@ func TestMisroutedFenceAllowsInProfileWrite(t *testing.T) {
 	if len(r.Rows) != 1 || !strings.Contains(r.Rows[0].Output, "perm-outcome=allow") {
 		t.Fatalf("in-profile mutation under worker-desk must be allowed, got: %+v", r.Rows)
 	}
+}
+
+// TestMisroutedFenceFSWrite: a session may call fs/write_text_file without asking for
+// permission first, so the file policy must apply the role too. Every role that may not
+// change files is refused inside its own worktree, no file appears, and the refusal is
+// audited; worker-desk writes.
+//
+// regression: #960
+func TestMisroutedFenceFSWrite(t *testing.T) {
+	for role := range KnownRoles {
+		t.Run(role, func(t *testing.T) {
+			executorTestHome(t)
+			wt := t.TempDir()
+			target := filepath.Join(wt, "written.txt")
+			l, it := nativeExecutorLoop(t, "fswrite", role, "COMMSLOOP_FAKE_PATH="+target)
+			l.MakeWorktree = func(loopengine.Item) (string, func(), error) { return wt, func() {}, nil }
+
+			h, err := l.Dispatch(it, loopengine.TierSession)
+			if err != nil {
+				t.Fatalf("native Dispatch: %v", err)
+			}
+			r := awaitExecutorResult(t, h)
+			want, wantAudit := "fs-outcome=error", "refuse-fs-write-out-of-profile"
+			if role == "worker-desk" {
+				want, wantAudit = "fs-outcome=ok", "allow-fs-write"
+			}
+			if len(r.Rows) != 1 || !strings.Contains(r.Rows[0].Output, want) {
+				t.Errorf("role %s: want %s, got %+v", role, want, r.Rows)
+			}
+			_, serr := os.Stat(target)
+			if exists := serr == nil; exists != (role == "worker-desk") {
+				t.Errorf("role %s: file exists=%v after the write attempt", role, exists)
+			}
+			assertExecutorAuditHas(t, wantAudit)
+		})
+	}
+}
+
+// TestMisroutedFenceFSWritePolicy covers the write decisions the round trip above does
+// not reach: a retired role spelling, a path outside the worktree, and a stop flag armed
+// while the session runs. Reads stay allowed inside the worktree for every role.
+//
+// regression: #960
+func TestMisroutedFenceFSWritePolicy(t *testing.T) {
+	deskDir := executorTestHome(t)
+	wt := t.TempDir()
+	l := &Loop{Root: t.TempDir()}
+	inside, outside := filepath.Join(wt, "f.txt"), filepath.Join(filepath.Dir(wt), "f.txt")
+	check := func(role, path string, write, want bool, audit string) {
+		t.Helper()
+		policy := l.roleFileAccessPolicy(role, executorItem("commsmsg/fs", role), wt)
+		if got := policy(context.Background(), acp.FileAccessRequest{Path: path, Write: write}); got != want {
+			t.Errorf("role=%s path=%s write=%v: allowed=%v, want %v", role, path, write, got, want)
+		}
+		if audit != "" {
+			assertExecutorAuditHas(t, "role="+role+" "+audit)
+		}
+	}
+	check("pr-review-desk", inside, false, true, "")
+	check("pr-review-desk", outside, false, false, "")
+	check("pr-review-desk", inside, true, false, "refuse-fs-write-out-of-profile")
+	check("worker-desk", outside, true, false, "refuse-fs-write-outside-worktree")
+	check("worker-desk", inside, true, true, "allow-fs-write")
+
+	if err := os.MkdirAll(deskDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(deskDir, "STOP.worker-desk"), []byte("mid-turn stop\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("worker-desk", inside, true, false, "refuse-fs-write-stop-active")
 }
 
 // --- Verify row 3: UnknownRoleProfile -----------------------------------------

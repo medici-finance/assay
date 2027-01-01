@@ -71,7 +71,7 @@ exit 0
 		{"merge with a conflict", "A\nf\nexit 1", func() string { return say(r.Merge(t.Context(), a, b, "", at)) }, "merge-tree [--write-tree] [--no-messages] [--merge-base=B^] [A] [B]", "merge conflict"},
 		{"merge of what is not here", "exit 1", func() string { return say(r.Merge(t.Context(), a, b, "", at)) }, "merge-tree [--write-tree] [--no-messages] [--merge-base=B^] [A] [B]", "git merge-tree: exit status 1: fatal: it says why"},
 		{"existing", "a\x00b\x00", func() string { return say(r.Existing(t.Context(), a, []string{"b", "c"})) }, "ls-tree [-r] [-z] [--name-only] [A]", "[b] <nil>"},
-		{"links", "100644 blob x\ta\x00120000 blob x\tb\x00160000 commit x\tc\x00120000 blob x\te\x00", func() string { return say(r.Links(t.Context(), a, []string{"a", "b", "c"})) }, "ls-tree [-r] [-z] [A]", "[b c] <nil>"},
+		{"entries", "100644 blob x\ta\x00120000 blob x\tb\x00160000 commit x\tc\x00120000 blob x\te\x00", func() string { return say(r.Entries(t.Context(), a, []string{"b", "c", "d"})) }, "ls-tree [-r] [-z] [A]", "map[b:120000 blob x c:160000 commit x] <nil>"},
 		{"make a tag", "B\n---A\n", func() string { return say(r.MakeTag(t.Context(), "n", "who <w@w>", "text", at)) }, "hash-object [-w] [--stdin]\nhash-object [-w] [-t] [tag] [--stdin]\nusual in: object B|type blob|tag n|tagger who <w@w> 1700000000 +0000||text", "A <nil>"},
 		{"read a tag", "object B\ntag x\ntagger a b <c@d> 17 +0000\n\ntext\n\nmore\n", func() string { m, at, err := r.Tag(t.Context(), a); return fmt.Sprintf("%q %d %v", m, at, err) }, "cat-file [tag] [A]", `"text\n\nmore" 17 <nil>`},
 		{"read a tag with half a tagger", "tagger\n\ntext", func() string { m, at, err := r.Tag(t.Context(), a); return fmt.Sprintf("%q %d %v", m, at, err) }, "cat-file [tag] [A]", `"text" 0 <nil>`},

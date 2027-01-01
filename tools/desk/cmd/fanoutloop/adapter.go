@@ -74,6 +74,9 @@ type FanoutLoop struct {
 	// Now is the clock the obligation lease horizon is evaluated against. nil uses time.Now. Tests
 	// inject a fixed clock so a dead-lease reassignment is deterministic.
 	Now func() time.Time
+	// Occupancy counts the live dispatch claims in the board's repo for the admission preview. nil
+	// is could-not-check, never zero; cmdPlan wires the claim tool's listing.
+	Occupancy func(repo string) (int, error)
 	// InFlight is the in-flight-claim source for the ADVISORY write-scope overlap warning:
 	// the items already claimed for this root, carried as their derived
 	// write-scopes. nil reads the root repo's local `refs/heads/dispatch/*` claims (offline). Tests
@@ -654,7 +657,7 @@ func (f *FanoutLoop) repairSource() ([]loopengine.Item, error) {
 	if f.RepairObligations != nil {
 		obligs, err = f.RepairObligations()
 	} else {
-		obligs, err = collectRepairObligations(roots)
+		obligs, err = deskkit.CollectRepairObligations(roots)
 	}
 	if err != nil {
 		return nil, err
