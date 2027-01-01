@@ -94,6 +94,12 @@ func newSnapshotForge(t *testing.T, n int) *snapshotForge {
 		case 12:
 			s.placeholder(i)
 		}
+		for _, l := range is.labels { // what an issue carries was put on
+			is.events = append(is.events, named(l, false))
+		}
+		if i%40 != 11 {
+			is.labels = append(is.labels, "bug")
+		}
 		s.issues[i], s.open = is, append(s.open, i)
 	}
 	http.DefaultTransport = perfWire(s.answer)
@@ -246,7 +252,11 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 			is := s.issues[n]
 			node := map[string]any{"number": n, "repository": home}
 			if kind == "labels" {
-				node["marks"] = s.marks(is)
+				marks := s.marks(is).(map[string]any)
+				if !strings.Contains(in.Query, "filteredCount") {
+					delete(marks, "filteredCount")
+				}
+				node["marks"] = marks
 				if strings.Contains(in.Query, " all:timelineItems(first:1){totalCount}") {
 					node["all"] = map[string]any{"totalCount": len(is.events) + is.talk}
 				}
@@ -286,7 +296,7 @@ func (s *snapshotForge) marks(is *snapshotIssue) any {
 			"createdAt": e.at, "label": map[string]string{"name": e.now, "updatedAt": e.changed},
 			"actor": map[string]any{"login": "shared-agent", "__typename": "User", "databaseId": 2002}})
 	}
-	return map[string]any{"pageInfo": map[string]bool{"hasNextPage": len(is.events) > 100}, "nodes": rows}
+	return map[string]any{"filteredCount": len(is.events), "pageInfo": map[string]bool{"hasNextPage": len(is.events) > 100}, "nodes": rows}
 }
 
 var boardViews = map[string][]string{

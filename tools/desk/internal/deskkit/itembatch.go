@@ -83,13 +83,29 @@ type ItemRead struct {
 	States   *IssueStateHistory
 	Change   *PullRequest
 	Reviews  []Review
-	Labels   *LabelHistory // without Via; nil where only IssueLabelHistory can tell
+	Labels   *LabelHistory // of a record, without Via; nil where only IssueLabelHistory can tell
 	Commits  *ChangeCommits
 	Failed   map[ItemKind]error
 	Err      error
 
-	unnamed  []gqlCommit // of Commits, whose accounts are still to be found
-	timeline *int        // with Labels, how many entries of all kinds there are; nil when not said
+	unnamed []gqlCommit // of Commits, whose accounts are still to be found
+
+	// The history of an ItemLabelMarks, which is not in Labels before it has proved itself (labelproof.go).
+	marks    *LabelHistory
+	counted  *int   // how many events the forge says that it has; nil when not said
+	timeline *int   // how many entries of all kinds there are; nil when not said
+	untold   string // why there are no marks
+}
+
+// proved is the history of labels if it leads to the labels that the issue carries, or else the reason.
+func (r ItemRead) proved(carried []string) (*LabelHistory, string) {
+	if r.marks == nil {
+		return nil, cmp.Or(r.untold, LabelsNotAnswered)
+	}
+	if why := labelDoubt(r.marks, r.counted, carried); why != "" {
+		return nil, why
+	}
+	return r.marks, ""
 }
 
 // take puts the answer of one part into a record.
@@ -103,7 +119,7 @@ func (r *ItemRead) take(part ItemKind, p ItemRead) {
 	}
 	r.Issue, r.Comments, r.Trust = cmp.Or(r.Issue, p.Issue), append(r.Comments, p.Comments...), cmp.Or(r.Trust, p.Trust)
 	r.States, r.Change, r.Reviews = cmp.Or(r.States, p.States), cmp.Or(r.Change, p.Change), append(r.Reviews, p.Reviews...)
-	r.Labels = cmp.Or(r.Labels, p.Labels)
+	r.marks, r.counted, r.untold = cmp.Or(r.marks, p.marks), cmp.Or(r.counted, p.counted), cmp.Or(r.untold, p.untold)
 }
 
 // spent is the error that says that the forge's limit is used up, or nil.
@@ -257,7 +273,7 @@ var itemBatchKinds = map[ItemKind]itemBatchKind{
 		[]string{"reviews"}, itemReadReviews},
 	ItemIssueEdit:  {"issue", `lastEditedAt`, nil, itemReadEdit},
 	ItemChangeEdit: {"pullRequest", `lastEditedAt`, nil, itemReadEdit},
-	ItemLabelMarks: {"issue", `marks:timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){` + itemPage + ` nodes{__typename ...on LabeledEvent` + itemLabelEvent + ` ...on UnlabeledEvent` + itemLabelEvent + `}}`,
+	ItemLabelMarks: {"issue", `marks:timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){filteredCount ` + itemPage + ` nodes{__typename ...on LabeledEvent` + itemLabelEvent + ` ...on UnlabeledEvent` + itemLabelEvent + `}}`,
 		[]string{"marks"}, itemReadMarks},
 	ItemChangeCommits: {"pullRequest", `commits(first:100){totalCount ` + itemPage + ` nodes{commit{` + commitSelection + `}}}`,
 		[]string{"commits"}, itemReadCommits},
@@ -585,6 +601,12 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, li
 		}
 		if kind.record() {
 			g.proveText(repo, n, raw, &read)
+			if read.Issue != nil && slices.Contains(kind.Parts(), ItemLabelMarks) {
+				var why string
+				if read.Labels, why = read.proved(read.Issue.Labels); why != "" {
+					NoteLabelsAlone(why, 1)
+				}
+			}
 		}
 		out[n] = read
 	}
@@ -601,7 +623,7 @@ func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawM
 		why, bad := broken[l]
 		switch {
 		case bad && part == ItemLabelMarks: // the label of an event may be gone, and only the own read says so
-			return ItemRead{}
+			return ItemRead{untold: labelsUntold}
 		case bad:
 			return lost(why)
 		}
@@ -616,7 +638,7 @@ func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawM
 		}
 	}
 	if part == ItemLabelMarks {
-		return ItemRead{}
+		return ItemRead{untold: labelsUntold}
 	}
 	return g.ownRead(repo, part, n, limits)
 }
@@ -825,7 +847,8 @@ func itemReadEdit(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 	var w struct {
 		Marks struct {
-			Nodes []struct {
+			FilteredCount *int
+			Nodes         []struct {
 				Typename  string `json:"__typename"`
 				CreatedAt string
 				Actor     *gqlActor
@@ -850,7 +873,7 @@ func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 		}
 		out.Events = append(out.Events, LabelEvent{Name: e.Label.Name, AppliedBy: by.Login, AppliedByID: by.ID, CreatedAt: e.CreatedAt, Removed: e.Typename == "UnlabeledEvent"})
 	}
-	return ItemRead{Labels: out, timeline: w.All.TotalCount}, true
+	return ItemRead{marks: out, counted: w.Marks.FilteredCount, timeline: w.All.TotalCount}, true
 }
 
 func itemReadCommits(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {

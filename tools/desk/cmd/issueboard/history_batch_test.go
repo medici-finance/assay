@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ type historyFixture struct {
 	plain      bool
 	duplicate  bool
 	paths      []string
+	alone      string // what the last run said of the label histories that it read one by one
 	resolve    func(string, ...deskkit.RequestObserver) (deskkit.Forge, deskkit.ForgeRepo, error)
 }
 
@@ -163,6 +165,9 @@ func (f *historyFixture) issuePage(n int, cursor string) any {
 	}}
 }
 
+// labelsAloneLine is what the board says of the histories that it read one by one. Serial reads say nothing.
+var labelsAloneLine = regexp.MustCompile(`(?m)^issueboard: \d+ label histories .*\n`)
+
 func (f *historyFixture) run(serial bool, args ...string) (int, string) {
 	f.queries, f.lists, f.paths = 0, 0, nil
 	f.trustReads, f.events, f.histories = 0, nil, nil
@@ -179,7 +184,9 @@ func (f *historyFixture) run(serial bool, args ...string) (int, string) {
 	}
 	var out, errs bytes.Buffer
 	code := run(append([]string{"issues", "--root", f.root}, args...), &out, &errs)
-	return code, projectionStable(out.String() + errs.String())
+	said := errs.String()
+	f.alone = labelsAloneLine.FindString(said)
+	return code, projectionStable(out.String() + strings.Replace(said, f.alone, "", 1))
 }
 
 // regression: #4622

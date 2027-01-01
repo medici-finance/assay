@@ -537,7 +537,7 @@ func value(v any, f gqlField, vars obj) any {
 				}
 			}
 		}
-		return obj{"nodes": nodes, "totalCount": len(list), "pageInfo": obj{"hasNextPage": to < len(list), "endCursor": strconv.Itoa(to)}}
+		return obj{"nodes": nodes, "totalCount": len(list), "filteredCount": len(list), "pageInfo": obj{"hasNextPage": to < len(list), "endCursor": strconv.Itoa(to)}}
 	}
 	return v
 }

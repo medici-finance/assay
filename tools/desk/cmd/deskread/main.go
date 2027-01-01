@@ -211,7 +211,9 @@ output: a versioned JSON envelope on stdout
   issue-record and change-record answer several kinds at once, each under its own key. "failed" names
   each kind that could not be read, by its name, with the reason; its key is absent then. "trust" holds
   no events there, and says so with "complete": false. "labelEvents" has no "via", and is absent where
-  the shared request can't tell the history, as after a change of a label: ask label-events then.
+  the shared request can't tell the history, as after a change of a label, or where its events are not
+  as many as the forge counts or do not lead to the labels of the issue: ask label-events then. One
+  line on stderr says how many and why.
 
 A repo (or issue, or change) that could not be read lands in "partial" with its reason and is
 ABSENT from "repos" ("items"); the exit code is still 0. That is deliberate: a caller must be
@@ -1229,6 +1231,11 @@ type FileJSON struct {
 }
 
 func runPerItem(kind string, o readOpts, stdout, stderr io.Writer) int {
+	defer func() {
+		if alone := deskkit.LabelsAlone(); alone != "" {
+			fmt.Fprintln(stderr, "deskread: "+alone+". The record leaves each of them out: ask label-events.")
+		}
+	}()
 	env := readItems(kind, o)
 	env.Identity, env.Usage = identityFor(o), usage()
 	writeIdentityLine(stderr, env.Identity)

@@ -31,7 +31,8 @@ type readAhead[T any] struct {
 	size    int
 	read    func([]int) (map[int]*T, bool, error)
 	got     map[int]*T
-	wait    error // the forge's word to wait
+	dropped func(int) // hears how many will not be asked for, when not nil
+	wait    error     // the forge's word to wait
 	now     func() time.Time
 }
 
@@ -53,6 +54,9 @@ func (a *readAhead[T]) take(n int) (*T, error) {
 		start := a.now()
 		var goOn bool
 		if a.got, goOn, a.wait = a.read(group); !goOn {
+			if a.dropped != nil {
+				a.dropped(len(a.numbers))
+			}
 			a.numbers = nil
 		}
 		if a.now().Sub(start) > slowReadAhead {
@@ -133,9 +137,11 @@ func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRo
 	events := newReadAhead(deskkit.IssueCommentBatchSize, func(ns []int) (map[int]*deskkit.TrustPayload, bool, error) {
 		return deskkit.ReadAheadIssueComments(r.forge, r.repo, ns)
 	})
+	carried := map[int][]string{} // the labels that the listing gives, which a history must lead to
 	histories := newReadAhead(deskkit.ItemBatchSize, func(ns []int) (map[int]*deskkit.LabelHistory, bool, error) {
-		return deskkit.ReadAheadIssueLabels(full, r.repo, ns)
+		return deskkit.ReadAheadIssueLabels(full, r.repo, ns, carried)
 	})
+	histories.dropped = func(n int) { deskkit.NoteLabelsAlone(deskkit.LabelsNotAnswered, n) }
 	trust := newReadAhead(deskkit.ItemBatchSize, func(ns []int) (map[int]*deskkit.TrustPayload, bool, error) {
 		return deskkit.ReadAheadIssueTrust(full, r.repo, ns)
 	})
@@ -177,6 +183,9 @@ func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRo
 			events.numbers = append(events.numbers, candidate.Number)
 		case classifyIssue(facts.classifyInput()) == actCreatePlaceholder:
 			histories.numbers = append(histories.numbers, candidate.Number)
+			for _, l := range candidate.Labels {
+				carried[candidate.Number] = append(carried[candidate.Number], l.Name)
+			}
 		}
 	}
 	r.events, r.histories = events, histories

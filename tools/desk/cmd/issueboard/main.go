@@ -287,6 +287,7 @@ func runLane(sub string, set *cli.Set, stdout, stderr io.Writer, pre func(io.Wri
 		return deskkit.ExitCodeOf(err)
 	}
 
+	deskkit.ResetLabelsAlone()
 	now := time.Now().UTC()
 	var rep *Report
 	if projection == issueflow.Full {
@@ -301,6 +302,9 @@ func runLane(sub string, set *cli.Set, stdout, stderr io.Writer, pre func(io.Wri
 	}
 
 	rep.render(stdout)
+	if alone := deskkit.LabelsAlone(); alone != "" {
+		fmt.Fprintln(stderr, "issueboard: "+alone+". Each was read by itself.")
+	}
 	logRun(sub, deskkit.ResultOK, rep.detail)
 	return deskkit.ExitOK
 }
