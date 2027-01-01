@@ -214,8 +214,8 @@
     {
       "name": "take a length that is not said for a short one",
       "file": "internal/deskkit/issuereadahead.go",
-      "old": "if r.timeline == nil || *r.timeline > labelTimelineCertain {",
-      "new": "if r.timeline != nil && *r.timeline > labelTimelineCertain {"
+      "old": "(r.timeline == nil || *r.timeline > labelTimelineCertain)",
+      "new": "(r.timeline != nil && *r.timeline > labelTimelineCertain)"
     },
     {
       "name": "offer an issue whose own read is incomplete",
