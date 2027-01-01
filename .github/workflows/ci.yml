@@ -40,11 +40,19 @@ permissions:
   contents: read
 
 # A new push to a pull request supersedes the run on its previous head, so that
-# run is cancelled instead of finishing a verdict nobody reads. Push runs (main
-# only) are grouped by commit SHA, so each main commit has its own group: a main
-# run is never cancelled and never queued behind, or replaced by, a later one.
+# run is cancelled instead of finishing a verdict nobody reads.
+#
+# Push runs (main only) share one group too, but there a run that has started is
+# never cancelled. GitHub keeps one waiting run in a group and cancels the older
+# one that was waiting. So after a row of merges the newest commit waits for one
+# run at most, not for one run of each merge before it: on 2027-01-01 that was 26.
+# A commit in the middle then has no result of its own. The newest commit holds
+# its change, and deskboard takes a cancelled run for no result, not for a red one.
+# cancel-in-progress must stay false here: with it, steady merging would cancel
+# every run before it ends, and main would have no result at all.
+# TestCIMainRunsOneAtATime (tools/desk/internal/deskkit) pins this.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
