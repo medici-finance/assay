@@ -509,7 +509,7 @@
       "name": "the admin directory's commondir is not compared (git is given the right one, and a redirected tree is judged and deleted)",
       "file": "cmd/deskwt/looseconfig.go",
       "old": "\tif !samePlace(admin, shared, common) {",
-      "new": "\tif false {"
+      "new": "\tif false && !samePlace(admin, shared, common) {"
     },
     {
       "name": "a link file's path is cleaned before it is compared (link/.. names another place to git)",
@@ -533,7 +533,7 @@
       "name": "a sibling's registry entry is accepted (the tree is judged by another worktree's HEAD and index)",
       "file": "cmd/deskwt/looseconfig.go",
       "old": "\tif !samePlace(admin, back, dotGit) {",
-      "new": "\tif false {"
+      "new": "\tif false && !samePlace(admin, back, dotGit) {"
     },
     {
       "name": "the reap's own status read keeps a tree the ordinary sweep removes (output only the user's excludes file ignores)",

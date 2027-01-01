@@ -180,6 +180,27 @@ func TestLinkedAdminDirRefusesASiblingsEntry(t *testing.T) {
 	}
 }
 
+// The admin directory must be the registry's own, even when every link in it leads back here:
+// one kept elsewhere can be changed by whoever owns that place.
+func TestLinkedAdminDirRefusesALinkedRegistry(t *testing.T) {
+	work := looseRepo(t)
+	rt := resolvePath(addWorktree(t, "loose"))
+	common := resolvePath(filepath.Join(work, ".git"))
+	registry := filepath.Join(common, "worktrees")
+	writeFile(t, filepath.Join(registry, filepath.Base(rt), "commondir"), common+"\n")
+	if _, err := linkedAdminDir(common, rt); err != nil {
+		t.Fatalf("the unmoved registry is refused: %v", err)
+	}
+	aside := filepath.Join(t.TempDir(), "aside")
+	if err := os.Rename(registry, aside); err != nil {
+		t.Skip("cannot move the registry to another folder")
+	}
+	symlink(t, aside, registry)
+	if admin, err := linkedAdminDir(common, rt); err == nil {
+		t.Fatalf("admin = %q, want a linked registry refused", admin)
+	}
+}
+
 // Worktrees git makes with relative links, and a repository reached through a linked folder,
 // are ordinary.
 func TestLinkedAdminDirAcceptsOrdinaryWorktrees(t *testing.T) {
