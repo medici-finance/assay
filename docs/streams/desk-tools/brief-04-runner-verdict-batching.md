@@ -69,6 +69,15 @@ checks:
       - {kind: stdout, op: regex, value: '(?m)^\s*--- PASS: TestUnsignedOutBinaryActivation/no-roster-refuses \('}
       - {kind: stdout, op: regex, value: '(?m)^\s*--- PASS: TestUnsignedOutBinaryActivation/roster-only-composes \('}
     text: 'Mandatory native Linux qualification. Exit 0 with both subtests passing and no skips. Without a roster the binary exits 6 with no digest or file. With only a roster it exits 0, writes the unsigned payload, prints exactly one digest and rejects `--dry-run` with exit 5. Missing or unusable bubblewrap fails qualification.'
+  - id: "7"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go run ./cmd/muhar -spec cmd/verifyloop/mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: ([3-9]|[1-9][0-9]+) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+    text: 'Each fault planted in the runner turns its tests red. The faults remove the refusal to run without an unsigned output file, the trust-roster check at start, and the refusal of an output path that is taken.'
 ---
 
 # Brief 04 — Deterministic runner: execute rows, batch ~5 min, sign, file verdict issues
