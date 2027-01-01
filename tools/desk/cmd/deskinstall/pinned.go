@@ -85,8 +85,9 @@ func (p *pinnedInstall) exit(o options) int {
 	return deskkit.ExitRefused
 }
 
-// admit makes sure that root may install here, for whom, and that it is alone.
-func (p *pinnedInstall) admit(back bool) (*os.File, error) {
+// admit makes sure that root may install here, for whom, and that it is alone. place is nil on the way
+// back, which makes no folder and asks no program for its release: whoever asked for it does.
+func (p *pinnedInstall) admit(place func() error) (*os.File, error) {
 	if p.uid == 0 {
 		p.isolate()
 	}
@@ -96,8 +97,8 @@ func (p *pinnedInstall) admit(back bool) (*os.File, error) {
 	} else if p.uid != 0 || p.user == "root" || !reUser.MatchString(p.user) {
 		return nil, errors.New("run this with sudo from your own account")
 	}
-	if p.assets != "" {
-		if err := p.place(back); err != nil {
+	if p.assets != "" && place != nil {
+		if err := place(); err != nil {
 			return nil, fmt.Errorf("nothing was installed: %w", err)
 		}
 	}
@@ -129,6 +130,9 @@ func (p *pinnedInstall) admit(back bool) (*os.File, error) {
 		if err != nil {
 			return nil, errors.Join(fmt.Errorf("nothing was installed: others can change this program: %w", err), lock.Close())
 		}
+		if place == nil {
+			return lock, nil
+		}
 		if p.installed, err = p.release(); err != nil {
 			return nil, errors.Join(fmt.Errorf("nothing was installed: %w", err), lock.Close())
 		}
@@ -137,7 +141,7 @@ func (p *pinnedInstall) admit(back bool) (*os.File, error) {
 }
 
 func (p *pinnedInstall) goBack() error {
-	lock, err := p.admit(true)
+	lock, err := p.admit(nil)
 	if err != nil {
 		return err
 	}
@@ -146,30 +150,36 @@ func (p *pinnedInstall) goBack() error {
 }
 
 func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
-	lock, err := p.admit(false)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	if err := p.retire(p.bin + ".next"); err != nil { // of a run that was cut off
-		return fmt.Errorf("nothing was installed: %w", err)
-	}
-	checkout, err = filepath.Abs(checkout)
+	checkout, err := filepath.Abs(checkout)
 	if err != nil {
 		return err
 	}
 	git := "git -C " + deskkit.ShellQuote(checkout) + " "
-	at, err := p.main(checkout, git)
+	var at string
+	var pins []pin
+	read := func() (err error) { // once, whoever needs them first
+		if pins == nil {
+			at, pins, err = p.pins(checkout, git)
+		}
+		return err
+	}
+	lock, err := p.admit(func() error {
+		return p.place(func() error {
+			if err := read(); err != nil || allowOlder {
+				return err
+			}
+			return p.notBefore(pins[0].tag)
+		})
+	})
 	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if err := os.RemoveAll(p.bin + ".next"); err != nil { // of a run that was cut off
 		return fmt.Errorf("nothing was installed: %w", err)
 	}
-	var body answer
-	if err := p.asUser(p.user, git+"show "+at+":"+deskkit.AssayVersionsFile, &body, p.stderr); err != nil {
-		return fmt.Errorf("nothing was installed: reading %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
-	}
-	pins, err := releasePins(body, p.platform)
-	if err != nil {
-		return fmt.Errorf("nothing was installed: %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
+	if err := read(); err != nil {
+		return fmt.Errorf("nothing was installed: %w", err)
 	}
 	tag := pins[0].tag
 	if p.assets == "" {
@@ -220,6 +230,37 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	if err := p.asUser(p.user, "if "+git+"cat-file -e "+sync+" 2>/dev/null; then s=$("+git+"show "+sync+") && "+env+"bash -c \"$s\" plugin-sync --repo "+
 		deskkit.ShellQuote(checkout)+" --at "+at+";"+without+" fi", p.stdout, p.stderr); err != nil {
 		return fmt.Errorf("%s is installed, but %w (see above); the same command tries it again: %w", tag, errNotSynced, err)
+	}
+	return nil
+}
+
+// pins are what main says to install, and the commit that says it.
+func (p *pinnedInstall) pins(checkout, git string) (string, []pin, error) {
+	at, err := p.main(checkout, git)
+	if err != nil {
+		return "", nil, err
+	}
+	var body answer
+	if err := p.asUser(p.user, git+"show "+at+":"+deskkit.AssayVersionsFile, &body, p.stderr); err != nil {
+		return "", nil, fmt.Errorf("reading %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
+	}
+	pins, err := releasePins(body, p.platform)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
+	}
+	return at, pins, nil
+}
+
+// notBefore refuses tag when it is older than what the programs in the install directory say they are.
+// The user's own account asks them, never root, and their answer only ever refuses.
+func (p *pinnedInstall) notBefore(tag string) error {
+	var said answer
+	_ = p.asUser(p.user, deskkit.ShellQuote(filepath.Join(p.bin, "deskboot"))+" --version", &said, io.Discard)
+	for _, w := range strings.Fields(string(said)) {
+		is, ok := strings.CutPrefix(w, "releaseTag=")
+		if order, known := deskkit.CompareReleaseTags(tag, is); ok && known && order < 0 {
+			return fmt.Errorf("the pin %s is older than %s, which the programs in %s say they are; add --allow-older if you mean to go back", tag, is, p.bin)
+		}
 	}
 	return nil
 }
@@ -319,12 +360,12 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		}
 		_, _ = fmt.Fprintf(p.stdout, "kept %s, which this release does not ship\n", e.Name())
 	}
-	if p.assets == "" || len(entries) == 0 { // what place set aside is what an upgrade replaces
+	if p.assets == "" || len(entries) == 0 { // of an empty folder nothing is kept
 		return p.exchange(next)
 	}
 	// The new folder gets the name of the kept one first, so that the exchange, which is one step, ends it all.
 	before := p.bin + beforeExt
-	if err := errors.Join(p.retire(filepath.Dir(p.bin)+beforeExt), p.retire(before)); err != nil {
+	if err := os.RemoveAll(before); err != nil {
 		return err
 	}
 	if err := renameDir(next, before); err != nil {

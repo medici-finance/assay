@@ -19,9 +19,6 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// plainOnly keeps an open from following a link and from waiting at a pipe.
-const plainOnly = unix.O_NOFOLLOW | unix.O_NONBLOCK
-
 var ownUID = os.Geteuid // tests use another one
 
 // lockInstall lets one install at a time work on bin; closing the file ends the lock. The kernel

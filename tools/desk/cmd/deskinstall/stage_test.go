@@ -228,7 +228,7 @@ func TestPinnedUpgradeFirstInstall(t *testing.T) {
 		if got := f.installed(); got["localguard"] != "" || got["statusgen"] != string(program("v1.0.2")) {
 			t.Errorf("installed %v", got)
 		}
-		if b, _ := os.ReadFile(filepath.Join(f.p.bin+beforeExt, "localguard")); len(b) == 0 {
+		if b, _ := os.ReadFile(filepath.Join(f.p.bin+".old", "localguard")); len(b) == 0 {
 			t.Error("the old programs are gone")
 		}
 	})
@@ -435,7 +435,7 @@ func (f *pinnedFixture) has(tag string) {
 	if got := f.installed()["deskboot"]; got != string(program(tag)) {
 		f.t.Errorf("installed %q and not %s\n%s", got, tag, &f.out)
 	}
-	if !f.p.safe(filepath.Dir(f.p.bin)) || !f.p.safe(f.p.bin) {
+	if !deskkit.OwnToolsFolder(filepath.Dir(f.p.bin), f.p.owned) || !deskkit.OwnToolsFolder(f.p.bin, f.p.owned) {
 		f.t.Error("others can change the installed programs")
 	}
 }
@@ -447,106 +447,133 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// The way back takes what the last exchange replaced, whatever an earlier one set aside.
+// The way back takes what the last exchange replaced.
 func TestPinnedBackTakesTheLast(t *testing.T) {
-	for name, c := range map[string][2]string{"the parent folder": {"."}, "the programs' folder": {"bin"}, "both, one after the other": {".", "bin"}} {
-		t.Run(name, func(t *testing.T) {
-			f, shared := newPinnedFixture(t), c[0]
-			parent := f.machine(shared)
-			must(t, f.upgrade(f.staged()))
-			if c[1] != "" {
-				must(t, os.Chmod(filepath.Join(parent, c[1]), 0o775))
-			}
-			must(t, f.upgrade(f.next("v1.0.3")))
-			f.has("v1.0.3")
-			if _, err := os.Lstat(parent + beforeExt); err == nil {
-				t.Error("the first folder is kept for the way back")
-			}
-			for _, tag := range []string{"v1.0.2", "v1.0.3", "v1.0.2"} {
-				must(t, f.p.goBack())
-				f.has(tag)
-			}
-			old := map[string]string{".": parent + ".old/bin", "bin": parent + "/bin.old"}[shared]
-			if b, _ := os.ReadFile(filepath.Join(old, "deskboot")); string(b) != string(program("v1.0.1")) || !strings.Contains(f.out.String(), "you may delete it") {
-				t.Errorf("the first folder has %q\n%s", b, &f.out)
-			}
-		})
-	}
-}
-
-// What others could change comes back as root's own copies, without the program that root starts.
-func TestPinnedBackMakesThemRoots(t *testing.T) {
-	for _, shared := range []string{".", "bin", "a link"} {
-		t.Run(shared, func(t *testing.T) {
-			f := newPinnedFixture(t)
-			parent, theirs := f.machine(), ""
-			secret := filepath.Join(plainDir(t), "secret")
-			f.write(secret, []byte("secret"))
-			must(t, os.Symlink(secret, filepath.Join(f.p.bin, "leads-away")))
-			must(t, syscall.Mkfifo(filepath.Join(f.p.bin, "pipe"), 0o666))
-			must(t, os.Chmod(filepath.Join(f.p.bin, "deskboot"), 0o777))
-			if shared == "a link" {
-				theirs = filepath.Join(plainDir(t), "tools")
-				must(t, errors.Join(os.Rename(parent, theirs), os.Symlink(theirs, parent)))
-			} else {
-				must(t, os.Chmod(filepath.Join(parent, shared), 0o775))
-			}
-			must(t, f.upgrade(f.staged()))
-			f.has("v1.0.2")
-			must(t, f.p.goBack())
-			f.has("v1.0.1")
-			got := f.installed()
-			for _, name := range []string{"deskinstall", "leads-away", "pipe"} {
-				if _, ok := got[name]; ok {
-					t.Errorf("%s came back", name)
-				}
-			}
-			if fi, err := os.Lstat(filepath.Join(f.p.bin, "deskboot")); err != nil || fi.Mode() != 0o755 {
-				t.Errorf("deskboot: %v %v", fi, err)
-			}
-			if got["localguard"] == "" || !strings.Contains(f.out.String(), "belong to root") {
-				t.Errorf("installed %v\n%s", got, &f.out)
-			}
-			if theirs != "" {
-				if b, _ := os.ReadFile(filepath.Join(theirs, "bin", "deskinstall")); string(b) != string(program("v1.0.1")) {
-					t.Error("the folder that the link names was changed")
-				}
-			}
-			for _, tag := range []string{"v1.0.2", "v1.0.1"} {
-				must(t, f.p.goBack())
-				f.has(tag)
-			}
-			must(t, f.upgrade(f.next("v1.0.3")))
-			f.has("v1.0.3")
-		})
-	}
-}
-
-// Without programs that can be copied nothing is exchanged.
-func TestPinnedBackWithoutPrograms(t *testing.T) {
-	f := newPinnedFixture(t)
-	parent := f.machine(".")
-	must(t, f.upgrade(f.staged()))
-	bin := parent + beforeExt + "/bin"
-	for name, do := range map[string]func() error{"none": func() error { return os.Mkdir(bin, 0o755) }, "no folder": func() error { return nil }} {
-		must(t, errors.Join(os.RemoveAll(bin), do()))
-		if err := f.p.goBack(); err == nil || !strings.Contains(err.Error(), "nothing was exchanged") {
-			t.Errorf("%s: got %v", name, err)
-		}
-		f.has("v1.0.2")
-	}
-}
-
-// The way back never sets the installed folder aside: that would lose what it has to put back.
-func TestPinnedBackKeepsWhatItNeeds(t *testing.T) {
 	f := newPinnedFixture(t)
 	f.machine()
 	must(t, f.upgrade(f.staged()))
-	must(t, os.Chmod(f.p.bin, 0o775))
-	if err := f.p.goBack(); err == nil || !strings.Contains(err.Error(), "sudo chown") {
-		t.Errorf("got %v", err)
+	must(t, f.upgrade(f.next("v1.0.3")))
+	f.has("v1.0.3")
+	for _, tag := range []string{"v1.0.2", "v1.0.3", "v1.0.2"} {
+		must(t, f.p.goBack())
+		f.has(tag)
 	}
-	must(t, os.Chmod(f.p.bin, 0o755))
+	// Going back starts no program: this one is only the installed one's name for a script.
+	started := filepath.Join(plainDir(t), "started")
+	f.write(filepath.Join(f.p.bin, "deskinstall"), []byte("#!/bin/sh\ntouch "+started+"\n"))
+	must(t, f.p.goBack())
+	if _, err := os.Lstat(started); err == nil {
+		t.Error("root started the installed program")
+	}
+}
+
+// A folder that others can change is set aside once. Root starts nothing in it, takes nothing out of it
+// and does not bring it back; the upgrade after that has its way back again.
+func TestPinnedSetsAsideWhatOthersCanChange(t *testing.T) {
+	for _, shared := range []string{".", "bin", "a link", "bin, later", "bin, an older one"} {
+		t.Run(shared, func(t *testing.T) {
+			f := newPinnedFixture(t)
+			parent, now, next := f.machine(), "v1.0.2", "v1.0.3"
+			started := filepath.Join(plainDir(t), "started")
+			theirs, dir := parent, parent
+			switch shared {
+			case "a link":
+				theirs = filepath.Join(plainDir(t), "tools")
+				must(t, errors.Join(os.Rename(parent, theirs), os.Symlink(theirs, parent)))
+				f.write(filepath.Join(theirs, "bin"+beforeExt, "mine"), []byte("x"))
+			case "bin, later": // there is a way back already, but to another version
+				must(t, f.upgrade(f.staged()))
+				now, next = "v1.0.3", "v1.0.4"
+				fallthrough
+			case "bin", "bin, an older one":
+				dir = f.p.bin
+				fallthrough
+			default:
+				must(t, os.Chmod(dir, 0o775))
+			}
+			f.write(filepath.Join(f.p.bin, "deskinstall"), []byte("#!/bin/sh\ntouch "+started+"\necho releaseTag=v1.0.1\n"))
+			f.write(filepath.Join(f.p.bin, "localguard"), []byte("theirs"))
+			before, err := os.Lstat(dir)
+			must(t, err)
+			aside := dir + ".old"
+			if shared == "bin" { // one from an earlier time stays
+				f.write(filepath.Join(aside, "earlier"), []byte("x"))
+				aside += "2"
+			}
+			// An older release than those programs say they are is refused while they are still there.
+			as := filepath.Join(plainDir(t), "as")
+			f.write(filepath.Join(f.p.bin, "deskboot"), []byte("#!/bin/sh\necho x > "+as+"\necho deskboot releaseTag=v1.9.0\n"))
+			asUser := f.p.asUser
+			f.p.asUser = func(user, script string, stdout, stderr io.Writer) error {
+				_ = os.Remove(as)
+				err := asUser(user, script, stdout, stderr)
+				if _, there := os.Lstat(as); there == nil {
+					must(t, os.Rename(as, as+user))
+				}
+				return err
+			}
+			release := f.staged()
+			if now == "v1.0.3" {
+				release = f.next(now)
+			}
+			if err := f.upgrade(release); err == nil || !strings.Contains(err.Error(), "is older than v1.9.0, which the programs in "+f.p.bin+" say they are") {
+				t.Errorf("got %v", err)
+			}
+			if _, err := os.Lstat(as + f.p.user); err != nil {
+				t.Errorf("not the user asked them: %v", err)
+			}
+			if after, err := os.Lstat(dir); err != nil || !os.SameFile(before, after) {
+				t.Fatalf("it was set aside all the same: %v", err)
+			}
+			if shared == "bin, an older one" { // the person means to go back
+				if err := f.p.run(f.checkout, true); err != nil {
+					t.Fatal(err)
+				}
+				f.has(now)
+				return
+			}
+			f.write(filepath.Join(f.p.bin, "deskboot"), []byte("#!/bin/sh\necho releaseTag=nonsense\n"))
+			must(t, f.upgrade(release))
+			f.has(now)
+			if err := f.p.goBack(); err == nil || !strings.Contains(err.Error(), "nothing was exchanged") {
+				t.Errorf("got %v", err)
+			}
+			f.has(now)
+			if f.installed()["localguard"] != "" {
+				t.Error("a program out of that folder is installed")
+			}
+			must(t, f.upgrade(f.next(next)))
+			f.has(next)
+			must(t, f.p.goBack())
+			f.has(now)
+			if after, err := os.Lstat(aside); err != nil || !os.SameFile(before, after) || after.Mode() != before.Mode() || !strings.Contains(f.out.String(), "you may delete it") {
+				t.Errorf("the folder: %v %v\n%s", after, err, &f.out)
+			}
+			if _, err := os.Lstat(filepath.Join(dir+".old", "earlier")); shared == "bin" && err != nil {
+				t.Errorf("the one from an earlier time: %v", err)
+			}
+			if _, err := os.Lstat(started); err == nil {
+				t.Error("root started a program out of that folder")
+			}
+			if b, _ := os.ReadFile(filepath.Join(theirs, "bin"+beforeExt, "mine")); shared == "a link" && string(b) != "x" {
+				t.Error("something was deleted behind the link")
+			}
+		})
+	}
+}
+
+// Only what root alone can change is put in place.
+func TestPinnedBackRefusesWhatOthersCanChange(t *testing.T) {
+	f := newPinnedFixture(t)
+	f.machine()
+	must(t, f.upgrade(f.staged()))
+	for _, dir := range []string{f.p.bin + beforeExt, f.p.bin} {
+		must(t, os.Chmod(dir, 0o775))
+		if err := f.p.goBack(); err == nil || f.installed()["deskboot"] != string(program("v1.0.2")) {
+			t.Errorf("%s: got %v", dir, err)
+		}
+		must(t, os.Chmod(dir, 0o755))
+	}
 	must(t, f.p.goBack())
 	f.has("v1.0.1")
 }
@@ -555,12 +582,12 @@ func TestPinnedBackKeepsWhatItNeeds(t *testing.T) {
 // and back.
 func TestPinnedExchangeCutOff(t *testing.T) {
 	for _, c := range []struct{ name, shared, from, to string }{
-		{"first upgrade", ".", "v1.0.1", "v1.0.2"}, {"first upgrade, the programs' folder", "bin", "v1.0.1", "v1.0.2"},
-		{"second upgrade", ".", "v1.0.2", "v1.0.3"}, {"second upgrade, the programs' folder", "bin", "v1.0.2", "v1.0.3"},
+		{"first upgrade", "", "v1.0.1", "v1.0.2"}, {"second upgrade", "", "v1.0.2", "v1.0.3"},
+		{"a folder of others", ".", "", "v1.0.2"}, {"a programs' folder of others", "bin", "", "v1.0.2"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newPinnedFixture(t)
-			parent := f.machine(c.shared)
+			parent := f.machine(strings.Fields(c.shared)...)
 			dir := f.staged()
 			if c.to == "v1.0.3" {
 				must(t, f.upgrade(dir))
@@ -616,9 +643,17 @@ func TestPinnedExchangeCutOff(t *testing.T) {
 				restore(at)
 				must(t, f.upgrade(dir))
 				f.has(c.to)
-				back()
-				restore(at)
-				back()
+				if c.from != "" { // else there is no way back
+					back()
+					restore(at)
+					back()
+				}
+			}
+			if len(forth) < 4 {
+				t.Errorf("only %d moments", len(forth))
+			}
+			if c.from == "" {
+				return
 			}
 			restore(there)
 			for _, at := range watch(f.p.goBack) {
@@ -626,9 +661,6 @@ func TestPinnedExchangeCutOff(t *testing.T) {
 				back()
 				must(t, f.upgrade(dir))
 				f.has(c.to)
-			}
-			if len(forth) < 4 {
-				t.Errorf("only %d moments", len(forth))
 			}
 		})
 	}
