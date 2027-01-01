@@ -32,9 +32,8 @@ package main
 //     loss of the worktree's .git file, and clearing the registration deletes it. A
 //     branch-pointing HEAD must name a valid branch that resolves to a commit. Missing,
 //     invalid or unreadable branch targets hold the registration and its lock. A DETACHED
-//     HEAD must be proven reachable from refs/remotes/origin/main via the sweep's
-//     ancestor set — otherwise clearing would strand possibly-unpushed commits, and the
-//     husk is HELD with that reason. Anything unreadable or unclassifiable is held as
+//     HEAD must be on a branch, a tag or a remote-tracking ref before the lock is retired, and
+//     nothing else may be in the entry that would go with it (lockedentry.go). Anything unreadable or unclassifiable is held as
 //     could-not-check. A content-held husk is also excluded from the lock-reclaim pass:
 //     an unlock there would feed it to the post-reclaim bookkeeping prune, which drops
 //     what this gate just held.
@@ -78,7 +77,7 @@ type staleRegEntry struct {
 
 // staleRegVerdict is phase 1's judgement for one in-scope stale registration:
 // holdReason == "" means the CONTENT gate proves the HEAD target is retained by a
-// resolving branch or the remote mainline; anything else is the reported hold reason.
+// resolving branch; lockedentry.go judges a detached HEAD before any unlock. Anything else is the reported hold reason.
 type staleRegVerdict struct {
 	entry staleRegEntry
 	// holdReason is the CONTENT hold only. The lock question is phase 2's, because it
@@ -124,7 +123,7 @@ func judgeStaleRegistrations(guard *pathGuard, sc *sweepCtx, cwd string, roots [
 		if aerr != nil {
 			v.holdReason = "could-not-check: " + errText(aerr)
 		} else {
-			v.holdReason = staleRegContentHold(sc, guard.sharedCheckout, admin)
+			v.holdReason = staleRegContentHold(guard.sharedCheckout, admin)
 		}
 		out = append(out, v)
 	}
@@ -132,26 +131,16 @@ func judgeStaleRegistrations(guard *pathGuard, sc *sweepCtx, cwd string, roots [
 }
 
 // staleRegContentHold reads the husk's admin HEAD and returns "" when clearing the
-// HEAD target is retained by a resolving branch or the remote mainline, else a hold.
+// HEAD target is retained by a resolving branch or is a commit, else a hold.
 //
 // A branch-pointing HEAD ("ref: refs/heads/...") must positively resolve to a commit:
 // syntax alone does not prove the branch exists. The branch lives in the shared git
 // dir, not the admin dir, and the local-branch GC only
 // ever deletes a branch proven on the mainline. A DETACHED HEAD is the admin dir's only
-// ref to its commit, so clearing is allowed only when that commit is in the sweep's
-// mainline ancestor set — already on the remote, so nothing is lost. Anything else
-// (unreadable, unparseable, an ancestor set the sweep could not build) is a
-// could-not-check hold.
-func staleRegContentHold(sc *sweepCtx, dir, admin string) string {
-	return adminHeadHold(dir, admin, func(head string) string {
-		if sc.mainAncestors == nil {
-			return "could-not-check: detached HEAD, and the sweep could not build the refs/remotes/origin/main ancestor set"
-		}
-		if _, ok := sc.mainAncestors[head]; !ok {
-			return "detached HEAD " + head[:12] + " is not reachable from refs/remotes/origin/main — clearing the registration would strand possibly-unpushed commits"
-		}
-		return ""
-	})
+// ref to its commit. It does not hold here, because only a retired lock leads to the clear, and
+// brokenLockedHolds keeps the lock unless the commit is safe (lockedentry.go). Anything else (unreadable, unparseable) is a could-not-check hold.
+func staleRegContentHold(dir, admin string) string {
+	return adminHeadHold(dir, admin, func(string) string { return "" })
 }
 
 // adminHeadHold is the admin-HEAD content gate shared by the prune sweep (above) and
@@ -181,9 +170,10 @@ func adminHeadHold(dir, admin string, detachedProof func(head string) string) st
 	return detachedProof(head)
 }
 
-// isFullSHA reports whether s is a full lowercase-or-uppercase hex commit id.
+// isFullSHA reports whether s is a full lowercase-or-uppercase hex commit id, of SHA-1 or
+// SHA-256.
 func isFullSHA(s string) bool {
-	if len(s) != 40 {
+	if len(s) != 40 && len(s) != 64 {
 		return false
 	}
 	for _, c := range s {
@@ -208,7 +198,8 @@ func isFullSHA(s string) bool {
 // listing. If the clear fails for an entry the reclaim pass unlocked this sweep, the
 // pass attempts to re-lock the entry with its original reason. A restoration error
 // stops the caller before any later prune. Under --dry-run it reports and touches nothing.
-func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVerdict, reclaimed map[string]string, dryRun bool) (cleared []staleRegEntry, held []skipEntry, warns []string, err error) {
+// others is what that prune did to entries that are not in verdicts.
+func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVerdict, reclaimed map[string]string, dryRun bool) (cleared []staleRegEntry, held []skipEntry, warns []string, others pruneOutcome, err error) {
 	var toClear []staleRegEntry
 	for _, v := range verdicts {
 		e := v.entry
@@ -218,9 +209,12 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		}
 		if e.wasLocked {
 			if _, unlocked := reclaimed[e.path]; !unlocked {
-				why := "locked — the default sweep never retires a lock; --reclaim-stale-locks clears this registration once the lock is PROVEN stale"
-				if strings.TrimSpace(e.lockReason) == gitInitLockReason {
+				why := "locked — the default sweep never retires a lock; --reclaim-stale-locks clears this registration once the lock is PROVEN stale, or past --lock-ttl, if the entry holds no more than a HEAD that is safe elsewhere"
+				switch strings.TrimSpace(e.lockReason) {
+				case gitInitLockReason:
 					why = "locked with git's in-flight `worktree add` lock (\"initializing\") — never retired by any sweep arm"
+				case notSavedLock:
+					why = lockedReason(e.lockReason)
 				}
 				held = append(held, skipEntry{e.path, "stale registration (its .git file is gone): " + why})
 				continue
@@ -229,17 +223,18 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		toClear = append(toClear, e)
 	}
 	if len(toClear) == 0 {
-		return nil, held, nil, nil
+		return nil, held, nil, others, nil
 	}
 	if dryRun {
-		return toClear, held, nil, nil
+		return toClear, held, nil, others, nil
 	}
 
-	if _, perr := runGit(dir, "worktree", "prune"); perr != nil {
+	others, perr := pruneRegistrations(guard, dir, nil, false)
+	if perr != nil {
 		warns = append(warns, "git worktree prune failed while clearing stale registrations: "+errText(perr))
 		restored, err := relockReclaimedHusks(guard, dir, toClear, reclaimed)
 		warns = append(warns, restored...)
-		return nil, held, warns, err
+		return nil, held, warns, others, err
 	}
 
 	// POSITIVE verification, batched: one listing for the whole pass, and only the paths
@@ -251,7 +246,7 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		}
 		restored, err := relockReclaimedHusks(guard, dir, toClear, reclaimed)
 		warns = append(warns, restored...)
-		return nil, held, warns, err
+		return nil, held, warns, others, err
 	}
 	var failed []staleRegEntry
 	for _, e := range toClear {
@@ -267,7 +262,8 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		warns = append(warns, restored...)
 		err = restoreErr
 	}
-	return cleared, held, warns, err
+	others.dropped = max(0, others.dropped-len(cleared))
+	return cleared, held, warns, others, err
 }
 
 // relockReclaimedHusks restores the original lock on each entry whose lock the reclaim
