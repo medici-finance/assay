@@ -1,0 +1,125 @@
+{
+  "test": "go test -count=1 -run '^TestMilestone(MixedGraph|GraphUnknowns)$' .",
+  "control": {
+    "name": "CONTROL: expect 12 to start",
+    "file": "milestonewaits_test.go",
+    "old": "wantHeld(t, tr, \"build/12\", needsY+\"fail stream-y/01 is todo\")",
+    "new": "wantHeld(t, tr, \"build/12\")"
+  },
+  "mutations": [
+    {
+      "name": "a brief takes over what the milestone that it belongs to needs",
+      "file": "board/edges.go",
+      "old": "\tfor _, m := range br.Milestones {",
+      "new": "\tmm := br.Milestones\n\tif br.Stream.Name == \"build\" {\n\t\tmm = []string{\"stream-y:m-01@1\", \"stream-z:m-02@1\"}\n\t}\n\tfor _, m := range mm {"
+    },
+    {
+      "name": "the board drops the milestones that a brief waits for",
+      "file": "board/edges.go",
+      "old": "\tfor _, m := range br.Milestones {",
+      "new": "\tfor _, m := range br.Milestones[:0] {"
+    },
+    {
+      "name": "what a milestone needs is dropped",
+      "file": "report/milestone/waits.go",
+      "old": "\t\tfor _, x := range r.requires {",
+      "new": "\t\tfor _, x := range r.requires[:0] {"
+    },
+    {
+      "name": "only the first milestone that one needs is kept",
+      "file": "report/milestone/waits.go",
+      "old": "\t\tfor _, x := range r.requires {",
+      "new": "\t\tfor _, x := range r.requires[:min(1, len(r.requires))] {"
+    },
+    {
+      "name": "the briefs of a milestone are dropped",
+      "file": "report/milestone/waits.go",
+      "old": "\t\tfor _, x := range r.contributes {",
+      "new": "\t\tfor _, x := range r.contributes[:0] {"
+    },
+    {
+      "name": "the reason does not name the missing work",
+      "file": "report/milestone/waits.go",
+      "old": "s = state{fact.Fail, q.String() + \" is \" + string(at)}",
+      "new": "s = state{fact.Fail, \"something is left\"}"
+    },
+    {
+      "name": "verified counts as done",
+      "file": "report/milestone/waits.go",
+      "old": "at != fact.Done {",
+      "new": "at != fact.Done && at != fact.Verified {"
+    },
+    {
+      "name": "withdrawn work counts as done",
+      "file": "report/milestone/waits.go",
+      "old": "at != fact.Done {",
+      "new": "at != fact.Done && at != fact.Withdrawn {"
+    },
+    {
+      "name": "a milestone whose work is done lets the brief start",
+      "file": "report/milestone/waits.go",
+      "old": "s := state{fact.Unknown, \"whether \" + p.String() + \" was accepted could not be checked\"}",
+      "new": "s := state{fact.Pass, \"\"}"
+    },
+    {
+      "name": "a milestone without a record lets the brief start",
+      "file": "report/milestone/waits.go",
+      "old": "\tif r == nil {\n\t\treturn fact.Unknown, why\n\t}",
+      "new": "\tif r == nil {\n\t\treturn fact.Pass, why\n\t}"
+    },
+    {
+      "name": "the board does not see a circle",
+      "file": "report/milestone/waits.go",
+      "old": "\tif w.circular(p) {\n\t\treturn fact.Fail,",
+      "new": "\tif false {\n\t\treturn fact.Fail,"
+    },
+    {
+      "name": "the lint does not see a circle",
+      "file": "report/milestone/waits.go",
+      "old": "if q.ref.Milestone != \"\" && w.circular(q) {",
+      "new": "if false {"
+    },
+    {
+      "name": "the lint does not name the milestone in the circle",
+      "file": "report/milestone/waits.go",
+      "old": "Rev: x.Rev}}); w.circular(p) {",
+      "new": "Rev: x.Rev}}); false {"
+    },
+    {
+      "name": "other repositories are not followed",
+      "file": "report/milestone/waits.go",
+      "old": "\tt, why := w.own.t.NextTo(alias)\n\tif t == nil {",
+      "new": "\tt, why := w.own.t.NextTo(alias)\n\tif true {"
+    },
+    {
+      "name": "a brief in a repository that is not here is no dependency",
+      "file": "report/milestone/waits.go",
+      "old": "\t\t\tlost = append(lost, why)\n\t\t} else {",
+      "new": "\t\t\t_ = why\n\t\t} else {"
+    },
+    {
+      "name": "another version of a brief takes the place of the pinned one",
+      "file": "report/milestone/waits.go",
+      "old": "case r.Rev != 0 && r.Rev != b.Revision:",
+      "new": "case false:"
+    },
+    {
+      "name": "another version of a milestone takes the place of the pinned one",
+      "file": "report/milestone/waits.go",
+      "old": "\t\tif pl.records[i].ref() == want {",
+      "new": "\t\tif got, _, _ := strings.Cut(pl.records[i].ref(), \"@\"); strings.HasPrefix(want, got+\"@\") {"
+    },
+    {
+      "name": "two names of one milestone pass for two",
+      "file": "rules/refs.go",
+      "old": "\tif t.Mine(r) {\n\t\t\tr.Repo = \"\"\n\t\t}",
+      "new": "\tif false {\n\t\t\tr.Repo = \"\"\n\t\t}"
+    },
+    {
+      "name": "a brief that two milestones share counts twice",
+      "file": "report/milestone/graph.go",
+      "old": "if !slices.Contains(r.holds, h) {",
+      "new": "if true {"
+    }
+  ]
+}
