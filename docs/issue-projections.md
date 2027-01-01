@@ -232,10 +232,10 @@ held as could-not-check, which a shared query for label events alone would not
 show.
 
 Label histories have a cap of their own. Asked by an app, GitHub puts at most 310
-label events into one answer, over all of its issues together. It leaves the others out
-with HTTP 200, no error and no next page, and its counts are cut too (observed on 1
-January 2027, when ten issues lost the hold of a removed `needs-decision` that way). So
-the board asks for 25 issues at a time, and an answer with 250 or more label events is
+events into one timeline field of an answer, over all of its issues together. It
+leaves the others out with HTTP 200, no error and no next page, and its counts are cut
+too (observed on 1 January 2027, when ten issues lost the hold of a removed
+`needs-decision` that way). So the board asks for 25 issues at a time, and an answer with 250 or more label events is
 not used: each half of its issues is asked for again. As a second check the events of
 an issue, one after the other, must lead to the labels that the listing gives for it,
 and no events of an issue without labels prove nothing. Where that fails, the issue is

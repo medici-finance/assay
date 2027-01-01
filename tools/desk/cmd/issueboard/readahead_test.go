@@ -286,7 +286,7 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 	return reply(500, header, nil)
 }
 
-// appEvents is how many label events GitHub puts into one answer to an app.
+// appEvents is how many label events GitHub puts into one field of an answer to an app, over all of its issues.
 const appEvents = 310
 
 // cutEvents leaves out the label events that are too many, as GitHub does: without an error, and without

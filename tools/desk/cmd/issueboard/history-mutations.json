@@ -250,7 +250,7 @@
     {
       "name": "believe a shared answer at the cap of label events",
       "file": "internal/deskkit/labelscut.go",
-      "old": "return n >= labelEventsSafe",
+      "old": "return n >= eventsSafe",
       "new": "return false"
     },
     {
