@@ -29,7 +29,7 @@
       "name": "select by an escaped value as it is spelled (the row is missed)",
       "file": "internal/deskkit/auditline.go",
       "old": "\t\t\tif !ok || escaped && field != nil {",
-      "new": "\t\t\tif !ok {"
+      "new": "\t\t\tif !ok || false && escaped && field != nil {"
     },
     {
       "name": "decode every line that is not selected as well (the read costs what it did)",
