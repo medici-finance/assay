@@ -78,6 +78,13 @@ func RecoverCorruptAudit() (AuditRecovery, error) {
 		return AuditRecovery{}, err
 	}
 	defer unlock()
+	// Not every writer holds the audit lock. Without this one, a row still being appended would be
+	// quarantined by its front, and its rest would go to the file this replaces.
+	unlockAppend, err := lockAuditAppend(dir)
+	if err != nil {
+		return AuditRecovery{}, err
+	}
+	defer unlockAppend()
 
 	// EVERY SEGMENT, not just the live file. Since the ledger rotates daily
 	// (audit.go § rotateIfNeeded), a malformed line can sit in a rotated segment, and a

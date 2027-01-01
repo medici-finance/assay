@@ -343,6 +343,7 @@ func TestSelectEntriesBesideWriters(t *testing.T) {
 			}
 		}()
 	}
+	defer wg.Wait() // also after a failure: the next test has a ledger of its own
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
 	for {

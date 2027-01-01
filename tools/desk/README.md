@@ -687,13 +687,17 @@ At runtime the tools read/write, under `~/.config/assay/`:
   Retention is deliberately NOT a policy here: no tool removes a segment.
   Only those exact names are read: a copy left beside them, such as `audit.jsonl.bak`, is not
   history, and its rows would count twice.
+- `audit.append.lock` — held for the length of one append, and by `deskaudit recover` for its
+  rewrite. A reader that finds the last row unfinished asks it whether somebody is still writing: if
+  so it waits for the rest of the row, otherwise the row is torn and is refused. It is not
+  `audit.lock`, which a desk write holds across its whole read-check-append.
 - **What a reader decodes.** A question about some of the rows (one change, one tool, the last hour)
   goes through `deskkit.SelectEntries`. It still looks at every line of every segment, because a
   malformed line anywhere refuses the whole ledger, but it checks a line in place and decodes only
   the rows the question selects (`internal/deskkit/auditline.go`). A line that is not written the
   way the tools write it is handed to `encoding/json`, which decides. No index is kept on disk.
 - `deskaudit tail [N]` prints the newest N entries (default 10) across the segments, as
-  the raw lines they are on disk. It reads only, locks nothing, and costs a bounded read
+  the raw lines they are on disk. It reads only, never takes the audit lock, and costs a bounded read
   whatever the ledger's size. An absent ledger says so and exits 0; an unreadable one is
   exit 6; a malformed line is printed with a note naming `deskaudit recover`, never
   dropped.

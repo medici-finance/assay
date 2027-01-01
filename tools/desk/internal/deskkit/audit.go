@@ -347,6 +347,12 @@ func Log(e Entry) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Unverifiable("cannot create desk-tools dir", err)
 	}
+	// Held until the row is whole, so a reader can tell it from a torn one and a recovery cannot
+	// replace the file under it (auditappend.go). A lock that cannot be had does not stop the
+	// append: a reader may then have to refuse once, but a row left out would be lost for good.
+	if unlock, err := lockAuditAppend(dir); err == nil {
+		defer unlock()
+	}
 	// Daily rotation, best-effort: one os.Stat on the common path, and a rename only on
 	// the first append of a new UTC day. It deletes nothing and every reader spans the
 	// segments, so no meter observes it — see segmentPaths.
@@ -374,7 +380,9 @@ func Log(e Entry) error {
 //     (Unverifiable → exit 6). The tools never skip or repair a bad line here; the
 //     printed recovery is `deskaudit recover`, which quarantines the bad LINE and carries
 //     every good entry forward (RecoverCorruptAudit) — NOT a plain `mv` of the whole file,
-//     which resets the counter and idempotency store (see auditrecover.go).
+//     which resets the counter and idempotency store (see auditrecover.go);
+//   - a last row that another process is still appending is not malformed: the read waits for
+//     the rest of it (settledSize). One that nobody is writing any more is refused.
 //
 // This is the canonical reader the outward-write flow calls (under its flock) BEFORE
 // AllowWrite / AlreadyDoneIn, so corruption surfaces as a single exit-6 refusal. A caller that
@@ -414,7 +422,11 @@ func loadEntriesFrom(path string, want func(*LedgerLine) bool) ([]Entry, error) 
 		return nil, auditUnreadable(err)
 	}
 	defer f.Close()
-	return parseEntries(f, path, 0, bufio.ScanLines, want)
+	size, err := settledSize(f)
+	if err != nil {
+		return nil, auditUnreadable(err)
+	}
+	return parseEntries(io.NewSectionReader(f, 0, size), path, 0, bufio.ScanLines, want)
 }
 
 func auditUnreadable(err error) error {

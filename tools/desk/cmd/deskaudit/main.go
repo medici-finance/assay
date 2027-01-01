@@ -48,7 +48,7 @@ const helpLong = `deskaudit — maintenance for the shared audit log (~/.config/
                         the idempotency store (a plain file move resets both)
   deskaudit tail [N]    print the newest N entries (default 10, max 10000) as the raw
                         lines they are on disk, reading backwards across the daily
-                        segments; reads only, locks nothing, writes nothing
+                        segments; reads only, never takes the audit lock, writes nothing
   deskaudit --version   print the build stamp
   deskaudit -h | --help this text
 

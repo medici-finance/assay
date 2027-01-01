@@ -97,6 +97,8 @@ func TailLines(n int) (lines []string, present bool, err error) {
 // scanBackwards calls fn with each non-blank line of path, NEWEST FIRST, until fn returns
 // false or the start of the file is reached.
 //
+// Like LoadEntries it waits for a last row that is still being appended (settledSize).
+//
 // The slice handed to fn aliases an internal buffer that the next step reuses: a callback
 // that keeps the bytes past its own return must copy them.
 //
@@ -110,11 +112,10 @@ func scanBackwards(path string, fn func(line []byte) bool) error {
 	}
 	defer f.Close()
 
-	fi, err := f.Stat()
+	pos, err := settledSize(f)
 	if err != nil {
 		return err
 	}
-	pos := fi.Size()
 	buf := make([]byte, tailBlockSize)
 	// carry holds the bytes of the line that straddles the block boundary — the front of
 	// the block just consumed, which the NEXT (older) block completes.
