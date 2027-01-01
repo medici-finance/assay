@@ -130,6 +130,9 @@ func ReadItem(f Forge, repo ForgeRepo, kind ItemKind, number int) (r ItemRead) {
 			}
 			r.take(part, ReadItem(f, repo, part, number))
 		}
+		if slices.Contains(kind.Parts(), ItemLabelMarks) && len(r.Failed) < len(kind.Parts())-1 { // some other part was read
+			NoteLabelsAlone(LabelsNotAnswered, 1)
+		}
 		return r
 	}
 	switch kind {
@@ -569,9 +572,12 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		}
 		if kind.record() {
 			g.proveText(repo, n, raw, &read)
-			if read.Issue != nil && slices.Contains(kind.Parts(), ItemLabelMarks) {
-				var why string
-				if read.Labels, why = read.proved(read.Issue.Labels); why != "" {
+			if slices.Contains(kind.Parts(), ItemLabelMarks) {
+				why := labelsNoIssue
+				if read.Issue != nil {
+					read.Labels, why = read.proved(read.Issue.Labels)
+				}
+				if why != "" {
 					NoteLabelsAlone(why, 1)
 				}
 			}

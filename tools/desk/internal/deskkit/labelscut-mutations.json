@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ ./cmd/deskread -count=1 -timeout 120s -run '^(TestLabelDoubt|TestLabelsAlone|TestLabelEventsCut|TestVerifierBatchAsksAgainForLabelEventsThatWereCut|TestRecordsHoldNoHistoryThatWasCutShort|TestRecordsSayWhichHistoriesTheyLeaveOut|TestARecordNamesTheKindItDidNotGet)$'",
+  "test": "go test ./internal/deskkit/ ./cmd/deskread -count=1 -timeout 120s -run '^(TestLabelDoubt|TestLabelsAlone|TestLabelEventsCut|TestVerifierBatchAsksAgainForLabelEventsThatWereCut|TestRecordsHoldNoHistoryThatWasCutShort|TestVerifierBatchStopsAtALimitInOneHalf|TestRecordsSayWhichHistoriesTheyLeaveOut|TestARecordNamesTheKindItDidNotGet)$'",
   "control": {
     "name": "CONTROL: no answer is asked for again and no history is doubted",
     "file": "internal/deskkit/labelscut.go",
@@ -76,8 +76,26 @@
     {
       "name": "deskread does not say what it leaves out",
       "file": "cmd/deskread/main.go",
-      "old": "alone := deskkit.LabelsAlone(); alone != \"\"",
-      "new": "alone := deskkit.LabelsAlone(); false && alone != \"\""
+      "old": "case n > 1:",
+      "new": "case n < 0:"
+    },
+    {
+      "name": "the attestation batch passes over an error in one half",
+      "file": "internal/deskkit/verifierbatch.go",
+      "old": "\t\tif err != nil {\n\t\t\treturn nil, nil, err\n\t\t}\n\t\tmaps.Copy(raw, some)",
+      "new": "\t\t_ = err\n\t\tmaps.Copy(raw, some)"
+    },
+    {
+      "name": "nothing is said of the records that no shared answer held",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "NoteLabelsAlone(LabelsNotAnswered, 1)",
+      "new": "_ = LabelsNotAnswered"
+    },
+    {
+      "name": "nothing is said of a record without its labels",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "why := labelsNoIssue",
+      "new": "why := \"\""
     }
   ]
 }

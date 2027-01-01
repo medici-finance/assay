@@ -1231,8 +1231,11 @@ type FileJSON struct {
 
 func runPerItem(kind string, o readOpts, stdout, stderr io.Writer) int {
 	defer func() {
-		if alone := deskkit.LabelsAlone(); alone != "" {
-			_, _ = fmt.Fprintln(stderr, "deskread: "+alone+". The record leaves each of them out: ask label-events.")
+		switch n, alone := deskkit.LabelsAlone(); {
+		case n == 1:
+			_, _ = fmt.Fprintln(stderr, "deskread: "+alone+". The record leaves it out: ask label-events.")
+		case n > 1:
+			_, _ = fmt.Fprintln(stderr, "deskread: "+alone+". The records leave them out: ask label-events.")
 		}
 	}()
 	env := readItems(kind, o)
