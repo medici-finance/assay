@@ -2769,8 +2769,9 @@ f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/medici-finance
 
 What you do:
 
-1. Answer one question. Before it, the command has looked at everything and says what will change. If
-   something is in the way that only you can mend, it lists all of it at once and changes nothing.
+1. Answer one question. Before it, the command has looked at everything and says what will change and which
+   folders it writes into. If something is in the way that only you can mend, it lists all of it at once and
+   changes nothing.
 2. Merge the one request that it opens. No reviewer has seen it, so merge it only if you started the
    upgrade and the screen shows its number. It waits for the merge and goes on by itself. Until then the
    old version is whole. A repository that has all of it already gets no request. On GitLab the request also
@@ -2816,6 +2817,15 @@ changed since then stays, and it names it. In the same way it takes its own line
 your changes there stay, such as the tag of a runner, and where somebody changed the same line it leaves the
 file and says what has to change. Results that the desks recorded after the upgrade have no place in the older form
 of a brief; they stay in the history of the repository.
+
+The way back needs the programs that the upgrade replaced, and root keeps only those that were its own. Where
+others than root can change `/opt/desk-tools` or its `bin`, or one of them is a link, the upgrade renames it to
+`.old` and makes a new one. Its programs don't come back, and the lines before the question say that `--back`
+can't undo this upgrade. The next one can be undone.
+
+Old programs in other folders of your `PATH` become links to the new ones. The old ones stay beside them, in
+`.assay-before`, until `--back` puts them back. The folders of cells, and those that another cell names as its
+own with `DESK_TOOLS_BIN`, stay as they are.
 
 As long as nothing is merged and no tool is exchanged, `--back` only closes the request and lets the desks
 take new work again. It waits for no desk and closes none, with one exception: where the upgrade had closed
