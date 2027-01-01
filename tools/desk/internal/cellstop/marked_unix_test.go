@@ -73,7 +73,7 @@ func TestAllMarkedNamesTheirCells(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+		t.Cleanup(func() { _, _ = cmd.Process.Kill(), cmd.Wait() })
 		want[m] = cmd.Process.Pid
 	}
 	all, err := AllMarked()
