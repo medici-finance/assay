@@ -35,7 +35,6 @@ type openChangeDoc struct {
 }
 
 const (
-	forgeOpenIndexPage = 100
 	// forgeOpenChangesParallel is how many requests of one walk may be under way at once.
 	forgeOpenChangesParallel = 4
 	// forgeOpenIndexMore is how many changes past the index make a further index page worth its
