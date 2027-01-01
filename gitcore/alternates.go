@@ -15,6 +15,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/storer"
 )
 
 // ErrUnsupportedAlternates reports that this repository borrows objects from an
@@ -169,26 +170,38 @@ func readAlternatesWith(objectsDir string, open func(string) (io.ReadCloser, err
 // the same object cache Status itself uses. An unborn HEAD (no commit yet) is complete by
 // definition — there is no tree to read.
 func (r *Repo) headTreeComplete() error {
+	_, err := r.headTree(r.repo.Storer, r.packs)
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return nil
+	}
+	return err
+}
+
+// headTree is the id of HEAD's tree, once every folder of it was read from store.
+func (r *Repo) headTree(store storer.EncodedObjectStorer, packs *PackReader) (plumbing.Hash, error) {
 	ref, err := r.repo.Head()
 	if err != nil {
-		if errors.Is(err, plumbing.ErrReferenceNotFound) {
-			return nil
-		}
-		return fmt.Errorf("resolve HEAD: %w", err)
+		return plumbing.ZeroHash, fmt.Errorf("resolve HEAD: %w", err)
 	}
-	commit, err := r.repo.CommitObject(ref.Hash())
+	commit, err := object.GetCommit(store, ref.Hash())
 	if err != nil {
-		return r.incompleteErr(fmt.Sprintf("HEAD commit %s", ref.Hash()), err)
+		return plumbing.ZeroHash, r.incompleteErr(fmt.Sprintf("HEAD commit %s", ref.Hash()), err)
 	}
 	root, err := commit.Tree()
 	if err != nil {
-		return r.incompleteErr(fmt.Sprintf("tree of HEAD commit %s", ref.Hash()), err)
+		return plumbing.ZeroHash, r.incompleteErr(fmt.Sprintf("tree of HEAD commit %s", ref.Hash()), err)
 	}
-
-	return r.treeComplete(root)
+	return root.Hash, r.treeCompleteIn(store, packs, root)
 }
 
 func (r *Repo) treeComplete(root *object.Tree) error {
+	return r.treeCompleteIn(r.repo.Storer, r.packs, root)
+}
+
+func (r *Repo) treeCompleteIn(store storer.EncodedObjectStorer, packs *PackReader, root *object.Tree) error {
+	if packs.read(root.Hash) {
+		return nil
+	}
 	seen := map[plumbing.Hash]struct{}{root.Hash: {}}
 	stack := []*object.Tree{root}
 	for len(stack) > 0 {
@@ -202,17 +215,18 @@ func (r *Repo) treeComplete(root *object.Tree) error {
 			if e.Mode != filemode.Dir {
 				continue
 			}
-			if _, dup := seen[e.Hash]; dup {
+			if _, dup := seen[e.Hash]; dup || packs.read(e.Hash) {
 				continue
 			}
 			seen[e.Hash] = struct{}{}
-			sub, serr := object.GetTree(r.repo.Storer, e.Hash)
+			sub, serr := object.GetTree(store, e.Hash)
 			if serr != nil {
 				return r.incompleteErr(fmt.Sprintf("tree object %s (%s)", e.Hash, e.Name), serr)
 			}
 			stack = append(stack, sub)
 		}
 	}
+	packs.add(seen)
 	return nil
 }
 

@@ -61,6 +61,10 @@ type Repo struct {
 	repo *git.Repository
 	dir  string
 
+	gitDir    string      // the checkout's own admin directory, as Open resolved it
+	commonDir string      // the directory it shares with other worktrees, or gitDir
+	packs     *PackReader // the one it was opened with, or nil
+
 	// alternates is what this repository's objects/info/alternates resolved to at Open
 	// time: the filesystem go-git resolves borrowed object directories through, plus the
 	// diagnosis of any entry that could not be resolved (see alternates.go). The
@@ -131,10 +135,10 @@ func NewObjectCache() ObjectCache { return cache.NewObjectLRUDefault() }
 // The cache is not synchronised by this package. A caller that shares one across
 // goroutines owns that question; the callers here are sequential.
 func OpenWith(dir string, objects ObjectCache) (*Repo, error) {
-	return openWith(dir, objects, nil)
+	return openWith(dir, objects, nil, nil)
 }
 
-func openWith(dir string, objects ObjectCache, memo *ConfigMemo) (*Repo, error) {
+func openWith(dir string, objects ObjectCache, memo *ConfigMemo, packs *PackReader) (*Repo, error) {
 	if objects == nil {
 		objects = NewObjectCache()
 	}
@@ -144,11 +148,16 @@ func openWith(dir string, objects ObjectCache, memo *ConfigMemo) (*Repo, error) 
 	}
 	st, alt := storageAt(gitDir, objects)
 	st = memo.over(st)
+	common := gitDir
+	if dir, err := commonDirOf(gitDir); err == nil && dir != "" {
+		common = dir
+	}
+	st = packs.over(st, common)
 	r, err := git.Open(st, osfs.New(worktreeDir))
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
 	}
-	return &Repo{repo: r, dir: dir, alternates: alt}, nil
+	return &Repo{repo: r, dir: dir, gitDir: gitDir, commonDir: common, packs: packs, alternates: alt}, nil
 }
 
 // storageAt builds the object/ref storage for the repository whose admin directory is gitDir
@@ -262,6 +271,8 @@ type extensionTolerantStorer struct {
 	storage.Storer
 	memo *ConfigMemo      // nil: every read parses the file
 	disk billy.Filesystem // where the memo reads it
+
+	packs *PackReader // nil: every object is looked up in Storer
 }
 
 func (s extensionTolerantStorer) Config() (*config.Config, error) {
@@ -1054,20 +1065,24 @@ func (r *Repo) CommitVerifyQuiet(rev string) (bool, error) {
 // object makes go-git's answer WRONG rather than absent, in both directions. A caller
 // must surface that as could-not-check; it is never a clean tree and never a dirty one.
 func (r *Repo) HasStagedChanges() (bool, error) {
-	st, err := r.status(false)
+	st, _, err := r.trackedStatus()
 	if err != nil {
 		return false, fmt.Errorf("gitcore: staged-changes: %w", err)
 	}
+	return anyStaged(st), nil
+}
+
+func anyStaged(st git.Status) bool {
 	for _, fs := range st {
 		// Untracked means "not in the index at all" — not staged, and therefore not a
 		// difference between the index and HEAD. `git diff --cached --quiet` never
 		// trips on an untracked file; only Added/Modified/Deleted/Renamed/Copied/
 		// UpdatedButUnmerged in the STAGING column represent a real staged change.
 		if fs.Staging != git.Unmodified && fs.Staging != git.Untracked {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }
 
 // DirtyTrackedPorcelain returns the porcelain-style status of TRACKED changes only,
@@ -1075,10 +1090,14 @@ func (r *Repo) HasStagedChanges() (bool, error) {
 // Entries are sorted by path (git's own porcelain output is already path-sorted; go-git's
 // Status is a map, so this sorts explicitly to match).
 func (r *Repo) DirtyTrackedPorcelain() (string, error) {
-	st, err := r.status(false)
+	st, _, err := r.trackedStatus()
 	if err != nil {
 		return "", fmt.Errorf("gitcore: status: %w", err)
 	}
+	return trackedPorcelain(st), nil
+}
+
+func trackedPorcelain(st git.Status) string {
 	type row struct{ path, line string }
 	var rows []row
 	for path, fs := range st {
@@ -1097,7 +1116,7 @@ func (r *Repo) DirtyTrackedPorcelain() (string, error) {
 		b.WriteString(rr.line)
 		b.WriteByte('\n')
 	}
-	return strings.TrimRight(b.String(), "\n"), nil
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // DirtyPorcelain returns the porcelain-style status of ALL changes — tracked AND

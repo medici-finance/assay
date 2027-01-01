@@ -70,6 +70,24 @@ func walkedStaged(r *Repo) (bool, error) {
 	return false, nil
 }
 
+// trackedByView is DirtyTrackedPorcelain for a checkout that the tracked-files walk leaves to go-git,
+// and stagedByView is HasStagedChanges for one.
+func trackedByView(r *Repo) (string, error) {
+	st, err := r.status(false)
+	if err != nil {
+		return "", fmt.Errorf("gitcore: status: %w", err)
+	}
+	return trackedPorcelain(st), nil
+}
+
+func stagedByView(r *Repo) (bool, error) {
+	st, err := r.status(false)
+	if err != nil {
+		return false, fmt.Errorf("gitcore: staged-changes: %w", err)
+	}
+	return anyStaged(st), nil
+}
+
 func openRepo(t *testing.T, dir string) *Repo {
 	t.Helper()
 	r, err := Open(dir)
@@ -229,6 +247,8 @@ func TestStatusAgreesWithGoGitWalk(t *testing.T) {
 			}
 			same("tracked", said(r.DirtyTrackedPorcelain()), said(walkedPorcelain(r, true)))
 			same("staged", said(r.HasStagedChanges()), said(walkedStaged(r)))
+			same("tracked by view", said(trackedByView(r)), said(walkedPorcelain(r, true)))
+			same("staged by view", said(stagedByView(r)), said(walkedStaged(r)))
 			want, err := walkedPorcelain(r, false)
 			same("all", said(r.DirtyPorcelain()), said(want, err))
 			if err != nil {
@@ -378,7 +398,7 @@ func TestQuickStatusStaysOutOfIgnoredFolders(t *testing.T) {
 		t.Errorf("DirtyPorcelain looked at %d files in ignored folders: %v", below(), err)
 	}
 
-	// The tracked answers look at no untracked file, ignored or not.
+	// The tracked answers look at no untracked file, ignored or not, nor does the view behind them.
 	infos := 0
 	entryInfo = func(e fs.DirEntry) (fs.FileInfo, error) { infos++; return e.Info() }
 	defer func() { entryInfo = fs.DirEntry.Info }()
@@ -388,6 +408,9 @@ func TestQuickStatusStaysOutOfIgnoredFolders(t *testing.T) {
 	}
 	if staged, err := r.HasStagedChanges(); err != nil || staged {
 		t.Fatal(staged, err)
+	}
+	if got, err := trackedByView(r); err != nil || got != " M mixed/tracked" {
+		t.Fatal(got, err)
 	}
 	if infos > 30 || len(seen.paths) > 30 {
 		t.Errorf("looked at %d entries and %d paths for a few tracked files", infos, len(seen.paths))
@@ -594,7 +617,13 @@ func TestStatusTrackedChangeIsAlwaysStillDirty(t *testing.T) {
 				if got, gotErr := r.DirtyTrackedPorcelain(); said(got, gotErr) != said(want, err) || got == "" && !strings.HasPrefix(what, "removed") {
 					t.Errorf("%s: %s, want %s", name, said(got, gotErr), said(want, err))
 				}
+				if got, gotErr := trackedByView(r); said(got, gotErr) != said(want, err) {
+					t.Errorf("%s: by view %s, want %s", name, said(got, gotErr), said(want, err))
+				}
 				stagedWant, err := walkedStaged(r)
+				if got, gotErr := stagedByView(r); said(got, gotErr) != said(stagedWant, err) {
+					t.Errorf("%s: staged by view %s, want %s", name, said(got, gotErr), said(stagedWant, err))
+				}
 				if got, gotErr := r.HasStagedChanges(); said(got, gotErr) != said(stagedWant, err) || got != c.staged && !strings.HasPrefix(what, "removed") {
 					t.Errorf("%s: staged %s, want %s", name, said(got, gotErr), said(stagedWant, err))
 				}

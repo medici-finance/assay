@@ -33,7 +33,7 @@ type ConfigMemo struct {
 // OpenWithConfig is OpenWith with every read of the repository's config going through memo. It is
 // for reading: nothing that writes the config works on the Repo it returns.
 func OpenWithConfig(dir string, objects ObjectCache, memo *ConfigMemo) (*Repo, error) {
-	return openWith(dir, objects, memo)
+	return openWith(dir, objects, memo, nil)
 }
 
 // Parses is how many times a text was parsed: what a test counts.
