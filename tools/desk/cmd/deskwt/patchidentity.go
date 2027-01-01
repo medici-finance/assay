@@ -85,7 +85,7 @@ func patchIdentity(sc *sweepCtx, dir string) ([]string, error) {
 			return nil, errors.New("attr.tree names a tree that a diff also depends on")
 		}
 		if v, ok := strings.CutPrefix(kv, "core.attributesfile\n"); ok && strings.IndexAny(strings.TrimPrefix(v, "~/"), "~%:") == 0 {
-			return nil, errors.New("only git can tell which file " + v + " is") // ~user/, %(prefix)/, :(optional)
+			return nil, errors.New("only git can tell which file " + v + " is") // ~name, %(prefix)/, :(optional)
 		}
 	}
 

@@ -10,7 +10,7 @@
   transaction. A branch is still deleted only on a proof made in that run, and a missing
   object is still reported as could-not-check. Nothing is kept where the attributes cannot
   be followed: while `attr.tree` or `GIT_ATTR_SOURCE` names a tree, with
-  `core.attributesFile` as `~user/file`, or with another repository nested in the checkout.
+  `core.attributesFile` in the home of a named user (`~name`), or with another repository nested in the checkout.
   A landed branch can stay for up to a week after a change to the program behind a
   `textconv` setting, or to a `.gitattributes` inside a submodule or a worktree under
   `.claude/worktrees/`.

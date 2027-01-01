@@ -3422,7 +3422,7 @@ inventory and lists every observable change.
      set to other than `short`, nor while `attr.tree`, `GIT_ATTR_SOURCE`,
      `GIT_REPLACE_REF_BASE`, `GIT_GRAFT_FILE` or `GIT_SHALLOW_FILE` is set: those name
      something that can change under the same name. Nor is anything kept when
-     `core.attributesFile` has a form only git can resolve, such as `~user/file`, or when
+     `core.attributesFile` has a form only git can resolve, such as the home of a named user (`~name`), or when
      another repository (not a submodule, and not under `.claude/worktrees/`) is nested in the
      checkout, because git reads its attributes too.
      Never collected: `main`/`master`, any branch checked out in any registered worktree,

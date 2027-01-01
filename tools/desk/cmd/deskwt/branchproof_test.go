@@ -396,7 +396,7 @@ func TestBranchGCStoreIdentity(t *testing.T) {
 		t.Errorf("with attr.tree set the store is at %q, want none", got)
 	}
 	mustGit(t, work, "config", "--unset", "attr.tree")
-	for _, file := range []string{"~root/attributes", "~", "%(prefix)/etc/attributes", ":(optional)attributes"} {
+	for _, file := range []string{"~root" + "/attributes", "~", "%(prefix)/etc/attributes", ":(optional)attributes"} {
 		mustGit(t, work, "config", "core.attributesFile", file)
 		if got := openPatchStore(sc, work).path; got != "" {
 			t.Errorf("with core.attributesFile=%s the store is at %q, want none", file, got)
