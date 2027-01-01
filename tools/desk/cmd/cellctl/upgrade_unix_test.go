@@ -13,6 +13,7 @@ import (
 	"go/token"
 	"io/fs"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,6 +34,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 	"github.com/medici-finance/assay/tools/desk/internal/gitmaintenance"
+	"github.com/medici-finance/assay/tools/desk/internal/installtest"
 )
 
 // upgradeWorld is a cell on v1.0.0 whose repository and forge are stand-ins. The programs of both
@@ -87,7 +89,7 @@ exit 0
 func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "w") // behind a link, as the folder for temporary files is on macOS
-	if err := errors.Join(os.Mkdir(dir+".real", 0o755), os.Symlink(dir+".real", dir)); err != nil {
+	if err := errors.Join(os.Chmod(filepath.Dir(dir), 0o755), os.Mkdir(dir+".real", 0o755), os.Symlink(dir+".real", dir)); err != nil {
 		t.Fatal(err)
 	}
 	w := &upgradeWorld{t: t, dir: dir, forge: forge, merge: true, fatal: t.Fatal}
@@ -140,7 +142,7 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 	w.write("bin/git", "#!/bin/sh\ncase \"$*\" in *\"remote get-url origin\") echo https://"+host+"/acme/app.git ;; *) exec "+realGit+" \"$@\" ;; esac\n")
 	w.write("bin/claude", "#!/bin/sh\ncase \"$*\" in *list*) cat "+w.dir+"/plugin ;; *add*) echo \"claude $*\" >> "+w.dir+"/log; echo \"\\\"id\\\": \\\"assay@assay\\\" \\\"${4##*@v}\\\"\" > "+w.dir+"/plugin ;; esac\n")
 	w.write("plugin", `"id": "assay@assay" "1.0.0"`)
-	w.write("bin/tmux", "#!/bin/sh\ncase \"$1 $3\" in \"has-session =acme-cell:\") test -f "+w.dir+"/running ;; \"has-session =other-cell:\") test -f "+w.dir+"/other ;; \"-S has-session\") test \"$(cat \"$2\")\" = \"$5\" ;; \"has-session \"*) test -f \""+w.dir+"/session$3\" ;; *) exit 1 ;; esac\n")
+	w.write("bin/tmux", "#!/bin/sh\ncase \"$1 $3\" in \"has-session =acme-cell:\") test -f "+w.dir+"/running ;; \"has-session =other-cell:\") test -f "+w.dir+"/other ;; \"-S has-session\") echo \"asked $2\" >> "+w.dir+"/log; test -f "+w.dir+"/private$5 ;; \"has-session \"*) test -f \""+w.dir+"/session$3\" ;; *) exit 1 ;; esac\n")
 	w.write("bin/sudo", "#!/bin/sh\necho sudo $1 $2 >> "+w.dir+"/log\nshift; [ $# = 0 ] || exec \"$@\"\n")
 	w.write("bin/df", "#!/bin/sh\nprintf 'a b c d e f g\\n/dev/x 1 1 9000000 1%% /\\n'\n")
 	w.write(".claude/settings.json", "{}")
@@ -167,10 +169,11 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"GITLAB_API_BASE="+w.gl.API()+"\n")
 	}
 	t.Cleanup(func() { named = "" })
-	a, b, c, d, e, f, g, h, i, j, k, l, m, n := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf, markedCells
+	a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf, markedCells, ownerOf, onlyMine
 	t.Cleanup(func() {
-		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf, markedCells = a, b, c, d, e, f, g, h, i, j, k, l, m, n
+		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf, reaches, versionOf, markedCells, ownerOf, onlyMine = a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p
 	})
+	onlyMine = installtest.OwnedBy(uint32(os.Geteuid()))
 	markedCells = func() (map[cellstop.Marker][]cellstop.Marked, error) { // the desks of this machine are none of the world's
 		all, err := cellstop.AllMarked()
 		maps.DeleteFunc(all, func(m cellstop.Marker, _ []cellstop.Marked) bool {
@@ -780,9 +783,9 @@ func TestUpgradeRefusesLiveSharedCells(t *testing.T) {
 			}
 			return func() { _ = lease.Close() }
 		}, "stop it with: CELLS_ROOT=WORLD/cells cellctl down other"},
-		"scrubbed": {"cells/other", "CELL_KIND=scrubbed\nTMUX_SESSION=unused\n", func(w *upgradeWorld, _ *Cell) func() {
-			w.write("cells/other/run/tmux.sock", "=other-cell:")
-			return func() { w.write("cells/other/run/tmux.sock", "") }
+		"scrubbed": {"cells/other", "CELL_KIND=scrubbed\nTMUX_SESSION=unused\n", func(w *upgradeWorld, c *Cell) func() {
+			w.socket(c.Dir)
+			return file("private=other-cell:")(w, c)
 		}, "stop it with: CELLS_ROOT=WORLD/cells cellctl down other"},
 		"under another root":    {"far/cells/twin", "CELL_KIND=house\n", file("session=twin-cell:"), "The cell twin runs with the same tools. When its work is done, stop it with: CELLS_ROOT=WORLD/far/cells cellctl down twin"},
 		"of the same name":      {"far/off/cells/acme", "CELL_KIND=house\n", desk(""), "stop it with: CELLS_ROOT=WORLD/far/off/cells cellctl down acme"},
@@ -848,6 +851,158 @@ func TestUpgradeRefusesLiveSharedCells(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// socket makes the one in which the tmux of a scrubbed cell would answer.
+func (w *upgradeWorld) socket(cell string) {
+	w.t.Helper()
+	if exists(filepath.Join(cell, "run", "tmux.sock")) {
+		return
+	}
+	here, err := os.Getwd()
+	if err := errors.Join(err, os.MkdirAll(filepath.Join(cell, "run"), 0o755), os.Chdir(filepath.Join(cell, "run"))); err != nil {
+		w.t.Fatal(err)
+	}
+	l, err := net.Listen("unix", "tmux.sock") // a longer name is too long
+	if err := errors.Join(err, os.Chdir(here)); err != nil {
+		w.t.Fatal(err)
+	}
+	l.(*net.UnixListener).SetUnlinkOnClose(false)
+	_ = l.Close()
+}
+
+// belongs gives these files and folders to another user, and what is in them if no / ends the name.
+func (w *upgradeWorld) belongs(names ...string) {
+	owner := ownerOf
+	ownerOf = func(p string) (int, error) {
+		uid, err := owner(p)
+		for _, name := range names {
+			for _, dir := range []string{w.dir, realPath(w.dir)} {
+				at := filepath.Join(dir, name)
+				if err == nil && (p == at || !strings.HasSuffix(name, "/") && strings.HasPrefix(p, at+"/")) {
+					uid = os.Geteuid() + 4242
+				}
+			}
+		}
+		return uid, err
+	}
+}
+
+// Of another user's cell nothing is opened and nothing counts, whatever it says.
+func TestUpgradeAsksOnlyCellsOfThePerson(t *testing.T) {
+	for _, theirs := range []string{"far/cells/x", "far/cells/x/cell.env"} {
+		t.Run(filepath.Base(theirs), func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.args = []string{"acme"}
+			w.write("far/cells/x/cell.env", "CELL_KIND=scrubbed\nTMUX_SESSION=work\nDESK_TOOLS_BIN="+w.dir+"/old\n")
+			w.socket(filepath.Join(w.dir, "far/cells/x"))
+			w.write("session=work:", "")
+			w.write("private=x-cell:", "")
+			lease, err := cellcadence.Acquire(filepath.Join(w.dir, "far/cells/x/run/cadence/worker-desk"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = lease.Close() }()
+			w.belongs(theirs)
+			if err := w.types("y\n", false); err != nil {
+				t.Fatal(err, "\n", w.said)
+			}
+			w.upgraded()
+			if strings.Contains(w.read("log"), "asked") || strings.Contains(w.said, "far/cells") || !isLink(filepath.Join(w.dir, "old/cellctl")) {
+				t.Errorf("the cell counted:\n%s\n%s", w.read("log"), w.said)
+			}
+			other := &Cell{Name: "x", Dir: filepath.Join(w.dir, "far/cells/x")} // a desk of ours that runs there counts
+			pid := startDesk(t, other, "worker-desk")
+			if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "they belong to another user\n") || !strings.Contains(err.Error(), fmt.Sprintf("end it with: kill %d\n", pid)) || strings.Contains(w.read("log"), "asked") {
+				t.Errorf("got %v\n%s", err, w.read("log"))
+			}
+		})
+	}
+}
+
+// A cell of the person in which others could have put something is not asked there, and counts as one that
+// may run. One without a socket of its own may have folders that a group can write to.
+func TestUpgradeAsksNothingThatOthersCanChange(t *testing.T) {
+	const closed = "When the cell is closed, this settles it: "
+	for name, c := range map[string]struct {
+		plant func(w *upgradeWorld, cell string) error
+		want  string // "" where it goes on
+	}{
+		"the socket is theirs": {func(w *upgradeWorld, _ string) error { w.belongs("cells/other/run/tmux.sock"); return nil }, "it belongs to another user. " + closed + "rm -f CELL/run/tmux.sock"},
+		"run is theirs":        {func(w *upgradeWorld, _ string) error { w.belongs("cells/other/run/"); return nil }, closed + "mv CELL/run CELL/run.old"},
+		"the roles are theirs": {func(w *upgradeWorld, _ string) error { w.belongs("cells/other/run/cadence"); return nil }, closed + "mv CELL/run CELL/run.old"},
+		"a role is theirs":     {func(w *upgradeWorld, _ string) error { w.belongs("cells/other/run/cadence/worker-desk"); return nil }, "The cell other runs with the same tools."},
+		"the defaults are theirs": {func(w *upgradeWorld, _ string) error {
+			w.write("cells/defaults.env", "")
+			w.belongs("cells/defaults.env")
+			return nil
+		}, "its settings cannot be read: they belong to another user"},
+		"a group can change run":       {func(_ *upgradeWorld, cell string) error { return os.Chmod(filepath.Join(cell, "run"), 0o775) }, closed + "rm -f CELL/run/tmux.sock"},
+		"a group can change the cell":  {func(_ *upgradeWorld, cell string) error { return os.Chmod(cell, 0o775) }, closed + "rm -f CELL/run/tmux.sock"},
+		"a group can change the root":  {func(_ *upgradeWorld, cell string) error { return os.Chmod(filepath.Dir(cell), 0o775) }, closed + "rm -f CELL/run/tmux.sock"},
+		"everybody may use the socket": {func(_ *upgradeWorld, cell string) error { return os.Chmod(filepath.Join(cell, "run/tmux.sock"), 0o777) }, "everybody may use it. " + closed},
+		"the socket is a link": {func(_ *upgradeWorld, cell string) error {
+			at := filepath.Join(cell, "run/tmux.sock")
+			return errors.Join(os.Rename(at, at+"2"), os.Symlink(at+"2", at))
+		}, "it is no socket. " + closed},
+		"folders of a group and no socket": {func(_ *upgradeWorld, cell string) error {
+			err := os.Remove(filepath.Join(cell, "run/tmux.sock"))
+			for _, dir := range []string{"..", "", "run", "run/cadence", "run/cadence/worker-desk"} {
+				err = errors.Join(err, os.Chmod(filepath.Join(cell, dir), 0o775))
+			}
+			return err
+		}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.other()
+			cell := filepath.Join(w.dir, "cells/other")
+			if err := os.MkdirAll(filepath.Join(cell, "run/cadence/worker-desk"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			w.socket(cell)
+			if err := c.plant(w, cell); err != nil {
+				t.Fatal(err)
+			}
+			if c.want != "" {
+				w.unchanged("y\n", strings.ReplaceAll(c.want, "CELL", cell))
+			} else if err := w.types("y\n", false); err != nil {
+				t.Error(err)
+			}
+			if strings.Contains(w.read("log"), "asked") != (name == "a role is theirs") { // that one's socket is ours
+				t.Errorf("log:\n%s", w.read("log"))
+			}
+		})
+	}
+}
+
+// Without a name a cell is looked for, and one of another user is none that it may find.
+func TestUpgradeFindsOnlyCellsOfThePerson(t *testing.T) {
+	selected := cellsRootSelected
+	t.Cleanup(func() { cellsRootSelected = selected })
+	for _, theirs := range []string{"my/cells/", "my/cells/defaults.env", "my/cells/acme/", "my/cells/acme/cell.env"} {
+		w := newUpgradeWorld(t, "gitlab")
+		w.sh(w.dir, "mkdir", "my")
+		w.sh(w.dir, "cp", "-r", "cells", "my/cells")
+		t.Setenv("HOME", w.dir+"/my")
+		w.write("my/cells/defaults.env", "")
+		t.Setenv("CELLS_ROOT", "")
+		find := func() (string, error) { return theCell(newEnvFromProcess(), nil, false) }
+		owner := ownerOf
+		w.belongs(theirs)
+		if name, err := find(); err == nil || !strings.Contains(err.Error(), "There is one in "+w.dir+"/my/cells. I left it alone, because it belongs to another user.") {
+			t.Errorf("%s: got %q, %v", theirs, name, err)
+		}
+		t.Setenv("CELLS_ROOT", w.dir+"/my/cells") // the person names it
+		if name, err := find(); err != nil || name != "acme" {
+			t.Errorf("%s: got %q, %v", theirs, name, err)
+		}
+		ownerOf = owner
+		t.Setenv("CELLS_ROOT", "")
+		if name, err := find(); err != nil || name != "acme" {
+			t.Errorf("%s: got %q, %v", theirs, name, err)
+		}
 	}
 }
 
@@ -1211,6 +1366,24 @@ func (w *upgradeWorld) binary(args ...string) (string, int) {
 	return string(out), 0
 }
 
+// plan is what `cellctl upgrade acme --plan --json` prints. The program itself would look at the cells,
+// desks and tools of who runs the test.
+func (w *upgradeWorld) plan() string {
+	w.t.Helper()
+	return captureStdout(w.t, func() {
+		defer func() {
+			if p := recover(); p != nil {
+				if _, ok := p.(exitCode); !ok {
+					panic(p)
+				}
+			}
+		}()
+		cmd := upgradeCmd()
+		cmd.SetArgs([]string{"acme", "--plan", "--json"})
+		_ = cmd.Execute()
+	})
+}
+
 // The upgrade itself needs a person at a terminal.
 func TestUpgradeApplyRefusesOffTTY(t *testing.T) {
 	cellctlBinary(t) // the world has no compiler
@@ -1254,10 +1427,10 @@ func TestUpgradeRefusesInADesk(t *testing.T) {
 
 // Programs get a report, an agent too.
 func TestUpgradeEmitsCellOpV1(t *testing.T) {
-	cellctlBinary(t) // the world has no compiler
 	w := newUpgradeWorld(t, "gitlab")
-	looked := func() (out string) { // the program itself knows no other folder than the real one
-		for _, dir := range []string{"/opt", filepath.Dir(deskkit.DefaultDeskToolsBin)} {
+	w.installed("v1.0.0")
+	looked := func() (out string) {
+		for _, dir := range []string{filepath.Join(w.dir, "opt"), filepath.Dir(toolsDir), toolsDir} {
 			if fi, err := os.Stat(dir); err == nil {
 				out += fmt.Sprint(dir, fi.ModTime().UnixNano(), " ")
 			}
@@ -1265,7 +1438,7 @@ func TestUpgradeEmitsCellOpV1(t *testing.T) {
 		return out
 	}
 	before := looked()
-	out, _ := w.binary("--plan", "--json")
+	out := w.plan()
 	if after := looked(); after != before {
 		t.Errorf("a report wrote into the folder of the installed tools: %s, now %s", before, after)
 	}
@@ -2049,7 +2222,6 @@ func TestUpgradeOpensReadyOnlyItsOwn(t *testing.T) {
 
 // No part of an address that is a name or a token, and nothing that moves the cursor, reaches the screen.
 func TestUpgradeCleanScreen(t *testing.T) {
-	cellctlBinary(t) // the world has no compiler
 	if got := clean("a https://me:glpat-1@h.test/x\tb\nssh://git@github.com/y \x1b[2J\u202e"); got != `a https://h.test/x b`+"\n"+`ssh://github.com/y \x1b[2J\u202e` {
 		t.Errorf("%q", got)
 	}
@@ -2059,7 +2231,7 @@ func TestUpgradeCleanScreen(t *testing.T) {
 	if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "github.com does not let this shell fetch acme/app") || strings.Contains(again(err.Error()), "glpat-1") {
 		t.Errorf("got %v", err)
 	}
-	if out, _ := w.binary("--plan", "--json"); strings.Contains(out, "glpat-1") || !strings.Contains(out, "acme/app") {
+	if out := w.plan(); strings.Contains(out, "glpat-1") || !strings.Contains(out, "acme/app") {
 		t.Errorf("the report:\n%s", out)
 	}
 }

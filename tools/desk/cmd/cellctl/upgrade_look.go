@@ -573,6 +573,8 @@ func (u *upgrade) lookCells() {
 			u.need("The cell %s runs with the same tools, and no command can stop it, because its settings cannot be read: %v\nWhen its work is done, end it with: kill %s", o.Ref, o.unread, pids(o.desks))
 		case o.unread != nil:
 			u.need("Whether the cell %s runs cannot be told, because its settings cannot be read: %v", o.Ref, o.unread)
+		case o.unsure != "":
+			u.need("Whether the cell %s runs cannot be told. %s", o.Ref, o.unsure)
 		case o.runs:
 			u.need("The cell %s runs with the same tools. When its work is done, stop it with: %s", o.Ref, o.command("down"))
 		}
@@ -594,6 +596,7 @@ type otherCell struct {
 	Cell              // what its settings say
 	unread error      // they cannot be read
 	desks  []leftover // the programs of its desks, without what these started
+	unsure string     // why it cannot be told whether it runs, and what settles that
 	runs   bool
 }
 
@@ -609,8 +612,24 @@ func (o *otherCell) command(verb string) string {
 // markedCells is what the running programs say of the cells they belong to.
 var markedCells = cellstop.AllMarked
 
-// otherCells are those in all the folders where cells are looked for, and those that a running desk
-// names as its own, wherever they are. Two roots may hold the same name, so a cell is known by its folder.
+// ownerOf is who owns a file or link, and onlyMine refuses a folder that others could change, or one above it.
+var (
+	ownerOf  = fileOwnerUID
+	onlyMine = deskkit.HotfixOwnedBy(uint32(os.Geteuid())) //nolint:gosec // a uid
+)
+
+// ours: each of these that is there belongs to the person or to root, and so does what it leads to.
+func ours(paths ...string) bool {
+	return !slices.ContainsFunc(paths, func(p string) bool {
+		return slices.ContainsFunc([]string{p, realPath(p)}, func(p string) bool {
+			uid, err := ownerOf(p)
+			return err == nil && uid != 0 && uid != os.Geteuid() || err != nil && !errors.Is(err, os.ErrNotExist)
+		})
+	})
+}
+
+// otherCells are those of the person in all the folders where cells are looked for, and those that a running
+// desk names as its own, wherever they are. Two roots may hold the same name, so a cell is known by its folder.
 // The error says that the running programs cannot be listed; then the cells are those of the folders.
 func (u *upgrade) otherCells() ([]otherCell, error) {
 	desks := map[string][]leftover{}
@@ -637,6 +656,9 @@ func (u *upgrade) otherCells() ([]otherCell, error) {
 	for _, dir := range append(dirs, named...) {
 		if at := realPath(dir); !seen[at] {
 			seen[at] = true
+			if len(desks[at]) == 0 && !ours(dir, filepath.Join(dir, "cell.env")) {
+				continue
+			}
 			out = append(out, readOther(dir, desks[at], u.c.Session))
 		}
 	}
@@ -645,11 +667,16 @@ func (u *upgrade) otherCells() ([]otherCell, error) {
 
 // readOther reads the cell in dir, whose desks run these programs, and whether it runs: its session of tmux
 // is there and is not ours, or the one on a socket of its own that a scrubbed cell has, a role of it is held,
-// or a desk of it is among the programs. What cannot be told counts as running.
-func readOther(dir string, desks []leftover, ours string) otherCell {
+// or a desk of it is among the programs. What cannot be told counts as running. Nothing is opened that
+// belongs to another user.
+func readOther(dir string, desks []leftover, session string) otherCell {
 	o := otherCell{Cell: Cell{Dir: dir}, desks: desks}
 	o.Root, o.Ref = cellAddress(filepath.Dir(dir), filepath.Base(dir))
-	env, err := readCellEnv(filepath.Join(dir, "cell.env"))
+	p := filepath.Join(dir, "cell.env")
+	env, err := (*Env)(nil), errors.New("they belong to another user")
+	if ours(dir, p, cellDefaultsFor(p)) {
+		env, err = readCellEnv(p)
+	}
 	if err != nil {
 		o.Env, o.unread, o.runs = &Env{}, err, true
 		return o
@@ -657,23 +684,61 @@ func readOther(dir string, desks []leftover, ours string) otherCell {
 	o.Env = fileLayers(env)
 	o.Kind, o.Name = o.Env.Get("CELL_KIND"), o.Env.GetOr("CELL", o.Ref)
 	o.Session = o.Env.GetOr("TMUX_SESSION", o.Name+"-cell")
-	private := filepath.Join(dir, "run", "tmux.sock")
+	run, cadence := filepath.Join(dir, "run"), filepath.Join(dir, "run", "cadence")
+	if !ours(run, cadence) {
+		o.unsure, o.runs = fmt.Sprintf("%s or what is in it belongs to another user, so I asked nothing there. When the cell is closed, this settles it: mv %[2]s %[2]s.old", run, bashQuote(run)), true
+		return o
+	}
+	private, err := privateSession(run, o.Name+"-cell")
+	if err != nil {
+		o.unsure, o.runs = fmt.Sprintf("Others could answer at %s, so I did not ask there: %v. When the cell is closed, this settles it: rm -f %s", filepath.Join(run, "tmux.sock"), err, bashQuote(filepath.Join(run, "tmux.sock"))), true
+		return o
+	}
 	held := func() bool {
-		roles, err := os.ReadDir(filepath.Join(dir, "run", "cadence"))
+		roles, err := os.ReadDir(cadence)
 		return err != nil && !errors.Is(err, os.ErrNotExist) || slices.ContainsFunc(roles, func(role os.DirEntry) bool {
 			if role.Type().IsRegular() { // what a file manager leaves is no role
 				return false
 			}
-			busy, err := cellcadence.Probe(o.cadenceDir(role.Name()))
+			at := o.cadenceDir(role.Name())
+			if !ours(at, filepath.Join(at, "owner.lock")) {
+				return true
+			}
+			busy, err := cellcadence.Probe(at)
 			return busy || err != nil
 		})
 	}
-	o.runs = len(desks) > 0 || o.Session != ours && sessionRuns(o.Session) || exists(private) && sessionRuns(o.Name+"-cell", "-S", private) || held()
+	o.runs = len(desks) > 0 || o.Session != session && sessionRuns(o.Session) || private || held()
 	return o
 }
 
-func sessionRuns(name string, server ...string) bool {
-	return exec.Command("tmux", append(server, "has-session", "-t", tmuxTarget(name))...).Run() == nil
+func sessionRuns(name string) bool {
+	return exec.Command("tmux", "has-session", "-t", tmuxTarget(name)).Run() == nil
+}
+
+// privateSession: the tmux that answers in the folder run, if one does, has this session. It is asked only
+// where nobody but the person can have put it there, and by its name in the folder that was looked at.
+func privateSession(run, name string) (bool, error) {
+	at := realPath(run)
+	fi, err := os.Lstat(filepath.Join(at, "tmux.sock"))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, err
+	case fi.Mode().Type() != os.ModeSocket:
+		return false, errors.New("it is no socket")
+	case !ours(filepath.Join(at, "tmux.sock")):
+		return false, errors.New("it belongs to another user")
+	case fi.Mode().Perm()&0o002 != 0:
+		return false, errors.New("everybody may use it")
+	}
+	if err := onlyMine(at); err != nil {
+		return false, err
+	}
+	ask := exec.Command("tmux", "-S", "tmux.sock", "has-session", "-t", tmuxTarget(name))
+	ask.Dir = at
+	return ask.Run() == nil, nil
 }
 
 func (u *upgrade) rosterPath() string {

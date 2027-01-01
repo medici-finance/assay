@@ -2870,9 +2870,11 @@ the question, and again right before the exchange, and give the line that closes
 of tmux is there, a role of it is held or a desk of it is among the running programs; where that cannot be told,
 it counts as running. The upgrade knows the cells in the cells root, in the usual one, in the folder you are
 in, and in folders called `cells` in your home, one or two folders deeper too, and those that a running desk
-names, wherever they are. It cannot see the desks of another user, or desks that none of these signs leads to, such as
-those of a cell in any other folder when their programs don't say which cell they belong to. Close such a cell
-yourself before you answer.
+names, wherever they are. It asks only cells of yours or root's: of a cell whose folder or `cell.env` belongs to
+another user it opens nothing. A scrubbed cell's own tmux is asked only where nobody but you can change the
+folders that lead to it. Otherwise the line says what settles it. So it cannot see the desks of another user, or
+desks that none of these signs leads to, such as those of a cell in any other folder when their programs don't
+say which cell they belong to. Close such a cell yourself before you answer.
 
 As long as nothing is merged and no tool is exchanged, `--back` only closes the request and lets the desks
 take new work again. It waits for no desk and closes none, with one exception: where the upgrade had closed

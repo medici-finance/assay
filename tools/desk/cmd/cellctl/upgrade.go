@@ -304,10 +304,15 @@ func theCell(e *Env, args []string, back bool) (string, error) {
 		roots = roots[:1]
 	}
 	var found [][2]string
+	left := ""
 	for _, root := range roots {
 		envs, _ := filepath.Glob(filepath.Join(root, "*", "cell.env"))
 		for _, p := range envs {
 			name := filepath.Base(filepath.Dir(p))
+			if root != roots[0] && !ours(root, cellDefaultsFor(p), filepath.Dir(p), p) { // nobody named that root
+				left = "\nThere is one in " + root + ". I left it alone, because it belongs to another user."
+				continue
+			}
 			if at := [2]string{root, name}; (len(args) == 0 || args[0] == name) && !slices.Contains(found, at) {
 				found = append(found, at)
 			}
@@ -320,7 +325,7 @@ func theCell(e *Env, args []string, back bool) (string, error) {
 		}
 		return found[0][1], nil
 	case 0:
-		return "", plainf("I found no cell in %s. Go into the folder that holds the folder of your cell, and type there: cellctl upgrade", roots[0])
+		return "", plainf("I found no cell in %s. Go into the folder that holds the folder of your cell, and type there: cellctl upgrade%s", roots[0], left)
 	}
 	msg := "There is more than one cell here. Type one of these:"
 	for _, f := range found {
