@@ -112,8 +112,8 @@
     {
       "name": "skip the budget gate under the audit lock and trust the look before it (sessions preparing together overspend the budget)",
       "file": "cmd/deskpost/writeflow.go",
-      "old": "\tif aerr := deskkit.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil {",
-      "new": "\tif aerr := deskkit.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil && ran == notPrepared {"
+      "old": "\tif aerr := at.ledger.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil {",
+      "new": "\tif aerr := at.ledger.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil && ran == notPrepared {"
     },
     {
       "name": "decide duplicates on the ledger as it was before the audit lock (the same comment is posted once per waiting session)",

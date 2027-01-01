@@ -50,6 +50,8 @@ type attempt struct {
 	// locked is true once this run holds the audit lock.
 	locked   bool
 	outbound *deskkit.OutboundDecision
+	// ledger reads the audit ledger, first without the lock and then under it.
+	ledger deskkit.LedgerReader
 
 	raw     postBackend
 	rawErr  error

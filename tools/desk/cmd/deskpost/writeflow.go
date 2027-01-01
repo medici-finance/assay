@@ -248,8 +248,8 @@ func attemptOutward(args []string, opts postOpts, repo string, pr int, verb writ
 // not be read or its gate refuses. The lock's own read then says so, or, if that has changed by
 // then, the body does all its reading under the lock.
 func prepare(at *attempt, opts postOpts, repo string, pr int) (ran preparation, seen int) {
-	entries, err := deskkit.LoadEntries()
-	if err != nil || deskkit.AllowWriteAt(toolName, repo, pr, timeNow()) != nil {
+	entries, err := at.ledger.Load()
+	if err != nil || at.ledger.AllowWriteAt(toolName, repo, pr, timeNow()) != nil {
 		return notPrepared, 0
 	}
 	return at.check(entries, opts), rowsFor(entries, repo, pr)
@@ -306,7 +306,8 @@ func landLocked(opts postOpts, repo string, pr int, at *attempt, ran preparation
 		return writeResult{verb: toolName, repo: repo, pr: pr, result: deskkit.LockStepResult(lockErr, deskkit.ResultUnwritten), detail: lockErr.Error(), err: lockErr}
 	}
 
-	entries, lerr := deskkit.LoadEntries()
+	// Every row written by now, of which only those prepare did not see are parsed.
+	entries, lerr := at.ledger.Load()
 	if lerr != nil {
 		// Corrupt/unreadable audit file — exit 6. (The audit append below targets the
 		// same file; if it is truly unreadable the append warning surfaces too.)
@@ -321,7 +322,7 @@ func landLocked(opts postOpts, repo string, pr int, at *attempt, ran preparation
 	//
 	// The refusal carries the scope it was gated on, so the audit line records WHICH PR's
 	// budget refused rather than an empty target.
-	if aerr := deskkit.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil {
+	if aerr := at.ledger.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil {
 		return writeResult{
 			verb: toolName, repo: repo, pr: pr,
 			result: resultForErr(aerr), detail: aerr.Error(), err: aerr,

@@ -6233,6 +6233,13 @@ across every forge call, so commands on one host ran one behind the other and, p
    `ready`, also the post-flip merge check), the audit append. The same verb body runs again here,
    on the ledger as it is now.
 
+Both steps read the whole ledger, and the second sees every row written by then
+(`deskkit.LedgerReader`). It parses only what it cannot prove unchanged: the live file's earlier
+lines are kept if their bytes still have the same SHA-256, a closed segment if it is the same file
+with the same size, modification time and change time and had been left alone for a minute before it
+was first read. Anything else, and every closed segment on a platform without change times
+(Windows), is parsed again.
+
 What preparation found is used under the lock only if nobody was in the way. A run that found the
 lock busy, or finds a new ledger row for its change, makes every forge read again under the lock and
 decides again (`attempt.refresh`; a `--dry-run` only as said below), so a head that moved meanwhile gets a fresh decision

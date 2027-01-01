@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -152,7 +153,10 @@ func (l *auditLock) release() { l.l.Release() }
 // NEITHER meter — see cut.go's dryNoop and deskkit.ResultDryRun.
 func runOutward(args, rest []string) int {
 	var cut *preparedCut
-	if deskkit.AllowWrite(toolName, repoSlug, 0) == nil {
+	// The ledger is parsed here, so that under the lock only the rows written since have to be. If
+	// it cannot be read, nothing is prepared, and the read under the lock says why.
+	var ledger deskkit.LedgerReader
+	if _, err := ledger.Load(); err == nil && ledger.AllowWriteAt(toolName, repoSlug, 0, time.Now()) == nil {
 		cut = prepareCut(rest)
 	}
 
@@ -162,7 +166,7 @@ func runOutward(args, rest []string) int {
 	}
 	defer lock.release()
 
-	if _, lerr := deskkit.LoadEntries(); lerr != nil {
+	if _, lerr := ledger.Load(); lerr != nil {
 		return finishAudit(args, writeResult{verb: toolName, result: deskkit.ResultUnverifiable, detail: lerr.Error(), err: lerr})
 	}
 	// Scope the gate on the compiled-in repo — the same slug finishAudit records on
@@ -172,7 +176,7 @@ func runOutward(args, rest []string) int {
 	// (surfaced in review). A release has no PR, so pr=0 puts it in the repo's
 	// unnumbered bucket at the per-PR cap — the same bound this tool has always had
 	// (current value and provenance: RateLimitPerPRPerHour in ratelimit.go).
-	if aerr := deskkit.AllowWrite(toolName, repoSlug, 0); aerr != nil {
+	if aerr := ledger.AllowWriteAt(toolName, repoSlug, 0, time.Now()); aerr != nil {
 		return finishAudit(args, writeResult{verb: toolName, result: resultForErr(aerr), detail: aerr.Error(), err: aerr})
 	}
 
