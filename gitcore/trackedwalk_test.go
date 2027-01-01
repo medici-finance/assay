@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -324,6 +325,19 @@ func TestTrackedWalkSpecialCases(t *testing.T) {
 			mustGitOutput(t, f, "commit", "-q", "-a", "-m", "ours")
 			if _, err := f.Git("merge", "-q", "other"); err == nil {
 				t.Fatal("no conflict")
+			}
+		}, changed: "?"},
+		// A renamed file can leave a path in conflict that the index has once, and here with the
+		// content that HEAD and the disk have.
+		"conflict with one side": {do: func(t *testing.T, f *gittest.Fixture) {
+			entry := strings.Fields(mustGitOutput(t, f, "ls-files", "-s", "a/one"))
+			cmd := exec.Command("git", "update-index", "--index-info")
+			cmd.Dir, cmd.Stdin = f.Dir, strings.NewReader("0 "+strings.Repeat("0", 40)+"\ta/one\n"+entry[0]+" "+entry[1]+" 2\ta/one\n")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			if got := gitListing(t, f); len(got) != 1 || got[0] != "AU a/one" {
+				t.Fatalf("git lists %q", got)
 			}
 		}, changed: "?"},
 		"submodule":       {do: git("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",sub"), changed: "?"},
