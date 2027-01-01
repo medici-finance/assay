@@ -15,7 +15,7 @@ gate-why: "Review the demonstrated separation between operator profile initializ
 decision-trigger: spec
 issues: []
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-11-04 by statusgen newbrief
 outcome: none
 design: DR-forge-library
@@ -179,7 +179,7 @@ checks:
     class: host
     tags: [mutation]
     env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
-    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && o=$(mktemp) && trap ''rm -f "$o"'' 0 && python3 store/testdata/provision_mutations.py --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f > "$o" && cat "$o" && grep -F -- ''PASS: provision production controls killed; exact bytes restored'' "$o")'
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (r=$(pwd) && d=$(mktemp -d) && trap ''git -C "$r" worktree remove --force "$d/wt"; rm -rf "$d"'' 0 && git worktree add --quiet --detach "$d/wt" HEAD && o=$d/out && (cd "$d/wt/workflow" && python3 store/testdata/provision_mutations.py --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f > "$o") && cat "$o" && grep -F -- ''PASS: provision production controls killed; exact bytes restored'' "$o")'
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: stdout, op: regex, value: '(?m)^PASS: provision production controls killed; exact bytes restored \(delivery ef8316b8814dc2625ba701089909ddd8a399e96a, base 33b78e4273a2c68395a7cff18d8d831bca9b882f\)$'}
@@ -192,9 +192,9 @@ checks:
       - {kind: stdout, op: regex, value: '(?m)^KILLED: effective-membership; compiled; independent runtime assertion$'}
       - {kind: stdout, op: regex, value: '(?m)^KILLED: effective-definer; compiled; independent runtime assertion$'}
       - {kind: exit, op: unknown, value: "6"}
-    text: In an owned clean linked feature worktree, every named known-state/replay/atomicity/role-profile fault compiles and causes the independently specified runtime negative. Setup-only failures are invalid; exact original bytes are restored.
+    text: In an owned clean linked worktree, which the command makes from HEAD and removes again, every named known-state/replay/atomicity/role-profile fault compiles and causes the independently specified runtime negative. Setup-only failures are invalid; exact original bytes are restored.
     unmatched:
-      - It needs a clean linked worktree that holds the delivery, and a real disposable PostgreSQL; the script changes source files there and puts them back.
+      - It needs a commit that holds the delivery, and a real disposable PostgreSQL; the script changes source files only in the linked worktree that the command makes, and puts them back.
       - 'That setup-only failures do not count is the script''s own rule: it stops on them and prints no PASS line.'
   - id: "8"
     class: ci
@@ -209,10 +209,29 @@ checks:
   - id: "9"
     class: host
     env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
-    run: (cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)
+    run: (cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race -v ./...)
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: on the actual disposable container; all foundation/Store/Gate/provisioning and owned-role cleanup checks pass without skipped integration credit.
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGFoundationMigrations \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGFoundationFixture \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGMirrorConformance \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshGateAbsence \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshGateAtomicCompletion \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshGateProcesses \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvision \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvisionReplay \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvisionSchema \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvisionProcesses \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshRuntimePrivileges \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshRuntimeHeldCompletion \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshRuntimeDataClock \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnedRefreshRoles \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOwnedRefreshSeed \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestFixtureCleanupDiagnostics \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    text: on the actual disposable container; all foundation/Store/Gate/provisioning and owned-role cleanup checks pass without skipped integration credit. The output names a passed test for each of those parts, and no test is skipped.
+    unmatched:
+      - 'Only through the exit code, not by name: vet, the race detector and the other tests of the module.'
   - id: "10"
     class: host
     tags: [dereference]

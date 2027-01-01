@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "forge-neutral/55",
+  "at": "2027-01-01T02:36:02.150718Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "985466206c8dd4f64b56df70a95ea4e97dca4356",
+    "new": "1a7cbbfd16b3a94eef40a929cd825b9f2fda57bb",
+    "why": "The runner gives each check an ordinary repository, and the script refuses one (linked worktree required), so the check could not pass there. The command now makes a linked worktree of HEAD in a temporary folder, runs the same script there with the same pins, and removes it. The script, its refusal and every expectation are unchanged."
+  }
+}

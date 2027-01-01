@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "forge-neutral/55",
+  "at": "2027-01-01T02:28:52.948544Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "9",
+    "old": "813a34154257d98ee20a781f084230940634a643",
+    "new": "01304f41468f66850f39126c3cb320a11284d975",
+    "why": "The command passed on the commit before the delivery, because it asked only for exit 0 of the whole suite (#5752). It runs the same suite, now with -v, and also asks for a passed test of each part that the check names, 13 of them brought by the delivery, and for no skipped test. Nothing that it asked for before is dropped."
+  }
+}
