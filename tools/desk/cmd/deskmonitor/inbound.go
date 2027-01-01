@@ -33,6 +33,8 @@ package main
 import (
 	"fmt"
 	"io"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 const inboundUsage = `Usage: deskmonitor inbound [--token-file OWNER=PATH ...] [owner/repo ...]
@@ -119,7 +121,9 @@ var fetchIssueKeys = func(repo string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	issues, err := f.ListOpenIssues(fr)
+	// Only the number and the update time are used. An update that the forge serves more than 20 minutes
+	// late can be reported up to 12 hours late; a new one changes the count, so the list is walked.
+	issues, err := deskkit.KeptOpenIssues(f, fr)
 	if err != nil {
 		return nil, err
 	}

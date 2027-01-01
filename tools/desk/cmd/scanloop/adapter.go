@@ -46,6 +46,8 @@ type ScanLoop struct {
 	Monitor func() (*MonitorReport, error)
 	// Probe is the trust gate's reader. nil leaves every item COULD-NOT-CHECK (fail closed).
 	Probe TrustProbe
+	// ProbeFor, when set, makes the reader for the items of one pass (trustahead.go), in place of Probe.
+	ProbeFor func([]Inbound) TrustProbe
 	// OpenPR reports the scan target's open scan PR by this App — from any session, not only this
 	// one (discover.go). nil means none is open, which the coalesce policy reads as "cut a fresh
 	// one". An error means the answer could not be read, and the scan dispatch is refused rather
@@ -271,7 +273,11 @@ func (s *ScanLoop) SelectQueue() ([]loopengine.Item, error) {
 	// longer owns — a NARROWING silently undone by leftover state. Out-of-scope events stay
 	// visible and counted, exactly like a quarantined one.
 	inScope, outOfScope := splitByScope(report.Inbound, s.scope())
-	adm := ApplyTrustGate(inScope, s.Probe)
+	probe := s.Probe
+	if s.ProbeFor != nil {
+		probe = s.ProbeFor(inScope)
+	}
+	adm := ApplyTrustGate(inScope, probe)
 	if err := retireSettledReads(report, adm); err != nil {
 		return nil, err
 	}

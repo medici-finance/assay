@@ -129,7 +129,7 @@ var errLarge = errors.New("the file is too large")
 // committed gives the text of a file in a commit. there is false when the commit has no such file. Of one that is too large only the first
 // bytes come, with errLarge.
 func (w *worker) committed(ctx context.Context, commit, name string) (text string, there bool, err error) {
-	entry, err := w.git(ctx, nil, "ls-tree", "-l", commit, "--", name)
+	entry, err := w.git(ctx, nil, "--literal-pathspecs", "ls-tree", "-l", commit, "--", name)
 	if err != nil {
 		return "", false, err
 	}

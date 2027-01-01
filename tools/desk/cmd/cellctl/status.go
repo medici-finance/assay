@@ -50,6 +50,7 @@ func cmdStatus(cell string) {
 	if c.houseMechanics() {
 		for _, role := range knownRoles {
 			c.printCadenceStatus(role)
+			c.printBundleStatus(role)
 		}
 		return
 	}

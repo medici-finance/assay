@@ -132,6 +132,9 @@ func TestProtectedPathWaitsForOwner(t *testing.T) {
 	if err := c.Release(ctx, "test", 1); err != nil {
 		t.Fatal(err)
 	}
+	// It has gone on, and waits for a person once more before it lands.
+	eventually(t, "reviewed", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='ready' AND gate='human'`) == 1 })
+	ok(t, c.Approve(ctx, "test", 1, r.text(t, `SELECT head_sha FROM jobs`)))
 	eventually(t, "landed after release", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`) == 1 })
 }
 
