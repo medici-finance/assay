@@ -22,8 +22,8 @@
     {
       "name": "a review checkout is removed on what the base's config said before the last check",
       "file": "cmd/deskwt/reviewconfig.go",
-      "old": "\tsc.forgetTransports() // the last check",
-      "new": "\t// the last check"
+      "old": "\tsc.forgetTransports()",
+      "new": ""
     },
     {
       "name": "the transport worked out before an ordinary removal's hook serves the rest of the sweep",
