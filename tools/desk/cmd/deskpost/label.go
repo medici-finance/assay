@@ -109,10 +109,10 @@ func labelVerdict(client postBackend, repo string, pr, reportedFiles int) {
 		return
 	}
 	stripe := deskkit.Sha256Hex([]byte(fmt.Sprintf("%s#%d", repo, pr)))[0] % labelStripes
-	release, ok := takeStateLock(dir, fmt.Sprintf("deskpost-labels-%d.lock", stripe),
+	release, err := takeStateLock(dir, fmt.Sprintf("deskpost-labels-%d.lock", stripe),
 		deskkit.LockSpec{Name: "deskpost verdict labels", Wait: lockWait})
-	if !ok {
-		_, _ = fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): another run is still labeling; no label was changed")
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): no label was changed: "+err.Error())
 		return
 	}
 	defer release()
@@ -268,20 +268,20 @@ func labelDescFor(label string) string {
 }
 
 // takeStateLock takes one of deskpost's own lock files in the desk state directory.
-func takeStateLock(dir, name string, spec deskkit.LockSpec) (release func(), ok bool) {
+func takeStateLock(dir, name string, spec deskkit.LockSpec) (release func(), err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, false
+		return nil, fmt.Errorf("cannot open the desk state directory: %w", err)
 	}
-	f, err := root.OpenFile(name, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := deskkit.OpenLockFile(root, name)
 	if err != nil {
 		_ = root.Close()
-		return nil, false
+		return nil, fmt.Errorf("cannot open the lock %s: %w", name, err)
 	}
 	held, err := deskkit.AcquireHeld(root, name, f, spec)
 	if err != nil {
 		_ = root.Close()
-		return nil, false
+		return nil, err
 	}
-	return func() { _ = held.Release(); _ = root.Close() }, true
+	return func() { _ = held.Release(); _ = root.Close() }, nil
 }

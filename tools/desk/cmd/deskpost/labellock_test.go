@@ -1,9 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -52,5 +55,34 @@ func TestVerdictsLabelledAtOnceCommentOnce(t *testing.T) {
 	wg.Wait()
 	if looks != 2 || f.postedCmt != 1 {
 		t.Fatalf("%d runs looked for the comment and %d posted it, want 2 and 1", looks, f.postedCmt)
+	}
+}
+
+// A label lock that cannot be taken names its own reason: a folder in its place is not "another
+// run", and no label is touched.
+func TestLabelLockNamesItsReason(t *testing.T) {
+	f, _ := setupFake(t)
+	var said strings.Builder
+	stderr = &said
+	dir, err := deskDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range labelStripes {
+		if err := os.MkdirAll(filepath.Join(dir, fmt.Sprintf("deskpost-labels-%d.lock", i)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner, name, _ := strings.Cut(exampleRepo, "/")
+	client, err := newPostBackend(owner, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labelVerdict(client, exampleRepo, 1, 1)
+	if got := said.String(); !strings.Contains(got, "no label was changed: cannot open the lock deskpost-labels-") || strings.Contains(got, "another run") {
+		t.Fatalf("the warning does not name the reason: %q", got)
+	}
+	if f.postedCmt != 0 {
+		t.Fatalf("%d comments posted without the lock", f.postedCmt)
 	}
 }
