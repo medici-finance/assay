@@ -352,6 +352,10 @@ as one thing, before the pattern's outcome is final. `join` MUST name a `check`-
 (§4.2 rule 5); a pattern whose `join` points at an `artifact`, `decision`, or `effect` node
 has no independent integration check and is refused.
 
+A brief at the `join` node MUST have a check of the whole flow (tag `flow`). Without one its
+evidence does not cover it, however many checks of the separate parts passed
+(`spec/lifecycle-v1.md`, the evidence coverage condition).
+
 ## 7. Effect permissions
 
 A node's `effects[].kind` MUST be permitted for the node's `role`, derived from what each

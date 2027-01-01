@@ -199,7 +199,7 @@ func (s *subject) unproven() (out []Reason) {
 			out = append(out, why)
 		}
 	}
-	return append(out, s.erased(nil)...)
+	return slices.Concat(out, s.joined(), s.erased(nil))
 }
 
 // refusedPass is why the newest pass of the check does not count, if no other answer came after it.

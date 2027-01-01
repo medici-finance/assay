@@ -736,6 +736,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-design-text` | A design record says what was decided. | advisory |
 | `gate-files-untouched` | A delivery changes a file that the brief names under `files`, or a person signs the brief off. | fatal |
 | `gate-history-rewritten`, `gate-result-erased`, `gate-basis-not-on-base`, `gate-bad-event`, `gate-future-event`, `gate-event-unlanded`, `gate-unreadable` | Records are only added to, by the tool that writes them. | fatal |
+| `gate-integration-check`, `gate-node-unread` | Where the paths of a work pattern join, a check of the whole flow passed, and not only one of each part. | fatal |
 | `gate-needs-design`, `gate-needs-ruling`, `gate-needs-human`, `gate-design-edited` | A person decides on guarded work before it starts, and what they approved stays as it was. | fatal |
 | `gate-needs-review`, `gate-needs-second`, `gate-changes-requested`, `gate-review-stale`, `gate-review-unproven`, `gate-own-approval` | Risky work has an independent review of the commit that merged. | fatal |
 | `gate-no-base`, `gate-no-history`, `gate-base-unread`, `gate-change-unread`, `gate-history-unread`, `gate-forge-unread`, `gate-no-repository` | What was not read never counts as a pass. | fatal |
