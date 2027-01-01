@@ -137,7 +137,7 @@ func TestReaderSDKAuthorityBoundary(t *testing.T) {
 		t.Setenv("PATH", t.TempDir()) // a test binary would find an installed deskread there
 		f := forge.Load(context.Background(), forge.Need{Repo: "example-org/app", OpenAll: true,
 			Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
-				if got := name + " " + strings.Join(args, " "); got != "deskread issues --repo example-org/app" {
+				if got := name + " " + strings.Join(args, " "); got != "deskread issues --repo example-org/app --live" {
 					return nil, fmt.Errorf("asked %q", got)
 				}
 				return []byte(oneIssue), nil

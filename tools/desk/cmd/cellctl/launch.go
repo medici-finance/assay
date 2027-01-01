@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -408,6 +409,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 		c.runInteractiveHarness(role, argv, env, wt)
 		return
 	}
+	c.recordBundle(context.Background(), role, harness, env, wt)
 	runForeground(argv, env, wt)
 }
 

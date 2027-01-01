@@ -2263,6 +2263,14 @@ there was no way to say which stage that was — nor any value to move once you 
   nothing re-parses the board, so the ratio always describes the queue those desks really work.
   **SLOTS is capacity, not live occupancy**: nothing in the tree counts in-flight agents, and a
   guessed occupancy would look precise while being a guess.
+- **The bound on a run — `--deadline`.** A run waits at most this long for its reads (default
+  `2m`; `0` waits for every one), then prints what it has and exits 0. The reads go in the
+  order standing orders, stream roots, verify, dispatch, review. A stage not read in time is
+  `could-not-check` with no depth. A review sweep cut short reports the count from the
+  repositories that finished as a lower bound and names the others, so no widening is advised.
+  A read left behind is not cancelled: its result is dropped, and a `statusgen` already started
+  runs to its own end. Throughput does not read default-branch health or policy drift, which it
+  never printed.
 - **The knob — `deskroster set --role <loop> --width N`**, read back with
   `deskroster width --role <loop>`. Keyed by canonical LOOP name (`worker-desk`,
   `review-desk`, `verify-desk`, `intake-desk`, `the-desk`) through the same equivalence class
@@ -2298,7 +2306,10 @@ there was no way to say which stage that was — nor any value to move once you 
     reserve → item-claim → release: a crash before the item claim leaks no slot (the item claim is
     the durable occupancy; the lease is TTL-bounded) and the item-claim CAS makes a resume
     idempotent, so no worker is duplicated. Unreadable occupancy/demand is a visible
-    could-not-check (exit 6), never a fabricated free slot. **Limits:** it enforces the rework
+    could-not-check (exit 6), never a fabricated free slot; one unreadable line in a repair log is
+    enough, and the refusal names its file and line. `fanoutloop plan` prints the same evaluator's
+    answer as `admission preview`, with the gate on or off: HOLD or ADMIT for a fresh item and for a
+    repair, with the first waiting repair named. The preview holds nothing. **Limits:** it enforces the rework
     floor only (the resume floor's orphan-PR demand is a forge read outside the gate's offline
     envelope and stays the planner's advisory line); occupancy is the target repo's claim
     namespace (a multi-repo pool is counted per namespace, over-counting toward HOLD, the safe
@@ -2550,6 +2561,26 @@ check the item again, its act is offered again as `changed` or its withdrawal
 is sent. The verified events are still delivered under the receipt. Only a poll in which no repository could be listed
 exits 6 and preserves the cursor. Acknowledgement uses local state and requires
 no new forge read.
+
+On GitHub a poll reads its issues together: one query answers for up to a hundred
+issues of a repository, with their comments and the time of the last edit, and the
+default branch, the briefs that the replies name and the sign-off cards are read once
+per repository. The queue itself is one list of the issues that carry any of the labels, a
+hundred to a request; where GitHub does not give that list, or it is not proven whole, all open
+issues are listed as before. A repository whose label names go on past a hundred pages is could-not-check. Every poll judges what the forge says at that time; nothing
+that a poll read is kept for the next one. Issues that the shared query does not give whole
+are asked for again in smaller queries, for as long as each round gives at least half of them, and
+then each on its own, however many they are. When the text of an issue is read again and has
+changed, so is the time of its last edit. When GitHub's limit for queries is used up, no more queries are sent;
+the issue itself is still read on its own, which GitHub counts against another limit, and an issue
+that cannot be judged without its history is could-not-check. A used-up limit for those reads ends
+them for that repository, even one that soon passes: its other lost issues are not read on their
+own again in that poll. On
+GitLab every issue is read on its own, and a refused read costs that issue alone.
+`deskinbox html` reads its issues together too, but goes on with its single reads after such a
+refusal. Its Flow section comes from `statusgen` and `deskboard`, whose own reads are not part of
+this.
+
 A corrupt cursor error names its file in the desk state directory under
 `inbox-changes/<scope>/cursor.json`. To recover, pause that consumer, move the
 named file aside for inspection and resume polling. The next complete poll
@@ -6565,6 +6596,15 @@ so there is nothing for a pin to pin. It calls `gitcore`'s go-git fetch directly
   `TestEveryFetchLeavesUpdatesToGitcore` fails on any go-git
   `FetchOptions`/`PullOptions` literal under `tools/desk` that is not `Force: true` or that
   sets `Prune`, with a planted positive control (`TestFetchUpdateGuardFlagsPlant`).
+- **Refs are removed and written under git's own locks** (`gitcore/reflock.go`). go-git rewrites
+  `packed-refs` without `packed-refs.lock`, so a branch that a concurrent `git pack-refs` packed in
+  between was lost (#10457). `gitcore` takes `<ref>.lock` and `packed-refs.lock` as git does, removes
+  all refs of a fetch in one rewrite, and keeps a ref whose value changed. A lock that stays held is
+  never broken: the ref stays, and the fetch exits with an error that names the lock file. A process
+  stopped by a signal in the few milliseconds that it holds a lock leaves the file. Delete it by
+  hand once no git and no desk command runs in the repository; until then git refuses as well. A
+  fetch that has nothing to remove from `packed-refs` succeeds all the same, after 5 seconds, and
+  prints a warning that names the file.
 - **A local origin tolerates local-only commits.** A checkout routinely holds commits its
   origin has never seen; the client offers them as "haves", and the local in-process session
   drops any have the origin cannot resolve before the server walks them — as `git
@@ -8721,7 +8761,7 @@ is the default, the real filing sink is the human-gated cutover), keyed by (repo
 receipt, failing rows) so a duplicate delivery or a lost acknowledgement reconciles to the SAME
 obligation via `deskkit.ReconcileObligations`. `fanoutloop` reads the reconciled obligations across
 the configured roots and surfaces the ASSIGNABLE ones (actionable, unresolved, awaiting-assignment or
-dead-lease) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
+dead-lease; a log line it cannot read is exit 6, never a skipped repair) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
 obligation id so a replacement worker resumes the SAME obligation after a dead lease. The
 load-bearing invariant (`deskkit.RepairObligation.Resolve`): worker completion, issue closure and a
 merge ALONE never resolve an implementation obligation — a merge WAKES independent reverification, and
@@ -9144,6 +9184,58 @@ tight-loop poll that trips the forge's secondary rate limit:
 The pace and cap in force are echoed on the `MONITOR-ARMED` line so a transcript records what
 was set. Each script's `.test.sh` runs hermetically against a stubbed `gh` on `PATH`; no test
 touches the network.
+
+### Lists kept on this machine
+
+On GitHub, `deskmonitor inbound` and `deskread` (`issues`, `changes`, `issue-list --label`) keep the
+lists they read, under `kept-lists/` in the desk state directory (files that only their owner can
+read). They hold titles, and for changes the text too. A read asks for what was updated since the last
+one. It uses the kept list only when the forge's answer to that same read confirms it: the same
+repository by its id, as many items as the forge counts, and the same names of labels, accounts and
+forks. Otherwise it reads the whole list again, and when that does not add up either, or anything
+fails, it makes the plain read and gives that answer or that error. The whole list is walked again
+every 12 hours in any case.
+
+**Who shares.** A list is kept per App, installation and granted permissions. Two callers that differ
+in any never see each other's; a token whose grant is not recorded beside it shares with nobody. Only a
+digest of either is stored.
+
+**When a list goes.** Every command that resolves a repository's backend removes the files that nobody
+has used for 7 days, of every repository, whatever it reads itself. When the forge answers a read of
+the repository or of its lists with 403 or 404, all that this caller keeps of it is removed at once. A
+404 about one issue that the caller asked for removes nothing. One that a list needed to name
+the author of an item removes that caller's lists too; they are read again.
+
+**What it costs.** A repeat is one request, up to 5,000 different names of accounts, labels and forks
+in a list; with more, the list is not kept, which is tried once in 12 hours. Where more was updated in the last 20 minutes than one
+request brings (100 issues or 25 changes), it is one for every such page and one more. The first read,
+and one after a name changed, takes one or two requests more than the plain read. When the forge says
+that a limit is used up, nothing more is sent, but for the open issues when only the points for GraphQL
+are used up: their plain read is REST, which has a quota of its own. In an outage of GraphQL a read of
+issues sends one request more than the plain read, and so does a first read of changes.
+
+`deskread label-events` for three or more issues keeps the histories in the same place. It reads an
+issue again when its update time or its last label event has moved, and when an account, an app or a
+label in the history is not certainly still called what it was. Comments, reviews, edits and trust
+data are never kept. Deleting `kept-lists/` is always safe: the next read takes longer. GitLab
+repositories, and jobs that read with a workflow token, keep nothing.
+
+**How stale an answer can be.** Each read goes back 20 minutes before the newest update that the last
+one saw, for updates that the forge serves late. An update that it serves later than that can be
+missing from a kept list if it leaves the count as it is (a label, a title), or if the list is one of
+changes with more than the 500 that are given out. It stays missing until the item is updated again or
+the list is walked whole, so for up to 12 hours. For the readers that decide something:
+
+| Reader | What it uses | How stale |
+|---|---|---|
+| `statusgen`: open issues with their labels, questions to a person (`needs-decision`), sign-off cards | `deskread ... --live` | nothing kept |
+| `statusgen`: who put a trust label on, and who took it off | kept histories, each confirmed up to its last label event by that read | nothing older than the forge's answer |
+| `statusgen`: lists of changes, and of bugs for its reports | kept lists | up to 12 hours, for a late update only |
+| `scanloop`: the trust gate (author and thread) | the forge, in every pass | nothing kept |
+| `scanloop` and `deskmonitor inbound`: which issues are new or updated | the kept list | a late update is reported up to 12 hours late; a late new issue changes the count, so the list is walked |
+
+`deskread --live` reads every list and history from the forge and leaves what is kept alone. A caller
+that decides by a label in a list what is dispatched or trusted must use it.
 
 ## Handoff coverage
 

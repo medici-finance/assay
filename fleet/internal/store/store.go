@@ -86,18 +86,21 @@ type Event struct {
 	Kind, From, To, Actor, Detail string
 }
 
+// DetailLimit is the number of characters PostgreSQL keeps in a reason or event.
+const DetailLimit = 2000
+
 // Log appends e inside tx.
 func Log(ctx context.Context, tx pgx.Tx, e Event) error {
 	e.Detail = redact.String(e.Detail) // before the cut below
 	_, err := tx.Exec(ctx, `INSERT INTO events (job_id,attempt_id,kind,from_state,to_state,actor,detail)
-		VALUES (nullif($1,0),nullif($2,0),$3,$4,$5,$6,left($7,2000))`, e.Job, e.Attempt, e.Kind, e.From, e.To, e.Actor, e.Detail)
+		VALUES (nullif($1,0),nullif($2,0),$3,$4,$5,$6,left($7,$8))`, e.Job, e.Attempt, e.Kind, e.From, e.To, e.Actor, e.Detail, DetailLimit)
 	return err
 }
 
 // Move changes a job's state and records it. The job row must already be locked by tx.
 func Move(ctx context.Context, tx pgx.Tx, job int64, from, to, actor, detail string) error {
 	detail = redact.String(detail)
-	tag, err := tx.Exec(ctx, `UPDATE jobs SET state=$3, reason=left($4,2000), updated_at=now() WHERE id=$1 AND state=$2`, job, from, to, detail)
+	tag, err := tx.Exec(ctx, `UPDATE jobs SET state=$3, reason=left($4,$5), updated_at=now() WHERE id=$1 AND state=$2`, job, from, to, detail, DetailLimit)
 	if err != nil {
 		return err
 	}
