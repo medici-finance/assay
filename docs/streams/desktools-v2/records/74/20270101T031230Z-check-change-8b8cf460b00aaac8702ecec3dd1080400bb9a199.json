@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/74",
+  "at": "2027-01-01T03:12:30.645679Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "43cea293301ce73bd6612e9db93c960082a471b2",
+    "new": "08b85208d2bb2529c353dc07dabb1a9bc77af0bf",
+    "why": "The closing line, the receipt and the witness file it asked for went when statusgen was rebuilt in 1a13987ac3: one call now runs the checks and writes the record. It now asks the same of that record: only the named checks, bound to one commit, tree, image and account, undisturbed by the run on the host, and refused with --rows wherever it is refused without."
+  }
+}

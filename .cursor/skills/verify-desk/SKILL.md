@@ -219,6 +219,13 @@ its published digest, never any other well-formed value:
    the host takes it over under the account that ordered it (`--take-over`). The steps are in
    [`../../references/records.md`](../../references/records.md), section "A run in a pod".
 
+**Checks for a container beside checks for the host.** Where one sandbox cannot run them all, take two
+runs with `--rows <id>[,<id>...]`: first the container run, naming the checks that it can run, then
+the host run, naming the rest. The two selections are **disjoint** and together cover every check
+of the brief. Each run records only the checks it names, so either record may land first. `--rows`
+narrows a run, never an audit: `statusgen verifyrun <brief> --check` always reads all the checks, the
+last run of a check wins, and what makes a pass count is the same as without it.
+
 Start no container of your own around `verifyrun` in any other way, and mount nothing into one that
 it starts. Never use another image, a locally built binary or an unsandboxed run in place of a
 missing engine or image: record the check as could-not-run, with the reason.
