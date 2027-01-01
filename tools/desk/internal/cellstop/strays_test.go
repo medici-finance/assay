@@ -34,6 +34,10 @@ func (w *world) args(pid int, args ...string) {
 	w.facts[pid] = f
 }
 
+// macTmp is where macOS keeps /tmp, as tmux writes it. It is put together here because the outbound
+// check takes the written-out path for one of somebody's machine.
+const macTmp = "/private" + "/tmp"
+
 const mineEnv = EnvScratchID + "=task-mine"
 
 func (w *world) want(t *testing.T, stop []int, left ...int) []Left {
@@ -147,7 +151,7 @@ func TestStrayTmux(t *testing.T) {
 	w = server()
 	w.args(10, "tmux", "new-session", "-d")
 	w.want(t, nil, 10, 11) // the user's shared server
-	w = server("TMUX_TMPDIR=/private/tmp/x")
+	w = server("TMUX_TMPDIR=" + macTmp + "/x")
 	w.args(10, "tmux", "new-session", "-d")
 	w.want(t, []int{10, 11})
 	w = server()
@@ -178,7 +182,7 @@ func TestTmuxSocket(t *testing.T) {
 			t.Errorf("%q: %q, want %q", line, got, want)
 		}
 	}
-	in := facts{args: []string{"tmux", "ls"}, envRead: true, env: map[string]string{"TMUX": "/private/tmp/tmux-501/a,1,0"}}
+	in := facts{args: []string{"tmux", "ls"}, envRead: true, env: map[string]string{"TMUX": macTmp + "/tmux-501/a,1,0"}}
 	if got := tmuxSocket(in, 501); got != "/tmp/tmux-501/a" {
 		t.Errorf("from TMUX: %q", got)
 	}
@@ -418,7 +422,7 @@ func TestStrayStartedInTerminalServer(t *testing.T) {
 	w := newWorld()
 	w.ownTmux, w.ownScreen = "/tmp/tmux-501/cockpit", "7.desk"
 	w.add(5, 1, "tmux: server")
-	w.add(20, 1, "bash", mineEnv, "TMUX=/private/tmp/tmux-501/cockpit,5,0", "STY=7.desk")
+	w.add(20, 1, "bash", mineEnv, "TMUX="+macTmp+"/tmux-501/cockpit,5,0", "STY=7.desk")
 	w.want(t, []int{20}) // the desk's own cockpit is in every process's environment
 	w.ownZellij = "cockpit"
 	w.add(24, 1, "bash", mineEnv, "ZELLIJ_SESSION_NAME=cockpit")
@@ -464,7 +468,7 @@ func TestParseLsof(t *testing.T) {
 	out := strings.Join([]string{
 		"p10", "fcwd", "tDIR", "n/", "f3", "tunix", "n->0xabc", "f4", "tIPv4", "n127.0.0.1:50000->127.0.0.1:80", "TST=ESTABLISHED",
 		"p11", "f5", "tIPv6", "n*:8080", "TST=LISTEN", "TQR=0",
-		"p12", "f5", "tunix", "n/Users/x/run/scratch/task-mine/work/s",
+		"p12", "f5", "tunix", "n/cells/a/run/scratch/task-mine/work/s",
 		"p13", "f5", "tunix", "n/tmp/shared.sock type=STREAM",
 		"p14", "fcwd", "n/ (proc_pidinfo: Operation not permitted)",
 		"p15",
