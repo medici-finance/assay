@@ -3,7 +3,6 @@ package deskkit
 import (
 	"fmt"
 	"net/http"
-	"regexp"
 )
 
 func answeredForAnother(path string, number int) error {
@@ -17,7 +16,7 @@ func answeredForAnother(path string, number int) error {
 type sameItemTransport struct{ next http.RoundTripper }
 
 // itemPathRe: what stands before the item, and the item with whatever is asked of it.
-var itemPathRe = regexp.MustCompile(`^(.*/(?:repos/[^/]+/[^/]+|repositories/[0-9]+))(/(?:issues|pulls)/[0-9]+(?:/.*)?)$`)
+var itemPathRe = lazyRegexp(`^(.*/(?:repos/[^/]+/[^/]+|repositories/[0-9]+))(/(?:issues|pulls)/[0-9]+(?:/.*)?)$`)
 
 func (s sameItemTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Response == nil {

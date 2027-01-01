@@ -89,7 +89,10 @@ confirmed tip, and pins that tip during the plain push. create --check cannot co
 it: it judges the whole range and reports that limit. The tip narrows nothing else:
 the secret scan and the outbound check (here and in the pre-push hook) always judge the
 whole branch diff against the default branch, commits already on the destination
-included. A string they refused on an earlier push is refused again by every later
+included. On a target that is not known-private the outbound check also reads what each
+commit of the branch adds, so taking a string out in a later commit does not clear it: push
+a new branch without that commit. A commit merged in from the default branch is not read.
+A string they refused on an earlier push is refused again by every later
 create, --check and --check-remote, each of which needs its own audited override.
 For already-published Evidence, use create --check-remote as the read-only preflight:
 it explicitly contacts the session App's forge and push destination, reuses the live

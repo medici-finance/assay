@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate|TestMergeWithAnEmptyRepository|TestFlowSumsAtLeast'",
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate|TestMergeWithAnEmptyRepository|TestHTMLReads|TestAnIssueIsListed|TestTheQueueIsListed|TestFlowSumsAtLeast'",
   "control": {
     "name": "CONTROL — stop normalising a REST App login (comment authors keep the [bot] suffix)",
     "file": "cmd/deskinbox/detail.go",
@@ -84,6 +84,90 @@
       "file": "cmd/deskinbox/merge.go",
       "old": "append(of[cause], strings.TrimPrefix",
       "new": "append(of[cause][:0], strings.TrimPrefix"
+    },
+    {
+      "name": "batch: every issue is read on its own again",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\tif !deskkit.CanBatchItems(f) {",
+      "new": "\tif true {"
+    },
+    {
+      "name": "batch: a limit that a forge without a shared read reports for one issue ends the reads of the rest",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\tif r.alone != nil {",
+      "new": "\tif false && r.alone != nil {"
+    },
+    {
+      "name": "batch: a card that was judged by its own reads is confirmed twice",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\t\tif shared { //",
+      "new": "\t\tif true { //"
+    },
+    {
+      "name": "batch: an issue that the shared read lost is not read alone",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\treturn deskkit.ItemRead{}, spent, spent != nil",
+      "new": "\treturn deskkit.ItemRead{}, spent, true"
+    },
+    {
+      "name": "batch: a used-up limit is asked again for each issue",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\t\tnote(&r.noQuery, err)\n\t\tif part",
+      "new": "\t\tif part"
+    },
+    {
+      "name": "batch: a used-up limit of queries ends the plain reads of the issues",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\t\tspent = r.noIssue",
+      "new": "\t\tspent = cmp.Or(r.noIssue, r.noQuery)"
+    },
+    {
+      "name": "batch: one failed own read ends the own reads of the rest",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\tif deskkit.ForgeLimitSpent(err) {\n\t\t*spent = err",
+      "new": "\tif err != nil {\n\t\t*spent = err"
+    },
+    {
+      "name": "batch: a body that was read again keeps the older edit time",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\t\t\tdelete(r.items, n)",
+      "new": "\t\t\t_ = n"
+    },
+    {
+      "name": "batch: lost issues are not asked for in smaller queries",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "more && len(now) > lostFew; {",
+      "new": "false && more && len(now) > lostFew; {"
+    },
+    {
+      "name": "batch: every repository is read whole again",
+      "file": "cmd/deskinbox/query.go",
+      "old": "deskkit.OpenIssuesLabelled(l.forge, l.repo, names)",
+      "new": "l.forge.ListOpenIssues(l.repo)"
+    },
+    {
+      "name": "batch: a run sends as many requests at once as it can",
+      "file": "cmd/deskinbox/query.go",
+      "old": "\tconst width = 4",
+      "new": "\tconst width = 40"
+    },
+    {
+      "name": "batch: the default branch is not looked at again after the cards are judged",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\t\tcase at.commits[0].SHA != j.head:",
+      "new": "\t\tcase false && at.commits[0].SHA != j.head:"
+    },
+    {
+      "name": "batch: the card generator runs for every card",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\tif out, ok := r.cards[key]; ok {",
+      "new": "\tif out, ok := r.cards[key]; false && ok {"
+    },
+    {
+      "name": "batch: html takes a thread that was not read whole",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": " || read.Failed[deskkit.ItemIssueComments] != nil || read.Issue == nil {",
+      "new": " || read.Issue == nil {"
     },
     {
       "name": "#10207 sums that leave out an unread cell pass as totals (the reported defect)",

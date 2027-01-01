@@ -3,7 +3,6 @@ package gate
 import (
 	"cmp"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 
@@ -20,26 +19,13 @@ type board struct {
 
 func index(t *tree.Tree) *board {
 	bd := &board{byID: map[fact.ID][]*tree.Brief{}, byUUID: map[string][]*tree.Brief{}}
-	seen := map[*tree.Brief]bool{}
-	add := func(b *tree.Brief) {
-		if b == nil || seen[b] {
-			return
-		}
-		seen[b] = true
+	for b := range t.All() {
 		bd.all = append(bd.all, b)
 		bd.byID[normID(b.ID)] = append(bd.byID[normID(b.ID)], b)
 		if b.UUID != "" {
 			u := strings.ToLower(b.UUID)
 			bd.byUUID[u] = append(bd.byUUID[u], b)
 		}
-	}
-	for _, s := range slices.Concat(t.Streams, t.Archived) {
-		for _, b := range s.Briefs {
-			add(b)
-		}
-	}
-	for _, id := range slices.Sorted(maps.Keys(t.ByID)) {
-		add(t.ByID[id])
 	}
 	slices.SortStableFunc(bd.all, func(a, b *tree.Brief) int { return cmp.Compare(a.ID, b.ID) })
 	return bd

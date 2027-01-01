@@ -114,14 +114,21 @@ func TestTheWordsOfABuildsCommit(t *testing.T) {
 		{"as a worker writes it", me, "fleet@localhost", me, good, true},
 		{"a second author", "Kim", "fleet@localhost", me, good, false},
 		{"a second committer", me, "fleet@localhost", "Kim", good, false},
+		{"a second author without an address", me, "fleet@localhost", me, good, false},
+		{"a second committer without an address", me, "fleet@localhost", me, good, false},
+		{"a second author who says nothing", me, "fleet@localhost", me, good, false},
+		{"a second tree", me, "fleet@localhost", me, good, false},
 		{"a header of another kind", me, "fleet@localhost", me, good, false},
+		{"a parent after the author", me, "fleet@localhost", me, good, false},
 	} {
 		cmd := exec.Command("git", "-C", seed, "commit-tree", tree, "-p", main, "-m", k.message)
 		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME="+k.author, "GIT_AUTHOR_EMAIL="+k.mail, "GIT_COMMITTER_NAME="+k.committer, "GIT_COMMITTER_EMAIL=fleet@localhost")
 		out, err := cmd.Output()
 		ok(t, err)
 		head := strings.TrimSpace(string(out))
-		if more := map[string]string{"a second author": "author Assay fleet <fleet@localhost> 1 +0000\n", "a second committer": "committer Assay fleet <fleet@localhost> 1 +0000\n", "a header of another kind": "says Kim\n"}[k.what]; more != "" {
+		if more := map[string]string{"a second author": "author Assay fleet <fleet@localhost> 1 +0000\n", "a second committer": "committer Assay fleet <fleet@localhost> 1 +0000\n", "a header of another kind": "says Kim\n", "a parent after the author": "parent Kim\n",
+			"a second author without an address": "author Kim\n", "a second committer without an address": "committer Kim\n", "a second author who says nothing": "author\n",
+			"a second tree": "tree " + strings.Repeat("1", 40) + "\n"}[k.what]; more != "" {
 			said := git(t, seed, "cat-file", "commit", head) + "\n"
 			at := strings.Index(said, "\n\n") + 1 // git itself refuses one that stands before these
 			cmd := exec.Command("git", "-C", seed, "hash-object", "-t", "commit", "-w", "--stdin", "--literally")
@@ -134,7 +141,7 @@ func TestTheWordsOfABuildsCommit(t *testing.T) {
 		git(t, seed, "bundle", "create", "-q", "../said", main+"..result")
 		b, err := os.ReadFile(filepath.Join(r.dir, "said"))
 		ok(t, err)
-		_, err = c.takeBundle(ctx, 1, id, main, "", "x", &api.Result{Head: head, Bundle: b})
+		_, _, err = c.takeBundle(ctx, 1, id, main, "", "x", &api.Result{Head: head, Bundle: b})
 		if k.ok && err != nil || !k.ok && (!errors.Is(err, ErrBad) || !strings.Contains(err.Error(), "author, committer or message")) {
 			t.Errorf("%s: %v", k.what, err)
 		}

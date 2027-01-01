@@ -77,8 +77,10 @@ A stream without that directory works as the role skills describe.
    `--order` or with `--take-over`, and refuses a `--root` that is not the admitted home, in a container
    too. Only the pod's own side, `--ordered`, does not ask: its answer counts only through `--take-over`.
    For work in another repository no pod can be ordered.
-   When a brief has two recorded deliveries here, name the latest with `--delivering-commit`,
-   unless the check is about the earlier.
+   When a brief has more than one recorded delivery here and none is named, the run lists them first
+   and uses the latest. If a check is about another one, name that with `--delivering-commit <sha>`.
+   The run without the work stands at its first parent, which the record names as `base_commit`.
+   `deskdispatch --run-checks` hands on `--delivering-commit`, `--input-root` and `--timeout` too.
    A check of class `host` may ask for folders of the machine: `host:<name>:ASSAY_INPUT_<NAME>=dir`, or
    `=map` for a JSON object of up to eight short names, each with a folder. Whoever starts the run
    sets the variables in the environment of the call and names with `--input-root` the one folder
@@ -117,7 +119,10 @@ A stream without that directory works as the role skills describe.
    land together with `deskevidence batch`.
 4. A record that is refused is not edited. Repair the cause and run the checks again.
 5. Fetch and merge the branch on which the record has landed, because statusgen asks the forge who
-   made that commit. Then `deskevidence flip`, which asks the forge with or without `--acceptance-forge`, moves a brief to `verified` when statusgen agrees that
+   made that commit. GitLab does not know that, so there `deskevidence flip --dry-run` answers with a line
+   `approve <brief> run <digest>`. If this desk's own account ran the checks, it posts that line alone on the merge
+   request that delivered the work, merged as it is: `deskfile attach --kind mr --to <N> --body-file <file>`.
+   Then `deskevidence flip`, which asks the forge with or without `--acceptance-forge`, moves a brief to `verified` when statusgen agrees that
    it may. When the forge cannot be read, the answer is "could not check". A guarded
    brief, which a person signs off or which carries a risk, needs a run admitted with
    `--tier strong`. That is the second run the role skill describes; the first, cheaper one is
