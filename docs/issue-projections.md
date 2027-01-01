@@ -229,7 +229,20 @@ after the page, when an actor is not fully described, or, for label histories,
 when the issue's timeline has more than 2,000 entries or when a label was changed
 after the event. The REST read gives up after 4,000 entries and the row is then
 held as could-not-check, which a shared query for label events alone would not
-show. As to labels: the shared query gives a label's name of today, and only the
+show.
+
+A label history must also prove itself. GitHub has left events out of shared
+answers without a sign of it, a hold among them: for ten issues in one run over
+1,600, and for the same ten in the next. The cause is not known. So its events must
+be as many as the forge counts for the query (`filteredCount`), and, one after the
+other, must lead to the labels that the listing gives for the issue. A history
+without events of an issue without labels proves nothing, and is read by itself
+too. What this cannot see is a label put on and taken off again where GitHub leaves
+out both events and does not count them either. The records of `deskread` follow the
+same rule and leave such a history out. The board says on stderr how many histories
+it read by themselves, and why.
+
+As to labels: the shared query gives a label's name of today, and only the
 REST history has the name that it had then. So the saving depends on labels that
 are not edited. In a repository where every label was edited after its events,
 almost every label history is a single read again, with the same answer. How often
