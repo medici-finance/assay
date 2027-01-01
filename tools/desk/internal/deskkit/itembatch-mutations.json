@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ -count=1 -timeout 120s -run 'TestARecordHoldsTheEditTimeOfItsBody|TestForgeLimitSpentReadsNoName'",
+  "test": "go test ./internal/deskkit/ ./cmd/deskread -count=1 -timeout 120s -run 'TestARecordHoldsTheEditTimeOfItsBody|TestForgeLimitSpentReadsNoName|TestARecordNamesTheKindItDidNotGet'",
   "control": {
     "name": "CONTROL — no message says that the limit is used up",
     "file": "internal/deskkit/itembatch.go",
@@ -24,6 +24,12 @@
       "file": "internal/deskkit/itembatch.go",
       "old": "(?i:\\brate limit|",
       "new": "(?i:rate.?limit|"
+    },
+    {
+      "name": "a record gives a history of labels that did not prove itself",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "read.Labels, why = read.proved(read.Issue.Labels)",
+      "new": "read.Labels = read.marks"
     }
   ]
 }

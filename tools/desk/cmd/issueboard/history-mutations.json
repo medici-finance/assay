@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait|TestReadAheadHoldsAnIssueWithATooLongTimeline|TestReadAheadHoldsAnIssueWithoutATimelineLength|TestReadAheadTakesNoOtherFailureForALimit|TestForgeLimit)$'",
+  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait|TestReadAheadHoldsAnIssueWithATooLongTimeline|TestReadAheadHoldsAnIssueWithoutATimelineLength|TestReadAheadTakesNoOtherFailureForALimit|TestReadAheadUsesOnlyAHistoryThatProvesItself|TestReadAheadCountsWhatItReadsByItself|TestLabelDoubt|TestLabelsAlone|TestForgeLimit)$'",
   "control": {
     "name": "discard successful native observations",
     "file": "internal/deskkit/issuecomments.go",
@@ -222,6 +222,54 @@
       "file": "internal/deskkit/issuereadahead.go",
       "old": "*r.timeline > labelTimelineCertain",
       "new": "false"
+    },
+    {
+      "name": "take a history with other than the counted events",
+      "file": "internal/deskkit/labelproof.go",
+      "old": "counted == nil || *counted != len(h.Events)",
+      "new": "counted == nil"
+    },
+    {
+      "name": "take a history without a count",
+      "file": "internal/deskkit/labelproof.go",
+      "old": "counted == nil || *counted != len(h.Events)",
+      "new": "counted != nil && *counted != len(h.Events)"
+    },
+    {
+      "name": "take a history that leads to other labels",
+      "file": "internal/deskkit/labelproof.go",
+      "old": "if !maps.Equal(on, has) {",
+      "new": "if false && !maps.Equal(on, has) {"
+    },
+    {
+      "name": "take no events of an issue without labels",
+      "file": "internal/deskkit/labelproof.go",
+      "old": "if len(h.Events) == 0 {",
+      "new": "if false {"
+    },
+    {
+      "name": "hold no history against the labels of the listing",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "carried[candidate.Number] = append(carried[candidate.Number], l.Name)",
+      "new": "_ = l"
+    },
+    {
+      "name": "do not ask for the count",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "]){filteredCount ` + itemPage",
+      "new": "]){totalCount ` + itemPage"
+    },
+    {
+      "name": "do not count what is not asked for",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "a.dropped(len(a.numbers))",
+      "new": "a.dropped(0)"
+    },
+    {
+      "name": "say nothing of the histories read by themselves",
+      "file": "cmd/issueboard/main.go",
+      "old": "alone != \"\" {",
+      "new": "false && alone != \"\" {"
     }
   ]
 }
