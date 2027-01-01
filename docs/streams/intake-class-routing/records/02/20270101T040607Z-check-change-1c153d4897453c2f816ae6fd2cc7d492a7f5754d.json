@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "intake-class-routing/02",
+  "at": "2027-01-01T04:06:07.834509Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "f59e25e580624dc7c0c082976a3e9d2ec2baf2e9",
+    "new": "147a609cb446631b28d1183499d064f86f7a3c4e",
+    "why": "Its two tests went with the old statusgen. It now runs the tests that hold the same behaviour today and a new one for the public scan, and wants the PASS line of each."
+  }
+}

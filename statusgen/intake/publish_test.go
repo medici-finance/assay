@@ -123,3 +123,53 @@ func TestPublicForms(t *testing.T) {
 		t.Errorf("a private repository may keep the text: %q", p.Errs)
 	}
 }
+
+// A public scan publishes a judgment made of closed forms only, its verification too. It keeps back one
+// with text in any other field, and says which field that is without repeating the text.
+//
+// regression: F-judged-free-text-public
+func TestPublicScanNamesField(t *testing.T) {
+	const prose = "see the runbook on the staging host"
+	const block = `"verification":{"schema":"verification-handoff-v1","source":{"repo":"o/n","brief":"a/01","source_version":"v1","source_revision":"0123abcd","receipt_id":"receipt-1","case_id":"repair/existing","rows":[1,2],"blocker_ref":"#12"},` +
+		`"disposition":"repair","deciding_role":"verify-desk","successor":"o/n#3","external_role":"","required_action":"","observed_at":"2026-11-01T00:00:00Z","fresh_until":"2026-11-02T00:00:00Z"}`
+	typed := handoff(`"verification":null`, block)
+	scan := func(line string) tree.Plan {
+		return publishOf(t, files{file7: ph("todo", "model", "")}, Publish{Log: []byte(line), Public: true})
+	}
+	for name, line := range map[string]string{"without a verification": handoff(""), "with one": typed} {
+		if p := scan(line); p.Exit != OK || string(p.Files[comp7]) != line+"\n" || !strings.Contains(string(p.Files[file7]), "handoff: issue-7.handoff.json\n") {
+			t.Errorf("a typed judgment %s is not published as it is: exit %d %q\n%s", name, p.Exit, p.Errs, p.Files[comp7])
+		}
+	}
+	for _, c := range []struct{ field, old, text string }{
+		{"deciding_role", `"deciding_role":"intake-desk"`, prose},
+		{"author_tier", `"author_tier":"strong"`, prose},
+		{"external_role", `"external_role":""`, prose},
+		{"successor", `"successor":"a/01"`, prose},
+		{"evidence", `"evidence":"o/n#7"`, prose},
+		{"evidence", `"evidence":"o/n#7"`, "F-" + strings.Repeat("a", 200)},
+		{"verification.source.repo", `"repo":"o/n"`, prose},
+		{"verification.source.brief", `"brief":"a/01"`, prose},
+		{"verification.source.source_version", `"source_version":"v1"`, prose},
+		{"verification.source.source_revision", `"source_revision":"0123abcd"`, prose},
+		{"verification.source.receipt_id", `"receipt_id":"receipt-1"`, prose},
+		{"verification.source.case_id", `"case_id":"repair/existing"`, prose},
+		{"verification.source.blocker_ref", `"blocker_ref":"#12"`, prose},
+		{"verification.deciding_role", `"deciding_role":"verify-desk"`, prose},
+		{"verification.successor", `"successor":"o/n#3"`, prose},
+	} {
+		key, _, _ := strings.Cut(c.old, ":")
+		line := strings.Replace(typed, c.old, key+`:"`+c.text+`"`, 1)
+		if line == typed {
+			t.Fatalf("%s: the judgment was not changed", c.field)
+		}
+		p := scan(line)
+		said := strings.Join(append(p.Errs, p.Lines...), "\n")
+		if len(p.Files) != 0 || !strings.Contains(said, "o/n#7: "+c.field+" is not one of the closed forms") || !strings.Contains(said, "0 published, 0 unchanged, 1 unpublished") {
+			t.Errorf("%s: %d files\n%s", c.field, len(p.Files), said)
+		}
+		if strings.Contains(said, c.text) {
+			t.Errorf("%s: the text got out:\n%s", c.field, said)
+		}
+	}
+}
