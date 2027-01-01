@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/05",
+  "at": "2027-01-01T04:41:25.480956Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "R",
+    "old": "43f690c861a7035100ec33f586e920834a8a05ca",
+    "new": "99db97859b4a69ebc3f1a71f6b8266175d4829dc",
+    "why": "The check named a test that is gone. The lint now gives the notice it waited for, so the check runs the tests of that notice. One brief naming a dependency alone is a NOTICE and no longer a PROBLEM: the lint has said it so since medici-finance/assay#94, and the line under waits asks for a notice."
+  }
+}

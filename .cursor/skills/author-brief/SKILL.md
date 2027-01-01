@@ -767,6 +767,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `milestone-resolves` | A brief waits only for a milestone that has a record and doesn't wait for itself. | fatal |
 | `no-check` | Every brief says how it is checked. | fatal |
 | `not-checked` | Says what this run could not look at. | advisory |
+| `one-sided` | Both briefs of a dependency name it. | advisory |
 | `opmetrics-stale` | The load of the operator is measured every day. | advisory |
 | `order-reads` | An order of the driver reads, and is about work that exists. | fatal |
 | `pins` | The pinned tools come from one release. | fatal |

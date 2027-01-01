@@ -328,6 +328,8 @@ var plants = []plant{
 	}},
 	{name: "milestone of a repository that is not checked out", rule: "milestone-resolves", subject: "alpha/01", key: "far:x:m-01@1", unknown: true, do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"far:x:m-01@1"} }},
 	{name: "one dependency in two spellings", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha:b-02", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha/02", "alpha:b-02"} }},
+	{name: "only the later brief names it", rule: "one-sided", subject: "alpha/01", key: "depends alpha/02", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha/02"} }},
+	{name: "only the earlier brief names it", rule: "one-sided", subject: "alpha/02", key: "unblocks alpha/01", do: func(t *tree.Tree) { t.ByID["alpha/02"].Unblocks = []string{"alpha/01"} }},
 	{name: "dependency on a milestone", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha:m-01@1"} }},
 	{name: "dependency on an earlier version", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha/02@1", do: func(t *tree.Tree) {
 		t.ByID["alpha/01"].Depends, t.ByID["alpha/02"].Revision = []string{"alpha/02@1"}, 2
@@ -1194,6 +1196,44 @@ func TestDesignRecordIsDueWhenWorkStarts(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: reported %v, want %v", st, got, want)
 		}
+	}
+}
+
+// regression: #10133
+func TestBothBriefsNameADependency(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		do   func(*tree.Tree)
+		want string
+	}{
+		{"both name it", agreed("alpha/01", "alpha/02"), ""},
+		{"both name it, one by its long name", both(agreed("alpha/01", "alpha/02"), on1("alpha/02", func(b *tree.Brief) { b.Unblocks = []string{"here:alpha/01"} })), ""},
+		{"only the later", dependsOn("alpha/01", "alpha/02"), "notice one-sided alpha/01 depends alpha/02"},
+		{"only the earlier", on1("alpha/02", func(b *tree.Brief) { b.Unblocks = []string{"alpha/01"} }), "notice one-sided alpha/02 unblocks alpha/01"},
+		{"the earlier names another", both(agreed("alpha/01", "alpha/02"), on1("alpha/02", func(b *tree.Brief) { b.Unblocks = []string{"alpha/03"} })),
+			"notice one-sided alpha/01 depends alpha/02\nnotice one-sided alpha/02 unblocks alpha/03"},
+		{"the earlier is done", dependsOn("alpha/01", "alpha/04"), ""},
+		{"there is no such brief", dependsOn("alpha/01", "alpha/77"), "problem ref-resolves alpha/01 depends alpha/77"},
+		{"it names itself", on1("alpha/01", func(b *tree.Brief) { b.Depends = []string{"alpha/01"} }), "problem ref-resolves alpha/01 depends alpha/01"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := clean()
+			c.do(tr)
+			var got []string
+			for _, f := range tree.Run(tr, Table) {
+				if f.Rule == "one-sided" || f.Rule == "ref-resolves" {
+					sev := "problem"
+					if f.Sev == tree.Notice {
+						sev = "notice"
+					}
+					got = append(got, strings.Join([]string{sev, f.Rule, subject(f), f.Key}, " "))
+				}
+			}
+			slices.Sort(got)
+			if s := strings.Join(got, "\n"); s != c.want {
+				t.Errorf("got\n%s\nwant\n%s", s, c.want)
+			}
+		})
 	}
 }
 

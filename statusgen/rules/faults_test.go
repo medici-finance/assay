@@ -31,6 +31,11 @@ func dependsOn(id fact.ID, refs ...string) func(*tree.Tree) {
 	return on1(id, func(b *tree.Brief) { b.Depends, b.Wave, b.Legacy.Wave = refs, 1, 1 })
 }
 
+// agreed is a dependency that both briefs name.
+func agreed(id, on fact.ID) func(*tree.Tree) {
+	return both(dependsOn(id, string(on)), on1(on, func(b *tree.Brief) { b.Unblocks = []string{string(id)} }))
+}
+
 func finding(k string, v any) func(*tree.Tree) {
 	return func(t *tree.Tree) { set(t.Reg.Findings, 1, k, v) }
 }
@@ -109,18 +114,19 @@ var everySaying = []saying{
 		t.Config.Opts = map[string]string{optBudget: "tool/role.md:6"}
 	}, ""},
 
-	{"a dependency", false, dependsOn("alpha/01", "alpha/02"), ""},
-	{"a dependency on the version it has", false, both(dependsOn("alpha/01", "alpha/02@2"), on1("alpha/02", func(b *tree.Brief) { b.Revision = 2 })), ""},
+	{"a dependency", false, agreed("alpha/01", "alpha/02"), ""},
+	{"a dependency on the version it has", false, both(dependsOn("alpha/01", "alpha/02@2"), on1("alpha/02", func(b *tree.Brief) { b.Revision, b.Unblocks = 2, []string{"alpha/01"} })), ""},
 	{"a milestone of a neighbour", false, on1("alpha/01", func(b *tree.Brief) { b.Milestones = []string{"far:x:m-01@1"} }), "milestone-resolves alpha/01 far:x:m-01@1 | far could not be followed"},
 	{"a dependency on an issue", false, dependsOn("alpha/01", "org/here#4"), "ref-resolves alpha/01 depends org/here#4 | is an issue"},
 	{"a gate that is an issue", false, on1("alpha/01", func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "org/here#4"}} }), ""},
 	{"an outcome that is none", false, setMeta("alpha/01", "outcome", "none"), ""},
 	{"an outcome that is no reference", false, setMeta("alpha/01", "outcome", "sometimes"), "brief-schema alpha/01 outcome"},
-	{"handoffs that agree", false, both(dependsOn("alpha/01", "alpha/02"), on1("alpha/02", func(b *tree.Brief) {
+	{"handoffs that agree", false, both(agreed("alpha/01", "alpha/02"), on1("alpha/02", func(b *tree.Brief) {
 		b.Checks = append(b.Checks, fact.Check{ID: "c0", Class: "model", Text: "x"})
 		b.Handoffs = []fact.Handoff{{Consumer: "alpha/01", Contract: "c1"}, {Consumer: "far:x/02", Contract: "c0"}}
 	})), "ref-resolves docs/streams/graph-repos.yaml far | 1 reference into far"},
 	{"a consumer named twice", false, both(dependsOn("alpha/01", "alpha/04", "alpha/02"), on1("alpha/02", func(b *tree.Brief) {
+		b.Unblocks = []string{"alpha/01"}
 		b.Handoffs = []fact.Handoff{{Consumer: "alpha/01", Contract: "c1"}, {Consumer: "alpha/01"}}
 	})), "handoff alpha/02 alpha/01 | twice"},
 	{"finished work does not wait", false, both(dependsOn("alpha/01", "alpha/04"), dependsOn("alpha/04", "alpha/01")), ""},
@@ -263,7 +269,7 @@ func as(*tree.Brief) {}
 // What is near a problem and is none, and the other half of rules with two.
 var everySayingBeside = []saying{
 	{"a command without an expectation hides nothing", true, check(fact.Check{ID: "c2", Class: "ci", Run: "make x; echo $?"}), "check-decidable alpha/01 checks\ncheck-decidable-new alpha/01 c2"},
-	{"a consumer that waits for others", false, both(on1("alpha/01", func(b *tree.Brief) { b.Handoffs = []fact.Handoff{{Consumer: "alpha/02"}} }), dependsOn("alpha/02", "alpha/03")), "handoff alpha/01 alpha/02"},
+	{"a consumer that waits for others", false, both(on1("alpha/01", func(b *tree.Brief) { b.Handoffs = []fact.Handoff{{Consumer: "alpha/02"}} }), agreed("alpha/02", "alpha/03")), "handoff alpha/01 alpha/02"},
 	{"finished work waited for its reader", false, both(dependsOn("alpha/04", "alpha/02"), dependsOn("alpha/02", "alpha/04")), ""},
 	{"it waits for itself", false, dependsOn("alpha/02", "alpha/02"), "ref-resolves alpha/02 depends alpha/02\nwave-order alpha/02 alpha/02"},
 	{"a folder nobody ever made", false, on1("alpha/03", func(b *tree.Brief) { b.Files = []string{"y/z/"} }), "files-missing alpha/03 files | y/z"},
@@ -381,10 +387,10 @@ var everySayingOfStates = []saying{
 		t.Git.Delivered["alpha/01"], t.ByID["alpha/01"].Delivers = []*tree.Commit{{Hash: "0"}}, []tree.Delivers{{Covers: "all"}, {Covers: "partial"}}
 	}, ""},
 	{"delivered and recorded", false, func(t *tree.Tree) { t.Git.Delivered["alpha/03"] = []*tree.Commit{{Hash: "0"}} }, ""},
-	{"a question that is not due", false, both(dependsOn("alpha/02", "alpha/01"), on1("alpha/02", func(b *tree.Brief) { b.Gate = "human" })), ""},
+	{"a question that is not due", false, both(agreed("alpha/02", "alpha/01"), on1("alpha/02", func(b *tree.Brief) { b.Gate = "human" })), ""},
 	{"a question behind nothing we see", false, both(dependsOn("alpha/02", "org/here#4"), on1("alpha/02", func(b *tree.Brief) { b.Gate = "human" })), "ref-resolves alpha/02 depends org/here#4"},
 	{"a question behind finished work", false, both(dependsOn("alpha/02", "alpha/04"), on1("alpha/02", func(b *tree.Brief) { b.Gate = "human" })), "decision-unfiled alpha/02 decision-issue"},
-	{"a question of work begun too early", false, both(dependsOn("alpha/01", "alpha/02"), on1("alpha/01", func(b *tree.Brief) { b.Gate = "human" })), "decision-unfiled alpha/01 decision-issue"},
+	{"a question of work begun too early", false, both(agreed("alpha/01", "alpha/02"), on1("alpha/01", func(b *tree.Brief) { b.Gate = "human" })), "decision-unfiled alpha/01 decision-issue"},
 	{"a question after a run that passed", false, forAPerson("alpha/03", as), "decision-unfiled alpha/03 decision-issue | the sign-off card is missing"},
 	{"a question after a run that left a failure out", false, forAPerson("alpha/03", func(b *tree.Brief) {
 		b.State.Result = map[string]fact.CheckResult{b.Checks[0].ID: {ID: b.Checks[0].ID, Result: fact.Fail}}

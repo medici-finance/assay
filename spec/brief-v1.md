@@ -741,10 +741,12 @@ and MUST be consistent with `depends` at all times.
 **Enforcement status of these two rules.** Both are authoring rules that the reference
 implementation checks only partly, and section 9.2 says which:
 
-- *Mutual inversion* has no linter clause at all in section 9.2. The reference
-  implementation resolves each `unblocks` entry to a real brief but never checks that
-  the named brief lists this one in its `depends`. An implementation MUST NOT report
-  inversion as checked.
+- *Mutual inversion* is a document MUST here, but section 9.2 has no linter clause for
+  it. The reference implementation reports an edge that only one of its two briefs names,
+  in either direction, as a non-fatal notice. It looks only at edges between two open
+  briefs of the same repository: it says nothing about an edge to or from a closed brief,
+  and does not check the inverse in another repository. An implementation MUST NOT report
+  the inversion of an edge it did not look at as checked.
 - *Wave-versus-depends* is a document MUST here, but the reference implementation
   reports a dependency pointing at an equal-or-later wave as a non-fatal notice rather
   than an error — a deliberate downgrade, so that a wave mis-numbering does not block a

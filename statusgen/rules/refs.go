@@ -252,6 +252,28 @@ func handsOver(t *tree.Tree, b *tree.Brief, out say, report emit) {
 	}
 }
 
+// oneSided: the board counts an edge towards the critical tier only when both briefs name it. An edge to
+// work that is over needs no mending, and only a brief of this repository can be mended here.
+func oneSided(t *tree.Tree, b *tree.Brief, out say) {
+	for _, side := range []struct {
+		key, back   string
+		own, theirs func(*tree.Brief) []string
+	}{
+		{"depends", "unblocks", func(b *tree.Brief) []string { return b.Depends }, func(b *tree.Brief) []string { return b.Unblocks }},
+		{"unblocks", "depends", func(b *tree.Brief) []string { return b.Unblocks }, func(b *tree.Brief) []string { return b.Depends }},
+	} {
+		for _, ref := range side.own(b) {
+			to := resolve(t, ref).brief
+			if to == nil || to == b || t.ByID[to.ID] != to || !open(to) {
+				continue
+			}
+			if !slices.ContainsFunc(side.theirs(to), func(r string) bool { return resolve(t, r).brief == b }) {
+				out(side.key+" "+ref, "%s: %s does not name this brief in %s: write the edge in both briefs, or drop it.", side.key, ref, side.back)
+			}
+		}
+	}
+}
+
 // loops returns every node that can come back to itself.
 func loops(g map[string][]string) map[string]bool {
 	index, low, on, out := map[string]int{}, map[string]int{}, map[string]bool{}, map[string]bool{}
@@ -517,6 +539,7 @@ var refRules = []tree.Rule{
 	{ID: "consumer-route-new", Sev: tree.Problem, Doc: "The same, for every consumer a change adds.", Check: added(eachBrief(open, consumerRoutes)), Change: true},
 	{ID: "consumer-undone", Sev: tree.Notice, Doc: "A consumer that a brief says it changed was changed.", Check: eachBrief(open, consumerUndone)},
 	{ID: "consumer-undone-new", Sev: tree.Problem, Doc: "The same, when a change delivers the brief.", Check: added(eachBrief(open, consumerUndone)), Change: true},
+	{ID: "one-sided", Sev: tree.Notice, Doc: "Both briefs of a dependency name it.", Check: eachBrief(open, oneSided)},
 	{ID: "cycle", Sev: tree.Problem, Doc: "No brief waits for itself.", Check: noWaitingLoop},
 	{ID: "dead-link", Sev: tree.Problem, Doc: "A path in a document leads somewhere.", Check: deadLinks},
 	{ID: "register-link", Sev: tree.Problem, Doc: "A register id links to its own entry.", Check: registerLinks},
