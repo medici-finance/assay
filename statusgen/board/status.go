@@ -187,7 +187,7 @@ var heldLines = []struct {
 	{Environment, "Blocked by the environment; an operator clears it"},
 	{HomedElsewhere, "Homed in another repository; start them there"},
 	{Delivered, "Already landed but still open on the board; the next run records it, or see below"},
-	{Unproven, "A merge names it but does not prove it landed; an operator checks the merge"},
+	{Unproven, "A merge names it but does not prove it landed; an operator checks the merge, or who is named does what it says"},
 	{NextDoor, "A change in another repository says it is work on it; read what it covers, then record the delivery, or cite it as partial"},
 	{Finding, "Held by an open finding"},
 	{QueueBreached, "Measure a queue that is over its limit; drain it first"},
@@ -224,6 +224,9 @@ func nextUp(b *Board, w *md) {
 				id := string(d.ID)
 				if r.Ref != "" {
 					id += " → " + r.Ref
+				}
+				if r.Code == Unproven && r.Owner != "operator" {
+					id += " (" + r.Owner + ": " + r.Detail + ")"
 				}
 				ids = append(ids, id)
 			}

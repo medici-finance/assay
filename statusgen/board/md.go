@@ -10,7 +10,11 @@ type md struct{ strings.Builder }
 
 func (w *md) put(format string, a ...any) { fmt.Fprintf(&w.Builder, format, a...) }
 
-func (w *md) line(format string, a ...any) { w.put(format+"\n\n", a...) }
+// line writes one line, whatever is in a: a value with a line break in it would otherwise add lines of
+// its own to the page.
+func (w *md) line(format string, a ...any) {
+	w.WriteString(lineBreaks.Replace(fmt.Sprintf(format, a...)) + "\n\n")
+}
 
 func (w *md) heading(level int, format string, a ...any) {
 	w.line(strings.Repeat("#", level)+" "+format, a...)
@@ -25,7 +29,7 @@ func (w *md) list(items []string) {
 		return
 	}
 	for _, i := range items {
-		w.put("- %s\n", i)
+		w.put("- %s\n", lineBreaks.Replace(i))
 	}
 	w.WriteString("\n")
 }
@@ -58,11 +62,14 @@ func table[T any](w *md, cols []column[T], rows []T) {
 	w.WriteString("\n")
 }
 
-var cellEscapes = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", `\|`, `\|`, "|", `\|`)
+var (
+	lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
+	pipes      = strings.NewReplacer(`\|`, `\|`, "|", `\|`)
+)
 
 func cell(s string) string {
 	if s == "" {
 		return "—"
 	}
-	return cellEscapes.Replace(s)
+	return pipes.Replace(lineBreaks.Replace(s))
 }

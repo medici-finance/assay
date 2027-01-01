@@ -339,6 +339,7 @@ var stateRules = []tree.Rule{
 	{ID: "unproven", Sev: tree.Notice, Doc: "Delivered work gets its checks run.", Check: eachBrief(open, unproven)},
 	{ID: "failed-then-changed", Sev: tree.Notice, Doc: "An old failure is asked again after new work.", Check: eachBrief(open, failedThenChanged)},
 	{ID: "landed", Sev: tree.Notice, Doc: "Work already on main, here or next door, is not offered again.", Check: landed},
+	{ID: "own-words", Sev: tree.Notice, Doc: "A brief is not offered when its own words send the work elsewhere or tell it to wait.", Check: ownWords},
 	{ID: "decision-unfiled", Sev: tree.Notice, Doc: "A person who must decide has been asked.", Check: eachBrief(open, decisionUnfiled)},
 	{ID: "depends-withdrawn", Sev: tree.Notice, Doc: "Nothing waits for work that will not happen.", Check: eachBrief(open, dependsWithdrawn)},
 	{ID: "wave-order", Sev: tree.Notice, Doc: "A brief starts after what it needs.", Check: eachBrief(open, waveOrder)},

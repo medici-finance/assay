@@ -62,15 +62,21 @@ func landed(t *tree.Tree, found []fact.Event) map[fact.ID]string {
 	return out
 }
 
-// unproven is why each skipped brief may have landed without proof.
-func unproven(skips []gate.Skip) map[fact.ID]string {
-	out := map[fact.ID]string{}
+// unproven is why each skipped brief may have landed without proof, and who looks: the one the gate
+// names, and an operator where it names nobody or several.
+func unproven(skips []gate.Skip) map[fact.ID]Reason {
+	out := map[fact.ID]Reason{}
 	for _, s := range skips {
-		why := "a merge names it, not proven"
-		for _, r := range s.Verdict.Reasons {
-			why += "; " + r.Detail
+		u := Reason{Code: Unproven, State: fact.Unknown, Detail: "a merge names it, not proven", Owner: "operator"}
+		for i, r := range s.Verdict.Reasons {
+			u.Detail += "; " + r.Detail
+			if i == 0 && r.Owner != "" {
+				u.Owner = r.Owner
+			} else if r.Owner != u.Owner {
+				u.Owner = "operator"
+			}
 		}
-		out[s.Brief] = why
+		out[s.Brief] = u
 	}
 	return out
 }
@@ -121,6 +127,14 @@ func owed(b *Board, found []fact.Event) []Owed {
 			o.Owner, o.Act = "driver", Act{Kind: actRule, Ref: fmt.Sprintf("#%d", br.DecisionIssue)}
 			if why := g.AskedElsewhere(br); why != "" {
 				o.Act.Ref = "the decision issue (" + why + ")"
+			}
+			if slices.Contains(o.Missing, gate.DesignRecord) { // a ruling that names only the brief approves no record
+				names := br.Design
+				if slices.Contains(o.Missing, gate.Ruling) {
+					names = string(br.ID) + " and " + names
+				}
+				o.Act.Ref += ", naming " + names
+				o.Act.Then = "the desk links that comment as the ruling of the record and of the brief"
 			}
 		}
 		out = append(out, o)

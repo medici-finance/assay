@@ -654,7 +654,7 @@ func TestOwed(t *testing.T) {
 	mk := func(id string, edit func(*tree.Brief)) *tree.Brief {
 		return brief(id, fact.Todo, 3, landed, func(b *tree.Brief) { b.Gate, b.Authored = "human", now }, edit)
 	}
-	b := Build(world(stream("a", "P1",
+	w := world(stream("a", "P1",
 		mk("a/01", func(b *tree.Brief) {}),
 		mk("a/02", func(b *tree.Brief) { b.DecisionIssue = 9 }),
 		mk("a/03", func(b *tree.Brief) { b.DecisionIssue, b.Ruling, b.Design = 9, "x", "DR-x" }),
@@ -663,7 +663,11 @@ func TestOwed(t *testing.T) {
 		mk("a/06", func(b *tree.Brief) {
 			b.Authored, b.DecisionIssue, b.HomedIn = time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), 9, "o/far"
 		}),
-		brief("a/09", fact.Todo, 1, depends("a/01", "a/02", "a/03", "a/05", "a/06")))), Options{})
+		brief("a/09", fact.Todo, 1, depends("a/01", "a/02", "a/03", "a/05", "a/06"))))
+	w.Config = &tree.Config{Humans: map[string]fact.Actor{"ada": human("ada")}}
+	w.Reg.Decisions = []tree.Record{{ID: "DR-x", Path: "docs/streams/decisions/DR-x.md", // approved, so a/03 lacks nothing
+		Fields: map[string]any{"decided-by": "human:ada", "ruling": "https://github.com/o/here/issues/9#issuecomment-1"}}}
+	b := Build(w, Options{})
 	want := []string{"a/01 desk file-decision-issue  [design record decision issue]", "a/02 worker satisfy-gate a guarded brief cites an approved design record before work starts [design record ruling]",
 		"a/03 desk record-delivery  []", "a/04  none  [decision issue]", "a/05 driver rule #9 [ruling]",
 		"a/06 driver rule the decision issue (in another repository, not named) [ruling]"}

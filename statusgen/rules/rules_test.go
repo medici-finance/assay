@@ -138,7 +138,18 @@ func clean() *tree.Tree {
 			t.ByID[b.ID] = b
 		}
 	}
+	t.ReadBy(inBriefs("Build the check in this repository.\n"))
 	return t
+}
+
+// inBriefs gives every brief file this text. No other file is there.
+func inBriefs(text string) func(string) ([]byte, error) {
+	return func(p string) ([]byte, error) {
+		if !strings.Contains(p, "/brief-") {
+			return nil, errors.New(p + ": not there")
+		}
+		return []byte(text), nil
+	}
 }
 
 // plant is one defect: what is done to a clean tree, and the finding that must follow.
@@ -414,6 +425,10 @@ var plants = []plant{
 	}},
 	{name: "nobody could look next door", rule: "landed", subject: "docs/streams/graph-repos.yaml", unknown: true, do: func(t *tree.Tree) {
 		t.NextDoorBy(func() (map[fact.ID][]tree.Landing, []string) { return nil, []string{"no clone"} })
+	}},
+	{name: "text that sends the work elsewhere", rule: "own-words", subject: "alpha/02", key: "homed-in", do: func(t *tree.Tree) { t.ReadBy(inBriefs("This brief was de-housed.\n")) }},
+	{name: "text that nobody could read", rule: "own-words", subject: "alpha/02", key: "text", unknown: true, do: func(t *tree.Tree) {
+		t.ReadBy(func(string) ([]byte, error) { return nil, errors.New("gone") })
 	}},
 	{name: "nobody was asked", rule: "decision-unfiled", subject: "alpha/03", do: func(t *tree.Tree) { t.ByID["alpha/03"].Gate, t.ByID["alpha/03"].DecisionIssue = "human", 0 }},
 	{name: "nobody was asked before the start", rule: "decision-unfiled", subject: "alpha/01", do: func(t *tree.Tree) { t.ByID["alpha/01"].Gate, t.ByID["alpha/01"].Depends = "human", nil }},

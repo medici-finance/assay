@@ -33,7 +33,7 @@ const (
 type Act struct {
 	Kind string `json:"kind"`
 	Ref  string `json:"ref,omitempty"`
-	Then string `json:"then,omitempty"` // the checks to run once the blocker is gone
+	Then string `json:"then,omitempty"` // what comes next: the checks to run once the blocker is gone, or what the desk then links
 }
 
 // Wait is one brief at implemented or verified.

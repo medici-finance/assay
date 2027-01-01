@@ -805,12 +805,13 @@ const (
 	Ruling        Record = "ruling"
 )
 
-// Missing lists the records a brief still lacks, in the order they are made. A record that is
-// there but proves nothing is not listed; Decide says what is wrong with it.
+// Missing lists the records a brief still lacks, in the order they are made. A design record that is
+// cited but not approved is one of them. One whose approval nobody could read is not, and neither is
+// a ruling that is there but proves nothing; Decide says what is wrong with those.
 func (g *Gate) Missing(b *tree.Brief) []Record {
 	s := g.subject(b)
 	var out []Record
-	if s.needsDesign() && b.Design == "" {
+	if slices.ContainsFunc(s.designed(fact.InProgress), func(r Reason) bool { return r.Result != fact.Unknown }) {
 		out = append(out, DesignRecord)
 	}
 	switch {
