@@ -400,15 +400,27 @@ type ghStub struct {
 const ghStubScript = `#!/bin/sh
 # parity stub gh — replays the recorded answer for --repo from $PARITY_CYCLE_DIR.
 # It honours the --limit the poller actually passed, exactly as gh does: at most that many rows.
+# 'gh api graphql' is the count with which pr-monitor.sh confirms an empty list: it answers the
+# number of recorded rows, and is no read of the repo's list, so it is not logged as one.
 repo=""
 limit=""
+owner=""
+name=""
+count=""
+[ "$1 $2" = "api graphql" ] && count=1
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --repo) repo="$2"; shift 2 ;;
     --limit) limit="$2"; shift 2 ;;
+    owner=*) owner="${1#owner=}"; shift ;;
+    name=*) name="${1#name=}"; shift ;;
     *) shift ;;
   esac
 done
+if [ -n "$count" ]; then
+  jq length "$PARITY_CYCLE_DIR/${owner}__$name.out"
+  exit
+fi
 printf '%s\n' "$repo" >> "$PARITY_READ_LOG"
 key=$(printf '%s' "$repo" | sed 's#/#__#g')
 d="$PARITY_CYCLE_DIR"

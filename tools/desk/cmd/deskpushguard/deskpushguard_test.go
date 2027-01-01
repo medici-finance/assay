@@ -14,16 +14,59 @@ import (
 )
 
 // fakeGHSource is compiled in TestMain into a temp dir placed first on PATH.
-// It reads FAKEGH_STATE env to return the right PR JSON or a "not found" error.
+// FAKEGH_STATE names the state of the branch's one PR, NONE for none, or a failure. FAKEGH_NODES,
+// when set, is GitHub's list for the branch instead (the default branch is "main").
+// It answers `gh api graphql` as the guard asks it now, and `gh pr view <branch>` as gh 2.89 answers it,
+// so that these tests also run against a guard that asks that. FAKEGH_ARGS names a file that gets
+// the arguments of every call, one JSON list a line.
 const fakeGHSource = `package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
 )
 
+type node struct {
+	Number int    ` + "`json:\"number,omitempty\"`" + `
+	State  string ` + "`json:\"state,omitempty\"`" + `
+	Fork   bool   ` + "`json:\"isCrossRepository\"`" + `
+}
+
 func main() {
+	view := os.Args[1] == "pr"
+	branch := ""
+	if view {
+		branch = os.Args[3]
+	}
+	for _, a := range os.Args {
+		if b, ok := strings.CutPrefix(a, "branch="); ok {
+			branch = b
+		}
+	}
+	if p := os.Getenv("FAKEGH_ARGS"); p != "" {
+		f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			panic(err)
+		}
+		if err := json.NewEncoder(f).Encode(os.Args[1:]); err != nil {
+			panic(err)
+		}
+		f.Close()
+	}
 	state := os.Getenv("FAKEGH_STATE")
+	if state == "REFUSED" { // HTTP 200 and only a message
+		if view {
+			fmt.Fprintf(os.Stderr, "no pull requests found for branch %q\n", branch)
+			os.Exit(1)
+		}
+		const m = "You have exceeded a secondary rate limit."
+		fmt.Printf("{\"message\":%q}", m)
+		fmt.Fprintf(os.Stderr, "gh: %s (HTTP 200)\n", m)
+		os.Exit(1)
+	}
 	if state == "RESOLVE" {
 		fmt.Fprintln(os.Stderr, "GraphQL: Could not resolve to a Repository with the name 'example-org/tracker'. (repository)")
 		os.Exit(1)
@@ -35,10 +78,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, "gh: connection refused")
 		os.Exit(1)
 	}
-	if state == "NONE" || state == "" {
-		fmt.Fprintln(os.Stderr, "no pull requests found for branch test-branch")
-		os.Exit(1)
-	}
 	if state == "GARBAGE" {
 		fmt.Println("not json")
 		os.Exit(0)
@@ -47,12 +86,36 @@ func main() {
 		fmt.Println("{}")
 		os.Exit(0)
 	}
-	if len(state) > 9 && state[:9] == "NONUMBER_" {
-		fmt.Printf("{\"state\":%q}\n", state[9:])
-		os.Exit(0)
+	var nodes []node
+	if list := os.Getenv("FAKEGH_NODES"); list != "" {
+		if err := json.Unmarshal([]byte(list), &nodes); err != nil {
+			panic(err)
+		}
+	} else if st, ok := strings.CutPrefix(state, "NONUMBER_"); ok {
+		nodes = []node{{State: st}}
+	} else if state != "NONE" && state != "" {
+		nodes = []node{{Number: 42, State: state}}
 	}
-	fmt.Printf("{\"state\":%q,\"number\":42}\n", state)
-	os.Exit(0)
+	if !view {
+		if nodes == nil {
+			nodes = []node{}
+		}
+		out, err := json.Marshal(nodes)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("{\"data\":{\"repository\":{\"pullRequests\":{\"nodes\":%s},\"defaultBranchRef\":{\"name\":\"main\"}}}}\n", out)
+		return
+	}
+	sort.SliceStable(nodes, func(a, b int) bool { return nodes[a].State == "OPEN" && nodes[b].State != "OPEN" })
+	for _, n := range nodes {
+		if !n.Fork && (n.State == "OPEN" || branch != "main") {
+			fmt.Printf("{\"state\":%q,\"number\":%d}\n", n.State, n.Number)
+			return
+		}
+	}
+	fmt.Fprintf(os.Stderr, "no pull requests found for branch %q\n", branch)
+	os.Exit(1)
 }
 `
 
@@ -281,9 +344,22 @@ func TestLookupErrorIsLoudNotPass(t *testing.T) {
 	if rc != deskkit.ExitOK {
 		t.Fatalf("lookup-failed rc = %d, want %d (allowed for now). stderr: %s", rc, deskkit.ExitOK, out)
 	}
-	for _, want := range []string{"LOOKUP-FAILED for test-branch", "did NOT run", "NOT a pass", "Could not resolve"} {
+	for _, want := range []string{"LOOKUP-FAILED for test-branch", "did NOT run", "NOT a pass", "Could not resolve",
+		"gh api 'repos/example-org/tracker/pulls?state=all&head=example-org%3Atest-branch'", "`gh pr list` proves nothing"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lookup-failed stderr lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// The command in the notice names the branch whatever is in its name, and the host when there is one.
+func TestHandCheckNamesTheBranch(t *testing.T) {
+	for _, tc := range [][3]string{
+		{"o/r", "fix/a'b&c#1", "gh api 'repos/o/r/pulls?state=all&head=o%3Afix%2Fa%27b%26c%231' "},
+		{"ghe.example.com/o/r", "x", "gh api --hostname ghe.example.com 'repos/o/r/pulls?state=all&head=o%3Ax' "},
+	} {
+		if got := handCheck(tc[0], tc[1]); !strings.HasPrefix(got, tc[2]) {
+			t.Errorf("%s %s: %s\nwant it to start with %s", tc[0], tc[1], got, tc[2])
 		}
 	}
 }

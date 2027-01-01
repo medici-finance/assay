@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -206,8 +207,14 @@ func (h *HeldLock) Release() error {
 	return err
 }
 
+// lockRetryMax is the longest pause between two looks at a busy lock.
+const lockRetryMax = 200 * time.Millisecond
+
 // AcquireHeld takes the advisory lock on f (opened by the caller as root/name),
-// retrying a busy lock with exponential backoff for spec.Wait. On success it
+// retrying a busy lock for spec.Wait: after about 10 ms first, then less and less
+// often, up to lockRetryMax apart. Each pause has a random part. Waiters that began
+// together would otherwise wake together, where one gets the lock and the others
+// all sleep on, with the lock free for most of that time. On success it
 // writes the owner record and returns the held lock; f then belongs to it. On a
 // lasting busy read it diagnoses the holder and returns a *BusyError, recovering
 // a stale holder first only under spec.EndStale. f is closed on every failure.
@@ -241,14 +248,12 @@ func AcquireHeld(root *os.Root, name string, f *os.File, spec LockSpec) (*HeldLo
 		if !now.Before(deadline) {
 			break
 		}
-		sleep := delay
+		sleep := delay/2 + rand.N(delay/2+1)
 		if rest := deadline.Sub(now); sleep > rest {
 			sleep = rest
 		}
 		clock.sleep(sleep)
-		if delay *= 2; delay > 500*time.Millisecond {
-			delay = 500 * time.Millisecond
-		}
+		delay = min(2*delay, lockRetryMax)
 	}
 	busy := &BusyError{Lock: spec.Name, Path: lockPath(f), Waited: clock.now().Sub(began)}
 	busy.Diagnosis = Diagnose(root, name, f, spec)
