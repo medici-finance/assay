@@ -300,6 +300,18 @@
       "file": "internal/cellstop/watch.go",
       "old": "\t\t\tw.guests[ID{l.PID, l.Start}] = true\n",
       "new": "\t\t\t_ = l\n"
+    },
+    {
+      "name": "judge a group by a process that is just starting or ending",
+      "file": "internal/cellstop/marked.go",
+      "old": "len(unattributed) == 0 || n == scanLooks {",
+      "new": "true {"
+    },
+    {
+      "name": "not believe what was seen twice",
+      "file": "internal/cellstop/marked.go",
+      "old": "\t\t\t\tif before[u] {\n",
+      "new": "\t\t\t\tif false {\n"
     }
   ]
 }

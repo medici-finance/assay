@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 240s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpgradeNamesKeptStrays|TestSparedOrphanComesBeforeKeptStrays)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 240s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpgradeNamesKeptStrays|TestKeptHelperIsNamedAfterApply|TestEndedGroupMemberKeepsNoRecordAlive|TestUpgradeNamesLateLoopOnce|TestSparedOrphanComesBeforeKeptStrays)$'",
   "control": {
     "name": "CONTROL - nothing kept is ever read",
     "file": "cmd/cellctl/strays.go",
@@ -60,6 +60,24 @@
       "file": "cmd/cellctl/upgrade_ended.go",
       "old": "orphans := plan.stoppable()",
       "new": "orphans := plan.Orphans"
+    },
+    {
+      "name": "forget a helper that nobody has named yet",
+      "file": "internal/cellstop/watch.go",
+      "old": " && (w.agreed == nil || len(rep.Left) == 0) {",
+      "new": " {"
+    },
+    {
+      "name": "name again each command of a loop that is waited for",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "if !beneath && !slices",
+      "new": "_ = beneath\n\t\tif !slices"
+    },
+    {
+      "name": "let a command that has ended keep a record alive",
+      "file": "cmd/cellctl/strays.go",
+      "old": "if ended := gone && err == nil; !listed",
+      "new": "if ended := false && gone && err == nil; !listed"
     }
   ]
 }

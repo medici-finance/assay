@@ -314,6 +314,20 @@ tmux display-message -p '#{pid}' > "$D/server"
 		}
 	})
 	pids := f.pids(append([]string{"server", "second"}, strayNames...)...)
+	// The desk that survives writes in the cell until it has ended too: that comes before the clean-up.
+	parent, err := exec.Command("ps", "-o", "ppid=", "-p", strconv.Itoa(pids["second"])).Output()
+	must(t, err)
+	second, err := strconv.Atoi(strings.TrimSpace(string(parent)))
+	must(t, err)
+	t.Cleanup(func() {
+		_ = syscall.Kill(pids["second"], syscall.SIGKILL)
+		for deadline := time.Now().Add(30 * time.Second); strayRunning(second); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Error("the surviving desk did not end")
+				return
+			}
+		}
+	})
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("%v\n%s", err, stderr.String())
 	}
@@ -841,6 +855,113 @@ func TestUpgradeNamesKeptStrays(t *testing.T) {
 	late, may := u.late()
 	if len(late) != 1 || late[0].PID != b.PID || !may[u.left[0].key()] || may[late[0].key()] {
 		t.Errorf("late %v, may %v", late, may)
+	}
+}
+
+// A member of a dead harness's group that has ended since it was listed keeps no record alive.
+func TestEndedGroupMemberKeepsNoRecordAlive(t *testing.T) {
+	runs := liveChild(t).Process.Pid
+	_, rest, _ := reconcileCell(t).addKeptStrays(nil, map[int][]cellstop.Unattributed{9: {{PID: deadPID(t)}, {PID: runs}}}, nil, nil)
+	if len(rest[9]) != 1 || rest[9][0].PID != runs {
+		t.Errorf("left %v, want only %d", rest[9], runs)
+	}
+}
+
+// keptOf is what a killed desk of worker-desk left: processes that only its record proves, one for
+// each program, which runs script.
+func keptOf(t *testing.T, c *Cell, script string, programs ...string) (pids []int) {
+	t.Helper()
+	writeStale(t, c, "worker-desk", deadPID(t), "1.000000", deadPID(t), "2.000000")
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	must(t, err)
+	var seen []cellstop.Seen
+	for _, program := range programs {
+		cmd := exec.Command(program, "-c", script)
+		cmd.Env = []string{"PATH=/usr/bin:/bin"}
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		must(t, cmd.Start())
+		ended := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(ended) }()
+		t.Cleanup(func() { _ = cmd.Process.Kill(); <-ended })
+		start, _, err := deskkit.ProcessStart(cmd.Process.Pid)
+		must(t, err)
+		pids = append(pids, cmd.Process.Pid)
+		seen = append(seen, cellstop.Seen{PID: cmd.Process.Pid, Start: start})
+	}
+	time.Sleep(200 * time.Millisecond) // past exec
+	raw, err := json.Marshal(map[string]any{"nonce": "task-killed", "boot": strings.TrimSpace(string(boot)), "seen": seen})
+	must(t, err)
+	must(t, os.WriteFile(c.keptStraysPath("worker-desk"), raw, 0o600))
+	run := filepath.Join(c.Dir, "run", "scratch", "task-killed")
+	must(t, os.MkdirAll(run, 0o700))
+	must(t, os.WriteFile(filepath.Join(run, "record.json"), []byte(`{"id":"task-killed","task":"worker-desk"}`), 0o600))
+	return pids
+}
+
+// Neither the plan of up nor an upgrade names a helper known by name that stays. The next launch
+// does, also when nothing else was left.
+func TestKeptHelperIsNamedAfterApply(t *testing.T) {
+	const loop = `while :; do sleep 0.2; done`
+	path := os.Getenv("PATH")
+	for name, apply := range map[string]func(t *testing.T, programs ...string) (*Cell, []int){
+		"up": func(t *testing.T, programs ...string) (*Cell, []int) {
+			c := reconcileCell(t)
+			pids := keptOf(t, c, loop, programs...)
+			probes, plan := c.probeUpRoles([]string{"worker-desk"}, nil)
+			actions, _ := c.upActions(probes, commsStale(plan))
+			if len(actions) != 1 {
+				t.Fatalf("actions %+v", actions)
+			}
+			_, err := upVerb(nil, false).Run(c, actions[0])
+			must(t, err)
+			return c, pids
+		},
+		"upgrade": func(t *testing.T, programs ...string) (*Cell, []int) {
+			w := newUpgradeWorld(t, "gitlab")
+			pids := keptOf(t, w.cell(), loop, programs...)
+			if err := w.types("y\n", false); err != nil {
+				t.Fatalf("%v\n%s", err, w.said)
+			}
+			return w.cell(), pids
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agent := filepath.Join(t.TempDir(), "gpg-agent")
+			bash, err := os.ReadFile("/bin/bash")
+			must(t, err)
+			must(t, os.WriteFile(agent, bash, 0o700))
+			c, pids := apply(t, "/bin/bash", agent)
+			if strayRunning(pids[0]) || !strayRunning(pids[1]) {
+				t.Fatalf("the loop runs %v, the helper runs %v", strayRunning(pids[0]), strayRunning(pids[1]))
+			}
+			t.Setenv("PATH", path)
+			c.keptTold = nil // the launch is another process
+			if said := launchSays(t, c); !strings.Contains(said, "(pid "+strconv.Itoa(pids[1])+")") {
+				t.Errorf("the helper is never named:\n%s", said)
+			}
+		})
+	}
+}
+
+// A loop that only the record proves shows up after the yes of an upgrade. It is waited for, and
+// named once with what ends it, however many commands it starts meanwhile.
+func TestUpgradeNamesLateLoopOnce(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	pids := keptOf(t, w.cell(), `while :; do sleep 0.05; done`, "/bin/bash")
+	w.sh(w.dir, "mv", "cells/acme/run/cadence/worker-desk", "ends-at-cellctl-down")
+	said := make(chan string, 1)
+	go func() {
+		w.said1("I wait for this")
+		time.Sleep(2 * time.Second)
+		said <- w.read("out")
+		_ = syscall.Kill(pids[0], syscall.SIGKILL)
+	}()
+	if err := w.types("y\n", false); err != nil {
+		t.Fatalf("%v\n%s", err, w.said)
+	}
+	loop := strconv.Itoa(pids[0])
+	if out := <-said; strings.Count(out, "I wait for this") != 1 || !strings.Contains(out, "kill "+loop+"\n") || !strings.Contains(out, "pid "+loop+", since ") {
+		t.Errorf("said:\n%s", out)
 	}
 }
 

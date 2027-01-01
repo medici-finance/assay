@@ -88,7 +88,38 @@ type Unattributed struct {
 // Scan is MarkedProcesses plus, for each process-group id in groups (the recorded, now-dead
 // role children: each was its own group leader), the live members that are not listed as
 // marked. One inventory serves both.
+//
+// A process that has just started, or has just ended, can be listed without its environment. A
+// member that seems to carry no marker is therefore looked at again.
 func Scan(m Marker, protect []int, groups []int) ([]Marked, map[int][]Unattributed, error) {
+	return settled(func() ([]Marked, map[int][]Unattributed, error) { return scanOnce(m, protect, groups) })
+}
+
+const scanLooks = 6
+
+// settled looks until no member is unattributed or one was so twice running, and gives the last look.
+func settled(look func() ([]Marked, map[int][]Unattributed, error)) (marked []Marked, unattributed map[int][]Unattributed, err error) {
+	before := map[Unattributed]bool{}
+	for n := 1; ; n++ {
+		marked, unattributed, err = look()
+		if err != nil || len(unattributed) == 0 || n == scanLooks {
+			return marked, unattributed, err
+		}
+		now := map[Unattributed]bool{}
+		for _, members := range unattributed {
+			for _, u := range members {
+				if before[u] {
+					return marked, unattributed, nil
+				}
+				now[u] = true
+			}
+		}
+		before = now
+		time.Sleep(30 * time.Millisecond)
+	}
+}
+
+func scanOnce(m Marker, protect []int, groups []int) ([]Marked, map[int][]Unattributed, error) {
 	if m.Cell == "" || !filepath.IsAbs(m.Dir) {
 		return nil, nil, fmt.Errorf("invalid cell marker")
 	}

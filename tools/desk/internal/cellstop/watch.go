@@ -439,7 +439,9 @@ func (w *Watch) StopStrays(protect func() []int, slow func()) (rep Report) {
 		rep.all = rep.Left
 		rep.Left = topmost(rep.Left)
 	}
-	if w.path != "" && !rep.Holds() { // a helper known by name needs no second mention
+	// A helper known by name needs no second mention. What killed supervisors left was not mentioned
+	// by every caller of StopKept, so there the record waits until a launch has named it.
+	if w.path != "" && !rep.Holds() && (w.agreed == nil || len(rep.Left) == 0) {
 		_ = os.Remove(w.path)
 	}
 	return rep
@@ -695,7 +697,7 @@ func (w *Watch) unchecked(err error) Report {
 // StopKept stops what KeptStrays lists, as a living supervisor would: one watch follows it from
 // beginning to end, so the command of a loop that has just been stopped is still known. It signals only
 // the agreed ones and what they start meanwhile. One that is there as false is left with what it
-// starts, and so is any that agreed does not know. The file goes when nothing is left.
+// starts, and so is any that agreed does not know. The file goes when nothing at all is left.
 func StopKept(path string, ours func(id string) error, agreed map[ID]bool, protect func() []int) Report {
 	w, err := openKept(path, ours)
 	if w == nil || err != nil {

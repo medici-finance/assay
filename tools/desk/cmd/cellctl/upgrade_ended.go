@@ -186,10 +186,17 @@ func (u *upgrade) late() (late []leftover, may map[string]bool) {
 	return late, may
 }
 
-// newLate: one of them is not told yet.
-func (u *upgrade) newLate() bool {
+// newLate are those of them that are not told yet. What runs beneath one is not told for itself: a
+// loop starts another every moment.
+func (u *upgrade) newLate() (untold []leftover) {
 	late, _ := u.late()
-	return slices.ContainsFunc(late, func(l leftover) bool { return !slices.Contains(u.toldLate, l.key()) })
+	for _, l := range late {
+		beneath := slices.ContainsFunc(late, func(o leftover) bool { return o.PID == l.Parent })
+		if !beneath && !slices.Contains(u.toldLate, l.key()) {
+			untold = append(untold, l)
+		}
+	}
+	return untold
 }
 
 // lookCockpit: `up` could open no window for the desks.
@@ -243,7 +250,7 @@ func listed(names []string) string {
 // for is named and left alone; as long as one runs, late is true and nothing is cleared.
 func (u *upgrade) clearEnded() (late bool, err error) {
 	plan, comms := u.lookEnded()
-	for n := 0; n < 5 && (len(u.person) > 0 || u.newLate()) || u.unseen != nil; n++ { // a window that closes right now needs a moment
+	for n := 0; n < 5 && (len(u.person) > 0 || len(u.newLate()) > 0) || u.unseen != nil; n++ { // a window that closes right now needs a moment
 		if n == 5 && u.unseen != nil {
 			u.tellBlind(u.unseen)
 		}
@@ -256,9 +263,9 @@ func (u *upgrade) clearEnded() (late bool, err error) {
 	}
 	wait, may := u.late()
 	if len(wait) > 0 {
-		if u.newLate() {
-			say("I wait for this as for running work, though its desk is gone. To end it sooner, type in another window: kill %s%s", pids(wait), lines(wait))
-			for _, l := range wait {
+		if untold := u.newLate(); len(untold) > 0 {
+			say("I wait for this as for running work, though its desk is gone. To end it sooner, type in another window: kill %s%s", pids(untold), lines(untold))
+			for _, l := range untold {
 				u.toldLate = append(u.toldLate, l.key())
 			}
 		}

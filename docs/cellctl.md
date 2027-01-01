@@ -2798,8 +2798,9 @@ helper's environment keeps that one helper. See
 [What a desk leaves running](cellctl-cadence.md#what-a-desk-leaves-running).
 
 After a `kill -9` of the desk's own cellctl, the question of the next launch, the plan of `up --plan`
-and the question of `cellctl upgrade` name what it left. Your yes, or the apply, ends only those, with
-what they start after that.
+and the question of `cellctl upgrade` name what they would end of what it left. Your yes, or the apply,
+ends only those, with what they start after that. What stays, such as a server or a shared helper, the
+question of a launch names too; the plan and the upgrade leave that to the next launch of the desk.
 
 ## `cellctl upgrade` — a cell on the newest release
 
