@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -155,6 +156,42 @@ func TestARosterOfSomebodyElse(t *testing.T) {
 	}
 	if ownFile(p) == nil {
 		t.Error("it belongs to somebody else")
+	}
+}
+
+// Who can write the roster or its folder can say whom the gate trusts.
+// regression: #322
+func TestARosterOthersMayWrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a file has no such mode there; TestWhoMayWriteAFileOnWindows asks the same")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GITHUB_ACTIONS", "")
+	file := filepath.Join(home, rosterFile)
+	dir := filepath.Dir(file)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("ASSAY_TRUSTED_LOGINS=ann:5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path       string
+		mode, back os.FileMode
+	}{{file, 0o660, 0o600}, {file, 0o606, 0o600}, {dir, 0o770, 0o700}, {dir, 0o707, 0o700}} {
+		if c, bad := readConfig(nil); bad != nil || len(c.Trusted) != 1 {
+			t.Fatalf("its owner's roster was refused: %v", bad)
+		}
+		if err := os.Chmod(c.path, c.mode); err != nil {
+			t.Fatal(err)
+		}
+		if got, bad := readConfig(nil); bad == nil || got.Trusted != nil || !strings.Contains(strings.Join(bad, " "), "can be written by others") {
+			t.Errorf("%s with mode %04o: %v", c.path, c.mode, bad)
+		}
+		if err := os.Chmod(c.path, c.back); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

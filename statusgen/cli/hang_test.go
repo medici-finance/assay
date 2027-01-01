@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -56,6 +57,61 @@ func TestAReadLeavesNothingRunning(t *testing.T) {
 	}
 	if time.Sleep(time.Second); size() != was {
 		t.Error("the transport is still running")
+	}
+}
+
+// plain is a call that reads the open branches with git itself, as one without a desk role does.
+func plain(ctx context.Context) *Call {
+	return &Call{Ctx: ctx, Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}}
+}
+
+// The open branches that no answer came for in time are unknown, and the transport ended too.
+// regression: #322
+func TestHeadsOutOfTime(t *testing.T) {
+	r, size := hangs(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	began := time.Now()
+	f := plain(ctx).heads(r.dir)
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("it took %s", took)
+	}
+	_, known := f.Branches.All()
+	if why := f.Missing["branches"]; known || !strings.Contains(why, "git ls-remote: no answer in ") {
+		t.Errorf("known %v, it says %q", known, why)
+	}
+	was := size()
+	if was == 0 {
+		t.Fatal("the transport did not start")
+	}
+	if time.Sleep(time.Second); size() != was {
+		t.Error("the transport is still running")
+	}
+}
+
+// regression: #322
+func TestHeadsOfARemote(t *testing.T) {
+	far, r := newRepo(t), newRepo(t)
+	far.git("commit", "-q", "--allow-empty", "-m", "one")
+	far.git("branch", "fix/two")
+	r.git("config", "remote.origin.url", far.dir)
+	f := plain(t.Context()).heads(r.dir)
+	got, known := f.Branches.All()
+	slices.Sort(got)
+	if !known || !slices.Equal(got, []string{"fix/two", "main"}) || f.Missing["branches"] != "" {
+		t.Errorf("known %v: %q, %q", known, got, f.Missing["branches"])
+	}
+}
+
+// Without a remote the branches are unknown, never none, and the reason names the read.
+// regression: #322
+func TestHeadsWithoutARemote(t *testing.T) {
+	r := newRepo(t)
+	r.git("config", "--remove-section", "remote.origin")
+	f := plain(t.Context()).heads(r.dir)
+	got, known := f.Branches.All()
+	if why := f.Missing["branches"]; known || !strings.Contains(why, "git ls-remote: ") {
+		t.Errorf("known %v: %q, %q", known, got, why)
 	}
 }
 
