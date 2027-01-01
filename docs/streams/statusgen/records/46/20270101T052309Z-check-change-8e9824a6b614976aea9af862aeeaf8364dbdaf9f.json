@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/46",
+  "at": "2027-01-01T05:23:09.619896Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "48fadb00a3e6d4b529f0921f446d069489268bd1",
+    "new": "6383a869c0020187bb64704cf3af5ce5ff473c0f",
+    "why": "The test it named is gone with the code it tested. The same six cases now run against the gate and the board; the design record and the docs-only case were not handled until this change."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/46",
+  "at": "2027-01-01T05:23:09.619907Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "e5b1fbadbade6b575d183ee731e2ea414475d41e",
+    "new": "8f0ce60bbb67b7bbe63086b477308973b62b4a2f",
+    "why": "The board no longer reads the commit of the scheduled reconcile, so the four tests of that reading are gone. The new test checks what they protected: landed work is held when only the queue is read, the cost does not grow with the held briefs, and a commit that looks like the list changes nothing."
+  }
+}

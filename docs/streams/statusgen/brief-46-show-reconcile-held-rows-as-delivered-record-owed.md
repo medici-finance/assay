@@ -39,11 +39,15 @@ files:
 checks:
   - id: "1"
     class: ci
-    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestRecordOwedClassify$'' . > "$out" && grep -F -- "--- PASS: TestRecordOwedClassify " "$out")'
+    run: (cd statusgen && GOWORK=off go test ./board -run '^(TestOwed|TestOwedNamesADesignThatIsNotApproved|TestOwedOnlyWhereSomebodyWaits)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./gate -run '^(TestMissingNamesEachRecordOnce)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./cli -run '^(TestOnlyPagesLandedIsNamed)$' -count=1 -v)
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The board doesn't name the design record and its owner in this case yet.
-    text: PASS line printed. The design-record-only, ruling-only, both, no-decision-issue, docs-only-witness and not-blocking cases each get the owner and next act Task 3 names
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOwed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOwedNamesADesignThatIsNotApproved \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOwedOnlyWhereSomebodyWaits \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestMissingNamesEachRecordOnce \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyPagesLandedIsNamed \('}
+    text: 'exit 0; five PASS lines printed. The design-record-only, ruling-only, both, no-decision-issue, docs-only and not-blocking cases each get the owner and next act Task 3 names'
   - id: "2"
     class: ci
     tags: [flow, dereference]
@@ -56,11 +60,11 @@ checks:
   - id: "3"
     class: ci
     tags: [mutation]
-    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestRecordOwedAdmittedRowNotNamed$'' . > "$out" && grep -F -- "--- PASS: TestRecordOwedAdmittedRowNotNamed " "$out")'
+    run: (cd statusgen && GOWORK=off go test ./board -run '^(TestNobodyOwesWhatTheNextRunDoes)$' -count=1 -v)
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The board also names a brief that the next run would move on by itself.
-    text: PASS line printed. A row in the held list that the reconcile would admit today is not named
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestNobodyOwesWhatTheNextRunDoes \('}
+    text: 'exit 0; PASS line printed. A delivered row that the next run would move on by itself is not named; one beside it that the run would not move is'
   - id: "4"
     class: ci
     run: cd statusgen && GOWORK=off go test ./cli -run '^(TestLandedWorkWithoutItsRecordIsOwed)$' -count=1 -v
@@ -71,18 +75,27 @@ checks:
   - id: "5"
     class: ci
     tags: [neighbour]
-    run: (cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run 'TestPlannerFlipHeld' . > "$out" && grep -q -F -- "--- PASS" "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run 'Phantom' . > "$out" && grep -q -F -- "--- PASS" "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run 'NextUp' . > "$out" && grep -q -F -- "--- PASS" "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run 'Awaiting' . > "$out" && grep -q -F -- "--- PASS" "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run 'Reconcile' . > "$out" && grep -q -F -- "--- PASS" "$out")
+    run: (cd statusgen && GOWORK=off go test ./gate -run '^(TestReconcileAndFlip|TestReconcileReadsAListThatIsCutOff)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./board -run '^(TestUnprovenMergesHoldABrief|TestAHeldBriefIsNotOffered|TestLandedWorkNobodyRecordedIsNotOffered|TestAFullQueueSaysWhatItHoldsBack|TestBuckets|TestBucketRows)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./rules -run '^(TestABriefsOwnWords)$' -count=1 -v) && (cd statusgen && GOWORK=off go test ./cli -run '^(TestWhatReconcileSaysToItsJob)$' -count=1 -v)
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The lint no longer tells when a brief's own words say that its work belongs elsewhere or must wait.
-    text: 'each of the five runs passes and prints at least one PASS line: the flip-held planner, board-honesty, Next-up, awaiting and reconcile tests still pass'
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReconcileAndFlip \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReconcileReadsAListThatIsCutOff \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestUnprovenMergesHoldABrief \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAHeldBriefIsNotOffered \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestLandedWorkNobodyRecordedIsNotOffered \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAFullQueueSaysWhatItHoldsBack \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBuckets \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBucketRows \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestABriefsOwnWords \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestWhatReconcileSaysToItsJob \('}
+    text: 'exit 0; ten PASS lines printed: the tests of held briefs, of a brief whose own words say that its work belongs elsewhere or must wait, of Next-up, of the awaiting buckets and of reconcile still pass'
   - id: "6"
     class: ci
-    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestRecordOwedDispatchReadSkipsRejudge$'' . > "$out" && grep -F -- "--- PASS: TestRecordOwedDispatchReadSkipsRejudge " "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestRecordOwedDispatchMemo$'' . > "$out" && grep -F -- "--- PASS: TestRecordOwedDispatchMemo " "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestRecordOwedRenderOneBatch$'' . > "$out" && grep -F -- "--- PASS: TestRecordOwedRenderOneBatch " "$out" && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestRecordOwedReconcileLandingPath$'' . > "$out" && grep -F -- "--- PASS: TestRecordOwedReconcileLandingPath " "$out")'
+    run: (cd statusgen && GOWORK=off go test ./cli -run '^(TestHeldIsWorkedOutAnew)$' -count=1 -v)
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The board works out held briefs anew each time and reads no earlier commit, so nothing is left to check.
-    text: four PASS lines printed. A dispatch read runs no hold evaluation for a reconcile-only row and still holds it; a dispatch read with a merge-walk row runs one evaluation; the render runs one with rows from both witnesses; only the reconcile's landing path is read, even when a newer reconcile-shaped commit sits in a topic branch
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestHeldIsWorkedOutAnew \('}
+    text: 'exit 0; PASS line printed. `--next-up`, which writes no page, holds every landed brief, and starts git as often for three of them as for one. A commit that looks like the scheduled reconcile, on main or newer in a merged topic branch, holds and names nothing'
   - id: "7"
     class: host
     run: cd statusgen && go run . --root .. --lint

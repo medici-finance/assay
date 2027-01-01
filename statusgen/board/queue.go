@@ -86,7 +86,7 @@ func (b *Board) countWaiting(waiting map[fact.ID][]fact.ID, id fact.ID) int {
 }
 
 // decide records every reason a brief cannot start now, not just the first.
-func (b *Board) decide(landed, unproven map[fact.ID]string) {
+func (b *Board) decide(landed map[fact.ID]string, unproven map[fact.ID]Reason) {
 	found := map[fact.ID]string{}
 	for _, f := range b.t.Reg.Findings {
 		if resolved(f) {
@@ -134,8 +134,8 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 		if open(status) {
 			if ref := landed[br.ID]; ref != "" {
 				hold(Delivered, fact.Fail, ref, "")
-			} else if why := unproven[br.ID]; why != "" {
-				d.Reasons = append(d.Reasons, Reason{Code: Unproven, State: fact.Unknown, Detail: why, Owner: "operator"})
+			} else if why, ok := unproven[br.ID]; ok {
+				d.Reasons = append(d.Reasons, why)
 			} else if at := nextDoor[br.ID]; len(at) > 0 && status == fact.Todo {
 				hold(NextDoor, fact.Fail, at[0].Name(), "")
 			}

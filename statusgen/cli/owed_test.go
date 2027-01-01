@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,5 +83,95 @@ func TestLandedWorkWithoutItsRecordIsOwed(t *testing.T) {
 	r.run("regen", "--readmes")
 	if now := r.read(readme); now != was {
 		t.Errorf("the table changed\n%s\nto\n%s", was, now)
+	}
+}
+
+// A merge that changed only pages does not deliver a brief about code. The board does not offer the
+// brief again, and says why and who has to act; it is not sent to an operator, who can do nothing.
+// regression: #10029
+func TestOnlyPagesLandedIsNamed(t *testing.T) {
+	r := newRepo(t)
+	r.streams(map[string]string{"rec": "P1"}, map[string][]string{"rec": {"depends: []\nfiles: [src/01.txt, docs/a.md]\n", "depends: []\n"}})
+	r.run("regen", "--readmes")
+	r.commit(checker, "add briefs (#5)")
+	r.write("docs/a.md", "# A page\n")
+	r.commit(worker, "the page (#7)\n\nBrief: rec/01")
+	if code, out, errs := r.run(); code != Yes {
+		t.Fatalf("exit %d\n%s%s", code, out, errs)
+	}
+	page := r.read("STATUS.md")
+	const why = "rec/01 (implementer: a merge names it, not proven; #7 changes only documentation, and the brief names other files, so it does not deliver the brief; "
+	if strings.Count(page, why) != 1 || strings.Contains(page, "| rec | 01") || !strings.Contains(page, "| rec | 02 — ") {
+		t.Errorf("want once %q in\n%s", why, page)
+	}
+	if code, out, errs := r.run("--next-up"); code != Yes || strings.Contains(out, `"brief":"rec/01"`) || !strings.Contains(out, `"brief":"rec/02"`) {
+		t.Errorf("offered as work: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// What is held is worked out from the work itself at each reading. The list that the board job once
+// wrote into a commit holds and names nothing, neither on main nor in a branch that was merged later;
+// work that landed is held by a reading that writes no page; and git is asked as often for three
+// such briefs as for one.
+// regression: #10029
+func TestHeldIsWorkedOutAnew(t *testing.T) {
+	const list = "chore(board): reconcile 2029-12-30\n\nreconcile --apply: held 1 row(s)\n  rec/04  todo -> implemented   [PR #9 (merged 0123456789ab)]"
+	r := newRepo(t)
+	none := "depends: []\n"
+	r.streams(map[string]string{"rec": "P1"}, map[string][]string{"rec": {none, none, none, none, "depends: [rec/01, rec/02, rec/03]\n"}})
+	for _, n := range []string{"01", "02", "03"} {
+		at := "docs/streams/rec/brief-" + n + "-x.md"
+		r.write(at, strings.NewReplacer("gate: model", "gate: human\ngate-why: it cannot be undone", "irreversible: no", "irreversible: yes").Replace(r.read(at)))
+	}
+	r.run("regen", "--readmes")
+	r.commit(checker, "add briefs (#5)")
+	r.write("note.txt", "1\n")
+	r.commit(checker, list)
+	r.git("checkout", "-q", "-b", "topic")
+	r.write("topic.txt", "2\n")
+	r.commit(checker, strings.Replace(list, "12-30", "12-31", 1))
+	r.git("checkout", "-q", "main")
+	r.write("note.txt", "3\n")
+	r.commit(checker, "beside it")
+	r.git("-c", "user.name=w", "-c", "user.email=w@example.org", "merge", "-q", "--no-ff", "-m", "merge the topic (#6)", "topic")
+	reads := func(held string) int {
+		t.Helper()
+		trace := filepath.Join(t.TempDir(), "trace")
+		t.Setenv("GIT_TRACE", trace)
+		code, out, errs := r.run("--next-up")
+		t.Setenv("GIT_TRACE", "0")
+		if code != Yes || !strings.Contains(out, `"brief":"rec/04"`) {
+			t.Errorf("rec/04 was never delivered, and is not offered: exit %d\n%s%s", code, out, errs)
+		}
+		for _, n := range strings.Fields(held) {
+			if strings.Contains(out, `"brief":"rec/`+n+`"`) {
+				t.Errorf("rec/%s landed, and is offered\n%s", n, out)
+			}
+		}
+		raw, err := os.ReadFile(trace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(raw), "trace: built-in: git ")
+	}
+	land := func(n, pr string) {
+		r.write("src/"+n+".txt", "work\n")
+		r.commit(worker, "do it (#"+pr+")\n\nBrief: rec/"+n)
+	}
+	land("01", "7")
+	one := reads("01")
+	land("02", "8")
+	land("03", "9")
+	if three := reads("01 02 03"); one == 0 || three != one {
+		t.Errorf("git was started %d times with one brief held and %d times with three", one, three)
+	}
+	if code, out, errs := r.run(); code != Yes {
+		t.Fatalf("exit %d\n%s%s", code, out, errs)
+	}
+	page := r.read("STATUS.md")
+	_, owed, _ := strings.Cut(page, "## Delivered, record owed (3)\n")
+	owed, _, _ = strings.Cut(owed, "\n## ")
+	if strings.Count(owed, "| rec/0") != 3 || strings.Contains(owed, "rec/04") {
+		t.Errorf("the list is not the three that landed:\n%s", page)
 	}
 }

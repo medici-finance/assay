@@ -1781,6 +1781,11 @@ func TestMissingNamesEachRecordOnce(t *testing.T) {
 	want(plain)
 	want(b, DesignRecord, DecisionIssue)
 	b.DecisionIssue, b.Design = 7, "DR-a"
+	want(b, DesignRecord, Ruling) // there is no such record
+	w.Reg.Decisions = []tree.Record{{ID: "DR-a", Path: "docs/streams/decisions/DR-a.md", Fields: map[string]any{}}}
+	want(b, DesignRecord, Ruling) // nobody decided it
+	w.Reg.Decisions[0].Fields["decided-by"] = "human:ada"
+	w.Reg.Decisions[0].Fields["ruling"] = "https://github.com/" + repo + "/issues/7#issuecomment-" + fmtInt(w.say(b, ada, "approve DR-a").ID)
 	want(b, Ruling)
 	w.say(b, ada, "approve x/1 design")
 	want(b)

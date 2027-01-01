@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/46",
+  "at": "2027-01-01T05:23:09.619898Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "f03a08c7a6e083621997d87932a194f5bd3feeba",
+    "new": "16c355b920f38747255577724eed66dfe5a4f63e",
+    "why": "The test it named is gone with the code it tested. A brief that the next run moves on by itself is left off the list again, and the test of that is named here."
+  }
+}
