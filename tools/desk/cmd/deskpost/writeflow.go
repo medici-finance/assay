@@ -225,7 +225,8 @@ func attemptOutward(args []string, opts postOpts, repo string, pr int, plan func
 	}
 	defer lock.release()
 
-	entries, lerr := deskkit.LoadEntries()
+	// Every duplicate check of every verb is about this target.
+	entries, lerr := deskkit.SelectEntries(deskkit.OnPR(repo, pr))
 	if lerr != nil {
 		// Corrupt/unreadable audit file — exit 6. (The audit append below targets the
 		// same file; if it is truly unreadable the append warning surfaces too.)
