@@ -21,6 +21,7 @@ var ServerAskLimit = 30 * time.Second
 // however many repositories name it.
 type serverAsker struct {
 	list    func(ctx context.Context, address string) ([]byte, error)
+	tell    func(address string) // called before the first contact
 	answers map[string]serverAnswer
 	asked   []AskedServer
 }
@@ -40,9 +41,10 @@ type AskedServer struct {
 // AskServers lets this handle's sweeps ask the servers of repositories that no local
 // record clears which branches, tags and pull or merge request heads they have. It only
 // reads. What a server names now is saved, with its ancestors; nothing else changes: every
-// other rule and check still applies.
-func (s *Store) AskServers() {
-	s.servers = &serverAsker{list: listServer, answers: map[string]serverAnswer{}}
+// other rule and check still applies. tell is given each address right before it is first
+// contacted, so a person can still stop.
+func (s *Store) AskServers(tell func(address string)) {
+	s.servers = &serverAsker{list: listServer, tell: tell, answers: map[string]serverAnswer{}}
 }
 
 // savedRef are the refs whose objects count as saved.
@@ -57,7 +59,16 @@ func (a *serverAsker) has(ctx context.Context, address string) (map[string]bool,
 	}
 	ctx, cancel := context.WithTimeout(ctx, ServerAskLimit)
 	defer cancel()
-	out, err := a.list(ctx, address)
+	var out []byte
+	at, err := ledTo(ctx, address)
+	if err == nil {
+		shown := shownAddress(address)
+		if to := shownAddress(at); to != shown {
+			shown += ", which your Git configuration sends to " + to
+		}
+		a.tell(shown)
+		out, err = a.list(ctx, address)
+	}
 	if ctx.Err() != nil {
 		err = fmt.Errorf("no answer within %s", ServerAskLimit)
 	}
@@ -95,6 +106,35 @@ func shownAddress(address string) string {
 	return address
 }
 
+// ledTo is where Git goes for address under the user's own configuration. An answer from
+// this machine says nothing about the server that was named, so one that leads here, or to
+// no server, is an error.
+func ledTo(ctx context.Context, address string) (string, error) {
+	out, err := userGitCmd(ctx, "ls-remote", "--get-url", "--", withoutPassword(address)).Output()
+	at := strings.TrimSuffix(string(out), "\n")
+	if err != nil {
+		return "", errors.New("where your Git configuration sends its address could not be told")
+	}
+	if !onServer(at) {
+		return "", errors.New("your Git configuration sends its address to this machine, or to no server")
+	}
+	return at, nil
+}
+
+// withoutPassword is address as it is given to Git.
+func withoutPassword(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" || u.User == nil {
+		return address
+	}
+	if strings.HasPrefix(strings.ToLower(u.Scheme), "http") {
+		u.User = nil
+	} else {
+		u.User = url.User(u.User.Username())
+	}
+	return u.String()
+}
+
 // listServer runs `git ls-remote` on address outside any repository, so nothing a desk
 // wrote into its clone's configuration (a helper, an ssh command) runs or answers. The
 // user's own configuration stays in force, for access; only the protocols that reach a
@@ -102,16 +142,7 @@ func shownAddress(address string) string {
 // prompt. A password in the address is not passed on, and Git's own words are never
 // repeated: they can hold an address.
 func listServer(ctx context.Context, address string) ([]byte, error) {
-	target := address
-	if u, err := url.Parse(address); err == nil && u.Host != "" && u.User != nil {
-		if strings.HasPrefix(strings.ToLower(u.Scheme), "http") {
-			u.User = nil
-		} else {
-			u.User = url.User(u.User.Username())
-		}
-		target = u.String()
-	}
-	cmd := userGitCmd(ctx, "-c", "credential.interactive=false", "-c", "core.askPass=", "ls-remote", "--quiet", "--", target)
+	cmd := userGitCmd(ctx, "-c", "credential.interactive=false", "-c", "core.askPass=", "ls-remote", "--quiet", "--", withoutPassword(address))
 	cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL=https:http:ssh:git", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=",
 		"SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND="+userSSH(ctx)+" -o BatchMode=yes -o ConnectTimeout=10", "GIT_OPTIONAL_LOCKS=0")
 	var out, words proofBuffer

@@ -536,7 +536,11 @@ configuration, once per address, which branches, tags and pull or merge request 
 has now (`git ls-remote`). Exactly those objects and their ancestors then count as saved. All
 other checks stay as they are: the 24 hours, the processes, uncommitted files, stashes. The
 row names what goes (`removes`) and what stays, and the report lists each server asked and
-its answer. If a server does not answer within 30 seconds, or not without a prompt, its
+its answer. Each address is printed on standard error right before its first contact, so you
+can still stop. If a rule in your own Git configuration sends the address elsewhere, the line
+names both; if it sends it to this machine or to no server, nothing is contacted and the clone
+is kept with that reason. A host name that only the system's hosts file or your ssh
+configuration points to this machine is not noticed. If a server does not answer within 30 seconds, or not without a prompt, its
 clones are kept with that reason. So are they when the answer names no ref at all, as a
 web page's does. The question uses your own Git configuration for access, its
 `core.sshCommand` included, never the clone's, and only https, http, ssh and git addresses; a password in an address is

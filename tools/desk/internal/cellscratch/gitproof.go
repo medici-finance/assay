@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -532,8 +533,19 @@ func readConfig(ctx context.Context, top string) (repoConfig, error) {
 
 var (
 	serverHost = regexp.MustCompile(`^(?:[A-Za-z0-9._~-]+@)?([A-Za-z0-9][A-Za-z0-9.-]+)$`)
-	loopback   = regexp.MustCompile(`^(?i:localhost(?:\..*)?|127\..*|0\.0\.0\.0|::1)$`)
+	localName  = regexp.MustCompile(`^(?i:localhost(?:\..*)?)$`)
+	numbers    = regexp.MustCompile(`^(?i:0x[0-9a-f]*|[0-9]+)(?:\.(?i:0x[0-9a-f]*|[0-9]+))*\.?$`)
 )
+
+// thisMachine reports that host is a name or number of the machine itself. A number in an
+// unusual form, which the system may read as one, counts too. Names are not looked up.
+func thisMachine(host string) bool {
+	if at, err := netip.ParseAddr(host); err == nil {
+		at = at.Unmap()
+		return at.IsLoopback() || at.IsUnspecified()
+	}
+	return localName.MatchString(host) || numbers.MatchString(host)
+}
 
 // onServer reports that a Git address names another machine over a protocol known to
 // reach one: https, http, ssh or git, or the short host:path form. Everything else is not
@@ -546,11 +558,11 @@ func onServer(address string) bool {
 	if scheme, _, ok := strings.Cut(address, "://"); ok {
 		u, err := url.Parse(address)
 		return err == nil && slices.Contains([]string{"https", "http", "ssh", "git", "git+ssh", "ssh+git"}, strings.ToLower(scheme)) &&
-			u.Hostname() != "" && !loopback.MatchString(u.Hostname())
+			u.Hostname() != "" && !thisMachine(u.Hostname())
 	}
 	host, _, ok := strings.Cut(address, ":")
 	m := serverHost.FindStringSubmatch(host)
-	return ok && m != nil && !loopback.MatchString(m[1])
+	return ok && m != nil && !thisMachine(m[1])
 }
 
 // cleanTree keeps a working tree with anything uncommitted or untracked, an operation in

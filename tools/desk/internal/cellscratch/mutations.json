@@ -712,7 +712,7 @@
     {
       "name": "accept this machine as a server",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "m != nil && !loopback.MatchString(m[1])",
+      "old": "m != nil && !thisMachine(m[1])",
       "new": "m != nil"
     },
     {
@@ -1084,7 +1084,7 @@
     {
       "name": "hand a password to Git",
       "file": "internal/cellscratch/servers.go",
-      "old": "\t\t\tu.User = nil\n",
+      "old": "\t\tu.User = nil\n",
       "new": ""
     },
     {
@@ -1296,6 +1296,30 @@
       "file": "internal/cellscratch/uses.go",
       "old": "err != nil && !errors.Is(err, fs.ErrNotExist) {\n\t\t\treturn filepath.Dir(at)",
       "new": "false && err != nil {\n\t\t\treturn filepath.Dir(at)"
+    },
+    {
+      "name": "ask a server on this machine for the one that was named",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\tif !onServer(at) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "contact a server before saying so",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\t\ta.tell(shown)\n\t\tout, err = a.list(ctx, address)\n",
+      "new": "\t\tout, err = a.list(ctx, address)\n\t\ta.tell(shown)\n"
+    },
+    {
+      "name": "take an unusual number for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "localName.MatchString(host) || numbers.MatchString(host)",
+      "new": "localName.MatchString(host)"
+    },
+    {
+      "name": "take a mapped loopback address for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "\t\tat = at.Unmap()\n",
+      "new": ""
     }
   ]
 }

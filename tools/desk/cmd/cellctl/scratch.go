@@ -63,7 +63,9 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 			ctx, stop := cellrunner.NotifyContext(context.Background())
 			defer stop()
 			s.Bind(ctx)
-			s.AskServers()
+			s.AskServers(func(address string) {
+				fmt.Fprintf(os.Stderr, "[scratch] asking %s\n", address) // before the first contact
+			})
 		}
 		report, err := c.sweepScratch(s, policy, apply)
 		scratchJSON(report)
