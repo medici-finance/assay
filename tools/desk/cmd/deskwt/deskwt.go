@@ -968,13 +968,14 @@ func runRemove(o removeOpts) (err error) {
 		}
 		// The same read the recipe tells the session to run: git's own status, with untracked
 		// files forced on whatever status.showUntrackedFiles says. A submodule's own files are
-		// refuseLooseFiles' business below. go-git's status is NOT used here: it ignores core.excludesFile and, in a linked
-		// worktree, info/exclude, so it refused a tree the recipe's command reports clean.
+		// refuseLooseFiles' business below. go-git's status is NOT used here: it ignores
+		// core.excludesFile and, in a linked worktree, info/exclude, so it refused a tree the
+		// recipe's command reports clean.
 		// The read is bound to the target: every inherited GIT_* variable (GIT_DIR,
 		// GIT_WORK_TREE, GIT_CONFIG_*) is dropped, which would otherwise point this destructive
 		// gate at another tree or another exclude file (deadsession.go states the rule). The
 		// fsmonitor hook is turned off so the gate runs no configured program.
-		dirty, derr := targetGitStatus(rt)
+		dirty, derr := targetGitStatus(guard.commonDir, rt)
 		if hold := (configHoldError{}); errors.As(derr, &hold) {
 			return deskkit.Refused("refused: " + rt + " was not removed: " + hold.why)
 		}
@@ -1221,8 +1222,11 @@ func capRows(rows string, n int) string {
 // targetGitStatus runs git's own `status --porcelain` in the target with the caller's GIT_*
 // variables dropped, and returns the output UNTRIMMED: the first row's leading status column
 // (" M vendor") is part of the row, and deskkit.Run would strip it.
-func targetGitStatus(rt string) (string, error) {
-	admin, err := gitcore.GitDir(rt)
+//
+// common is the repository's own common Git directory. A tree whose links lead to another
+// repository is not read: that repository's configuration would apply (linkedAdminDir).
+func targetGitStatus(common, rt string) (string, error) {
+	admin, err := linkedAdminDir(common, rt)
 	if err != nil {
 		return "", err
 	}

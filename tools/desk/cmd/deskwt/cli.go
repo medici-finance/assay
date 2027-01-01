@@ -578,14 +578,14 @@ build or dist directory anywhere else holds. So do:
   - a file placed directly in node_modules, or a dotenv file (.env, .envrc, prod.env) in it
   - a listed directory that is a symlink or contains a Git repository
   - a Git repository started anywhere in the worktree, beside tracked files too
-  - a submodule directory in use (run "git submodule deinit" on it in that worktree)
+  - a submodule directory in use (push its commits, then run "git submodule deinit" on it there)
   - an edit hidden by assume-unchanged or skip-worktree
   - an inventory that cannot be read in full
   - a setting in the worktree's own config.worktree that is not known to be harmless, such as a
     filter program: git is not started there, so nothing the worktree names runs, dry run or not
 A live run and --dry-run both name the files (paths only, at most five of each kind and a
 count), and the check runs again just before the delete. To let a named worktree go, commit or
-copy out what should be kept and delete the named paths.
+copy out what should be kept and delete the named paths (not a submodule's directory).
 
 A worktree holding a verifier admission record (an admitted verifier run's home, whose
 Evidence still lands from it) is LEFT by both this sweep and --reap-dead-sessions for 24h

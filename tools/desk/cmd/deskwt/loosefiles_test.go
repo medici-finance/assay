@@ -478,7 +478,8 @@ func TestLooseFilesUnusedSubmoduleDoesNotHold(t *testing.T) {
 					}
 					return
 				}
-				if err != nil || rc != arm.kept || !strings.Contains(stderr, "vendor/lib") || !strings.Contains(stderr, "git submodule deinit") {
+				if err != nil || rc != arm.kept || !strings.Contains(stderr, "vendor/lib") || !strings.Contains(stderr, "git submodule deinit") ||
+					!strings.Contains(stderr, "push its commits") || strings.Contains(stderr, "delete the named paths") {
 					t.Fatalf("rc=%d, tree error %v, want it kept with vendor/lib and the way out named:\n%s", rc, err, stderr)
 				}
 			})

@@ -264,18 +264,76 @@ func TestLooseFilesCaseVariantHolds(t *testing.T) {
 func TestLooseFilesForeignGitFileHolds(t *testing.T) {
 	work := looseRepo(t)
 	rt := resolvePath(addWorktree(t, "loose"))
-	other := newRepo(t)
-	mustGit(t, other, "worktree", "add", "-q", "--detach", filepath.Join(t.TempDir(), "elsewhere"))
 	script, neverRan := probeProgram(t)
-	armFilter(t, other, script)
-	entry := filepath.Join(other, ".git", "worktrees", "elsewhere")
+	entry := filepath.Join(foreignFilter(t, rt, script), "worktrees", "elsewhere")
 	writeFile(t, filepath.Join(rt, ".git"), "gitdir: "+entry+"\n")
-	writeFile(t, filepath.Join(entry, "gitdir"), filepath.Join(rt, ".git")+"\n") // and it points back
 	staleStat(t, filepath.Join(rt, "README.md"))
 	if hold := holdOf(rt); !strings.HasPrefix(hold, "could-not-check") {
 		t.Fatalf("hold = %q in %s, want could-not-check", hold, work)
 	}
 	neverRan("the check")
+}
+
+// foreignFilter makes another repository whose configuration names a clean filter, with one
+// registered worktree whose entry points back at rt. It returns the repository's Git directory.
+func foreignFilter(t *testing.T, rt, script string) string {
+	t.Helper()
+	other := newRepo(t)
+	mustGit(t, other, "worktree", "add", "-q", "--detach", filepath.Join(t.TempDir(), "elsewhere"))
+	armFilter(t, other, script)
+	writeFile(t, filepath.Join(other, ".git", "worktrees", "elsewhere", "gitdir"), filepath.Join(rt, ".git")+"\n")
+	return filepath.Join(other, ".git")
+}
+
+// The own-lock status is read before the loose-file check. An admin directory whose commondir
+// names another repository must not lend it that repository's filter.
+// regression: F-loose-files-config
+func TestRemoveOwnLockedForeignCommonDir(t *testing.T) {
+	work := looseRepo(t)
+	t.Setenv("DESK_SESSION", "")
+	rt := resolvePath(addWorktree(t, "loose"))
+	lockAs(t, work, rt, "test")
+	script, neverRan := probeProgram(t)
+	foreign := foreignFilter(t, rt, script)
+	// The other repository must know this worktree's commit, or the gates before refuse it.
+	mustGit(t, work, "push", "--quiet", foreign, "HEAD:refs/remotes/origin/main")
+	branch := headBranch(t, rt)
+	mustGit(t, work, "push", "--quiet", foreign, branch+":refs/heads/"+branch)
+	mustGit(t, filepath.Dir(foreign), "config", "branch."+branch+".remote", "origin")
+	mustGit(t, filepath.Dir(foreign), "config", "branch."+branch+".merge", "refs/heads/main")
+	mustGit(t, filepath.Dir(foreign), "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+	writeFile(t, filepath.Join(work, ".git", "worktrees", filepath.Base(rt), "commondir"), foreign+"\n")
+	staleStat(t, filepath.Join(rt, "README.md"))
+	_ = os.Remove(filepath.Join(filepath.Dir(script), "ran")) // the fixture's own git calls
+	rc, stderr := runCapErr(t, []string{"remove", rt})
+	neverRan("remove")
+	assertExists(t, rt)
+	if rc != deskkit.ExitUnverifiable || !strings.Contains(stderr, "names another repository") {
+		t.Fatalf("rc=%d, want %d with the reason:\n%s", rc, deskkit.ExitUnverifiable, stderr)
+	}
+}
+
+// The report `add` prints for a branch another worktree holds reads that worktree's status too.
+// regression: F-loose-files-config
+func TestHolderReportForeignGitFile(t *testing.T) {
+	work := looseRepo(t)
+	rt := resolvePath(addWorktree(t, "holder"))
+	guard, err := newPathGuard(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, neverRan := probeProgram(t)
+	foreign := foreignFilter(t, rt, script)
+	writeFile(t, filepath.Join(foreign, "info", "exclude"), ".gitignore\n")
+	entry := filepath.Join(foreign, "worktrees", "elsewhere")
+	writeFile(t, filepath.Join(rt, ".git"), "gitdir: "+entry+"\n")
+	staleStat(t, filepath.Join(rt, "README.md"))
+	_ = os.Remove(filepath.Join(filepath.Dir(script), "ran"))
+	report := holderReport(guard, work, rt, "")
+	neverRan("the holder report")
+	if !strings.Contains(report, "clean: "+checkUnknown) || !strings.Contains(report, "names another repository") {
+		t.Fatalf("the report does not say why it could not check:\n%s", report)
+	}
 }
 
 // The check reads this disk only. In a partial clone git fetches a missing object on demand,

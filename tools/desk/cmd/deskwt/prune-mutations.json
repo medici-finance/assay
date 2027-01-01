@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose|TestInertConfigKeys|TestCaseAlias'",
+  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose|TestInertConfigKeys|TestHolderReportForeignGitFile|TestCaseAlias'",
   "control": {
     "name": "CONTROL — invert the ancestor-set membership test (an unmerged worktree reads as merged and is deleted)",
     "file": "cmd/deskwt/prune.go",
@@ -498,6 +498,12 @@
       "file": "cmd/deskwt/looseconfig.go",
       "old": "if resolvePath(shared) != common {",
       "new": "if false && resolvePath(shared) != common {"
+    },
+    {
+      "name": "a status read follows a worktree's links into another repository (remove of an own-locked tree and the holder report run that repository's filter)",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "\tadmin, err := linkedAdminDir(common, rt)\n",
+      "new": "\tadmin, err := gitcore.GitDir(rt)\n"
     }
   ],
   "select": {

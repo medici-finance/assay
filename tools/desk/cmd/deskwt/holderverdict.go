@@ -47,7 +47,7 @@ func holderReport(guard *pathGuard, dir, holder, ownClaim string) string {
 	out := "\nHolder safety check of " + rt + " (read only; nothing was changed):"
 	var unproven []string
 	for _, c := range []holderCheck{
-		holderClean(rt),
+		holderClean(guard.commonDir, rt),
 		holderPushed(rt),
 		holderUnlocked(guard, dir, rt),
 		holderClaimFree(guard, dir, rt, ownClaim),
@@ -66,13 +66,13 @@ func holderReport(guard *pathGuard, dir, holder, ownClaim string) string {
 		"\n  deskwt remove " + deskkit.ShellQuote(rt)
 }
 
-func holderClean(rt string) holderCheck {
+func holderClean(common, rt string) holderCheck {
 	const name = "clean"
 	tracked, err := dirtyTracked(rt)
 	if err != nil {
 		return holderCheck{name, checkUnknown, errText(err)}
 	}
-	status, err := targetGitStatus(rt)
+	status, err := targetGitStatus(common, rt)
 	if err != nil {
 		return holderCheck{name, checkUnknown, errText(err)}
 	}
@@ -80,7 +80,7 @@ func holderClean(rt string) holderCheck {
 		return holderCheck{name, checkFail, "uncommitted or untracked changes"}
 	}
 	// The status above does not enter a submodule, so one in use is not known to be clean.
-	if admin, err := gitcore.GitDir(rt); err != nil {
+	if admin, err := linkedAdminDir(common, rt); err != nil {
 		return holderCheck{name, checkUnknown, errText(err)}
 	} else if index, _, err := readLooseIndex(admin, rt); err != nil {
 		return holderCheck{name, checkUnknown, errText(err)}

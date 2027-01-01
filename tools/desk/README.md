@@ -3613,7 +3613,8 @@ and deletes in one step.
 
 - **Any untracked file**, uncommitted change or nested Git repository keeps the tree. That
   includes a repository started in a directory that has tracked files, which git itself lists
-  nowhere, and a file whose name differs from a tracked one only by case.
+  nowhere, and a file whose name differs from a tracked one only by case, unless it is a hard
+  link to that tracked file: then it is the same file under a second name.
 - **Any git-ignored file** keeps it too, whichever ignore file names it, unless every ignored
   entry is on this closed list:
 
@@ -3627,7 +3628,8 @@ and deletes in one step.
   person may keep hand-made files there. A listed directory keeps the tree when it is a symlink
   or contains a Git repository. An empty ignored directory loses nothing and does not count.
 - **What git status hides** keeps it: a submodule directory with anything in it but its `.git` file
-  (run `git submodule deinit` on it in that worktree; deleting the directory reads as an edit),
+  (push its commits and copy out any other file, then run `git submodule deinit` on it in that
+  worktree; deleting the directory reads as an edit),
   and an edited file marked assume-unchanged or skip-worktree.
 - **An inventory that fails, warns or is cut short** keeps it, as `could-not-check`.
   `status.showUntrackedFiles`, `core.fsmonitor` and `core.untrackedCache` cannot hide a file,
@@ -3639,14 +3641,16 @@ and deletes in one step.
   `assay.*`, `credential.*` helpers and user names, `remote.<name>.url`, `pushurl` and `fetch`,
   the sparse-checkout switches, `extensions.worktreeConfig`, `core.bare`, `core.worktree`,
   `status.showUntrackedFiles` and `codex.localEnvironmentConfigPath`. The remote and credential
-  keys are harmless because these reads are denied every protocol: they never use the network,
-  in a partial clone either. The reason names the key. Git is never let into a submodule for
-  the same reason. Programs from the shared repository, user and system configuration are the
-  desk's own and are not covered.
+  keys are harmless because these reads are denied every protocol: they never use the network, in
+  a partial clone either. The reason names the key. `git worktree add` copies the
+  `config.worktree` of the checkout it runs in, so an unlisted key set there is in every worktree
+  cut from it and holds each of them until it is unset in that worktree. Git is never let into a
+  submodule for the same reason. Programs from the shared repository, user and system
+  configuration are the desk's own and are not covered.
 
 The reason names up to five paths of each kind and a count, never content, and is the same in a
 live sweep and under `--dry-run`. To let a worktree go, commit or copy out what should be kept
-and delete the named paths; no flag skips the check.
+and delete the named paths (a submodule is deinitialised instead); no flag skips the check.
 A merged worktree at main's tip follows the same rule: one that holds only entries of the list
 above is removed once it is past the fresh-worktree window. A file created while the final delete is
 already running is still lost.

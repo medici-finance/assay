@@ -121,9 +121,22 @@ func (l looseFiles) reason() string {
 	add("holds files whose edits are hidden from git status (assume-unchanged or skip-worktree)", l.hidden)
 	if len(l.submodules) > 0 {
 		add("holds submodule directories in use", l.submodules)
-		parts[len(parts)-1] += " (save their work, then run `git submodule deinit` on them here; do not delete the directories)"
+		parts[len(parts)-1] += " (in each, push its commits and copy out any other file; then run `git submodule deinit` on it here)"
 	}
 	return strings.Join(parts, "; ")
+}
+
+// wayOut is what the person who ran a refused removal does next. A submodule has its own way
+// (reason), and deleting its directory would only read as an edit.
+func (l looseFiles) wayOut() string {
+	files := len(l.changed) + len(l.ignored) + len(l.nested) + len(l.hidden)
+	switch {
+	case files == 0:
+		return "Run this again once that is done"
+	case len(l.submodules) > 0:
+		return "For the other named paths: commit what should be kept or copy it outside the worktree, and delete them. Then run this again"
+	}
+	return "Commit what should be kept or copy it outside the worktree, delete the named paths, then run this again"
 }
 
 func nameSome(paths []string) string {
@@ -170,8 +183,7 @@ func refuseLooseFiles(common, rt string) error {
 		return deskkit.Unverifiable("cannot check "+rt+" for untracked and ignored files before removing it", err)
 	}
 	if why := loose.reason(); why != "" {
-		return deskkit.Refused("refused: " + rt + " " + why + ". Removing it would delete them. " +
-			"Commit what should be kept or copy it outside the worktree, delete the named paths, then run this again")
+		return deskkit.Refused("refused: " + rt + " " + why + ". Removing it would delete them. " + loose.wayOut())
 	}
 	return nil
 }
