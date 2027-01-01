@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/00",
+  "at": "2027-01-01T06:32:00.153063Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "8d64fbd3c04b0fd28d6b557ddc0610733af56335",
+    "new": "541c110dbdc45b1c2fc8ddd7730d6f29ec0f7353",
+    "why": "The files and tests it named went with the old statusgen. It asks the same of the code that took their place: a read of the open branches ends git's whole process group when no answer comes in time, and a roster that others may write is refused."
+  }
+}
