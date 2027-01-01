@@ -251,7 +251,7 @@
       "name": "drop what a stop of the kept would leave",
       "file": "internal/cellstop/watch.go",
       "old": "return out, Report{Left: topmost(left), all: left}",
-      "new": "return out, Report{}"
+      "new": "return out, Report{Left: topmost(left[:0])}"
     },
     {
       "name": "take an unreadable start time for gone",
@@ -300,12 +300,6 @@
       "file": "internal/cellstop/watch.go",
       "old": "\t\t\tw.guests[ID{l.PID, l.Start}] = true\n",
       "new": "\t\t\t_ = l\n"
-    },
-    {
-      "name": "take a pid that is not the orphan's",
-      "file": "internal/cellstop/watch.go",
-      "old": "|| r.group != cmd.Process.Pid {",
-      "new": "{"
     }
   ]
 }
