@@ -21,6 +21,10 @@ type historyForge struct {
 	t        *testing.T
 	changes  []keptChange // by number
 	minute   int          // the forge's clock
+	id       string       // of the repository
+	now      time.Time    // on the reader's clock; zero: the real one
+	serve    func(list []keptChange)
+	answer   func(answer, repository map[string]any)
 	event    func(h *historyForge, i int)
 	fault    func(i int) int
 	hidden   int // changes the count has and the list does not
@@ -36,7 +40,7 @@ func newHistoryForge(t *testing.T, n int) *historyForge {
 	old := dirOverride
 	dirOverride = dir
 	t.Cleanup(func() { dirOverride = old })
-	h := &historyForge{t: t}
+	h := &historyForge{t: t, id: "R1"}
 	for i := 1; i <= n; i++ {
 		state := "MERGED"
 		if i%10 == 0 {
@@ -103,6 +107,9 @@ func (h *historyForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	list := slices.Clone(h.changes)
+	if h.serve != nil {
+		h.serve(list)
+	}
 	key := func(c keptChange) string { return fmt.Sprintf("%08d", c.Number) }
 	if v.By.Field == "UPDATED_AT" {
 		key = func(c keptChange) string { return fmt.Sprintf("%012d%08d", c.UpdatedAt.Unix(), c.Number) }
@@ -132,15 +139,47 @@ func (h *historyForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	total := func(s string) any { return map[string]any{"totalCount": counts[s]} }
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+	repository := map[string]any{"id": h.id,
 		"pullRequests": map[string]any{"pageInfo": map[string]any{"hasNextPage": more, "endCursor": end}, "nodes": nodes},
-		"open":         total("OPEN"), "merged": total("MERGED"), "closed": total("CLOSED")}}})
+		"open":         total("OPEN"), "merged": total("MERGED"), "closed": total("CLOSED")}
+	answer := map[string]any{"data": map[string]any{"repository": repository}}
+	if h.answer != nil && req.Query == ghChangeHistoryQuery {
+		h.answer(answer, repository)
+	}
+	_ = json.NewEncoder(w).Encode(answer)
+}
+
+func (h *historyForge) forge() *GitHubForge {
+	g := &GitHubForge{Token: "stub", BaseURL: h.srv.URL, Client: h.srv.Client()}
+	if now := h.now; !now.IsZero() {
+		g.now = func() time.Time { return now }
+	}
+	return g
+}
+
+// bounded reads and wants the last five hundred changes only, and no claim that they are all.
+func (h *historyForge) bounded(when string) {
+	h.t.Helper()
+	refs, incomplete, err := h.read()
+	if err != nil || !incomplete || len(refs) != 500 || h.window == 0 {
+		h.t.Fatalf("%s: %d changes, incomplete=%v, %v", when, len(refs), incomplete, err)
+	}
+}
+
+// keptHistoryFile is the one file that is kept.
+func keptHistoryFile(t *testing.T) string {
+	t.Helper()
+	files := keptFiles(t)
+	if len(files) != 1 {
+		t.Fatalf("kept files %q", files)
+	}
+	return filepath.Join(dirOverride, "kept-lists", files[0])
 }
 
 // read is one run: a client of its own, with what an earlier run left on disk.
 func (h *historyForge) read() (refs []PRRef, incomplete bool, err error) {
 	h.history, h.window = 0, 0
-	return RepresentedPRHistory(&GitHubForge{Token: "stub", BaseURL: h.srv.URL, Client: h.srv.Client()}, pagedRepo)
+	return RepresentedPRHistory(h.forge(), pagedRepo)
 }
 
 // check reads and compares the answer with the forge's own changes.
@@ -314,17 +353,10 @@ func TestChangeHistoryInterruptedWalkGoesOn(t *testing.T) {
 
 // A list that cannot be proven whole is never given out as one.
 func TestChangeHistoryFallsBack(t *testing.T) {
-	bounded := func(h *historyForge, when string) {
-		t.Helper()
-		refs, incomplete, err := h.read()
-		if err != nil || !incomplete || len(refs) != 500 || h.window == 0 {
-			t.Fatalf("%s: %d changes, incomplete=%v, %v", when, len(refs), incomplete, err)
-		}
-	}
 	h := newHistoryForge(t, 700)
 	h.hidden = 1
-	bounded(h, "the forge counts a change it does not list")
-	bounded(h, "the run after that")
+	h.bounded("the forge counts a change it does not list")
+	h.bounded("the run after that")
 	if h.history != 0 {
 		t.Errorf("a repository that does not add up was read again at once: %d requests", h.history)
 	}
@@ -336,57 +368,26 @@ func TestChangeHistoryFallsBack(t *testing.T) {
 		}
 		return 0
 	}
-	bounded(h, "the document is refused")
+	h.bounded("the document is refused")
 
 	h = newHistoryForge(t, 700)
 	h.check("whole")
 	h.changes = h.changes[:699] // one is gone, and no update says so
 	h.check("one is gone")
 
-	files, err := filepath.Glob(filepath.Join(dirOverride, "change-history", "*"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("kept files %v, %v", files, err)
-	}
-	if info, err := os.Stat(files[0]); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(keptHistoryFile(t)); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("the kept list has mode %v, %v", info.Mode(), err)
-	}
-	raw, err := os.ReadFile(files[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(files[0], raw[:len(raw)/2], 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h.check("a torn file")
-
-	// Another repository's file under this one's name is no list of this one's.
-	if err := os.WriteFile(files[0], raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := loadChangeHistory(h.srv.URL, ForgeRepo{Owner: "o", Name: "r"}); !got.Whole {
-		t.Fatalf("the kept list does not load")
-	}
-	if err := os.Rename(files[0], filepath.Join(filepath.Dir(files[0]), strings.Replace(filepath.Base(files[0]), "o__r", "o__s", 1))); err != nil {
-		t.Fatal(err)
-	}
-	if got := loadChangeHistory(h.srv.URL, ForgeRepo{Owner: "o", Name: "s"}); got.Whole || len(got.Changes) != 0 {
-		t.Errorf("a list of o/r was taken for o/s")
 	}
 }
 
 // A kept list is on this machine for seven days after the last run that the forge let use it. A
-// list in use stays, also when nothing in it changes; one whose repository can no longer be read
-// is not in use, however often it is asked for.
+// list in use stays, also when nothing in it changes.
 func TestChangeHistoryExpires(t *testing.T) {
 	const day = 24 * time.Hour
 	h := newHistoryForge(t, 300)
 	h.check("first read")
-	dir := filepath.Join(dirOverride, "change-history")
-	files, err := filepath.Glob(filepath.Join(dir, "*"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("kept files %v, %v", files, err)
-	}
-	own := files[0]
+	own := keptHistoryFile(t)
+	dir := filepath.Dir(own)
 	age := func(path string, by time.Duration) {
 		t.Helper()
 		then := time.Now().Add(-by)
@@ -422,37 +423,21 @@ func TestChangeHistoryExpires(t *testing.T) {
 		t.Errorf("a run that used the list left it six days old: %v", err)
 	}
 
+	// A run that could not use the list leaves its age as it is.
 	age(own, 6*day)
-	h.fault = func(int) int { return http.StatusNotFound }
+	h.fault = func(int) int { return http.StatusBadGateway }
 	if _, _, err := h.read(); err == nil {
-		t.Fatal("a repository that is not there was read")
+		t.Fatal("a forge that is down was read")
 	}
 	if info, err := os.Stat(own); err != nil || time.Since(info.ModTime()) < 5*day {
-		t.Errorf("a run that the forge refused counts as use of the list: %v", err)
-	}
-	age(own, 8*day)
-	_, _, _ = h.read()
-	if kept := loadChangeHistory(h.srv.URL, pagedRepo); len(kept.Changes) != 0 {
-		t.Errorf("%d changes of a repository that cannot be read are still there", len(kept.Changes))
+		t.Errorf("a run that the forge did not answer counts as use of the list: %v", err)
 	}
 
 	// The seven days pass for a list of this repository too, before it is used.
 	h.fault = nil
-	h.check("read again")
 	age(own, 8*day)
 	h.check("eight days later")
 	if h.history < 300/changeHistoryPage {
 		t.Errorf("a list unused for eight days was used: %d requests", h.history)
 	}
-
-	// Any backend's run clears them, and a missing folder is no error.
-	age(own, 8*day)
-	_, _, _ = RepresentedPRHistory(&GitLabForge{Token: "stub", BaseURL: h.srv.URL}, pagedRepo)
-	if there(own) {
-		t.Error("a run on GitLab left a list unused for eight days")
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatal(err)
-	}
-	PruneChangeHistory(time.Now())
 }

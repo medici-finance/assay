@@ -621,8 +621,8 @@ func TestActionsDeletesUnusedKeptAnswers(t *testing.T) {
 		}
 		return path
 	}
-	unused := []string{put("change-history/o__r.json.gz", 8), put("change-history/.tmp-1", 8), put("deskboard-cache/http/o__r/a.json", 8)}
-	used := []string{put("change-history/o__s.json.gz", 6), put("deskboard-cache/http/o__r/b.json", 6)}
+	unused := []string{put("kept-lists/o__r.history.x.json.gz", 8), put("kept-lists/.tmp-1", 8), put("deskboard-cache/http/o__r/a.json", 8)}
+	used := []string{put("kept-lists/o__s.history.x.json.gz", 6), put("deskboard-cache/http/o__r/b.json", 6)}
 	ff.sweep(t)
 	for _, p := range unused {
 		if _, err := os.Stat(p); err == nil {

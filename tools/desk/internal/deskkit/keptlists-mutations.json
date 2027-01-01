@@ -58,7 +58,7 @@
     {
       "name": "a cut-off file is read",
       "file": "internal/deskkit/keptlists.go",
-      "old": "\tif raw, err = io.ReadAll(z); err != nil { // to the checksum behind the last byte\n\t\treturn fresh\n\t}\n",
+      "old": "\tif raw, err = io.ReadAll(z); err != nil { // to the checksum behind the last byte\n\t\treturn false\n\t}\n",
       "new": "\traw, _ = io.ReadAll(z)\n"
     },
     {
@@ -154,13 +154,13 @@
     {
       "name": "a command that keeps no list leaves old ones",
       "file": "internal/deskkit/forgeresolve.go",
-      "old": "\tpruneKept() // before the credential",
+      "old": "\tPruneKept() // before the credential",
       "new": "\t// before the credential"
     },
     {
       "name": "a read that keeps nothing leaves old lists",
       "file": "internal/deskkit/keptlists.go",
-      "old": "\t\treturn nil\n\t}\n\tpruneKept()\n",
+      "old": "\t\treturn nil\n\t}\n\tPruneKept()\n",
       "new": "\t\treturn nil\n\t}\n"
     },
     {

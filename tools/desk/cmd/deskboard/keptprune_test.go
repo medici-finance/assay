@@ -22,7 +22,7 @@ func TestAnyRunDeletesUnusedPullRequestLists(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dir := filepath.Join(state, "change-history")
+			dir := filepath.Join(state, "kept-lists")
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -36,7 +36,7 @@ func TestAnyRunDeletesUnusedPullRequestLists(t *testing.T) {
 				}
 				return path
 			}
-			old, left, used := file("o__r.json.gz", 7), file(".tmp-77", 8), file("o__s.json.gz", 6)
+			old, left, used := file("o__r.history.x.json.gz", 7), file(".tmp-77", 8), file("o__s.history.x.json.gz", 6)
 			var out, errb bytes.Buffer
 			if code := run([]string{verb}, &out, &errb); verb == "actions" && code == deskkit.ExitOK {
 				t.Fatalf("exit 0: this run was to be refused\n%s", out.String())

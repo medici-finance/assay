@@ -129,7 +129,7 @@ func (f *pagedOpenChanges) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	count := func(n int) any { return map[string]any{"totalCount": n} }
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{"id": "R1",
 		"visibility": "PUBLIC", "open": count(f.n), "merged": count(0), "closed": count(0),
 		"pullRequests": map[string]any{
 			"pageInfo": map[string]any{"hasNextPage": end < len(nums), "endCursor": strconv.Itoa(end)},

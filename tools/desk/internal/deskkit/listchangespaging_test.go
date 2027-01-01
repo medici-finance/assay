@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // listchangespaging_test.go — #6475: the open+merged changes read behind the represented-PR
@@ -188,8 +189,8 @@ func TestPRListReadsShrinkOnCutoff(t *testing.T) {
 			return len(c.Changes), nil
 		},
 		"ghChangeHistoryQuery": func(f *GitHubForge) (int, error) {
-			h := &changeHistory{path: filepath.Join(t.TempDir(), "kept")}
-			h.reset()
+			h := &changeHistory{keptFile: keptFile{path: filepath.Join(t.TempDir(), "kept")}}
+			h.reset(time.Now())
 			err := f.readChangeHistory(pagedRepo, h)
 			return len(h.Changes), err
 		},

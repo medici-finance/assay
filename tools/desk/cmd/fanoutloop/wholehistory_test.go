@@ -82,7 +82,7 @@ func (h *wholeHistoryForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"updatedAt": time.Date(2026, 1, 1, 0, k, 0, 0, time.UTC)})
 	}
 	count := func(n int) any { return map[string]any{"totalCount": n} }
-	answer(map[string]any{"data": map[string]any{"repository": map[string]any{
+	answer(map[string]any{"data": map[string]any{"repository": map[string]any{"id": "R1",
 		"pullRequests": map[string]any{"pageInfo": map[string]any{"hasNextPage": to < len(order), "endCursor": strconv.Itoa(to)}, "nodes": nodes},
 		"open":         count(0), "merged": count(h.n), "closed": count(0)}}})
 }
