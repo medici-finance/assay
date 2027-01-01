@@ -59,9 +59,9 @@ type gitUse struct{ by, needs string }
 // gitJudge judges the Git-holding entries of one task.
 type gitJudge struct {
 	s       *Store
-	ignored map[string]int // files each entry's repositories ignore, for the report
-	work    string         // absolute, links resolved: Git answers with resolved paths
-	entries []string       // absolute: the entries judged together
+	ignored map[string]int    // files each entry's repositories ignore, for the report
+	work    string            // absolute, links resolved: Git answers with resolved paths
+	entries map[string]string // the entries judged together, by absolute path
 	uses    []gitUse
 	// redirected: see Store.redirected. Rows that show no real address prove nothing then.
 	redirected bool
@@ -85,9 +85,9 @@ func (s *Store) judgeGit(r Record, entries []string, held map[string]string) (ke
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	j := &gitJudge{s: s, work: base, ignored: map[string]int{}, redirected: s.redirected(ctx, r)}
+	j := &gitJudge{s: s, work: base, ignored: map[string]int{}, entries: map[string]string{}, redirected: s.redirected(ctx, r)}
 	for _, e := range slices.Concat(entries, sortedNames(held)) {
-		j.entries = append(j.entries, filepath.Join(base, filepath.FromSlash(strings.TrimPrefix(e, r.ID+"/work"))))
+		j.entries[filepath.Join(base, filepath.FromSlash(strings.TrimPrefix(e, r.ID+"/work")))] = e
 	}
 	for _, e := range sortedNames(held) {
 		_ = j.entry(r.ID+"/work", e) // it stays whatever this finds
@@ -199,6 +199,8 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool, judged map[string]boo
 	defer cancel()
 	gitDir, common, err := gitPaths(ctx, top, bare)
 	if err != nil {
+		// It stays, and what it borrows from must stay with it.
+		_, _ = j.borrows(entry, top), j.borrows(entry, filepath.Join(top, ".git"))
 		return err
 	}
 	linked := !samePath(gitDir, common)
@@ -223,20 +225,23 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool, judged map[string]boo
 	if err != nil {
 		return err
 	}
-	if !linked { // a linked worktree's Git data stays behind in its repository
-		hooks, err := gitContents(common, bare)
-		if err != nil {
-			return err
-		}
-		j.ignored[entry] += hooks
+	within := ""
+	if linked { // the rest of its Git data stays behind in its repository
+		within = "worktrees/" + filepath.Base(gitDir) + "/"
 	}
+	hooks, err := gitContents(gitDir, within, bare)
+	if err != nil {
+		return err
+	}
+	j.ignored[entry] += hooks
 	tips, others, err := repoTips(ctx, top, gitDir, common, admins, linked, func(tree string) error {
 		at := resolved(tree)
 		if judged[at] {
 			return nil // as a tree of this entry
 		}
-		if !inside(dir, at) && slices.ContainsFunc(j.entries, func(e string) bool { return inside(e, at) }) {
-			return nil // judged with its own entry, which then needs this one (uses)
+		if other := j.entryOf(at); other != "" && other != entry {
+			j.uses = append(j.uses, gitUse{other, resolved(common)})
+			return nil // judged with its own entry, which needs this one
 		}
 		if inside(j.work, at) {
 			return keepf("one of its worktrees in this task was not judged")
@@ -314,7 +319,17 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool, judged map[string]boo
 // stays reports that no sweep of this scratch root takes the repository at path, or that it
 // is judged here itself.
 func (j *gitJudge) stays(path string) bool {
-	return !inside(resolved(j.s.Path), path) || slices.ContainsFunc(j.entries, func(e string) bool { return inside(e, path) })
+	return !inside(resolved(j.s.Path), path) || j.entryOf(path) != ""
+}
+
+// entryOf is the judged entry path lies in, "" if it lies in none.
+func (j *gitJudge) entryOf(path string) string {
+	for at, entry := range j.entries {
+		if inside(at, path) {
+			return entry
+		}
+	}
+	return ""
 }
 
 // findings is what a removal would drop and nothing has proved to be on a server yet.

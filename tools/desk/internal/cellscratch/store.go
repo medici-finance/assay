@@ -53,7 +53,7 @@ type Store struct {
 	lockLog    io.Writer // late sweep-lock acquisitions; nil writes nothing
 	waited     time.Duration
 	walks      uint64
-	files      int      // regular files the last measure counted
+	files      int      // files and links the last measure counted
 	mounts     []string // where it met another file system, slash paths from the root
 	scanLimit  int
 	// Tests inject deletion failure at this single destruction boundary.
@@ -1123,6 +1123,8 @@ func (s *Store) measure(name string) (size int64, git bool, err error) {
 		}
 		if st.Mode().IsRegular() {
 			n += st.Size()
+		}
+		if !st.IsDir() {
 			s.files++
 		}
 		return nil

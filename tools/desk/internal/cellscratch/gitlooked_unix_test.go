@@ -83,8 +83,25 @@ func TestScratchGitLookedAt(t *testing.T) {
 			forge.git(filepath.Join(d, "main"), "worktree", "add", "-q", "--detach", filepath.Join(d, "wt"))
 			must(t, os.WriteFile(filepath.Join(d, "main/.git/worktrees/wt/MERGE_AUTOSTASH"), []byte(zero+"\n"), 0600))
 		}, "cut short (worktrees/wt/MERGE_AUTOSTASH)"},
+		{"edits set aside in a worktree of an outside checkout", func(d string) {
+			src := filepath.Join(t.TempDir(), "src")
+			forge.clone(src)
+			forge.git(src, "worktree", "add", "-q", "--detach", d)
+			must(t, os.WriteFile(filepath.Join(src, ".git/worktrees", filepath.Base(d), "MERGE_AUTOSTASH"), []byte(zero+"\n"), 0600))
+		}, "cut short (worktrees/copy/MERGE_AUTOSTASH)"},
+		{"pack without its index", func(d string) {
+			forge.clone(d)
+			must(t, os.MkdirAll(filepath.Join(d, ".git/objects/pack"), 0700))
+			must(t, os.WriteFile(filepath.Join(d, ".git/objects/pack/pack-"+zero+".pack"), []byte("x"), 0600))
+		}, "objects that Git cannot read"},
+		{"damaged object", func(d string) {
+			forge.clone(d)
+			must(t, os.MkdirAll(filepath.Join(d, ".git/objects/12"), 0700))
+			must(t, os.WriteFile(filepath.Join(d, ".git/objects/12", strings.Repeat("3", 38)), []byte("x"), 0600))
+		}, "one of its objects could not be read"},
 		{"file a later Git might add", put(".git/FUTURE_HEAD", zero+"\n"), "could not be judged: FUTURE_HEAD"},
 		{"lock of a killed Git", put(".git/index.lock", ""), "could not be judged: index.lock"},
+		{"lock file deskgit leaves", put(".git/"+FetchedFile+".lock", ""), ""},
 		{"notes put into .git", put(".git/notes.txt", "mine"), "could not be judged: notes.txt"},
 		{"file among the objects", put(".git/objects/mine.txt", "mine"), "could not be judged: objects/mine.txt"},
 		{"file among the refs", put(".git/refs/heads/todo", "call them back"), "could not be judged: refs/heads/todo"},
@@ -251,6 +268,12 @@ func TestScratchWorktreeBeyondBatch(t *testing.T) {
 	if keep, _ = s.judgeGit(r.Record, []string{r.Record.ID + "/work/main", r.Record.ID + "/work/wt"}, nil); len(keep) != 0 {
 		t.Fatal(keep)
 	}
+	// So does a worktree too broken to be judged.
+	must(t, os.Rename(filepath.Join(main, ".git/worktrees/wt/HEAD"), filepath.Join(main, ".git/worktrees/wt/index.old")))
+	if keep, _ = s.judgeGit(r.Record, []string{r.Record.ID + "/work/main", r.Record.ID + "/work/wt"}, nil); len(keep) != 2 {
+		t.Fatal(keep)
+	}
+	must(t, os.Rename(filepath.Join(main, ".git/worktrees/wt/index.old"), filepath.Join(main, ".git/worktrees/wt/HEAD")))
 	// An entry kept for a mount still needs its repository.
 	foreignAt(s, "/work/wt/one")
 	if row := rowOf(t, s, r, true); len(row.Kept) != 2 || !exists(t, main) {

@@ -29,10 +29,11 @@ func foreignRepo(name string) bool {
 //   - config, config.worktree, info, hooks: settings. Hooks that are no samples are counted
 //     with the ignored files;
 //   - COMMIT_EDITMSG: the last message typed, which its commit has; description: a name;
-//     gc.log, gc.pid: of Git's own housekeeping;
+//     gc.log, gc.pid: of Git's own housekeeping; the lock files this project's tools leave;
 //   - objects: storedWork.
 var gitFiles = regexp.MustCompile(`^(?:` +
 	`HEAD|FETCH_HEAD|ORIG_HEAD|COMMIT_EDITMSG|index|config|config\.worktree|description|packed-refs|shallow|gc\.log|gc\.pid|` + FetchedFile +
+	`|(?:assay-fetched|assay-maintenance|assay-maintenance-temprefs|assay-review-retirement|cellctl-fetch)\.lock` +
 	`|info/(?:exclude|attributes|sparse-checkout|refs)|hooks/[^/]+|logs/.+|refs/.+` +
 	`|objects/[0-9a-f]{2}/[0-9a-f]{38}(?:[0-9a-f]{24})?` +
 	`|objects/pack/(?:pack-[0-9a-f]+\.(?:pack|idx|rev|bitmap|keep|mtimes|promisor)|multi-pack-index(?:-[0-9a-f]+\.(?:rev|bitmap))?)` +
@@ -46,18 +47,20 @@ var operations = regexp.MustCompile(`^(?:worktrees/[^/]+/)?(MERGE_|AUTO_MERGE|CH
 // refFile is what a loose ref may hold.
 var refFile = regexp.MustCompile(`^(?:[0-9a-f]{40}(?:[0-9a-f]{24})?|ref: refs/\S+)\s*$`)
 
-// gitContents looks at every file of the Git directory common and keeps the repository for
-// one it does not know. It returns how many hooks go with it.
-func gitContents(common string, bare bool) (hooks int, err error) {
-	err = filepath.WalkDir(common, func(p string, d fs.DirEntry, err error) error {
+// gitContents looks at every file of the Git directory dir and keeps the repository for one it
+// does not know. within is where dir lies in its repository's, "" for that one itself. It
+// returns how many hooks go with it.
+func gitContents(dir, within string, bare bool) (hooks int, err error) {
+	indexed := map[string]bool{} // packs, and whether their index was seen
+	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		rel, err := filepath.Rel(common, p)
+		rel, err := filepath.Rel(dir, p)
 		if err != nil {
 			return err
 		}
-		name := filepath.ToSlash(rel)
+		name := within + filepath.ToSlash(rel)
 		if operations.MatchString(name) {
 			return keepf("a Git operation is in progress or was cut short (%s)", name)
 		}
@@ -71,6 +74,11 @@ func gitContents(common string, bare bool) (hooks int, err error) {
 			}
 			return keepf("%s holds something that could not be judged: %s", where, name)
 		}
+		if pack, ok := strings.CutSuffix(name, ".pack"); ok {
+			indexed[pack] = indexed[pack]
+		} else if pack, ok := strings.CutSuffix(name, ".idx"); ok {
+			indexed[pack] = true
+		}
 		if strings.HasPrefix(name, "hooks/") && !strings.HasSuffix(name, ".sample") {
 			hooks++
 		}
@@ -83,6 +91,11 @@ func gitContents(common string, bare bool) (hooks int, err error) {
 		}
 		return nil
 	})
+	for pack, seen := range indexed {
+		if err == nil && !seen {
+			err = keepf("its Git directory holds objects that Git cannot read: %s.pack", pack)
+		}
+	}
 	return hooks, err
 }
 
@@ -98,8 +111,8 @@ func storedWork(ctx context.Context, top string) (commits, tags []string, err er
 	for line := range strings.Lines(string(out)) {
 		kind, sha, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
 		switch {
-		case !objectName.MatchString(sha):
-			return nil, nil, keepf("its objects could not be listed")
+		case !objectName.MatchString(sha): // "<name> missing": it is there and damaged
+			return nil, nil, keepf("one of its objects could not be read")
 		case kind == "commit":
 			commits = append(commits, sha)
 		case kind == "tag":

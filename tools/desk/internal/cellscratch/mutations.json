@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellscratch ./internal/cellstop ./cmd/cellctl ./internal/cellrunner -run 'TestScratch|TestOnServer|TestHiddenStrays|TestParseLsof|TestObserved|TestCacheObserved' -count=1 -timeout=90s",
+  "test": "go test ./internal/cellscratch ./internal/cellstop ./cmd/cellctl ./internal/cellrunner -run 'TestScratch|TestMountNumber|TestProofGitClosed|TestListServerPassword|TestOnServer|TestHiddenStrays|TestParseLsof|TestObserved|TestCacheObserved' -count=1 -timeout=90s",
   "control": {
     "name": "skip successful disposal",
     "file": "internal/cellscratch/store.go",
@@ -430,8 +430,8 @@
     {
       "name": "unbounded removal pages",
       "file": "internal/cellscratch/store.go",
-      "old": "if err == nil && pages >= RemovalPages {",
-      "new": "if false && err == nil && pages >= RemovalPages {"
+      "old": "if err == nil && maxPages > 0 && pages >= maxPages {",
+      "new": "if false && err == nil && maxPages > 0 && pages >= maxPages {"
     },
     {
       "name": "skip Git recheck at deletion",
@@ -454,8 +454,8 @@
     {
       "name": "unlink a file without widening its parent",
       "file": "internal/cellscratch/store.go",
-      "old": "return withWritableParent(parent, func() error { return parent.Remove(leaf) })",
-      "new": "return parent.Remove(leaf)"
+      "old": "return withWritableParent(parent, func() error { return parent.Remove(name) })",
+      "new": "return parent.Remove(name)"
     },
     {
       "name": "call an unproved desk ended",
@@ -514,7 +514,7 @@
     {
       "name": "skip the Git proof at removal",
       "file": "internal/cellscratch/store.go",
-      "old": "if keep, _ := s.judgeGit(c.r, c.git); len(keep) > 0 {",
+      "old": "if keep, _ := s.judgeGit(c.r, c.git, nil); len(keep) > 0 {",
       "new": "if keep := map[string]string{}; len(keep) > 0 {"
     },
     {
@@ -531,9 +531,9 @@
     },
     {
       "name": "lose the proof of a half-removed repository",
-      "file": "internal/cellscratch/store.go",
-      "old": "if strings.HasSuffix(name, removingSuffix) {\n\t\t\tplan.build",
-      "new": "if false {\n\t\t\tplan.build"
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "err != nil && !s.finishing(r.ID, e) {",
+      "new": "err != nil {"
     },
     {
       "name": "let one bad entry stop the sweep",
@@ -688,8 +688,8 @@
     {
       "name": "trust the times of a copied repository",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "age < 0 || age > 2",
-      "new": "false && (age < 0 || age > 2)"
+      "old": "age < -1 || age > 2",
+      "new": "false && (age < -1 || age > 2)"
     },
     {
       "name": "trust packed refs of a local clone",
@@ -778,8 +778,8 @@
     {
       "name": "ask a server in every sweep",
       "file": "internal/cellscratch/store.go",
-      "old": "\ts.rewrites = nil\n",
-      "new": "\ts.rewrites = nil\n\ts.AskServers()\n"
+      "old": "\ts.redirects = nil\n",
+      "new": "\ts.redirects = nil\n\ts.AskServers()\n"
     },
     {
       "name": "count any ref a server shows",
@@ -846,6 +846,300 @@
       "file": "internal/cellscratch/store.go",
       "old": "if next == targets[0] {",
       "new": "if next == targets[len(targets)-1] {"
+    },
+    {
+      "name": "enter a mounted file system when measuring",
+      "file": "internal/cellscratch/store.go",
+      "old": "if err := volumes.check(p); errors.Is(err, errMounted) {",
+      "new": "if err := volumes.check(p); false && errors.Is(err, errMounted) {"
+    },
+    {
+      "name": "plan an entry with a mount inside",
+      "file": "internal/cellscratch/store.go",
+      "old": "if len(s.mounts) > 0 {\n\t\t\t\theld",
+      "new": "if false {\n\t\t\t\theld"
+    },
+    {
+      "name": "take a task whose work dir is a mount",
+      "file": "internal/cellscratch/store.go",
+      "old": "case mountedElsewhere(mounts, r.ID+\"/work\") != \"\", receiptErr == nil && len(mounts) > 0:",
+      "new": "case receiptErr == nil && len(mounts) > 0:"
+    },
+    {
+      "name": "take a handed-off task with a mount inside",
+      "file": "internal/cellscratch/store.go",
+      "old": "case mountedElsewhere(mounts, r.ID+\"/work\") != \"\", receiptErr == nil && len(mounts) > 0:",
+      "new": "case mountedElsewhere(mounts, r.ID+\"/work\") != \"\":"
+    },
+    {
+      "name": "miss a mount made after the plan",
+      "file": "internal/cellscratch/store.go",
+      "old": "\t\tif len(mounts) > 0 {\n\t\t\trow.Action",
+      "new": "\t\tif false {\n\t\t\trow.Action"
+    },
+    {
+      "name": "unlink a name without asking where it lies",
+      "file": "internal/cellscratch/store.go",
+      "old": "\tif err := volumes.check(name); err != nil {\n\t\treturn fmt.Errorf(\"%s: %w\", name, err)",
+      "new": "\tif err := volumes.check(name); false {\n\t\treturn fmt.Errorf(\"%s: %w\", name, err)"
+    },
+    {
+      "name": "empty a directory handle without asking where it lies",
+      "file": "internal/cellscratch/store.go",
+      "old": "defer func() { err = errors.Join(err, volumes.Close()) }()\n\tif err := volumes.check(\".\"); err != nil {\n\t\treturn err\n\t}\n\tfor pages",
+      "new": "defer func() { err = errors.Join(err, volumes.Close()) }()\n\tfor pages"
+    },
+    {
+      "name": "change the mode of a mounted directory",
+      "file": "internal/cellscratch/store.go",
+      "old": "if err := volumes.check(name); errors.Is(err, errMounted) {\n\t\treturn nil // not",
+      "new": "if err := volumes.check(name); false {\n\t\treturn nil // not"
+    },
+    {
+      "name": "compare devices only",
+      "file": "internal/cellscratch/volume.go",
+      "old": "case at.mount != v.home.mount || at.device",
+      "new": "case at.device"
+    },
+    {
+      "name": "take no answer about a mount for none",
+      "file": "internal/cellscratch/volume.go",
+      "old": "return fmt.Errorf(\"its file system could not be told: %w\", err)\n\tcase",
+      "new": "return nil\n\tcase"
+    },
+    {
+      "name": "read none of Git's own variables",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": " || strings.HasPrefix(key, \"GIT_CONFIG_\") {",
+      "new": " {"
+    },
+    {
+      "name": "ignore the configuration the desk had",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": "|| ask(p.Git.env())",
+      "new": ""
+    },
+    {
+      "name": "trust an unknown configuration",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": "p == nil || p.Git == nil || p.Git.Redirects",
+      "new": "p != nil && p.Git != nil && p.Git.Redirects"
+    },
+    {
+      "name": "forget a rule given in the environment",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": "g.Redirects = g.Redirects || redirects(ctx, configEnv(env))\n",
+      "new": ""
+    },
+    {
+      "name": "pass over conditional includes",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": "if !strings.HasPrefix(key, \"includeif.\") ||",
+      "new": "if true || !strings.HasPrefix(key, \"includeif.\") ||"
+    },
+    {
+      "name": "pass over an address the user gave a remote",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": "if !strings.HasPrefix(key, \"remote.\") {",
+      "new": "if true {"
+    },
+    {
+      "name": "trust a configuration file that is gone",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": "name != \"\" && err != nil {",
+      "new": "false && name != \"\" && err != nil {"
+    },
+    {
+      "name": "trust a configuration that cannot be read",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": "return yes || err != nil",
+      "new": "return yes"
+    },
+    {
+      "name": "do not use the redirection in the judgement",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "redirected: s.redirected(ctx, r)}",
+      "new": "redirected: false}"
+    },
+    {
+      "name": "admit unknown files of a Git directory",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "if !d.Type().IsRegular() || !gitFiles.MatchString(name) || metadataPath(name) {",
+      "new": "if false {"
+    },
+    {
+      "name": "admit a worktree among the hooks",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": " || metadataPath(name) {",
+      "new": " {"
+    },
+    {
+      "name": "admit links in a Git directory",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "!d.Type().IsRegular() || ",
+      "new": ""
+    },
+    {
+      "name": "admit any text in a ref",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "} else if !refFile.Match(b) {",
+      "new": "} else if false {"
+    },
+    {
+      "name": "ignore an operation that was cut short",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "if operations.MatchString(name) {",
+      "new": "if false {"
+    },
+    {
+      "name": "ignore submodule repositories",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "if strings.HasPrefix(name, \"modules/\") {",
+      "new": "if false {"
+    },
+    {
+      "name": "count no hooks",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "\t\t\thooks++\n",
+      "new": ""
+    },
+    {
+      "name": "ignore commits nothing names",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "case kind == \"commit\":",
+      "new": "case false:"
+    },
+    {
+      "name": "ignore tags nothing names",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "case kind == \"tag\":",
+      "new": "case false:"
+    },
+    {
+      "name": "take a repository of another system",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "case \".hg\", \".jj\"",
+      "new": "case \".never\""
+    },
+    {
+      "name": "ignore files a lost worktree staged",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if len(staged) > 0 {",
+      "new": "if false {"
+    },
+    {
+      "name": "take a repository whose worktree was not judged",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if inside(j.work, at) {\n\t\t\treturn keepf(\"one",
+      "new": "if false {\n\t\t\treturn keepf(\"one"
+    },
+    {
+      "name": "drop what an entry kept for a mount uses",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "_ = j.entry(r.ID+\"/work\", e) // it stays whatever this finds\n",
+      "new": ""
+    },
+    {
+      "name": "take unnamed work its source no longer has",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "types[sha] != \"\" && types[sha] != \"missing\"",
+      "new": "true"
+    },
+    {
+      "name": "refuse a clone that crossed a second",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "age < -1 ||",
+      "new": "age < 0 ||"
+    },
+    {
+      "name": "trust the order of whole seconds",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "|| whole && st",
+      "new": "|| false && st"
+    },
+    {
+      "name": "let the file monitor run",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "\"core.fsmonitor=false\", ",
+      "new": ""
+    },
+    {
+      "name": "let Git fetch missing objects",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "\"GIT_NO_LAZY_FETCH=1\", ",
+      "new": ""
+    },
+    {
+      "name": "judge a repository with a worktree path",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "case key == \"core.worktree\" || key",
+      "new": "case key"
+    },
+    {
+      "name": "judge a repository that rewrites to a local path",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "case strings.HasPrefix(section, \"url.\") && !onServer(strings.TrimPrefix(section, \"url.\")):",
+      "new": "case false:"
+    },
+    {
+      "name": "ignore a rule to another server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "\t\t\tc.rewrites = true\n",
+      "new": ""
+    },
+    {
+      "name": "hand a password to Git",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\t\t\tu.User = nil\n",
+      "new": ""
+    },
+    {
+      "name": "admit any word in FETCH_HEAD",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if !objectName.MatchString(sha) {\n\t\t\t\treturn keepf(\"its %s",
+      "new": "if false {\n\t\t\t\treturn keepf(\"its %s"
+    },
+    {
+      "name": "admit any word in a reflog",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "|| !objectName.MatchString(f[0]) || !objectName.MatchString(f[1]) {",
+      "new": "{"
+    },
+    {
+      "name": "admit any word in a worktree HEAD",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "} else if !strings.HasPrefix(head, \"ref: \") {",
+      "new": "} else if false {"
+    },
+    {
+      "name": "trust the name of a removal alone",
+      "file": "internal/cellscratch/removing.go",
+      "old": "!ok || !noted || was != number",
+      "new": "!ok"
+    },
+    {
+      "name": "trust another directory under a recorded name",
+      "file": "internal/cellscratch/removing.go",
+      "old": "|| was != number",
+      "new": "|| was == 0"
+    },
+    {
+      "name": "trust files that changed after the proof",
+      "file": "internal/cellscratch/removing.go",
+      "old": "!ok || changed.After(at)",
+      "new": "!ok"
+    },
+    {
+      "name": "admit a pack Git cannot read",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "if err == nil && !seen {",
+      "new": "if false {"
+    },
+    {
+      "name": "admit an object Git cannot read",
+      "file": "internal/cellscratch/gitcontents.go",
+      "old": "case !objectName.MatchString(sha): //",
+      "new": "case false: //"
     }
   ]
 }
