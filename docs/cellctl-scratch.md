@@ -552,6 +552,8 @@ web page's does. The question uses your own Git configuration for access, its
 not used, and neither it nor Git's own message is shown. A commit that was replaced on the
 server by a force push is not there any more, so its clone stays. A clone of a local checkout
 names no server to ask, so the flag cannot clear one that an earlier `cellctl`'s desk left.
+A host name with letters outside ASCII (`müller.example`) counts as this machine too, in every
+sweep, since some programs read such a name as a local address; its `xn--` form does not.
 
 **The periodic sweep never uses the network**, and neither does any sweep without this flag.
 
