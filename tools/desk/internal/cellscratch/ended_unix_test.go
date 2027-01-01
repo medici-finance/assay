@@ -514,6 +514,27 @@ func TestScratchRecognisedMoment(t *testing.T) {
 	}
 }
 
+// Recognising an earlier cellctl's task writes two files. Cut short between them, as by a
+// full disk, it is finished by the next sweep.
+//
+// regression: #5353
+func TestScratchHalfRecognised(t *testing.T) {
+	s := scratchStore(t)
+	quietSystem(s)
+	r := deadDesk(t, s)
+	writeProcesses(t, s, processes{Schema: processesSchema, ID: r.Record.ID, Boot: "boot-1", Machine: "machine-1", PIDSpace: pidSpace(), Recognised: "500.000000"})
+	// No process has pid 0, which is what the kernel answers.
+	s.sys.probe = func(pid int) cellcadence.ProcessProbe {
+		if pid == 0 {
+			return cellcadence.ProcessProbe{Err: errors.New("invalid pid")}
+		}
+		return cellcadence.ProcessProbe{Gone: true}
+	}
+	if row := rowOf(t, s, r, true); !strings.Contains(row.Reason, "work kept until") {
+		t.Fatalf("stuck half recognised: %+v", row)
+	}
+}
+
 // Two sweeps started together on a dead desk recognise it once and reclaim it once: the
 // second finds the maintenance lease busy or the work already done.
 //

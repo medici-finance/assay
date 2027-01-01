@@ -201,6 +201,17 @@ func TestScratchDeadDeskGit(t *testing.T) {
 			forge.git(d, "-c", "url."+src+".insteadOf="+forgeURL+"repo.git", "fetch", "-q", "origin")
 			must(t, os.RemoveAll(src))
 		}, "not known to have come from a server"},
+		{"second remote fetched from here, then given the clone's own address", func(d string) {
+			src := filepath.Join(t.TempDir(), "src")
+			forge.clone(src)
+			forge.commit(src, "mine")
+			forge.clone(d)
+			forge.git(d, "remote", "add", "second", src)
+			forge.git(d, "fetch", "-q", "second")
+			forge.git(d, "remote", "set-url", "second", forgeURL+"repo.git")
+			forge.git(d, "fetch", "-q", "origin") // overwrites FETCH_HEAD
+			must(t, os.RemoveAll(src))
+		}, "commit "},
 		{"local origin fetched, then its address changed, with an old configuration file", func(d string) {
 			src := filepath.Join(t.TempDir(), "src")
 			forge.clone(src)
@@ -717,6 +728,34 @@ func TestScratchAskServers(t *testing.T) {
 				t.Fatalf("apply=%v exists(%s)=%v", apply, name, !apply)
 			}
 		}
+	}
+}
+
+// An answer that names no ref is no answer: a web page reads like an empty repository.
+//
+// regression: #5353
+func TestScratchAskWebPage(t *testing.T) {
+	for _, page := range []string{"", "<html>please\tsign in</html>\n"} {
+		a := serverAsker{answers: map[string]serverAnswer{}, list: func(context.Context, string) ([]byte, error) { return []byte(page), nil }}
+		if _, err := a.has(t.Context(), forgeURL+"repo.git"); err == nil || len(a.asked) != 1 || a.asked[0].Error == "" {
+			t.Fatalf("%q passed for a server's answer: %v %+v", page, err, a.asked)
+		}
+	}
+}
+
+// The user's own ssh command is used, and none when there is none.
+//
+// regression: #5353
+func TestScratchUserSSH(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	if got := userSSH(t.Context()); got != "ssh" {
+		t.Fatal(got)
+	}
+	must(t, os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[core]\n\tsshCommand = ssh -i /keys/mine\n"), 0600))
+	if got := userSSH(t.Context()); got != "ssh -i /keys/mine" {
+		t.Fatal(got)
 	}
 }
 

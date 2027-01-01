@@ -700,8 +700,8 @@
     {
       "name": "trust a remote's present address",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "address == born || dated && !config.included && at > since",
-      "new": "address == born || dated && !config.included && (at > since || true)"
+      "old": "name == first && address == born || dated && !config.included && at > since",
+      "new": "name == first && address == born || dated && !config.included && (at > since || true)"
     },
     {
       "name": "accept a remote helper as a server",
@@ -729,7 +729,7 @@
     },
     {
       "name": "do not read other users' processes",
-      "file": "internal/cellstop/scratchuse.go",
+      "file": "internal/cellstop/scratchuse_unix.go",
       "old": "p.env, p.envRead = env, readable",
       "new": "_, _ = env, readable"
     },
@@ -747,7 +747,7 @@
     },
     {
       "name": "excuse an adopted leftover",
-      "file": "internal/cellstop/scratchuse.go",
+      "file": "internal/cellstop/scratchuse_unix.go",
       "old": "tied = parents || own > 0 && own == session(up)",
       "new": "tied = parents || own > 0"
     },
@@ -810,6 +810,30 @@
       "file": "internal/cellscratch/ended.go",
       "old": "const oldProcess = 26 * time.Hour",
       "new": "const oldProcess = time.Hour"
+    },
+    {
+      "name": "trust another remote with the clone's address",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "return name == first && address == born",
+      "new": "return address == born"
+    },
+    {
+      "name": "ask after a supervisor nobody recorded",
+      "file": "internal/cellscratch/ended.go",
+      "old": "r.State == \"running\" && p.Supervisor > 0",
+      "new": "r.State == \"running\""
+    },
+    {
+      "name": "take a web page for a server's answer",
+      "file": "internal/cellscratch/servers.go",
+      "old": "got.err == nil && row.Refs == 0",
+      "new": "false"
+    },
+    {
+      "name": "ignore the user's ssh command",
+      "file": "internal/cellscratch/servers.go",
+      "old": "err == nil && command != \"\"",
+      "new": "false && command != \"\""
     }
   ]
 }

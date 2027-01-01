@@ -225,11 +225,11 @@ type violation struct{ Rule, Where string }
 // (the brief's independent process-identity and fencing checks), or are the raw observation the
 // model judges. Each needs a reason; an entry that no longer matches a site fails the guard.
 var retainedProcessSites = map[string]string{
-	"internal/cellstop/marked.go:withKernelStart":    "records the kernel start time at listing; an unreadable one is could-not-check for the whole listing",
-	"internal/cellstop/stop_unix.go:signalMarked":    "re-reads the start time immediately before the signal and refuses on any mismatch (the signalling fence)",
-	"internal/cellscratch/ended.go:liveSystem":       "is the raw process probe ended and groupEnded judge with JudgeProcess",
-	"internal/cellstop/scratchuse.go:ScratchHolders": "dates a process no record names, so there is no recorded start to judge; an unreadable one keeps the task",
-	"cmd/cellctl/role_surface.go:Start":              "psTable.Start is the raw process-table observation verifySurface judges with JudgeProcess",
+	"internal/cellstop/marked.go:withKernelStart":         "records the kernel start time at listing; an unreadable one is could-not-check for the whole listing",
+	"internal/cellstop/stop_unix.go:signalMarked":         "re-reads the start time immediately before the signal and refuses on any mismatch (the signalling fence)",
+	"internal/cellscratch/ended.go:liveSystem":            "is the raw process probe ended and groupEnded judge with JudgeProcess",
+	"internal/cellstop/scratchuse_unix.go:ScratchHolders": "dates a process no record names, so there is no recorded start to judge; an unreadable one keeps the task",
+	"cmd/cellctl/role_surface.go:Start":                   "psTable.Start is the raw process-table observation verifySurface judges with JudgeProcess",
 }
 
 // checkpointWriters are the only functions of package cellcadence that write the checkpoint.

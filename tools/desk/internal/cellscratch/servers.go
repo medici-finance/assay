@@ -79,6 +79,10 @@ func (a *serverAsker) has(ctx context.Context, address string) (map[string]bool,
 	} else {
 		row.Error = err.Error()
 	}
+	if got.err == nil && row.Refs == 0 {
+		got.err = errors.New("it answered without naming a branch, tag or request head, as a web page or an empty repository does")
+		row.Error = got.err.Error()
+	}
 	a.answers[address] = got
 	a.asked = append(a.asked, row)
 	return got.has, got.err
@@ -113,7 +117,7 @@ func listServer(ctx context.Context, address string) ([]byte, error) {
 	}
 	cmd := userGitCmd(ctx, "-c", "credential.interactive=false", "-c", "core.askPass=", "ls-remote", "--quiet", "--", target)
 	cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL=https:http:ssh:git", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=",
-		"SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10", "GIT_OPTIONAL_LOCKS=0")
+		"SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND="+userSSH(ctx)+" -o BatchMode=yes -o ConnectTimeout=10", "GIT_OPTIONAL_LOCKS=0")
 	var out, words proofBuffer
 	cmd.Stdout, cmd.Stderr = &out, &words
 	if err := cmd.Run(); err != nil {
@@ -124,6 +128,16 @@ func listServer(ctx context.Context, address string) ([]byte, error) {
 		return nil, errors.New("git ls-remote could not be run")
 	}
 	return out.Bytes(), nil
+}
+
+// userSSH is the ssh command of the user's own Git configuration, or plain ssh. Options
+// follow it, as Git's own do, so that it cannot prompt.
+func userSSH(ctx context.Context) string {
+	out, err := userGitCmd(ctx, "config", "--get", "core.sshCommand").Output()
+	if command := strings.TrimSpace(string(out)); err == nil && command != "" {
+		return command
+	}
+	return "ssh"
 }
 
 // userGitCmd is Git under the user's own configuration and no repository's.

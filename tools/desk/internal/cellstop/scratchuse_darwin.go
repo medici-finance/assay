@@ -37,7 +37,8 @@ func scratchFiles(parent context.Context, _ map[int]process) (map[int]fileUse, e
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("cannot list open files: lsof took longer than %s", lsofLimit)
 	}
-	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+	partial := errors.As(err, &exit) && exit.ExitCode() == 1
+	if err != nil && !partial {
 		return nil, fmt.Errorf("cannot list open files: %w", err)
 	}
 	files := parseLsof(string(out))

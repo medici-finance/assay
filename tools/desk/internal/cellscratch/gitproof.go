@@ -837,15 +837,21 @@ func clonedFrom(row reflogRow) string {
 
 // remotesThen answers whether a remote's present address was also its address at a
 // moment in the past. It was if the configuration has not been written since. It also
-// was, at any moment, if it is the address Git recorded when it cloned this repository
-// from a server: the remote then had it at the beginning and has it now. That
+// was, at any moment, if it is the remote the clone was made with, and its address the one
+// Git recorded then: it had it at the beginning and has it now. That
 // takes for granted that nobody pointed it elsewhere in between and back again, which
 // leaves no trace. A repository cloned from anywhere else gets neither: its remote did
 // once point elsewhere. Any rewriting of addresses in the repository's own
 // configuration voids both, as does more than one address, or one only for pushes.
 func remotesThen(common string, dirs []string, config repoConfig) func(name string, at int64) bool {
-	born := ""
+	born, first := "", ""
 	cloned := false
+	for name := range config.remotes {
+		// The clone names its own remote in the log of that remote's HEAD.
+		if rows, err := readReflog(filepath.Join(common, "logs", "refs", "remotes", filepath.FromSlash(name), "HEAD")); err == nil && len(rows) > 0 && clonedFrom(rows[0]) != "" {
+			first = name
+		}
+	}
 	if rows, err := readReflog(filepath.Join(common, "logs", "HEAD")); err == nil && len(rows) > 0 {
 		cloned = strings.HasPrefix(rows[0].message, "clone: from ")
 		born = clonedFrom(rows[0])
@@ -856,7 +862,7 @@ func remotesThen(common string, dirs []string, config repoConfig) func(name stri
 		if !ok || config.rewrites || cloned && !onServer(born) {
 			return false
 		}
-		return address == born || dated && !config.included && at > since
+		return name == first && address == born || dated && !config.included && at > since
 	}
 }
 

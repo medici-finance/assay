@@ -381,16 +381,23 @@ records count:
   its `<remote>/HEAD`, which `git gc`, `git pack-refs` and `git reflog expire` leave alone. A
   tag that was repacked afterwards is newer, and no longer counts;
 - a reflog row of a fetch or push that names a remote, when that remote's address is known
-  to have been a server's at that moment. It is known when it is the very address the
-  repository was cloned from, or when the repository's configuration has not been written
+  to have been a server's at that moment. It is known when it is the remote the clone was
+  made with and still has the address it was cloned from, or when the repository's configuration has not been written
   since. Other writes to the configuration, by `git push -u`, a tracking branch or
   `git config`, do not matter in the first case. A second address, one only for pushes, or a
   rule that rewrites addresses voids it, and so does a clone from anywhere but a server.
 
-The last kind takes one thing for granted: that nobody pointed the remote somewhere else and
-back again between the clone and now, or did the same for one command with `git -c`. Git keeps
-no trace of that, except in `FETCH_HEAD`, which is believed over a row. A rewriting rule in
-the user's own Git configuration, as `cellctl` sees it, voids those rows too.
+Two things are taken for granted, because Git keeps no lasting trace of them. In each case a
+commit that is on no server could be deleted:
+
+- that nobody sent the clone's remote to another repository for a time and back again. One
+  command is enough: `git -c url.<local path>.insteadOf=<server> fetch`. Only `FETCH_HEAD`
+  shows the address really used, and is believed over a row, but the next ordinary
+  `git fetch` overwrites it. A rewriting rule in the user's own Git configuration, as
+  `cellctl` sees it, voids those rows;
+- that the clock was not set back after the clone was made. A branch or tag written
+  afterwards could then look older than the clone's `<remote>/HEAD`, and so like one that the
+  clone brought.
 
 An annotated tag is proved by itself. That its commit is on a server does not show that its
 text is.
@@ -412,7 +419,8 @@ These are kept until a person deals with them, although nothing in them may be u
   with uncommitted files.
 
 Every sweep judges a kept clone again. That is a few Git reads each: 24 kept clones of a
-large repository took about 15 seconds of processor time in one measurement.
+large repository took 15 seconds of processor time in one measurement, and about 30 when they
+were cloned from a local checkout.
 
 To clear them, a person can let the sweep ask their servers:
 
@@ -427,8 +435,9 @@ has now (`git ls-remote`). Exactly those objects and their ancestors then count 
 other checks stay as they are: the 24 hours, the processes, uncommitted files, stashes. The
 row names what goes (`removes`) and what stays, and the report lists each server asked and
 its answer. If a server does not answer within 30 seconds, or not without a prompt, its
-clones are kept with that reason. The question uses your own Git configuration for access,
-never the clone's, and only https, http, ssh and git addresses; a password in an address is
+clones are kept with that reason. So are they when the answer names no ref at all, as a
+web page's does. The question uses your own Git configuration for access, its
+`core.sshCommand` included, never the clone's, and only https, http, ssh and git addresses; a password in an address is
 not used, and neither it nor Git's own message is shown. A commit that was replaced on the
 server by a force push is not there any more, so its clone stays.
 

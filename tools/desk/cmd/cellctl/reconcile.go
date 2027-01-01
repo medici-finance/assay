@@ -605,7 +605,7 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 		len(p.Orphans), orphanGrace, surfaces, len(clear), orDefault(strings.Join(clear, " "), "none"))
 	fmt.Fprintln(w, "[reconcile] untouched: live lease holders, comms messages, keys, configuration, worktrees, branches and the Go cache")
 	if len(clear) > 0 {
-		fmt.Fprintf(w, "[reconcile] scratch: nothing is deleted here; clearing also records which desks have ended, which starts the %s wait after which the scratch sweep takes their work\n", cellscratch.HandoffGrace)
+		_, _ = fmt.Fprintf(w, "[reconcile] scratch: nothing is deleted here; clearing also records which desks have ended, which starts the %s wait after which the scratch sweep takes their work\n", cellscratch.HandoffGrace)
 	}
 	if len(p.Orphans) > 0 || len(clear) > 0 {
 		root, name := c.reenter()

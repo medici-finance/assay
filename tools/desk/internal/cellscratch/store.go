@@ -1332,9 +1332,9 @@ func (s *Store) renameAside(name string, seen pins) error {
 	if err != nil {
 		return err
 	}
-	defer parent.Close()
 	leaf := parts[len(parts)-1]
-	return withWritableParent(parent, func() error { return parent.Rename(leaf, leaf+removingSuffix) })
+	err = withWritableParent(parent, func() error { return parent.Rename(leaf, leaf+removingSuffix) })
+	return errors.Join(err, parent.Close()) // either one stops the removal
 }
 
 // rootRepo reports that a work dir is itself a repository, plain or bare.
@@ -1391,7 +1391,7 @@ func (s *Store) openWork(id string) error {
 	return s.openDirs(id+"/work", 0)
 }
 
-func (s *Store) openDirs(name string, depth int) error {
+func (s *Store) openDirs(name string, depth int) (err error) {
 	if depth > 64 { // the walk that follows stops there too
 		return deskkit.ErrScanDepth
 	}
@@ -1411,7 +1411,7 @@ func (s *Store) openDirs(name string, depth int) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { err = errors.Join(err, f.Close()) }() // an error keeps the task
 	for {
 		page, err := f.ReadDir(1024)
 		for _, e := range page {

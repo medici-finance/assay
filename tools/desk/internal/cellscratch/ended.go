@@ -163,7 +163,9 @@ func (s *Store) ended(r Record) (bool, string) {
 		if boot != p.Boot {
 			return false, "could-not-check: the desk ran under another boot, and it is not proved to be this machine's"
 		}
-		if r.State == "running" {
+		// A supervisor of 0 was not recorded: the file is from a recognition of an earlier
+		// cellctl's task that was cut short before it wrote the record.
+		if r.State == "running" && p.Supervisor > 0 {
 			switch v := cellcadence.JudgeProcess(p.SupervisorStart, s.sys.probe(p.Supervisor)); {
 			case v.Alive():
 				return false, fmt.Sprintf("its supervisor, pid %d, is still running", p.Supervisor)
