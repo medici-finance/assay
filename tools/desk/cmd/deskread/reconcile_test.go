@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // TestAsDeskread is this tool for the next test: the test binary, started under the name deskread.
@@ -32,7 +34,7 @@ func TestReconcileOnARefusedLogin(t *testing.T) {
 		t.Skip("the stand-in for the installed tool is a shell script")
 	}
 	bin, dir := t.TempDir(), t.TempDir()
-	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "statusgen"), "github.com/medici-finance/assay/statusgen").CombinedOutput(); err != nil {
+	if out, err := goquiet.Cmd(exec.Command("go", "build", "-o", filepath.Join(bin, "statusgen"), "github.com/medici-finance/assay/statusgen")).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	script := "#!/bin/sh\nDESKREAD_TEST_ARGS=\"$*\" exec '" + os.Args[0] + "' -test.run='^TestAsDeskread$'\n"
