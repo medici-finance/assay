@@ -100,12 +100,33 @@ func TestOnlyPagesLandedIsNamed(t *testing.T) {
 		t.Fatalf("exit %d\n%s%s", code, out, errs)
 	}
 	page := r.read("STATUS.md")
-	const why = "rec/01 (implementer: a merge names it, not proven; #7 changes only documentation, and the brief names other files, so it does not deliver the brief; "
+	const why = "rec/01 (implementer: a merge names it, not proven; #7 changes only documentation, and the brief names other files, so it does not deliver the brief; land the rest of the work, or correct the files of the brief if there is none)."
 	if strings.Count(page, why) != 1 || strings.Contains(page, "| rec | 01") || !strings.Contains(page, "| rec | 02 — ") {
 		t.Errorf("want once %q in\n%s", why, page)
 	}
 	if code, out, errs := r.run("--next-up"); code != Yes || strings.Contains(out, `"brief":"rec/01"`) || !strings.Contains(out, `"brief":"rec/02"`) {
 		t.Errorf("offered as work: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// The board quotes what a brief says about its delivery. A line break in those words adds no line to
+// the page.
+// regression: #10029
+func TestQuotedWordsStayOnTheirLine(t *testing.T) {
+	r := newRepo(t)
+	r.streams(map[string]string{"rec": "P1"}, map[string][]string{"rec": {
+		`depends: []` + "\n" + `delivery: [{in: "far\n\n**Forged**\r\r| rec | 09 |\r\nfar#7", covers: partial}]` + "\n", "depends: []\n"}})
+	r.run("regen", "--readmes")
+	r.commit(checker, "add briefs (#5)")
+	r.write("src/01.txt", "work\n")
+	r.commit(worker, "do it (#7)\n\nBrief: rec/01")
+	if code, out, errs := r.run(); code != Yes {
+		t.Fatalf("exit %d\n%s%s", code, out, errs)
+	}
+	page := r.read("STATUS.md")
+	const quoted = "a delivery entry calls far  **Forged**  | rec | 09 | far#7 a part of the work"
+	if strings.Count(page, quoted) != 1 {
+		t.Errorf("want once %q in\n%s", quoted, page)
 	}
 }
 
@@ -137,9 +158,7 @@ func TestHeldIsWorkedOutAnew(t *testing.T) {
 	reads := func(held string) int {
 		t.Helper()
 		trace := filepath.Join(t.TempDir(), "trace")
-		t.Setenv("GIT_TRACE", trace)
-		code, out, errs := r.run("--next-up")
-		t.Setenv("GIT_TRACE", "0")
+		code, out, errs := r.runIn([]string{"GIT_TRACE=" + trace}, "--next-up")
 		if code != Yes || !strings.Contains(out, `"brief":"rec/04"`) {
 			t.Errorf("rec/04 was never delivered, and is not offered: exit %d\n%s%s", code, out, errs)
 		}

@@ -120,7 +120,7 @@ func (v register) render(t *tree.Tree) string {
 func (v register) entry(w *md, level int, r tree.Record) {
 	w.heading(level, "%s — %s — %s", r.ID, dateOf(r), r.Title)
 	if body := strings.TrimSpace(r.Body); body != "" {
-		w.line("%s", rebase(body, path.Dir(strings.TrimPrefix(r.Path, "docs/streams/"))))
+		w.WriteString(rebase(body, path.Dir(strings.TrimPrefix(r.Path, "docs/streams/"))) + "\n\n")
 	}
 	for _, f := range v.fields {
 		if s := f.value(r); s != "" {

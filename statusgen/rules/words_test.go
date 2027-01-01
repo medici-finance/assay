@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -54,6 +55,27 @@ func TestABriefsOwnWords(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s: got %q, want %q", c.name, got, want)
+		}
+	}
+}
+
+// The words found can run to the end of a line of any length; the notice quotes the start of them.
+// regression: #10029
+func TestALongQuoteIsCut(t *testing.T) {
+	for _, text := range []string{"must be made in org/far ", "Status: "} {
+		tr := clean()
+		tr.ReadBy(inBriefs(text + strings.Repeat("é", 5000) + " deferred\n"))
+		n := 0
+		for _, f := range tree.Run(tr, stateRules) {
+			if f.Rule == "own-words" && f.Brief == "alpha/02" {
+				n++
+				if len([]rune(f.Msg)) > 500 || !strings.Contains(f.Msg, text) || !strings.Contains(f.Msg, "é…") {
+					t.Errorf("%q: the notice is not cut: %.600s", text, f.Msg)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("%q: %d notices, want 1", text, n)
 		}
 	}
 }

@@ -47,7 +47,7 @@ checks:
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOwedOnlyWhereSomebodyWaits \('}
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestMissingNamesEachRecordOnce \('}
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyPagesLandedIsNamed \('}
-    text: 'exit 0; five PASS lines printed. The design-record-only, ruling-only, both, no-decision-issue, docs-only and not-blocking cases each get the owner and next act Task 3 names'
+    text: 'exit 0; five PASS lines printed. The design-record-only, ruling-only, both, no-decision-issue, docs-only and not-blocking cases each get the owner and next act Task 3 names; for docs-only that is the implementer, who lands the rest of the work or corrects the files of the brief'
   - id: "2"
     class: ci
     tags: [flow, dereference]
@@ -180,8 +180,10 @@ design-fit:
    ruling on decision issue N) and the next act with its owner:
    - not blocking (no live brief depends on it and no live `unblocks:` target): named, not
      routed, next act `held: not blocking (per #5145)`;
-   - delivery PR changed only docs or changelog files: the brief owner confirms the PR
-     delivered the brief;
+   - delivery PR changed only docs or changelog files: the gate does not count it as the
+     delivery when the brief names other files, so the row is named in Next-up, not in the
+     table of step 4, and the implementer lands the rest of the work, or corrects the files
+     of the brief if there is none;
    - no decision issue: the desk files it and records it in `decision-issue:`;
    - unruled decision issue: the driver rules, naming the brief (and the `DR-<slug>` when a
      design record is also missing);
