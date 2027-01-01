@@ -592,7 +592,7 @@
     {
       "name": "git's word is taken for what is staged (the index may note a tree that is no longer true)",
       "file": "cmd/deskwt/loosefiles.go",
-      "old": "\tl.changed, err = stagedIn(seen, rt)\n",
+      "old": "\tl.changed, err = stagedIn(common, admin, rt, seen)\n",
       "new": "\t_ = stagedIn\n"
     },
     {
@@ -606,6 +606,18 @@
       "file": "cmd/deskwt/prune.go",
       "old": "some := out != \"\"",
       "new": "some := out == \"never\""
+    },
+    {
+      "name": "the loose-file check lets a tree go whose staged entries could not be read",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "l.changed, err = stagedIn(common, admin, rt, seen)",
+      "new": "l.changed, _ = stagedIn(common, admin, rt, seen)"
+    },
+    {
+      "name": "review retirement lets a checkout go whose staged entries could not be read",
+      "file": "cmd/deskwt/reviewretire.go",
+      "old": "stagedPaths(guard.commonDir, admin, rt, repo); err != nil {",
+      "new": "stagedPaths(guard.commonDir, admin, rt, repo); false && err != nil {"
     }
   ],
   "select": {

@@ -157,6 +157,24 @@
       "file": "trackedwalk.go",
       "old": "code == 0 && !e.skipped {\n\t\t\t\tcode = git.Deleted // no name opens it\n",
       "new": "code == 0 && !e.skipped {\n\t\t\t\treturn git.Status{}, none, nil\n"
+    },
+    {
+      "name": "git is asked for the entries of a damaged index, which it reads without a word",
+      "file": "indexfile.go",
+      "old": "\t\treturn errIndexDamaged\n\t}\n\tversion",
+      "new": "\t\treturn errIndexUnknown\n\t}\n\tversion"
+    },
+    {
+      "name": "an index without a checksum is called damaged",
+      "file": "indexfile.go",
+      "old": "x.unsealed = bytes.Equal(sum, make([]byte, sha1.Size))",
+      "new": "x.unsealed = len(sum) == 0"
+    },
+    {
+      "name": "a listing that is cut short is read",
+      "file": "stagedpaths.go",
+      "old": "if out != \"\" && !strings.HasSuffix(out, \"\\x00\") {",
+      "new": "if false {"
     }
   ]
 }

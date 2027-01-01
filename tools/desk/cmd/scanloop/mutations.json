@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/scanloop/ -run 'TestCoalesce(Reuses|Refuses)|TestScanWorktreeIsSanctioned|TestWindowsScanBaseUnderRepo|TestPosixBaseMissingRefuses|TestLegacyLeafOnlyBesideRoot|TestScanMeta' -count=1 -timeout 300s",
+  "test": "go test ./cmd/scanloop/ -run 'TestCoalesce(Reuses|Refuses)|TestScanWorktree(IsSanctioned|WithStaged)|TestWindowsScanBaseUnderRepo|TestPosixBaseMissingRefuses|TestLegacyLeafOnlyBesideRoot|TestScanMeta' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL — a coalesce never reuses the retained scan worktree (the carrier branch stays blocked by it, #6282)",
     "file": "cmd/scanloop/lane.go",
@@ -102,6 +102,18 @@
       "file": "cmd/scanloop/scanworktree.go",
       "old": "\tif strings.TrimSpace(string(head)) != \"ref: refs/heads/\"+branch {",
       "new": "\tif false && strings.TrimSpace(string(head)) != \"ref: refs/heads/\"+branch {"
+    },
+    {
+      "name": "a scan worktree goes whose staged entries could not be read",
+      "file": "cmd/scanloop/lane.go",
+      "old": "\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif len(staged) > 0 {",
+      "new": "\t\t_ = err\n\t\tif len(staged) > 0 {"
+    },
+    {
+      "name": "a scan worktree goes although something is staged that git does not see",
+      "file": "cmd/scanloop/lane.go",
+      "old": "\t\tif len(staged) > 0 {",
+      "new": "\t\tif len(staged) < 0 {"
     }
   ]
 }
