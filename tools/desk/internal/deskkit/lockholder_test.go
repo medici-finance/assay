@@ -133,8 +133,8 @@ func TestLockWaitStopsAtGrant(t *testing.T) {
 	}
 	defer sibling.Close()
 	_, f := openLockFixture(t, dir)
-	// Not a sum of backoff steps (10ms doubling to 500ms), so the last sleep has
-	// to be cut short for the wait to end at the grant.
+	// The pauses have a random part, so they do not add up to the grant: the last
+	// one has to be cut short for the wait to end there.
 	const grant = 1300 * time.Millisecond
 	c := &fakeWait{t: t, at: time.Unix(1_700_000_000, 0), grant: grant}
 	h, err := AcquireHeld(r, "owner.lock", f, LockSpec{Name: "role lease", Wait: grant, clock: c.clock()})
@@ -151,5 +151,39 @@ func TestLockWaitStopsAtGrant(t *testing.T) {
 	}
 	if busy.Waited != grant {
 		t.Fatalf("busy error reports a %s wait, want the %s grant", busy.Waited, grant)
+	}
+}
+
+// Waiters that begin at the same moment do not look at the lock at the same moments again, and
+// none of them looks less often than every lockRetryMax.
+func TestLockWaitersWakeApart(t *testing.T) {
+	dir := t.TempDir()
+	r, holder := openLockFixture(t, dir)
+	if err := TryLockExclusive(holder); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Close() }()
+	looks := map[time.Duration]int{} // when, since the start
+	const waiters, grant = 20, 5 * time.Second
+	for range waiters {
+		_, f := openLockFixture(t, dir)
+		at, last := time.Unix(1_700_000_000, 0), time.Duration(0)
+		clock := &waitClock{now: func() time.Time { return at }, sleep: func(d time.Duration) {
+			if d > lockRetryMax {
+				t.Errorf("a pause of %s, want at most %s", d, lockRetryMax)
+			}
+			at = at.Add(d)
+			if last += d; last < grant { // the last look is at the end of the grant for all
+				looks[last]++
+			}
+		}}
+		if _, err := AcquireHeld(r, "owner.lock", f, LockSpec{Name: "role lease", Wait: grant, clock: clock}); !errors.Is(err, ErrLockBusy) {
+			t.Fatalf("got %v, want the busy refusal", err)
+		}
+	}
+	for when, n := range looks {
+		if n > waiters/4 {
+			t.Errorf("%d of %d waiters looked at the lock %s after they began", n, waiters, when)
+		}
 	}
 }

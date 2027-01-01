@@ -161,8 +161,10 @@ type StopFunc func() error
 // Check implements Stop.
 func (f StopFunc) Check() error { return f() }
 
-// Quarantine durably holds a message and raises it for a human. The host's
-// implementation owns any filing effect.
+// Quarantine durably holds a message and raises it for a human. It returns nil
+// once the message is stored, and an error only when it could not be stored.
+// The host's implementation owns any filing effect, and reports a filing
+// failure itself.
 type Quarantine interface {
 	Quarantine(env contract.Envelope, reason string, now time.Time) error
 }
@@ -320,13 +322,15 @@ type SendResult struct {
 	Stage contract.Stage
 	// Verdict is the filter's verdict for an admitted message.
 	Verdict string
-	// HoldErr is the Quarantine port's return for a held message. The message
-	// is held whether or not it is nil.
+	// HoldErr is the Quarantine port's return when Stage is held. Nil means
+	// the message is stored. Non-nil means it could not be stored: it is
+	// neither held nor delivered, and the host must report that.
 	HoldErr error
 }
 
 // Send admits raw from c and delivers or holds it. A returned error is a
-// refusal (Stage refused); ErrAcceptedWrite marks a backend write failure.
+// refusal (Stage refused); ErrAcceptedWrite marks a backend write failure. A
+// hold that could not be stored is not a refusal: it is in SendResult.HoldErr.
 func (s *Server) Send(ctx context.Context, c Caller, raw []byte, now time.Time) (SendResult, error) {
 	filter, ok := s.cfg.Filters[c.Ingress]
 	if !ok {
