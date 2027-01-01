@@ -59,7 +59,7 @@
       "name": "trees are compared before the interval is known to be an answer",
       "file": "verifiedread.go",
       "old": "\t\ttrees = append(trees, cur.tree)\n",
-      "new": "\t\ttrees = append(trees, cur.tree)\n\t\t_ = (&treeWalk{repo: r, paths: map[string]bool{}, limit: 9, entries: 9}).changed(\"\", 1, cur.tree, trees[len(trees)-2])\n"
+      "new": "\t\ttrees = append(trees, cur.tree)\n\t\t_ = (&treeWalk{repo: r, paths: map[string]bool{}, limit: 9, entries: 9, text: 99}).changed(\"\", 1, cur.tree, trees[len(trees)-2])\n"
     },
     {
       "name": "the walk goes on past the limit of paths",
@@ -72,6 +72,18 @@
       "file": "verifiedread.go",
       "old": "w.entries < 0 {",
       "new": "w.entries < 0 && len(w.paths) > 0 {"
+    },
+    {
+      "name": "the length of the paths has no limit",
+      "file": "verifiedread.go",
+      "old": "w.text < 0 {",
+      "new": "w.text < 0 && depth < 1 {"
+    },
+    {
+      "name": "each commit has the whole limit of text for itself",
+      "file": "verifiedread.go",
+      "old": "\t\tw.paths = map[string]bool{}\n",
+      "new": "\t\tw.paths, w.text = map[string]bool{}, treeWalkText\n"
     },
     {
       "name": "folders may be nested to any depth",

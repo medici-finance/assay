@@ -143,11 +143,13 @@ func (r *Repo) verifiedTree(id string) (map[string]verifiedEntry, error) {
 }
 
 // Bounds of one comparison of trees beside its limit of paths. A few stored trees can name any
-// number of paths, or none at any depth, so the work has limits of its own. Past one of them there
-// is no answer.
+// number of paths, or none at any depth, and a name can have any length, so the work and the memory
+// have limits of their own, for all commits of an interval together. Past one of them there is no
+// answer.
 const (
 	treeWalkDepth   = 512       // folders in one another
 	treeWalkEntries = 4_000_000 // entries looked at in one interval, a tree counted each time
+	treeWalkText    = 64 << 20  // bytes of the paths built in one interval, files and folders
 )
 
 // treeWalk collects the paths that differ between trees, and stops as soon as a limit is passed.
@@ -156,6 +158,7 @@ type treeWalk struct {
 	paths   map[string]bool
 	limit   int // of paths
 	entries int // that may still be looked at
+	text    int // bytes of paths that may still be built
 }
 
 // changed adds every path that differs between two trees. There is no rename detection: a moved
@@ -181,6 +184,9 @@ func (w *treeWalk) changed(prefix string, depth int, from, to string) error {
 	compare := func(name string, a, b verifiedEntry) error {
 		if a == b {
 			return nil
+		}
+		if w.text -= len(prefix) + len(name) + 1; w.text < 0 {
+			return fmt.Errorf("gitcore: the paths to compare have more than %d bytes", treeWalkText)
 		}
 		sub := func(e verifiedEntry) string {
 			if e.mode == modeTree {
@@ -258,7 +264,7 @@ func (r *Repo) FirstParentPaths(base, tip string, limit IntervalLimits) (map[str
 		return nil, err
 	}
 	trees = append(trees, last.tree)
-	w := treeWalk{repo: r, limit: limit.Paths, entries: treeWalkEntries}
+	w := treeWalk{repo: r, limit: limit.Paths, entries: treeWalkEntries, text: treeWalkText}
 	for i, tree := range trees[:len(trees)-1] {
 		w.paths = map[string]bool{}
 		if err := w.changed("", 1, trees[i+1], tree); err != nil {
@@ -397,7 +403,7 @@ func (r *Repo) VerifiedFiles(commit, dir string) ([]string, error) {
 	if err != nil || !ok || e.mode != modeTree {
 		return nil, err
 	}
-	w := treeWalk{repo: r, paths: map[string]bool{}, limit: verifiedFilesMax, entries: treeWalkEntries}
+	w := treeWalk{repo: r, paths: map[string]bool{}, limit: verifiedFilesMax, entries: treeWalkEntries, text: treeWalkText}
 	if err := w.changed(dir+"/", 1, "", e.id); err != nil {
 		return nil, err
 	}

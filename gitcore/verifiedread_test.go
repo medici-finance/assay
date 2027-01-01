@@ -412,12 +412,45 @@ func TestTreeWalkStopsAtItsLimits(t *testing.T) {
 		{"as deep as allowed", nest(file, treeWalkDepth-1, 1), 1, 10_000, 10_000, true},
 		{"too deep", nest(file, treeWalkDepth, 1), 1, 10_000, 10_000, false},
 	} {
-		w := treeWalk{repo: r, paths: map[string]bool{}, limit: tc.limit, entries: tc.entries}
+		w := treeWalk{repo: r, paths: map[string]bool{}, limit: tc.limit, entries: tc.entries, text: treeWalkText}
 		if err := w.changed("", 1, "", tc.tree); (err == nil) != tc.ok {
 			t.Errorf("%s: %d paths, error %v", tc.name, len(w.paths), err)
 		}
 		if looked := tc.entries - w.entries; looked > tc.looked || len(w.paths) > tc.limit+1 {
 			t.Errorf("%s: looked at %d entries for %d paths, want at most %d", tc.name, looked, len(w.paths), tc.looked)
 		}
+	}
+}
+
+// Long names count by their bytes, for all commits of an interval together: few paths, each within
+// every other limit, must not fill the memory.
+func TestFirstParentPathsBoundsTheText(t *testing.T) {
+	g := newGitDir(t)
+	blob := strings.Repeat("1", len(plumbing.ZeroHash)*2)
+	long := strings.Repeat("n", 1<<20)
+	commit := func(tree, parent string) string {
+		args := []string{"commit-tree", tree, "-m", "x"}
+		if parent != "" {
+			args = append(args, "-p", parent)
+		}
+		return g.git(args...)
+	}
+	base := commit(g.rawTree(), "")
+	head, fits := base, base
+	for i := range 70 { // each commit renames one file of a megabyte of name: two paths
+		head = commit(g.rawTree([3]string{modeRegular, fmt.Sprint(i) + long, blob}), head)
+		if i == 9 {
+			fits = head
+		}
+	}
+	r, err := Open(g.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.FirstParentPaths(base, fits, wide); err != nil || len(got) != 10 {
+		t.Errorf("10 commits with a long name each: %d paths, error %v", len(got), err)
+	}
+	if got, err := r.FirstParentPaths(base, head, wide); err == nil || !strings.Contains(err.Error(), "bytes") {
+		t.Errorf("70 commits with a long name each: %d paths, error %v, want a refusal for their length", len(got), err)
 	}
 }
