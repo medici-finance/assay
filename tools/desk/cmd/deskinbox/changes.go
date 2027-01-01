@@ -85,6 +85,7 @@ func runChanges(out, stderr io.Writer, args []string, now time.Time, opts change
 		if opts.ack != "" {
 			return acknowledgeChanges(path, state, opts.ack, now)
 		}
+		defer shareFirstLooks()()
 		snap, err := actionableSnapshot(repos, observer)
 		if err != nil {
 			return err

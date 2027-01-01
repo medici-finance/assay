@@ -1,0 +1,2 @@
+### Fixed
+- `deskinbox changes` no longer walks every ignored file of a checkout for each sign-off card, which took from 9 to 55 minutes in a checkout with 2.3 million of them. The check that a checkout is unmodified, which `deskwt` and other tools share, now stays out of an ignored folder that holds no tracked file, and the first check is shared by all cards of one checkout in a run; the check before a card is called ready is always made again. A file that only a `.gitignore` inside such a folder takes back in no longer counts as untracked, as in `git status`. (#10501)

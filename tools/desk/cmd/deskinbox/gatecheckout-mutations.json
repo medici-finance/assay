@@ -1,0 +1,35 @@
+{
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run '^TestGateLooksAtACheckout$'",
+  "control": {
+    "name": "CONTROL no checkout is ever clean",
+    "file": "cmd/deskinbox/gatecheckout.go",
+    "old": "var readDirty = (*gitcore.Repo).DirtyPorcelain",
+    "new": "var readDirty = func(*gitcore.Repo) (string, error) { return \"dirty\", nil }"
+  },
+  "mutations": [
+    {
+      "name": "the first look at a checkout is made again for every card (#10501)",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "\t\tif dirty, ok := firstLooks.found[[2]string{root, head}]; ok {",
+      "new": "\t\tif dirty, ok := firstLooks.found[[2]string{root, head}]; false && ok {"
+    },
+    {
+      "name": "a card is called ready on the kept look (a checkout that changed meanwhile passes)",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "packet.Source, readDirty); why",
+      "new": "packet.Source, firstLook(root, head)); why"
+    },
+    {
+      "name": "a look that failed is kept",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "\t\tif err == nil && firstLooks.found != nil {",
+      "new": "\t\tif firstLooks.found != nil {"
+    },
+    {
+      "name": "a look outlives its run",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "\treturn func() { set(nil) }",
+      "new": "\treturn func() {}"
+    }
+  ]
+}
