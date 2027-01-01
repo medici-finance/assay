@@ -115,6 +115,7 @@ func (g ledgerLines) odd() string {
 	return g.pick(
 		`{}`, `null`, ` {"ts":"2026-12-01T00:00:00Z", "tool" : "deskpost"} `, "", "  \t",
 		`{"tool":"deskwt","tool":"deskpost","verb":"ready"}`,
+		`{"tool":"deskpost","repo":"example-org/repo","pr":1,"pr":null}`, `{"tool":"deskpost","headSHA":"aaaa","headSHA":null}`,
 		`{"TOOL":"deskpost","Verb":"ready","repo":"example-org/repo","pr":1}`,
 		`{"tool":"desk\u0070ost","verb":"ready","repo":"example-org\/repo","pr":1}`,
 		`{"tool":"deskpost","extra":{"a":[1,2,"}"]},"pr":2}`,
