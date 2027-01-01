@@ -371,6 +371,23 @@ func TestBranchGCStoreIdentity(t *testing.T) {
 		t.Errorf("with attr.tree set the store is at %q, want none", got)
 	}
 	mustGit(t, work, "config", "--unset", "attr.tree")
+	for _, file := range []string{"~root/attributes", "~", "%(prefix)/etc/attributes", ":(optional)attributes"} {
+		mustGit(t, work, "config", "core.attributesFile", file)
+		if got := openPatchStore(sc, work).path; got != "" {
+			t.Errorf("with core.attributesFile=%s the store is at %q, want none", file, got)
+		}
+	}
+	mustGit(t, work, "config", "core.attributesFile", own)
+	inner := filepath.Join(work, "a", "inner")
+	mustGit(t, work, "init", "-q", inner)
+	if got := openPatchStore(sc, work).path; got != "" {
+		t.Errorf("with a repository nested in the checkout the store is at %q, want none", got)
+	}
+	_ = os.RemoveAll(inner)
+	mustGit(t, work, "worktree", "add", "-q", "--detach", filepath.Join(work, ".claude", "worktrees", "w"))
+	if got := openPatchStore(sc, work).path; got != path {
+		t.Errorf("with a worktree where deskwt puts them the store is at %q, want %q", got, path)
+	}
 	for _, name := range elsewhereEnv {
 		t.Setenv(name, "x")
 		if got := openPatchStore(sc, work).path; got != "" {
@@ -453,6 +470,41 @@ func TestBranchGCOddSweepLeavesNothingBehind(t *testing.T) {
 				t.Errorf("after the coloured sweep a plain one collects %d and holds %d, want 1 and 1", res.cherry, res.heldUnique)
 			}
 		})
+	}
+}
+
+// TestBranchGCMissingObjectIsNotAnswered: a file of the mainline's history is gone from the object
+// store. A kept answer would hide that; the sweep says could-not-check, as one that kept nothing
+// does, and collects only what needs no diff.
+func TestBranchGCMissingObjectIsNotAnswered(t *testing.T) {
+	work, _ := proofFixture(t, 2)
+	gcPlan(t, work, true)
+	gone := mustGit(t, work, "rev-parse", "main:second-0.txt")
+	obj := filepath.Join(work, ".git", "objects", gone[:2], gone[2:])
+	_ = os.Chmod(obj, 0o600)
+	if err := os.Remove(obj); err != nil {
+		t.Fatal(err)
+	}
+	kept := gcLocalBranches(newSweepCtx(work), work, true)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	fresh := gcLocalBranches(newSweepCtx(work), work, true)
+	if kept.cherry != 0 || kept.merged != 2 || len(kept.warns) != 1 || !strings.Contains(kept.warns[0], "could-not-check: the mainline patch-id set could not be built") {
+		t.Errorf("with an object missing: %d cherry-clean, %d merged, warnings %v; want 0, 2 and could-not-check", kept.cherry, kept.merged, kept.warns)
+	}
+	if !slices.Equal(kept.plan, fresh.plan) || !slices.Equal(kept.warns, fresh.warns) {
+		t.Errorf("a filled store changed the answer:\nfilled %+v\nempty  %+v", kept, fresh)
+	}
+}
+
+// TestBranchGCReadsALogInAnotherEncoding: git writes its log in UTF-16 when told to, a `commit`
+// line that patch-id cannot read. The proofs are the same.
+func TestBranchGCReadsALogInAnotherEncoding(t *testing.T) {
+	work, _ := proofFixture(t, 2)
+	mustGit(t, work, "config", "i18n.logOutputEncoding", "UTF-16")
+	for range 2 {
+		if res := gcPlan(t, work, true); res.cherry != 2 || res.heldUnique != 2 {
+			t.Errorf("%d cherry-clean and %d with unique work, want 2 and 2", res.cherry, res.heldUnique)
+		}
 	}
 }
 

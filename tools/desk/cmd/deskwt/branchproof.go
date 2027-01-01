@@ -31,7 +31,8 @@ import (
 // they are said to match again, in this run, and any difference holds the branch.
 //
 // When a batched read fails, one unreadable branch must not hold the others, so the pass falls
-// back to the per-branch reads in branchgc.go, which hold only the branch that failed.
+// back to the per-branch reads in branchgc.go, which hold only the branch that failed. So it does
+// when an object is missing: what was kept would hide that, and those reads say could-not-check.
 
 const patchStoreMagic = "assay-patch-ids-v1"
 
@@ -136,7 +137,7 @@ func patchIDsOf(dir string, commits []string) (map[string]string, error) {
 type branchGraph map[string][]string
 
 func readBranchGraph(dir, mainTip string, tips []string) (branchGraph, error) {
-	r, _, err := runGitStdin(dir, "^"+mainTip+"\n"+strings.Join(tips, "\n")+"\n", "rev-list", "--parents", "--stdin")
+	r, err := revList(dir, "^"+mainTip+"\n"+strings.Join(tips, "\n")+"\n", "--parents", "--stdin")
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +148,15 @@ func readBranchGraph(dir, mainTip string, tips []string) (branchGraph, error) {
 		}
 	}
 	return g, nil
+}
+
+// allObjects reports whether the repository has every object of the mainline and the tips. A diff
+// made now fails on a missing one; an answer kept from before it went missing would not. This
+// looks for each object without reading the files' contents, so it takes a small part of the time
+// of the diffs, and it does not see a file object that is there but damaged.
+func allObjects(dir, mainTip string, tips []string) bool {
+	_, err := revList(dir, mainTip+"\n"+strings.Join(tips, "\n")+"\n", "--objects", "--quiet", "--stdin")
+	return err == nil
 }
 
 // ahead is branchCommitsAhead read off the graph. Every ancestor of a mainline commit is on
@@ -208,6 +218,9 @@ func newCherryProofs(sc *sweepCtx, dir string, tips []string) *cherryProofs {
 	}
 	slices.Sort(commits)
 	store := openPatchStore(sc, dir)
+	if len(store.kept) > 0 && !allObjects(dir, sc.mainTip, tips) {
+		return p
+	}
 	if store.fill(dir, slices.Compact(commits)) == nil {
 		p.graph, p.store = graph, store
 	}

@@ -19,10 +19,12 @@
 # That count includes runGitStdin(, which the script has counted since the same day; the
 # tree it is measured against has no such site.
 #
+# Lowered to 238 (2027-01-01): deskwt's commit walks go through one launcher.
+#
 # Lower it, in the same change, whenever a change removes sites (the script prints a
 # NOTE). Never raise it to admit a new site: route the new git work through
 # internal/gitcore, or through internal/gitexec's audited allowlist, which the count
 # excludes. internal/gitexec/ratchet_test.go also re-measures the PR's base tree with
 # the head's script and fails if the head count exceeds the base count, so a raised
 # pin alone cannot let a site in.
-239
+238

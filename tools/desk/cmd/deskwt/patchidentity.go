@@ -32,6 +32,10 @@ var patchEnv = []string{
 // under the same name. The setting attr.tree is one more.
 var elsewhereEnv = []string{"GIT_ATTR_SOURCE", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE"}
 
+// nestedWorktrees is where deskwt puts worktrees inside the checkout. Attributes there would shape
+// a diff only of files that are tracked under that same folder.
+const nestedWorktrees = ".claude/worktrees/"
+
 // sweepNow is the clock behind the store's week.
 var sweepNow = time.Now
 
@@ -80,6 +84,9 @@ func patchIdentity(sc *sweepCtx, dir string) ([]string, error) {
 		if strings.HasPrefix(kv, "attr.tree\n") {
 			return nil, errors.New("attr.tree names a tree that a diff also depends on")
 		}
+		if v, ok := strings.CutPrefix(kv, "core.attributesfile\n"); ok && strings.IndexAny(strings.TrimPrefix(v, "~/"), "~%:") == 0 {
+			return nil, errors.New("only git can tell which file " + v + " is") // ~user/, %(prefix)/, :(optional)
+		}
 	}
 
 	files := []string{
@@ -96,8 +103,9 @@ func patchIdentity(sc *sweepCtx, dir string) ([]string, error) {
 	}
 	// Git reads .gitattributes in the folder of each path and in those above it, tracked or not,
 	// and falls back to the index where the checkout has none. Which submodule changes a diff
-	// leaves out is also in .gitmodules, read from the checkout, the index or HEAD.
-	found, err := runGit(top, "--glob-pathspecs", "ls-files", "-s", "-o", "-z", "--", "**/.gitattributes", ".gitmodules")
+	// leaves out is also in .gitmodules, read from the checkout, the index or HEAD. "**/" lists
+	// each repository nested in the checkout, as a folder that ls-files does not look into.
+	found, err := runGit(top, "--glob-pathspecs", "ls-files", "-s", "-o", "-z", "--", "**/.gitattributes", ".gitmodules", "**/")
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +127,12 @@ func patchIdentity(sc *sweepCtx, dir string) ([]string, error) {
 	}
 	for entry := range strings.SplitSeq(strings.TrimSuffix(found, "\x00"), "\x00") {
 		name := entry
+		if strings.HasSuffix(entry, "/") {
+			if strings.HasPrefix(entry, nestedWorktrees) {
+				continue
+			}
+			return nil, errors.New(entry + " is a repository of its own, whose attributes git reads too")
+		}
 		if _, tracked, ok := strings.Cut(entry, "\t"); ok {
 			id, name = append(id, entry), tracked
 		}

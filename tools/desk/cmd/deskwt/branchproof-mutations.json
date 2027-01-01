@@ -98,6 +98,36 @@
       "new": "\t\t_ = head\n"
     },
     {
+      "name": "a missing object is not looked for before kept answers are used",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": "if len(store.kept) > 0 && !allObjects(",
+      "new": "if false && !allObjects("
+    },
+    {
+      "name": "the log is read in whatever encoding the settings name",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\"--encoding=UTF-8\", ",
+      "new": ""
+    },
+    {
+      "name": "an answer is kept although only git can tell which attributes file is meant",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"~%:\") == 0 {",
+      "new": "\"~%:\") == 99 {"
+    },
+    {
+      "name": "a repository nested in the checkout is passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\".gitmodules\", \"**/\")",
+      "new": "\".gitmodules\")"
+    },
+    {
+      "name": "a worktree that deskwt put inside the checkout ends the keeping",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "if strings.HasPrefix(entry, nestedWorktrees) {",
+      "new": "if false && strings.HasPrefix(entry, nestedWorktrees) {"
+    },
+    {
       "name": "a kept answer rests on shortened blob names",
       "file": "cmd/deskwt/branchgc.go",
       "old": "\"-p\", \"--full-index\", ",
@@ -118,8 +148,8 @@
     {
       "name": ".gitmodules is passed over",
       "file": "cmd/deskwt/patchidentity.go",
-      "old": "\"**/.gitattributes\", \".gitmodules\")",
-      "new": "\"**/.gitattributes\")"
+      "old": "\"**/.gitattributes\", \".gitmodules\", ",
+      "new": "\"**/.gitattributes\", "
     },
     {
       "name": "the committed .gitmodules is passed over",
@@ -130,8 +160,8 @@
     {
       "name": "only the root's attributes are looked at",
       "file": "cmd/deskwt/patchidentity.go",
-      "old": "\"**/.gitattributes\", \".gitmodules\"",
-      "new": "\".gitattributes\", \".gitmodules\""
+      "old": "\"**/.gitattributes\", ",
+      "new": "\".gitattributes\", "
     }
   ]
 }

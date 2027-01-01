@@ -183,7 +183,7 @@ func listLocalBranches(dir string) ([]localBranch, error) {
 // Callers pass the candidate's ENUMERATED sha (not its live ref) so the answer refers to
 // the same immutable position the compare-and-delete will.
 func branchCommitsAhead(dir, rev string) (nonMerge []string, hasMerge bool, err error) {
-	out, err := runGit(dir, "rev-list", "--parents", mainlineRef+".."+rev)
+	out, err := revList(dir, "", "--parents", mainlineRef+".."+rev)
 	if err != nil {
 		return nil, false, deskkit.Unverifiable(
 			"cannot list "+rev+"'s commits ahead of "+mainlineRef, err)
@@ -243,9 +243,10 @@ func patchIDsForRange(dir, rangeSpec string) (map[string]struct{}, error) {
 //
 // --full-index: the patch-id of a change to a binary file includes its blob names, which git
 // otherwise shortens to a length that grows with the repository. A kept answer would then no
-// longer match the same change diffed later.
+// longer match the same change diffed later. --encoding: under i18n.logOutputEncoding=UTF-16 the
+// `commit` line would be one that patch-id cannot read, and no id would name its commit.
 func patchIDPipe(dir, stdin string, revs ...string) (map[string]string, error) {
-	logArgs := append([]string{"log", "--no-merges", "-p", "--full-index", "--format=commit %H"}, revs...)
+	logArgs := append([]string{"log", "--no-merges", "-p", "--full-index", "--encoding=UTF-8", "--format=commit %H"}, revs...)
 	logCmd := execCommand("git", logArgs...)
 	logCmd.Dir = dir
 	if stdin != "" {

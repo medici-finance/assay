@@ -57,6 +57,12 @@ func forEachRef(dir, format string, patterns ...string) (string, error) {
 // worktreeList is `git worktree list --porcelain`.
 func worktreeList(dir string) (string, error) { return runGit(dir, "worktree", "list", "--porcelain") }
 
+// revList is `git rev-list`, with the revisions on stdin when stdin is not empty.
+func revList(dir, stdin string, args ...string) (string, error) {
+	out, _, err := runGitStdin(dir, stdin, append([]string{"rev-list"}, args...)...)
+	return out, err
+}
+
 // runGitStreams is runGit with the STDERR text handed back on success too. Some git verbs
 // report the work they did on stderr rather than stdout — `git worktree prune --verbose` is
 // one of them — so a caller that reads only stdout sees an empty report and counts zero no
