@@ -605,24 +605,36 @@ func TestWhoRan(t *testing.T) {
 		{"33+checker[bot]@users.noreply." + "github.com", fact.Actor{Login: "checker[bot]", UID: 33, Kind: "app", For: "ada"}}, // the name of another account
 		{"", fact.Actor{Kind: "unknown"}},
 	} {
-		*r.me = c.me
-		_, _, errs := r.runIn([]string{"GITHUB_ACTIONS=true", "GITHUB_ACTOR=checker[bot]", "GIT_AUTHOR_NAME=checker[bot]", "GIT_AUTHOR_EMAIL=" + checker}, "verifyrun", "alpha/01", "--sandbox", "none")
-		names, err := filepath.Glob(filepath.Join(r.dir, "docs/streams/alpha/records/01/*run*.json"))
-		if err != nil || len(names) != 1 {
-			t.Fatalf("as %q: %v %v\n%s", c.me, names, err, errs)
-		}
-		raw, err := os.ReadFile(names[0])
-		var e fact.Event
-		if err == nil {
-			err = json.Unmarshal(raw, &e)
-		}
-		if err != nil || e.By != c.want {
-			t.Errorf("as %q: recorded as %+v, want %+v (%v)", c.me, e.By, c.want, err)
-		}
-		if err := os.Remove(names[0]); err != nil {
-			t.Fatal(err)
+		got, errs := r.whoRan(c.me, "GITHUB_ACTIONS=true", "GITHUB_ACTOR=checker[bot]", "GIT_AUTHOR_NAME=checker[bot]", "GIT_AUTHOR_EMAIL="+checker)
+		if got != c.want || strings.Contains(errs, nobodyRan) != (c.me == "") {
+			t.Errorf("as %q: recorded as %+v, want %+v\n%s", c.me, got, c.want, errs)
 		}
 	}
+}
+
+const nobodyRan = "NOTICE: who ran this is unknown, so it does not count as an independent verification"
+
+// whoRan runs the checks of alpha/01 as the account me, and answers whom the record names.
+func (r repo) whoRan(me string, env ...string) (by fact.Actor, errs string) {
+	r.Helper()
+	*r.me = me
+	_, _, errs = r.runIn(env, "verifyrun", "alpha/01", "--sandbox", "none")
+	names, err := filepath.Glob(filepath.Join(r.dir, "docs/streams/alpha/records/01/*run*.json"))
+	if err != nil || len(names) != 1 {
+		r.Fatalf("as %q: %v %v\n%s", me, names, err, errs)
+	}
+	raw, err := os.ReadFile(names[0])
+	var e fact.Event
+	if err == nil {
+		err = json.Unmarshal(raw, &e)
+	}
+	if err == nil {
+		err = os.Remove(names[0])
+	}
+	if err != nil {
+		r.Fatal(err)
+	}
+	return e.By, errs
 }
 
 // jobRoster is the roster of a job on the forge: who has which role, and whom the apps work for.

@@ -98,18 +98,26 @@ checks:
     text: 'negative path**: an entry naming an unrecognised forge yields could-not-check naming the forge — asserted on the message text, not merely on a non-zero result, so a "clean" answer fails the row'
   - id: "6"
     class: host
-    run: cd statusgen && go test ./... -run TestVerifyrunRunnerFromForgeIdentity -count=1 -v
+    run: (cd statusgen && GOWORK=off go test ./cli ./forge -run '^(TestWhoRan|TestWhoRanOnGitLab|TestSelf)$' -count=1 -v) && cd tools/desk && GOWORK=off go test ./cmd/deskread -run '^TestSelf$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The record no longer says where the runner's name came from.
-    text: with a role identity bound for the repo's forge, the witness `Runner` is that identity and the recorded source says so
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWhoRan \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWhoRanOnGitLab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/statusgen/forge\s+[0-9.]+s$'}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestSelf/an_app \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestSelf/gitlab,_a_service \('}
+      - {kind: output, op: excludes, value: '--- FAIL'}
+    text: 'on GitHub and on GitLab the run record names the account whose token reads the forge, with its number and kind, also when the job''s variables and git''s settings name the verifier; another account with the verifier''s name keeps its own number. That account is the only source there is, so the record names no source beside it'
   - id: "7"
     class: host
-    run: cd statusgen && go test ./... -run TestVerifyrunFallbackOrder -count=1 -v
+    run: cd statusgen && GOWORK=off go test ./cli ./gate -run '^(TestWhoRan|TestWhoRanOnGitLab|TestOnlyAVerifierOrAPersonMayRun)$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: Without a known account the runner is now unknown, and no other source is tried.
-    text: with no bound identity the CI-env path is used, and with neither the git-config path — each recording its own source
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWhoRan \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWhoRanOnGitLab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOnlyAVerifierOrAPersonMayRun/no_account \('}
+      - {kind: output, op: excludes, value: '--- FAIL'}
+    text: 'negative path**: without an account the record says that the runner is unknown, on both forges, although the job''s variables and git''s settings name the verifier; the run says so, and the gate does not let such a run verify a brief. No other source is tried'
   - id: "8"
     class: host
     run: |-
@@ -243,6 +251,11 @@ facts:
    from a host-derived one. This is what makes the D-9 disagreement visible next time instead
    of requiring a pilot to notice it.
 
+Tasks 4 and 5 no longer describe the program. Since the rebuild of statusgen the runner is the account
+whose token reads the forge, and nothing else: there is no CI-env or git-config fallback, because a
+session can set both. With one source left the record names none, and without an account the runner is
+unknown and the run does not count. Checks 6 and 7 ask for that.
+
 ## Verify (executable — no prose-only DoD items)
 
 ## Pre-mortem → detection map
@@ -252,8 +265,8 @@ facts:
 | The check is "fixed" by making the GitLab case report backed unconditionally — everything passes, nothing is checked | row 4, the discriminating negative control: a self-attested row must still read unbacked on both forges |
 | An unrecognised forge resolves to a pass rather than could-not-check | row 5, asserted on message text |
 | The GitHub path regresses while the GitLab path is added, retiring the control where it already worked | row 3 |
-| The witness runner becomes settable by the session (an env var the runner honours) | row 8 |
-| The witness stamps the forge identity but the Evidence table still names someone else, and nothing surfaces the disagreement | row 6's recorded-source assertion — the pair is comparable rather than merely present |
+| The witness runner becomes settable by the session (an env var the runner honours) | rows 7 and 8 |
+| The witness stamps the forge identity but the Evidence table still names someone else, and nothing surfaces the disagreement | row 6: the record names the account with its number, so the pair is comparable rather than merely present |
 | statusgen and the desk tools disagree on the roster grammar, so one binary trusts an entry the other refuses | row 9, loading the SAME fixture in both suites |
 | `identity.md` is duplicated rather than extended, so the two copies drift | row 10 |
 | The changed checks redden this repo's own board | row 11 |

@@ -79,3 +79,33 @@ func TestVerifiedOnGitLab(t *testing.T) {
 		t.Errorf("the flip: %d\n%s%s", code, out, errs)
 	}
 }
+
+// TestWhoRanOnGitLab: there too the runner is the account of the token. The address that the roster
+// gives the verifier, and the job's variables, name nobody.
+// regression: #10127
+func TestWhoRanOnGitLab(t *testing.T) {
+	const tester = "service_account_group_9_bb@noreply.gitlab.com"
+	r := newRepo(t)
+	jobRoster(t)
+	t.Setenv("ASSAY_TRUSTED_BOT_SLUGS", "reviewer=gitlab:judge:13,verifier=gitlab:checker:22,worker=gitlab:worker:11")
+	t.Setenv("ASSAY_GITLAB_ROLE_EMAILS", "verifier="+tester)
+	r.write("src/01.txt", "done\n")
+	r.commit(worker, "add it")
+	r.git("config", "remote.origin.url", "https://gitlab.com/acme/app.git")
+	r.git("config", "user.email", tester)
+	r.git("config", "user.name", "checker")
+	for _, c := range []struct {
+		me   string
+		want fact.Actor
+	}{
+		{checker, fact.Actor{Login: "checker", UID: 22, Kind: "app", For: "ada"}},
+		{worker, fact.Actor{Login: "worker", UID: 11, Kind: "app", For: "ada"}},
+		{"33+checker@", fact.Actor{Login: "checker", UID: 33, Kind: "human"}}, // the name of another account
+		{"", fact.Actor{Kind: "unknown"}},
+	} {
+		got, errs := r.whoRan(c.me, "GITLAB_CI=true", "GITLAB_USER_LOGIN=checker", "GITLAB_USER_ID=22", "GITLAB_USER_EMAIL="+tester, "GIT_AUTHOR_NAME=checker", "GIT_AUTHOR_EMAIL="+tester)
+		if got != c.want || strings.Contains(errs, nobodyRan) != (c.me == "") {
+			t.Errorf("as %q: recorded as %+v, want %+v\n%s", c.me, got, c.want, errs)
+		}
+	}
+}
