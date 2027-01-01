@@ -18,8 +18,8 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -99,32 +99,25 @@ type codexManifest struct {
 //	    skill has no degradation cell in the Codex binding (packaging↔binding
 //	    skew). None of these is a pass — the tool cannot certify a trustworthy
 //	    manifest, so it must surface non-zero, never generate silently.
-func codexCmd(args []string) int {
-	fs := flag.NewFlagSet("codex", flag.ContinueOnError)
-	check := fs.Bool("check", false, "do not write; exit non-zero if the committed manifest differs from what the source would generate")
-	root := fs.String("root", ".", "repository root the plugins/assay bundle is resolved against")
-	bundle := fs.String("bundle", "", "bundle dir to read/generate against (default <root>/plugins/assay); overrides --root")
-	if err := fs.Parse(args); err != nil {
-		return exitCouldNotCheck
-	}
+func codexMain(opt options, stdout, stderr io.Writer) int {
 
-	bundleDir := *bundle
+	bundleDir := opt.Bundle
 	if bundleDir == "" {
-		bundleDir = filepath.Join(*root, "plugins", "assay")
+		bundleDir = filepath.Join(opt.Root, "plugins", "assay")
 	}
 	p := codexPathsFor(bundleDir)
 
 	// (1) Metadata source — missing/unparseable is could-not-check.
 	meta, err := readClaudeManifest(p.metaSource)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen codex: could-not-check: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen codex: could-not-check: %v\n", err)
 		return exitCouldNotCheck
 	}
 
 	// (2) Coverage roster — missing/unparseable/empty is could-not-check.
 	packaged, excluded, err := readPackaging(p.packaging, packagingMarker)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen codex: could-not-check: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen codex: could-not-check: %v\n", err)
 		return exitCouldNotCheck
 	}
 
@@ -132,9 +125,9 @@ func codexCmd(args []string) int {
 	// an excluded skill must be absent from disk (the ./skills/ pointer would ship
 	// it otherwise); a packaged skill must be present. Unaccounted → exit 2.
 	if msgs := coverageViolations(p.skillsDir, packaged, excluded); len(msgs) > 0 {
-		fmt.Fprintln(os.Stderr, "harnessgen codex: could-not-check: coverage rule failed — every skills/*/SKILL.md must be packaged or excluded-with-reason:")
+		_, _ = fmt.Fprintln(stderr, "harnessgen codex: could-not-check: coverage rule failed — every skills/*/SKILL.md must be packaged or excluded-with-reason:")
 		for _, m := range msgs {
-			fmt.Fprintf(os.Stderr, "  %s\n", m)
+			_, _ = fmt.Fprintf(stderr, "  %s\n", m)
 		}
 		return exitCouldNotCheck
 	}
@@ -142,12 +135,12 @@ func codexCmd(args []string) int {
 	// (4) Packaging↔binding consistency: every packaged skill has a degradation
 	// cell in the Codex binding file. Skew is a build error, not a doc bug → exit 2.
 	if msgs, err := bindingViolations(p.binding, packaged); err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen codex: could-not-check: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen codex: could-not-check: %v\n", err)
 		return exitCouldNotCheck
 	} else if len(msgs) > 0 {
-		fmt.Fprintln(os.Stderr, "harnessgen codex: could-not-check: packaging↔binding skew — a packaged skill has no degradation cell in the Codex binding file:")
+		_, _ = fmt.Fprintln(stderr, "harnessgen codex: could-not-check: packaging↔binding skew — a packaged skill has no degradation cell in the Codex binding file:")
 		for _, m := range msgs {
-			fmt.Fprintf(os.Stderr, "  %s\n", m)
+			_, _ = fmt.Fprintf(stderr, "  %s\n", m)
 		}
 		return exitCouldNotCheck
 	}
@@ -155,30 +148,30 @@ func codexCmd(args []string) int {
 	// Generate the manifest bytes from the metadata source.
 	want := renderCodexManifest(meta)
 
-	if *check {
+	if opt.Check {
 		got, err := os.ReadFile(p.outManifest)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "harnessgen codex --check: could-not-check: cannot read committed manifest %s (%v)\n", p.outManifest, err)
+			_, _ = fmt.Fprintf(stderr, "harnessgen codex --check: could-not-check: cannot read committed manifest %s (%v)\n", p.outManifest, err)
 			return exitCouldNotCheck
 		}
 		if string(got) != want {
-			fmt.Fprintf(os.Stderr, "harnessgen codex --check: DRIFT — committed manifest %s differs from the metadata source; run `cd tools/harnessgen && go run . codex --root ../..` and commit\n", p.outManifest)
+			_, _ = fmt.Fprintf(stderr, "harnessgen codex --check: DRIFT — committed manifest %s differs from the metadata source; run `cd tools/harnessgen && go run . codex --root ../..` and commit\n", p.outManifest)
 			return exitDrift
 		}
-		fmt.Printf("harnessgen codex --check: clean — %s matches the metadata source\n", p.outManifest)
+		_, _ = fmt.Fprintf(stdout, "harnessgen codex --check: clean — %s matches the metadata source\n", p.outManifest)
 		return exitClean
 	}
 
 	// Write mode.
 	if err := os.MkdirAll(filepath.Dir(p.outManifest), 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen codex: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen codex: %v\n", err)
 		return exitCouldNotCheck
 	}
 	if err := os.WriteFile(p.outManifest, []byte(want), 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen codex: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen codex: %v\n", err)
 		return exitCouldNotCheck
 	}
-	fmt.Printf("wrote %s\n", p.outManifest)
+	_, _ = fmt.Fprintf(stdout, "wrote %s\n", p.outManifest)
 	return exitClean
 }
 

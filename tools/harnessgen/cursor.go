@@ -30,8 +30,8 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,37 +82,30 @@ func cursorPathsFor(bundle string) cursorPaths {
 //	    missing/unparseable, a skill on disk is unaccounted-for in the roster
 //	    (coverage), or a packaged skill has no degradation cell in the Cursor
 //	    binding (packaging↔binding skew). None of these is a pass.
-func cursorCmd(args []string) int {
-	fs := flag.NewFlagSet("cursor", flag.ContinueOnError)
-	check := fs.Bool("check", false, "do not write; exit non-zero if the committed rule differs from what the source would generate")
-	root := fs.String("root", ".", "repository root the plugins/assay bundle is resolved against")
-	bundle := fs.String("bundle", "", "bundle dir to read/generate against (default <root>/plugins/assay); overrides --root")
-	if err := fs.Parse(args); err != nil {
-		return exitCouldNotCheck
-	}
+func cursorMain(opt options, stdout, stderr io.Writer) int {
 
-	bundleDir := *bundle
+	bundleDir := opt.Bundle
 	if bundleDir == "" {
-		bundleDir = filepath.Join(*root, "plugins", "assay")
+		bundleDir = filepath.Join(opt.Root, "plugins", "assay")
 	}
 	p := cursorPathsFor(bundleDir)
 
 	// (1) Resident-rules source — missing/unparseable is could-not-check.
 	srcBytes, err := os.ReadFile(p.residentSrc)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen cursor: could-not-check: reading resident source %s: %v\n", p.residentSrc, err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen cursor: could-not-check: reading resident source %s: %v\n", p.residentSrc, err)
 		return exitCouldNotCheck
 	}
 	s, err := parseSource(string(srcBytes))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen cursor: could-not-check: %s is unparseable: %v\n", p.residentSrc, err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen cursor: could-not-check: %s is unparseable: %v\n", p.residentSrc, err)
 		return exitCouldNotCheck
 	}
 
 	// (2) Coverage roster — missing/unparseable/empty is could-not-check.
 	packaged, excluded, err := readPackaging(p.packaging, cursorPackagingMarker)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen cursor: could-not-check: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen cursor: could-not-check: %v\n", err)
 		return exitCouldNotCheck
 	}
 
@@ -122,9 +115,9 @@ func cursorCmd(args []string) int {
 	// but the closed coverage rule is the same SOURCES.yaml discipline — a skill on
 	// disk that is neither packaged nor excluded slips into the bundle unaccounted.
 	if msgs := coverageViolations(p.skillsDir, packaged, excluded); len(msgs) > 0 {
-		fmt.Fprintln(os.Stderr, "harnessgen cursor: could-not-check: coverage rule failed — every skills/*/SKILL.md must be packaged or excluded-with-reason:")
+		_, _ = fmt.Fprintln(stderr, "harnessgen cursor: could-not-check: coverage rule failed — every skills/*/SKILL.md must be packaged or excluded-with-reason:")
 		for _, m := range msgs {
-			fmt.Fprintf(os.Stderr, "  %s\n", m)
+			_, _ = fmt.Fprintf(stderr, "  %s\n", m)
 		}
 		return exitCouldNotCheck
 	}
@@ -132,12 +125,12 @@ func cursorCmd(args []string) int {
 	// (4) Packaging↔binding consistency: every packaged skill has a degradation
 	// cell in the Cursor binding file. Skew is a build error, not a doc bug → exit 2.
 	if msgs, err := bindingViolations(p.binding, packaged); err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen cursor: could-not-check: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen cursor: could-not-check: %v\n", err)
 		return exitCouldNotCheck
 	} else if len(msgs) > 0 {
-		fmt.Fprintln(os.Stderr, "harnessgen cursor: could-not-check: packaging↔binding skew — a packaged skill has no degradation cell in the Cursor binding file:")
+		_, _ = fmt.Fprintln(stderr, "harnessgen cursor: could-not-check: packaging↔binding skew — a packaged skill has no degradation cell in the Cursor binding file:")
 		for _, m := range msgs {
-			fmt.Fprintf(os.Stderr, "  %s\n", m)
+			_, _ = fmt.Fprintf(stderr, "  %s\n", m)
 		}
 		return exitCouldNotCheck
 	}
@@ -148,14 +141,14 @@ func cursorCmd(args []string) int {
 	// without it.
 	meta, err := readClaudeManifest(p.metaSource)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen cursor: could-not-check: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen cursor: could-not-check: %v\n", err)
 		return exitCouldNotCheck
 	}
 
 	// Generate the rule bytes from the resident source.
 	rule, err := cursorRules(s, meta.Version)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen cursor: could-not-check: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen cursor: could-not-check: %v\n", err)
 		return exitCouldNotCheck
 	}
 
@@ -166,33 +159,33 @@ func cursorCmd(args []string) int {
 
 	// (6) Root marketplace — only when the bundle is resolved from --root, since
 	// a bare --bundle has no repository root to place it under.
-	if *bundle == "" {
-		catalog := filepath.Join(*root, ".claude-plugin", "marketplace.json")
+	if opt.Bundle == "" {
+		catalog := filepath.Join(opt.Root, ".claude-plugin", "marketplace.json")
 		mkt, err := renderCursorMarketplace(catalog, meta.Name, "./"+filepath.ToSlash(filepath.Join("plugins", "assay")))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "harnessgen cursor: could-not-check: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "harnessgen cursor: could-not-check: %v\n", err)
 			return exitCouldNotCheck
 		}
 		outs = append(outs, cursorOutput{
-			path: filepath.Join(*root, ".cursor-plugin", "marketplace.json"), want: mkt,
+			path: filepath.Join(opt.Root, ".cursor-plugin", "marketplace.json"), want: mkt,
 			what: "marketplace", source: "the Claude marketplace catalog",
 		})
 	}
 
-	if *check {
+	if opt.Check {
 		rc := exitClean
 		for _, o := range outs {
 			got, err := os.ReadFile(o.path)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "harnessgen cursor --check: could-not-check: cannot read committed %s %s (%v)\n", o.what, o.path, err)
+				_, _ = fmt.Fprintf(stderr, "harnessgen cursor --check: could-not-check: cannot read committed %s %s (%v)\n", o.what, o.path, err)
 				return exitCouldNotCheck
 			}
 			if string(got) != o.want {
-				fmt.Fprintf(os.Stderr, "harnessgen cursor --check: DRIFT — committed %s %s differs from %s; run `cd tools/harnessgen && go run . cursor --root ../..` and commit\n", o.what, o.path, o.source)
+				_, _ = fmt.Fprintf(stderr, "harnessgen cursor --check: DRIFT — committed %s %s differs from %s; run `cd tools/harnessgen && go run . cursor --root ../..` and commit\n", o.what, o.path, o.source)
 				rc = exitDrift
 				continue
 			}
-			fmt.Printf("harnessgen cursor --check: clean — %s matches %s\n", o.path, o.source)
+			_, _ = fmt.Fprintf(stdout, "harnessgen cursor --check: clean — %s matches %s\n", o.path, o.source)
 		}
 		return rc
 	}
@@ -200,14 +193,14 @@ func cursorCmd(args []string) int {
 	// Write mode.
 	for _, o := range outs {
 		if err := os.MkdirAll(filepath.Dir(o.path), 0o755); err != nil {
-			fmt.Fprintf(os.Stderr, "harnessgen cursor: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "harnessgen cursor: %v\n", err)
 			return exitCouldNotCheck
 		}
 		if err := os.WriteFile(o.path, []byte(o.want), 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "harnessgen cursor: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "harnessgen cursor: %v\n", err)
 			return exitCouldNotCheck
 		}
-		fmt.Printf("wrote %s\n", o.path)
+		_, _ = fmt.Fprintf(stdout, "wrote %s\n", o.path)
 	}
 	return exitClean
 }

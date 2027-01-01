@@ -1,0 +1,138 @@
+{
+  "test": "(cd ../../tools/harnessgen && HOME=$(mktemp -d) KUBECONFIG=/dev/null go test -count=1 -timeout 300s -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms)$' .) && (cd ../../tools/harnesslint && HOME=$(mktemp -d) KUBECONFIG=/dev/null go test -count=1 -timeout 300s -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms)$' .) && (cd ../../tools/pairedversions && HOME=$(mktemp -d) KUBECONFIG=/dev/null go test -count=1 -timeout 300s -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms)$' .) && (cd ../../tools/toolvalidation && HOME=$(mktemp -d) KUBECONFIG=/dev/null go test -count=1 -timeout 300s -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms)$' .)",
+  "build": "(cd ../../tools/harnessgen && KUBECONFIG=/dev/null go test -vet=off -c -o /dev/null .) && (cd ../../tools/harnesslint && KUBECONFIG=/dev/null go test -vet=off -c -o /dev/null .) && (cd ../../tools/pairedversions && KUBECONFIG=/dev/null go test -vet=off -c -o /dev/null .) && (cd ../../tools/toolvalidation && KUBECONFIG=/dev/null go test -vet=off -c -o /dev/null .)",
+  "control": {
+    "name": "CONTROL — harnessgen: a parse failure exits with the wrong code (usage exit 2 becomes 1)",
+    "file": "../../tools/harnessgen/cli.go",
+    "old": "for usage.\\n\", err)\n\treturn exitUsage\n}",
+    "new": "for usage.\\n\", err)\n\treturn 1\n}"
+  },
+  "mutations": [
+    {
+      "name": "harnessgen: help runs after a config read (an environment variable is read before the command line is parsed)",
+      "file": "../../tools/harnessgen/cli.go",
+      "old": "\terr := root.Execute()",
+      "new": "\tenv.lookupEnv(\"HARNESSGEN_ROOT\")\n\terr := root.Execute()"
+    },
+    {
+      "name": "harnessgen: an undeclared config key binding (--root also read from HARNESSGEN_ROOT)",
+      "file": "../../tools/harnessgen/cli.go",
+      "old": "{key: \"root\", kind: kindString, flag: \"root\", def: \".\"",
+      "new": "{key: \"root\", kind: kindString, flag: \"root\", env: \"HARNESSGEN_ROOT\", def: \".\""
+    },
+    {
+      "name": "harnessgen: one legacy flag form dropped (the Go flag package's single-dash spellings such as -root x and -help)",
+      "file": "../../tools/harnessgen/cli.go",
+      "old": "root.SetArgs(normalizeGoFlags(root, args))",
+      "new": "root.SetArgs(args)"
+    },
+    {
+      "name": "harnessgen: one legacy form dropped (--version prints Cobra's banner instead of the bare version)",
+      "file": "../../tools/harnessgen/cli.go",
+      "old": "\troot.SetVersionTemplate(\"{{.Version}}\\n\")",
+      "new": ""
+    },
+    {
+      "name": "harnessgen: completion entrypoint reopened (__complete answers instead of refusing)",
+      "file": "../../tools/harnessgen/cli.go",
+      "old": "\trefuseCompletionRequests(root)\n",
+      "new": ""
+    },
+    {
+      "name": "harnesslint: help runs after a config read (an environment variable is read before the command line is parsed)",
+      "file": "../../tools/harnesslint/cli.go",
+      "old": "\terr := root.Execute()",
+      "new": "\tenv.lookupEnv(\"HARNESSLINT_VOCAB\")\n\terr := root.Execute()"
+    },
+    {
+      "name": "harnesslint: an undeclared config key binding (--vocab also read from HARNESSLINT_VOCAB)",
+      "file": "../../tools/harnesslint/cli.go",
+      "old": "setting{key: \"vocab\", kind: kindString, flag: \"vocab\", def: defaultReadmePath",
+      "new": "setting{key: \"vocab\", kind: kindString, flag: \"vocab\", env: \"HARNESSLINT_VOCAB\", def: defaultReadmePath"
+    },
+    {
+      "name": "harnesslint: one legacy flag form dropped (the Go flag package's single-dash spellings such as -vocab x and -help)",
+      "file": "../../tools/harnesslint/cli.go",
+      "old": "root.SetArgs(normalizeGoFlags(root, args))",
+      "new": "root.SetArgs(args)"
+    },
+    {
+      "name": "harnesslint: one legacy form dropped (--version prints Cobra's banner instead of the bare version)",
+      "file": "../../tools/harnesslint/cli.go",
+      "old": "\troot.SetVersionTemplate(\"{{.Version}}\\n\")",
+      "new": ""
+    },
+    {
+      "name": "harnesslint: completion entrypoint reopened (__complete answers instead of refusing)",
+      "file": "../../tools/harnesslint/cli.go",
+      "old": "\trefuseCompletionRequests(root)\n",
+      "new": ""
+    },
+    {
+      "name": "pairedversions: help runs after a config read (an environment variable is read before the command line is parsed)",
+      "file": "../../tools/pairedversions/cli.go",
+      "old": "\terr := root.Execute()",
+      "new": "\tenv.lookupEnv(\"PAIREDVERSIONS_ROOT\")\n\terr := root.Execute()"
+    },
+    {
+      "name": "pairedversions: an undeclared config key binding (offline --root also read from PAIREDVERSIONS_ROOT)",
+      "file": "../../tools/pairedversions/cli.go",
+      "old": "setting{key: \"root\", kind: kindString, flag: \"root\", def: \".\", usage: \"path to the repository root to check\"})\n\toffline.RunE",
+      "new": "setting{key: \"root\", kind: kindString, flag: \"root\", env: \"PAIREDVERSIONS_ROOT\", def: \".\", usage: \"path to the repository root to check\"})\n\toffline.RunE"
+    },
+    {
+      "name": "pairedversions: one legacy flag form dropped (the Go flag package's single-dash spellings such as -root x and -help)",
+      "file": "../../tools/pairedversions/cli.go",
+      "old": "root.SetArgs(normalizeGoFlags(root, args))",
+      "new": "root.SetArgs(args)"
+    },
+    {
+      "name": "pairedversions: one legacy form dropped (--version prints Cobra's banner instead of the bare version)",
+      "file": "../../tools/pairedversions/cli.go",
+      "old": "\troot.SetVersionTemplate(\"{{.Version}}\\n\")",
+      "new": ""
+    },
+    {
+      "name": "pairedversions: completion entrypoint reopened (__complete answers instead of refusing)",
+      "file": "../../tools/pairedversions/cli.go",
+      "old": "\trefuseCompletionRequests(root)\n",
+      "new": ""
+    },
+    {
+      "name": "toolvalidation: help runs after a config read (an environment variable is read before the command line is parsed)",
+      "file": "../../tools/toolvalidation/cli.go",
+      "old": "\terr := root.Execute()",
+      "new": "\tenv.lookupEnv(\"TOOLVALIDATION_ROOT\")\n\terr := root.Execute()"
+    },
+    {
+      "name": "toolvalidation: an undeclared config key binding (--root also read from TOOLVALIDATION_ROOT)",
+      "file": "../../tools/toolvalidation/cli.go",
+      "old": "setting{key: \"root\", kind: kindString, flag: \"root\", def: \".\"",
+      "new": "setting{key: \"root\", kind: kindString, flag: \"root\", env: \"TOOLVALIDATION_ROOT\", def: \".\""
+    },
+    {
+      "name": "toolvalidation: one legacy flag form dropped (the Go flag package's single-dash spellings such as -root x and -help)",
+      "file": "../../tools/toolvalidation/cli.go",
+      "old": "root.SetArgs(normalizeGoFlags(root, args))",
+      "new": "root.SetArgs(args)"
+    },
+    {
+      "name": "toolvalidation: one legacy form dropped (--version prints Cobra's banner instead of the bare version)",
+      "file": "../../tools/toolvalidation/cli.go",
+      "old": "\troot.SetVersionTemplate(\"{{.Version}}\\n\")",
+      "new": ""
+    },
+    {
+      "name": "toolvalidation: completion entrypoint reopened (__complete answers instead of refusing)",
+      "file": "../../tools/toolvalidation/cli.go",
+      "old": "\trefuseCompletionRequests(root)\n",
+      "new": ""
+    },
+    {
+      "name": "pairedversions: the offline port loses a could-not-check (an empty --root is checked as the working directory)",
+      "file": "../../tools/pairedversions/offline.go",
+      "old": "\tif root == \"\" {\n\t\t_, _ = fmt.Fprintln(stderr, \"FAIL --root needs a directory\")\n\t\treturn 2\n\t}\n",
+      "new": ""
+    }
+  ]
+}

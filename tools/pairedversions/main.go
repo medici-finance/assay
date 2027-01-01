@@ -40,86 +40,75 @@
 //	pairedversions stamp-candidate --root DIR --record release-images.json --checksums checksums.txt
 //	pairedversions stamp-candidate --paths   # the files a stamp may write
 //
+// And it runs the four OFFLINE assertions (offline.go) that
+// plugins/assay/scripts/check-paired-versions.sh used to carry in shell; the script
+// is now a thin adapter that runs `pairedversions offline`:
+//
+//	pairedversions offline --root DIR      # no network, no credential
+//
 // Network: reads the GitHub REST API (api.github.com, or $GITHUB_API_URL) for
 // (b), (c) and (d). $GH_TOKEN / $GITHUB_TOKEN is used when present.
 package main
 
 import (
-	"flag"
 	"fmt"
+	"io"
 	"os"
 	"time"
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "stamp-candidate" {
-		os.Exit(stampMain(os.Args[2:]))
-	}
-	root := flag.String("root", ".", "path to the repository root to check")
-	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: pairedversions [--root DIR]\n\n")
-		fmt.Fprintf(os.Stderr, "Asserts that %s and %s agree, that the paired tag is a\npublished release of its release home, that every pinned sha256 matches that\nrelease's %s, and that no newer release has gone un-pinned past the grace window.\n\n", pluginJSONPath, manifestPath, checksumsAsset)
-		fmt.Fprintf(os.Stderr, "exit 0 = consistent; 1 = a problem or a could-not-check; 2 = usage error.\n")
-		flag.PrintDefaults()
-	}
-	flag.Parse()
-	if flag.NArg() != 0 {
-		flag.Usage()
-		os.Exit(2)
-	}
-	fi, err := os.Stat(*root)
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr, prodEnv()))
+}
+
+// checkMain is the root command: the online consistency check over --root.
+// exit 0 = consistent; 1 = a problem or a could-not-check; 2 = usage error.
+func checkMain(root string, stdout, stderr io.Writer) int {
+	fi, err := os.Stat(root)
 	if err != nil || !fi.IsDir() {
-		fmt.Fprintf(os.Stderr, "pairedversions: --root %q is not a directory\n", *root)
-		os.Exit(2)
+		_, _ = fmt.Fprintf(stderr, "pairedversions: --root %q is not a directory\n", root)
+		return 2
 	}
-	if Check(*root, newGHAPI(), time.Now(), os.Stdout) {
-		return
+	if Check(root, newGHAPI(), time.Now(), stdout) {
+		return 0
 	}
-	os.Exit(1)
+	return 1
 }
 
 // stampMain is `pairedversions stamp-candidate`. Offline: it reads only the
 // record and checksums.txt it is handed, which the caller downloads from the
 // published release. exit 0 = stamped or already newer; 1 = refused; 2 = usage.
-func stampMain(args []string) int {
-	fs := flag.NewFlagSet("stamp-candidate", flag.ContinueOnError)
-	root := fs.String("root", ".", "path to the repository root to stamp")
-	record := fs.String("record", "", "the release's release-images.json")
-	sums := fs.String("checksums", "", "the same release's checksums.txt")
-	paths := fs.Bool("paths", false, "print the files a stamp may write, one per line, and exit")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return 2
-	}
-	if *paths {
+func stampMain(o options, stdout, stderr io.Writer) int {
+	if o.Paths {
 		for _, p := range candidatePaths() {
-			fmt.Println(p)
+			_, _ = fmt.Fprintln(stdout, p)
 		}
 		return 0
 	}
-	if *record == "" || *sums == "" {
-		fmt.Fprintln(os.Stderr, "stamp-candidate: --record and --checksums are required")
+	if o.Record == "" || o.Checksums == "" {
+		_, _ = fmt.Fprintln(stderr, "stamp-candidate: --record and --checksums are required")
 		return 2
 	}
-	m, err := readManifest(*root)
+	m, err := readManifest(o.Root)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "stamp-candidate: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "stamp-candidate: %v\n", err)
 		return 1
 	}
-	rec, err := os.ReadFile(*record)
+	rec, err := os.ReadFile(o.Record)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "stamp-candidate: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "stamp-candidate: %v\n", err)
 		return 1
 	}
-	cs, err := os.ReadFile(*sums)
+	cs, err := os.ReadFile(o.Checksums)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "stamp-candidate: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "stamp-candidate: %v\n", err)
 		return 1
 	}
-	msg, err := stampCandidate(*root, m.Statusgen.ReleaseHome, rec, cs)
+	msg, err := stampCandidate(o.Root, m.Statusgen.ReleaseHome, rec, cs)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "stamp-candidate: refused: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "stamp-candidate: refused: %v\n", err)
 		return 1
 	}
-	fmt.Println("stamp-candidate: " + msg)
+	_, _ = fmt.Fprintln(stdout, "stamp-candidate: "+msg)
 	return 0
 }
