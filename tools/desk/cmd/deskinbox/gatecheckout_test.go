@@ -154,3 +154,70 @@ func TestGateLooksAtACheckout(t *testing.T) {
 		t.Errorf("two shows looked %d times, want 4", looks)
 	}
 }
+
+// The gate goes by what git status says of an ignored folder: a file that git lists there makes the
+// checkout modified, and another worktree that git does not list does not.
+// regression: #10501
+func TestGateReadsIgnoredFoldersAsGit(t *testing.T) {
+	const nested = ".claude/worktrees/agent-1"
+	for name, c := range map[string]struct {
+		rules  string
+		nested bool
+		loose  map[string]string
+		clean  bool
+	}{
+		"a rule that ends in /**": {
+			rules: "data/logs/**\n",
+			loose: map[string]string{"data/logs/.gitignore": "!notes.md\n", "data/logs/notes.md": "only copy\n"},
+		},
+		"a worktree below an ignored folder, and a ! line": {
+			rules: "/.claude/worktrees/\n/.codex/*\n!/.codex/config.toml\n", nested: true, clean: true,
+			loose: map[string]string{nested + "/untracked.txt": "only copy\n"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := gittest.NewFixture(t)
+			put := func(p, text string) {
+				t.Helper()
+				p = filepath.Join(f.Dir, filepath.FromSlash(p))
+				if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			git := func(args ...string) string {
+				t.Helper()
+				out, err := f.Git(args...)
+				if err != nil {
+					t.Fatal(args, err)
+				}
+				return out
+			}
+			put(".gitignore", c.rules)
+			put(".codex/config.toml", "x\n")
+			git("add", "-f", ".")
+			git("commit", "-q", "-m", "rules")
+			if c.nested {
+				git("worktree", "add", "-q", "-b", "inner", filepath.FromSlash(nested))
+			}
+			for p, text := range c.loose {
+				put(p, text)
+			}
+			if byGit := git("status", "--porcelain"); (byGit == "") != c.clean {
+				t.Fatalf("git status: %q", byGit)
+			}
+			repo, err := gitcore.Open(f.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			head := git("rev-parse", "HEAD")
+			for what, look := range map[string]func(*gitcore.Repo) (string, error){"first": firstLook(f.Dir, head), "last": readDirty} {
+				if why := gateCheckout(repo, "example-org/tracker", head, head, look); (why == "") != c.clean {
+					t.Errorf("the %s look: %q, want clean %v", what, why, c.clean)
+				}
+			}
+		})
+	}
+}

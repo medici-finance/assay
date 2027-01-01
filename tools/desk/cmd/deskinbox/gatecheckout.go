@@ -6,8 +6,9 @@ import (
 	"github.com/medici-finance/assay/gitcore"
 )
 
-// readDirty lists what differs from HEAD in a checkout, "" when nothing does.
-var readDirty = (*gitcore.Repo).DirtyPorcelain
+// readDirty lists what differs from HEAD in a checkout, "" when nothing does. The gate only reads
+// the checkout, so the quick answer does, which leaves out what is in an ignored folder.
+var readDirty = (*gitcore.Repo).QuickDirtyPorcelain
 
 // firstLooks keeps, for one run of changes, what the first look at each checkout found: that look
 // only decides whether a card is worth judging, and many cards name one checkout. HEAD is read

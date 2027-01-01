@@ -3,7 +3,7 @@
   "control": {
     "name": "CONTROL no checkout is ever clean",
     "file": "cmd/deskinbox/gatecheckout.go",
-    "old": "var readDirty = (*gitcore.Repo).DirtyPorcelain",
+    "old": "var readDirty = (*gitcore.Repo).QuickDirtyPorcelain",
     "new": "var readDirty = func(*gitcore.Repo) (string, error) { return \"dirty\", nil }"
   },
   "mutations": [
