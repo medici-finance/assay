@@ -148,8 +148,8 @@
     {
       "name": "a damaged file is read as far as it decodes",
       "file": "internal/deskkit/keptlists.go",
-      "old": "\tif raw, err = io.ReadAll(z); err != nil { // to the checksum behind the last byte\n\t\treturn false\n\t}\n\tif json.Unmarshal(raw, list) != nil {",
-      "new": "\tif json.NewDecoder(z).Decode(list) != nil {"
+      "old": "\tif raw, err = io.ReadAll(z); err != nil { // to the checksum behind the last byte\n\t\treturn false\n\t}\n",
+      "new": "\traw, _ = io.ReadAll(z)\n"
     },
     {
       "name": "a kept file is taken for another repository, address or caller",

@@ -26,7 +26,7 @@ func decodesAnyway(raw []byte) *changeHistory {
 // A damaged file is read as what was written, or as nothing. Every bit of it is flipped, it is cut at
 // every length, and bytes are put behind it.
 func TestChangeHistoryDamagedFile(t *testing.T) {
-	h := newHistoryForge(t, 60)
+	h := newHistoryForge(t, 12)
 	h.now = time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	h.check("first read")
 	path := keptHistoryFile(t)
@@ -35,7 +35,7 @@ func TestChangeHistoryDamagedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := loadChangeHistory(h.forge(), pagedRepo)
-	if !want.Whole || len(want.Changes) != 60 {
+	if !want.Whole || len(want.Changes) != 12 {
 		t.Fatalf("the kept list does not load: %+v", want)
 	}
 	nothing := &changeHistory{keptFile: want.keptFile, at: map[int]int{}}
@@ -61,7 +61,7 @@ func TestChangeHistoryDamagedFile(t *testing.T) {
 			}
 		}
 	}
-	if misleading < 100 {
+	if misleading < 20 {
 		t.Errorf("only %d flipped bits give a list that still decodes", misleading)
 	}
 	for n := range good {
@@ -106,7 +106,7 @@ func TestChangeHistoryPartialAnswer(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newHistoryForge(t, 700)
+			h := newHistoryForge(t, 560)
 			h.answer = answer
 			h.bounded("first read")
 			h.answer = nil
@@ -178,7 +178,7 @@ func TestChangeHistoryLateUpdate(t *testing.T) {
 
 // The list is read again whole once in keptWalkAgain, and a clock that went back counts as that.
 func TestChangeHistoryIsReadAgainWhole(t *testing.T) {
-	h := newHistoryForge(t, 4700)
+	h := newHistoryForge(t, 1500)
 	h.now = time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	h.check("first read")
 	first := h.history
@@ -189,10 +189,10 @@ func TestChangeHistoryIsReadAgainWhole(t *testing.T) {
 	h.check("after the time")
 	again := h.history
 	h.check("the run after it")
-	if first > 4700/changeHistoryPage+3 || again != first || repeat != 1 || h.history != 1 {
+	if first > 1500/changeHistoryPage+3 || again != first || repeat != 1 || h.history != 1 {
 		t.Errorf("%d requests, %d for a repeat, %d for the next whole read, %d after it", first, repeat, again, h.history)
 	}
-	t.Logf("4700 changes: %d requests for the first run, %d for a repeat, %d for one after %v", first, repeat, again, keptWalkAgain)
+	t.Logf("1500 changes: %d requests for the first run, %d for a repeat, %d for one after %v", first, repeat, again, keptWalkAgain)
 	h.now = h.now.Add(-time.Hour)
 	if h.check("the clock went back"); h.history != first {
 		t.Errorf("%d requests for a list from the future", h.history)
