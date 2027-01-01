@@ -146,14 +146,24 @@ func openWith(dir string, objects ObjectCache, memo *ConfigMemo, packs *PackRead
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
 	}
+	return openAt(gitDir, worktreeDir, objects, memo, packs)
+}
+
+// OpenEntry opens the admin directory of a linked worktree (.git/worktrees/<name>) whose folder or
+// .git file is gone. It is for what the entry and the repository say: HEAD, the index, the objects.
+func OpenEntry(admin string) (*Repo, error) {
+	return openAt(admin, admin, NewObjectCache(), nil, nil)
+}
+
+func openAt(gitDir, dir string, objects ObjectCache, memo *ConfigMemo, packs *PackReader) (*Repo, error) {
 	st, alt := storageAt(gitDir, objects)
 	st = memo.over(st)
 	common := gitDir
-	if dir, err := commonDirOf(gitDir); err == nil && dir != "" {
-		common = dir
+	if shared, err := commonDirOf(gitDir); err == nil && shared != "" {
+		common = shared
 	}
 	st, packs = packs.over(st, common)
-	r, err := git.Open(st, osfs.New(worktreeDir))
+	r, err := git.Open(st, osfs.New(dir))
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
 	}

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -143,6 +144,16 @@ func entryHolds(guard *pathGuard, dir, rt, admin string) (commits []string, why 
 		return commits, "its entry holds staged changes"
 	} else if err != nil {
 		return commits, fmt.Sprintf("could-not-check: its staged changes: %v %s", err, strings.TrimSpace(said))
+	}
+	// Git takes the word of the index for what is staged (stagedIn).
+	repo, err := gitcore.OpenEntry(admin)
+	if err != nil {
+		return commits, "could-not-check: its staged changes: " + errText(err)
+	}
+	if staged, err := stagedPaths(guard.commonDir, admin, place, repo); err != nil {
+		return commits, "could-not-check: its staged changes: " + errText(err)
+	} else if len(staged) > 0 {
+		return commits, "its entry holds staged changes"
 	}
 	return commits, ""
 }

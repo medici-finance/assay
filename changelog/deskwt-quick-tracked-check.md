@@ -25,5 +25,6 @@
   leaves git's notes in the index, by which git tells whether anything is staged, as they were. So
   `git status` calls the worktree clean. The removal of a finished review checkout rested on
   git's word alone, and so did the last check before each delete in `deskwt prune`, `remove` and
-  `role-clean` and the removal of a scan worktree in `scanloop`. They now also compare the entries
-  themselves, and keep such a worktree.
+  `role-clean`, the removal of a scan worktree in `scanloop`, and the choice which locks
+  `deskwt prune --reclaim-stale-locks` may clear of worktrees that are gone. They now also compare the entries
+  themselves, and keep such a worktree or its registration.

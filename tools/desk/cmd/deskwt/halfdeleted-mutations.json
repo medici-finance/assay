@@ -282,6 +282,12 @@
       "file": "cmd/deskwt/prune.go",
       "old": "\t\t\treturn !isLocked && err != nil\n",
       "new": "\t\t\treturn !isLocked && err != nil && false\n"
+    },
+    {
+      "name": "git's word is taken for what an entry has staged",
+      "file": "cmd/deskwt/lockedentry.go",
+      "old": "} else if len(staged) > 0 {",
+      "new": "} else if len(staged) < 0 {"
     }
   ]
 }

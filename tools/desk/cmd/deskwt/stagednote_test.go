@@ -99,6 +99,32 @@ func TestReviewRetirementHoldsStagedUnseenByGit(t *testing.T) {
 	assertExists(t, filepath.Join(r.Home, "docs", "guide"))
 }
 
+// A locked entry whose worktree is gone may be all that leads to a staged file. Reclaiming its lock
+// lets git drop it, and git calls the index clean.
+// regression: stale-tree-note
+func TestReclaimKeepsEntryStagedUnseenByGit(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		staged bool
+	}{{"staged", true}, {"clean", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			work := docsRepo(t)
+			rt := addWorktree(t, "gone")
+			if c.staged {
+				stageUnseen(t, rt)
+			}
+			mustGit(t, work, "worktree", "lock", rt)
+			if err := os.RemoveAll(rt); err != nil {
+				t.Fatal(err)
+			}
+			out := pruneOK(t, "--reclaim-stale-locks", "--lock-ttl", "1ns", "--no-singleton")
+			if registered(t, work, rt) != c.staged || strings.Contains(out, "its entry holds staged changes") != c.staged {
+				t.Fatalf("registered %v, want %v:\n%s", registered(t, work, rt), c.staged, out)
+			}
+		})
+	}
+}
+
 // indexForms are forms of an index, and whether a clean tree with it may go. Git status finds nothing
 // in any of them.
 var indexForms = map[string]struct {
