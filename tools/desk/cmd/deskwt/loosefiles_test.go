@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -183,7 +184,7 @@ var looseCases = []struct {
 // holdOf asks the check about rt as a worktree of the fixture repository it was cut from.
 func holdOf(rt string) string {
 	wd, _ := getwd()
-	return looseHold(resolvePath(filepath.Join(wd, ".git")), rt)
+	return looseHold(resolvePath(filepath.Join(wd, ".git")), rt, nil)
 }
 
 // The inventory itself, one row per rule.
@@ -359,7 +360,9 @@ func TestLooseFilesInventoryFailureHolds(t *testing.T) {
 			work := looseRepo(t)
 			rt := arm.make(t, work)
 			orig := looseFilesIn
-			looseFilesIn = func(string, string) (looseFiles, error) { return looseFiles{}, errors.New("planted failure") }
+			looseFilesIn = func(string, string, *gitcore.TrackedLook) (looseFiles, error) {
+				return looseFiles{}, errors.New("planted failure")
+			}
 			t.Cleanup(func() { looseFilesIn = orig })
 			rc, stderr := runCapErr(t, arm.args(rt))
 			assertExists(t, rt)
@@ -563,8 +566,8 @@ func TestLooseFileCreatedBeforeDeleteHolds(t *testing.T) {
 			t.Setenv("DESK_SESSION", "")
 			rt := arm.make(t, work)
 			orig, reads := looseFilesIn, 0
-			looseFilesIn = func(common, dir string) (looseFiles, error) {
-				l, err := orig(common, dir)
+			looseFilesIn = func(common, dir string, look *gitcore.TrackedLook) (looseFiles, error) {
+				l, err := orig(common, dir, look)
 				if reads++; reads == 1 {
 					put("late.md")(t, rt)
 				}
@@ -600,7 +603,10 @@ func TestLooseFilesReadOnlyForSurvivors(t *testing.T) {
 	fresh := addWorktree(t, "r-fresh")
 	reads := map[string]int{}
 	orig := looseFilesIn
-	looseFilesIn = func(common, rt string) (looseFiles, error) { reads[rt]++; return orig(common, rt) }
+	looseFilesIn = func(common, rt string, look *gitcore.TrackedLook) (looseFiles, error) {
+		reads[rt]++
+		return orig(common, rt, look)
+	}
 	t.Cleanup(func() { looseFilesIn = orig })
 	if rc, stderr := runCapErr(t, []string{"prune"}); rc != deskkit.ExitOK {
 		t.Fatalf("rc=%d:\n%s", rc, stderr)

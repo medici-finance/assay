@@ -246,20 +246,22 @@ func dirtyTracked(rt string) (string, error) {
 	if err != nil {
 		return "", deskkit.Unverifiable("cannot check the worktree's tracked status", err)
 	}
-	return dirtyTrackedFrom(repo)
+	look, err := lookTracked(repo)
+	return look.Changed, err
 }
 
-// dirtyTrackedFrom is the same gate over an ALREADY-OPEN repository handle. `prune` sweeps
+// lookTracked is the same gate over an ALREADY-OPEN repository handle. `prune` sweeps
 // many worktrees in one pass and opens each exactly once (sweepCtx), so it reaches the gate
 // through this form rather than opening the worktree a second time; `remove` opens one
 // worktree and reaches it through dirtyTracked. Both run the identical check — the single
-// implementation the two verbs must not drift apart on is here.
-func dirtyTrackedFrom(repo *gitcore.Repo) (string, error) {
-	out, err := repo.DirtyTrackedPorcelain()
+// implementation the two verbs must not drift apart on is here. `prune` also hands the rest of
+// the answer to the loose-file check, which need not look at the same files again.
+func lookTracked(repo *gitcore.Repo) (gitcore.TrackedLook, error) {
+	look, err := repo.LookTracked()
 	if err != nil {
-		return "", deskkit.Unverifiable("cannot check the worktree's tracked status", err)
+		return look, deskkit.Unverifiable("cannot check the worktree's tracked status", err)
 	}
-	return out, nil
+	return look, nil
 }
 
 // worktreePathsFn is the seam for the registration listing the deregistration check reads.
@@ -831,7 +833,9 @@ func runRemove(o removeOpts) (err error) {
 			if wd := resolvePath(dir); wd == rt || strings.HasPrefix(wd, rt+string(filepath.Separator)) {
 				return deskkit.Refused("cannot retire the current review checkout")
 			}
-			if why := retireReview(guard, newSweepCtx(dir), dir, rt, admin, "", pruneOpts{minIdle: defaultMinIdle}); why != "" {
+			sc := newSweepCtx(dir)
+			defer sc.close()
+			if why := retireReview(guard, sc, dir, rt, admin, "", pruneOpts{minIdle: defaultMinIdle}); why != "" {
 				return deskkit.Refused("review retirement held: " + why)
 			}
 			ac.repo, ac.detail = repoOrEmpty(dir), "review checkout retired"

@@ -64,6 +64,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -156,14 +157,15 @@ func nameSome(paths []string) string {
 }
 
 // looseFilesIn takes the inventory of rt, a linked worktree of the repository whose common Git
-// directory is common. It is a package-level var so a test can count the
-// reads, fail one, or change the tree between the judgement and the delete.
+// directory is common. look is what the tracked-clean gate found there just before, or nil to take
+// the whole inventory anew, as the last check before a delete does. It is a package-level var so a
+// test can count the reads, fail one, or change the tree between the judgement and the delete.
 var looseFilesIn = readLooseFiles
 
 // looseHold is looseFilesIn as a hold reason: "" lets the removal go on, and an inventory
 // that could not be taken is a hold.
-func looseHold(common, rt string) string {
-	loose, err := looseFilesIn(common, rt)
+func looseHold(common, rt string, look *gitcore.TrackedLook) string {
+	loose, err := looseFilesIn(common, rt, look)
 	if hold := (configHoldError{}); errors.As(err, &hold) {
 		return hold.why
 	}
@@ -175,7 +177,7 @@ func looseHold(common, rt string) string {
 
 // refuseLooseFiles is looseHold for a verb a person ran: a refusal that says what to do.
 func refuseLooseFiles(common, rt string) error {
-	loose, err := looseFilesIn(common, rt)
+	loose, err := looseFilesIn(common, rt, nil)
 	if hold := (configHoldError{}); errors.As(err, &hold) {
 		return deskkit.Refused("refused: " + rt + " was not removed: " + hold.why)
 	}
@@ -188,21 +190,34 @@ func refuseLooseFiles(common, rt string) error {
 	return nil
 }
 
-func readLooseFiles(common, rt string) (looseFiles, error) {
+func readLooseFiles(common, rt string, look *gitcore.TrackedLook) (looseFiles, error) {
 	admin, err := linkedAdminDir(common, rt)
 	if err != nil {
 		return looseFiles{}, err
 	}
-	l, index, err := readLooseIndex(common, admin, rt)
-	if err != nil {
+	// An exact look leaves git nothing to add about the tracked files: no submodule, no index mark
+	// and no change, and each folder that has one was listed. Git is asked only what it makes of
+	// the names beside them, and with none, only its configuration is judged.
+	exact := look != nil && look.Exact
+	if exact && len(look.Untracked) == 0 {
+		return looseFiles{}, worktreeConfigHold(common, admin)
+	}
+	var l looseFiles
+	var index map[string]string
+	beside, only := []string{""}, []string(nil)
+	if exact {
+		if beside = look.Untracked; len(beside) <= looseNamesAsked {
+			only = append([]string{"--"}, beside...)
+		}
+	} else if l, index, err = readLooseIndex(common, admin, rt); err != nil {
 		return l, err
 	}
 	// Command-line settings outrank every config file, so status.showUntrackedFiles, an
 	// untracked cache or an fsmonitor program cannot hide a file. With core.ignorecase off,
 	// git cannot take an untracked readme.md for the tracked README.md either; on a disk that
 	// does not tell them apart, caseAlias drops the second name of the one file.
-	status, err := looseGit(common, admin, rt, "-c", "core.ignorecase=false", "status", "--porcelain=v1", "-z", "--no-renames",
-		"--untracked-files=all", "--ignored=matching", "--ignore-submodules=dirty")
+	status, err := looseGit(common, admin, rt, append([]string{"--literal-pathspecs", "-c", "core.ignorecase=false", "status", "--porcelain=v1", "-z", "--no-renames",
+		"--untracked-files=all", "--ignored=matching", "--ignore-submodules=dirty"}, only...)...)
 	if err != nil {
 		return l, err
 	}
@@ -215,8 +230,15 @@ func readLooseFiles(common, rt string) (looseFiles, error) {
 		rel := entry[3:]
 		dir, isDir := strings.CutSuffix(rel, "/")
 		if !strings.HasPrefix(entry, "!!") {
-			if strings.HasPrefix(entry, "??") && aliases.isTracked(rel) {
-				continue
+			if strings.HasPrefix(entry, "??") {
+				if aliases.index == nil { // after an exact look, this is the first need for it
+					if _, aliases.index, err = readLooseIndex(common, admin, rt); err != nil {
+						return l, err
+					}
+				}
+				if aliases.isTracked(rel) {
+					continue
+				}
 			}
 			judged[dir] = isDir
 			l.changed = append(l.changed, rel)
@@ -247,9 +269,13 @@ func readLooseFiles(common, rt string) (looseFiles, error) {
 			judged[rel] = true
 		}
 	}
-	l.nested, err = nestedRepositories(rt, judged)
+	l.nested, err = nestedRepositories(rt, beside, judged)
 	return l, err
 }
+
+// looseNamesAsked bounds the names git is asked about one by one. A command line has a limit, and
+// with more of them git may as well go through the whole tree.
+const looseNamesAsked = 100
 
 // readLooseIndex reads what git status cannot show from the index: submodules in use, and
 // edits hidden by an index mark. It returns the entries too, as path to "tag mode id stage".
@@ -322,12 +348,11 @@ func (a *caseAliases) isTracked(rel string) bool {
 	return false
 }
 
-// nestedRepositories finds every .git entry below rt's own. Git lists none of them, so a
-// repository started beside tracked files shows in no status. judged directories are skipped:
-// they hold the tree already, or their contents were read.
-func nestedRepositories(rt string, judged map[string]bool) ([]string, error) {
-	var found []string
-	err := filepath.WalkDir(rt, func(p string, d fs.DirEntry, err error) error {
+// nestedRepositories finds every .git entry at or below the paths in under, but rt's own. Git
+// lists none of them, so a repository started beside tracked files shows in no status. judged
+// directories are skipped: they hold the tree already, or their contents were read.
+func nestedRepositories(rt string, under []string, judged map[string]bool) (found []string, err error) {
+	visit := func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -350,8 +375,13 @@ func nestedRepositories(rt string, judged map[string]bool) ([]string, error) {
 			return fs.SkipDir
 		}
 		return nil
-	})
-	return found, err
+	}
+	for _, rel := range under {
+		if err := filepath.WalkDir(filepath.Join(rt, filepath.FromSlash(rel)), visit); err != nil {
+			return found, err
+		}
+	}
+	return found, nil
 }
 
 // isBlobOrAbsent reports whether p is gone, or its bytes are the blob the index records under

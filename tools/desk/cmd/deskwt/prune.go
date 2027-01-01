@@ -668,9 +668,10 @@ func singletonKey(guard *pathGuard, cwd string) string {
 
 // sweepCtx owns reads shared across candidates and discarded after each sweep:
 //
-//   - objects: ONE go-git object cache for the whole sweep. gitcore.Open builds a fresh
-//     one per call and prune called it 3-4 times per worktree, so one 5,779-commit history
-//     was inflated out of the pack ~700 times in a single sweep.
+//   - packs: ONE go-git object cache and one open handle per pack for the whole sweep.
+//     gitcore.Open builds a fresh cache per call and prune called it 3-4 times per worktree,
+//     so one 5,779-commit history was inflated out of the pack ~700 times in a single sweep.
+//     Every handle on a worktree also decoded, and kept, the index of each pack for itself.
 //   - config: the shared config parsed once, not three times per worktree. It is still read
 //     every time, and parsed again when a byte of it has changed.
 //   - repos: one *gitcore.Repo per worktree, so each worktree is opened at most once.
@@ -683,7 +684,7 @@ func singletonKey(guard *pathGuard, cwd string) string {
 // caller: one shared walk instead of N.
 // sweepread.go extends that reuse to the reap arm and admin registration discovery.
 type sweepCtx struct {
-	objects    gitcore.ObjectCache
+	packs      *gitcore.PackReader
 	config     gitcore.ConfigMemo
 	repos      map[string]*gitcore.Repo
 	commonDir  string
@@ -725,7 +726,7 @@ type sweepCtx struct {
 // establish the mainline holds everything and removes nothing.
 func newSweepCtx(dir string) *sweepCtx {
 	sc := &sweepCtx{
-		objects:    gitcore.NewObjectCache(),
+		packs:      gitcore.NewPackReader(gitcore.NewObjectCache()),
 		repos:      map[string]*gitcore.Repo{},
 		historyDir: dir,
 		ancestry:   map[ancestryQuery]bool{},
@@ -769,6 +770,9 @@ var logOriginMain = func(sc *sweepCtx, dir string) ([]string, error) {
 	return repo.Log(sc.mainTip)
 }
 
+// close lets go of the pack files the sweep read. An error loses nothing: they were only read.
+func (sc *sweepCtx) close() { _ = sc.packs.Close() }
+
 // open returns the sweep's handle on the worktree rooted at rt, opening it at most once
 // and routing every object read through the sweep's single shared cache.
 func (sc *sweepCtx) open(rt string) (*gitcore.Repo, error) {
@@ -782,7 +786,7 @@ func (sc *sweepCtx) open(rt string) (*gitcore.Repo, error) {
 	if r, ok := sc.repos[rt]; ok {
 		return r, nil
 	}
-	r, err := gitcore.OpenWithConfig(rt, sc.objects, &sc.config)
+	r, err := gitcore.OpenInPass(rt, &sc.config, sc.packs)
 	if err != nil {
 		return nil, err
 	}
@@ -832,6 +836,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// is skipped here can never be an arm the caller asked for.
 	if opts.branchesOnly {
 		sc := newSweepCtx(dir)
+		defer sc.close()
 		res.branchGC = gcLocalBranches(sc, dir, opts.dryRun)
 		res.branchGC.only = true
 		res.warns = append(res.warns, res.branchGC.warns...)
@@ -876,6 +881,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// reason the enumeration is: Step A1's content gate answers "is this husk's detached
 	// HEAD on the mainline" from this set.
 	sc := newSweepCtx(dir)
+	defer sc.close()
 	if sc.mainAncestors == nil {
 		res.warns = append(res.warns,
 			"could-not-check: refs/remotes/origin/main history unreadable, so NO worktree can be proven merged — every candidate is held and nothing is removed: "+
@@ -1191,9 +1197,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		//
 		// Every gate below is the one it always was and holds exactly what it always held;
 		// only the order changed. The two ancestry gates are now a hash comparison and a
-		// map lookup, while the tracked-clean gate is a full go-git Status() over the
-		// worktree (~4,100 files on the repo in issue #1037) — and ~95% of candidates are
-		// held by an ancestry gate, so running Status() first spent ~25% of the sweep
+		// map lookup, while the tracked-clean gate looks at every tracked file of the
+		// worktree (~4,100 on the repo in issue #1037) — and ~95% of candidates were
+		// held by an ancestry gate there, so running it first spent ~25% of the sweep
 		// computing an answer that was then discarded.
 		//
 		// One observable consequence, stated because it is real: a worktree that would fail
@@ -1260,13 +1266,13 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 
 		// Tracked-clean gate — identical to remove's. Untracked files are the next gate's.
-		dirtyOut, derr := dirtyTrackedIn(sc, rt)
+		look, derr := dirtyTrackedIn(sc, rt)
 		if derr != nil {
 			// Fail closed for THIS worktree: cannot verify → leave it, note it, keep going.
 			res.skips = append(res.skips, skipEntry{rt, "unverifiable tracked status: " + derr.Error()})
 			continue
 		}
-		if dirtyOut != "" {
+		if look.Changed != "" {
 			why := "dirty (uncommitted tracked changes)"
 			if atTip {
 				why = "fresh worktree at origin/main (no landed commits — holds uncommitted or untracked work)"
@@ -1276,8 +1282,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 
 		// Loose-file gate (loosefiles.go): untracked files, and ignored files that nothing
-		// rebuilds, exist only here. It is last because it starts two git processes.
-		if hold := looseHold(sc.commonDir, rt); hold != "" {
+		// rebuilds, exist only here. It is last because it may start git, for what the gate above
+		// did not settle.
+		if hold := looseHold(sc.commonDir, rt, &look); hold != "" {
 			if atTip {
 				hold = "fresh worktree at origin/main (no landed commits): " + hold
 			}
@@ -1319,8 +1326,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
 			continue
 		}
-		// Asked again: the hook, or anything still running, may have written since.
-		if hold := looseHold(sc.commonDir, rt); hold != "" {
+		// Asked again, of git and with nothing taken over from before: the hook, or anything still
+		// running, may have written since.
+		if hold := looseHold(sc.commonDir, rt, nil); hold != "" {
 			res.skips = append(res.skips, skipEntry{rt, "changed during the sweep: " + hold})
 			continue
 		}
@@ -1442,7 +1450,7 @@ func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
 		}
 	}
 
-	if hold := looseHold(sc.commonDir, rt); hold != "" {
+	if hold := looseHold(sc.commonDir, rt, nil); hold != "" {
 		return "", deskkit.Refused("changed during the sweep: " + hold)
 	}
 	if isLocked {
@@ -1490,18 +1498,18 @@ func protectedReason(guard *pathGuard, cwd, rt string) string {
 
 // dirtyTrackedIn runs the tracked-clean gate against the sweep's own handle on rt, so the
 // sweep never opens a worktree twice. It is the SAME check `remove` runs — see
-// dirtyTrackedFrom, which both reach.
+// lookTracked, which both reach.
 //
 // It is a package-level var so a test can count how many times the gate actually ran. That
 // count is the only way to assert the gate REORDER did what it claims: a test that measured
 // wall time would pass on a fast machine whatever the order, whereas "Status() was never
 // computed for the worktree the merge gate held" is the behaviour itself.
-var dirtyTrackedIn = func(sc *sweepCtx, rt string) (string, error) {
+var dirtyTrackedIn = func(sc *sweepCtx, rt string) (gitcore.TrackedLook, error) {
 	repo, err := sc.open(rt)
 	if err != nil {
-		return "", deskkit.Unverifiable("cannot check the worktree's tracked status", err)
+		return gitcore.TrackedLook{}, deskkit.Unverifiable("cannot check the worktree's tracked status", err)
 	}
-	return dirtyTrackedFrom(repo)
+	return lookTracked(repo)
 }
 
 // errText renders an error for a report line, tolerating nil.

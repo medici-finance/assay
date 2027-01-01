@@ -241,8 +241,8 @@ func TestSweepParsesTheSharedConfigOnce(t *testing.T) {
 			if why := unmergedReason(sc, home); !strings.Contains(why, "active work") {
 				t.Errorf("%s: %s", home, why)
 			}
-			if dirty, err := dirtyTrackedIn(sc, home); dirty != "" || err != nil {
-				t.Errorf("%s: status %q (%v), want clean", home, dirty, err)
+			if look, err := dirtyTrackedIn(sc, home); look.Changed != "" || err != nil {
+				t.Errorf("%s: status %q (%v), want clean", home, look.Changed, err)
 			}
 		}
 	}

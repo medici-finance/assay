@@ -162,7 +162,7 @@ func judgeReap(sc *sweepCtx, rt, lockReason string, isLocked bool, mt time.Time,
 		// This status does not know the user's own excludes file, so it can call rebuildable
 		// output untracked. Only the check every arm makes decides that the files hold the
 		// tree for the ordinary arm too; otherwise that arm still judges it.
-		if hold := looseHold(sc.commonDir, rt); hold != "" {
+		if hold := looseHold(sc.commonDir, rt, nil); hold != "" {
 			v.loose = what + hold
 		}
 		return v
@@ -182,7 +182,7 @@ func judgeReap(sc *sweepCtx, rt, lockReason string, isLocked bool, mt time.Time,
 
 	// Git-ignored files are in no commit and no status above; this is the check every other
 	// removing arm runs (loosefiles.go).
-	if hold := looseHold(sc.commonDir, rt); hold != "" {
+	if hold := looseHold(sc.commonDir, rt, nil); hold != "" {
 		v.loose = hold
 		v.reason += "; " + hold
 		return v

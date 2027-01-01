@@ -68,7 +68,9 @@ func runReviewExited(home, attempt string) (err error) {
 		return deskkit.Unverifiable("cannot record reviewer exit", err)
 	}
 	ac.repo = r.Repo
-	why := retireReview(guard, newSweepCtx(dir), dir, rt, admin, attempt, pruneOpts{minIdle: defaultMinIdle})
+	sc := newSweepCtx(dir)
+	defer sc.close()
+	why := retireReview(guard, sc, dir, rt, admin, attempt, pruneOpts{minIdle: defaultMinIdle})
 	if why == "" {
 		ac.detail = "review checkout retired"
 	} else {

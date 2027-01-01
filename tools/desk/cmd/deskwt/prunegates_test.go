@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -178,7 +179,7 @@ func TestMergeGateBeforeStatus(t *testing.T) {
 
 	cleanCalls := map[string]int{}
 	orig := dirtyTrackedIn
-	dirtyTrackedIn = func(sc *sweepCtx, rt string) (string, error) {
+	dirtyTrackedIn = func(sc *sweepCtx, rt string) (gitcore.TrackedLook, error) {
 		cleanCalls[rt]++
 		return orig(sc, rt)
 	}

@@ -74,7 +74,11 @@ func (s extensionTolerantStorer) EncodedObject(t plumbing.ObjectType, h plumbing
 	return s.Storer.EncodedObject(t, h)
 }
 
-// OpenInPass is OpenWithConfig for a pass over many worktrees: objects are read through packs.
+// OpenInPass is OpenWithConfig for a pass over many worktrees: objects are read through packs, and
+// kept in its cache. With nil it is OpenWithConfig with a cache of its own.
 func OpenInPass(dir string, memo *ConfigMemo, packs *PackReader) (*Repo, error) {
+	if packs == nil {
+		return openWith(dir, nil, memo, nil)
+	}
 	return openWith(dir, packs.cache, memo, packs)
 }
