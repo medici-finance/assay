@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -15,7 +16,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -533,18 +536,41 @@ func readConfig(ctx context.Context, top string) (repoConfig, error) {
 
 var (
 	serverHost = regexp.MustCompile(`^(?:[A-Za-z0-9._~-]+@)?([A-Za-z0-9][A-Za-z0-9.-]+)$`)
-	localName  = regexp.MustCompile(`^(?i:localhost(?:\..*)?)$`)
+	localName  = regexp.MustCompile(`^(?:(?:.*\.)?localhost|localhost[46]?(?:\..*)?|ip6-localhost|ip6-loopback)$`)
 	numbers    = regexp.MustCompile(`^(?i:0x[0-9a-f]*|[0-9]+)(?:\.(?i:0x[0-9a-f]*|[0-9]+))*\.?$`)
 )
 
+// ownAddresses and ownName are what the machine itself says it is called.
+var (
+	ownAddresses = sync.OnceValue(func() map[netip.Addr]bool {
+		own := map[netip.Addr]bool{}
+		all, _ := net.InterfaceAddrs()
+		for _, a := range all {
+			if p, err := netip.ParsePrefix(a.String()); err == nil {
+				own[p.Addr().Unmap().WithZone("")] = true
+			}
+		}
+		return own
+	})
+	ownName = sync.OnceValue(func() string {
+		name, _ := os.Hostname()
+		return strings.ToLower(strings.TrimSuffix(name, "."))
+	})
+)
+
 // thisMachine reports that host is a name or number of the machine itself. A number in an
-// unusual form, which the system may read as one, counts too. Names are not looked up.
+// unusual form, which the system may read as one, counts too, and so does a name that is not
+// plain ASCII. Nothing is looked up, so other names for this machine are not noticed.
 func thisMachine(host string) bool {
 	if at, err := netip.ParseAddr(host); err == nil {
-		at = at.Unmap()
-		return at.IsLoopback() || at.IsUnspecified()
+		at = at.Unmap().WithZone("")
+		return at.IsLoopback() || at.IsUnspecified() || ownAddresses()[at]
 	}
-	return localName.MatchString(host) || numbers.MatchString(host)
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	short, _, _ := strings.Cut(ownName(), ".")
+	return localName.MatchString(host) || numbers.MatchString(host) ||
+		host == ownName() || host == short || host == short+".local" ||
+		strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII })
 }
 
 // onServer reports that a Git address names another machine over a protocol known to

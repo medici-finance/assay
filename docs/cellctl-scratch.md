@@ -539,9 +539,14 @@ row names what goes (`removes`) and what stays, and the report lists each server
 its answer. Each address is printed on standard error right before its first contact, so you
 can still stop. If a rule in your own Git configuration sends the address elsewhere, the line
 names both; if it sends it to this machine or to no server, nothing is contacted and the clone
-is kept with that reason. A host name that only the system's hosts file or your ssh
-configuration points to this machine is not noticed. If a server does not answer within 30 seconds, or not without a prompt, its
-clones are kept with that reason. So are they when the answer names no ref at all, as a
+is kept with that reason. This machine is `localhost`, every name that ends in `.localhost`, the
+loopback addresses, and its own host name and addresses. Nothing is looked up, so these ways
+here are not noticed: a name that the hosts file, DNS, your ssh configuration or
+`http.curloptResolve` points here, a proxy or tunnel, and an IPv6 address with a loopback
+IPv4 address inside. What is not printable in an address is shown escaped. An address with an
+`@` behind its first slash, as a password with a slash in it gives, is not shown and not
+asked. If a server does not answer within 30 seconds, or not without a prompt, its clones are
+kept with that reason. So are they when the answer names no ref at all, as a
 web page's does. The question uses your own Git configuration for access, its
 `core.sshCommand` included, never the clone's, and only https, http, ssh and git addresses; a password in an address is
 not used, and neither it nor Git's own message is shown. A commit that was replaced on the

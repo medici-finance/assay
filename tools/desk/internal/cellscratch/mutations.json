@@ -1306,26 +1306,74 @@
     {
       "name": "contact a server before saying so",
       "file": "internal/cellscratch/servers.go",
-      "old": "\t\ta.tell(shown)\n\t\tout, err = a.list(ctx, address)\n",
-      "new": "\t\tout, err = a.list(ctx, address)\n\t\ta.tell(shown)\n"
+      "old": "\t\tif to == shown {\n",
+      "new": "\t\t_, _ = a.list(ctx, address)\n\t\tif to == shown {\n"
     },
     {
       "name": "take an unusual number for a server",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "localName.MatchString(host) || numbers.MatchString(host)",
-      "new": "localName.MatchString(host)"
+      "old": "localName.MatchString(host) || numbers.MatchString(host) ||",
+      "new": "localName.MatchString(host) ||"
     },
     {
       "name": "take a mapped address of this machine for a server",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "\t\tat = at.Unmap()\n",
+      "old": "at = at.Unmap().WithZone(\"\")\n\t\treturn",
+      "new": "at = at.WithZone(\"\")\n\t\treturn"
+    },
+    {
+      "name": "take a name below localhost for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "(?:.*\\.)?localhost|",
+      "new": "localhost|"
+    },
+    {
+      "name": "take the other names of the loopback address for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "localhost[46]?(?:\\..*)?|ip6-localhost|ip6-loopback",
+      "new": "localhost(?:\\..*)?"
+    },
+    {
+      "name": "take the machine's own address for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": " || ownAddresses()[at]",
       "new": ""
     },
     {
-      "name": "show a local path cut at its @",
+      "name": "take the machine's own name for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "host == ownName() || host == short || host == short+\".local\" ||",
+      "new": "short == \"\" ||"
+    },
+    {
+      "name": "take a name that is not plain ASCII for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "return r > unicode.MaxASCII",
+      "new": "return r > unicode.MaxRune"
+    },
+    {
+      "name": "print an address as it is",
       "file": "internal/cellscratch/servers.go",
-      "old": "ok && !strings.Contains(user, \"/\") {",
-      "new": "ok && user != \"\" {"
+      "old": "shown := strconv.Quote(bareAddress(address))",
+      "new": "shown := `\"` + bareAddress(address) + `\"`"
+    },
+    {
+      "name": "show what stands before a misplaced @",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\tif malformed(address) {\n\t\tif scheme",
+      "new": "\tif false {\n\t\tif scheme"
+    },
+    {
+      "name": "ask under a malformed address",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\tif malformed(address) {\n\t\treturn",
+      "new": "\tif false {\n\t\treturn"
+    },
+    {
+      "name": "follow a rule to a malformed address",
+      "file": "internal/cellscratch/servers.go",
+      "old": "if malformed(at) {",
+      "new": "if false {"
     }
   ]
 }

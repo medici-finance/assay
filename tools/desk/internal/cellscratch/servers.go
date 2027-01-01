@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -62,11 +63,12 @@ func (a *serverAsker) has(ctx context.Context, address string) (map[string]bool,
 	var out []byte
 	at, err := ledTo(ctx, address)
 	if err == nil {
-		shown := shownAddress(address)
-		if to := shownAddress(at); to != shown {
-			shown += ", which your Git configuration sends to " + to
+		shown, to := shownAddress(address), shownAddress(at)
+		if to == shown {
+			a.tell(`"` + shown + `"`)
+		} else {
+			a.tell(`"` + shown + `", which your Git configuration sends to "` + to + `"`)
 		}
-		a.tell(shown)
 		out, err = a.list(ctx, address)
 	}
 	if ctx.Err() != nil {
@@ -95,12 +97,34 @@ func (a *serverAsker) has(ctx context.Context, address string) (map[string]bool,
 	return got.has, got.err
 }
 
-// shownAddress is address without any userinfo, query or fragment, for a report.
+// malformed reports an "@" after the first slash behind the host. It belongs to a password
+// with a slash in it, which Git and everything here take for a part of the path.
+func malformed(address string) bool {
+	if _, rest, ok := strings.Cut(address, "://"); ok {
+		address = rest
+	}
+	_, path, _ := strings.Cut(address, "/")
+	return strings.Contains(path, "@")
+}
+
+// shownAddress is address without any userinfo, query or fragment, for a report or a
+// terminal: what is not printable is escaped, and of a malformed one only the scheme is left.
 func shownAddress(address string) string {
+	shown := strconv.Quote(bareAddress(address))
+	return shown[1 : len(shown)-1]
+}
+
+func bareAddress(address string) string {
+	if malformed(address) {
+		if scheme, _, ok := strings.Cut(address, "://"); ok {
+			return scheme + ": malformed address"
+		}
+		return "malformed address"
+	}
 	if u, err := url.Parse(address); err == nil && u.Scheme != "" && u.Host != "" {
 		return u.Scheme + "://" + u.Host + u.EscapedPath()
 	}
-	if user, rest, ok := strings.Cut(address, "@"); ok && !strings.Contains(user, "/") { // user@host:path, and no path
+	if _, rest, ok := strings.Cut(address, "@"); ok { // user@host:path
 		return rest
 	}
 	return address
@@ -110,6 +134,9 @@ func shownAddress(address string) string {
 // this machine says nothing about the server that was named, so one that leads here, or to
 // no server, is an error.
 func ledTo(ctx context.Context, address string) (string, error) {
+	if malformed(address) {
+		return "", errors.New("its address is malformed: an @ stands behind the first slash")
+	}
 	out, err := userGitCmd(ctx, "ls-remote", "--get-url", "--", withoutPassword(address)).Output()
 	at := strings.TrimSuffix(string(out), "\n")
 	if err != nil {
@@ -117,6 +144,9 @@ func ledTo(ctx context.Context, address string) (string, error) {
 	}
 	if !onServer(at) {
 		return "", errors.New("your Git configuration sends its address to this machine, or to no server")
+	}
+	if malformed(at) {
+		return "", errors.New("your Git configuration sends its address to a malformed one")
 	}
 	return at, nil
 }

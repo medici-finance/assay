@@ -254,7 +254,7 @@ func TestScratchAskServersSaysWhom(t *testing.T) {
 		}
 	}
 	said := captureStderrOf(t, func() { inproc("scratch", "example", "sweep", "--ask-servers") })
-	if !strings.Contains(said, "[scratch] asking https://forge.invalid/o/r\n") || strings.Contains(said, "secret") {
+	if !strings.Contains(said, "[scratch] asking \"https://forge.invalid/o/r\"\n") || strings.Contains(said, "secret") {
 		t.Fatalf("said %q", said)
 	}
 }
