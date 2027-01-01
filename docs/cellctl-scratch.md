@@ -350,7 +350,8 @@ once all of this is proved:
   uses no file of the task. The supervisor keeps them in `strays.json`
   ([what a desk leaves running](cellctl-cadence.md#what-a-desk-leaves-running)); a shared helper
   known by name does not count, and a file that cannot be read keeps every task of its role
-  until the next launch of that role has named it;
+  until a launch of that role without `CELL_STOP_STRAYS=off` has named it, or somebody deletes
+  it by hand;
 - no live process could be a leftover without showing it: see "When it cannot be told".
 
 The last three are checked again right before anything is removed, also when a person
