@@ -150,6 +150,47 @@ func TestThroughput_HungStatusgen(t *testing.T) {
 	}
 }
 
+// A reused review observation still runs one statusgen read, for the scores its policy digest
+// covers. When that hangs the review depth is lost, not the table.
+// regression: #9253
+func TestThroughput_HungObservation(t *testing.T) {
+	throughputFixture(t)
+	t.Setenv("DESKBOARD_GH_PRLIST_JSON", "[]")
+	plantFixtureForges(t)
+	scratch, err := boardScratch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	obs := filepath.Join(scratch, "observation.json")
+	var out, errb bytes.Buffer
+	if code := run([]string{"review-queue", "--out", obs}, &out, &errb); code != deskkit.ExitOK {
+		t.Fatalf("review-queue exited %d: %s", code, errb.String())
+	}
+	if s := stage(t, runThroughput(t, "--review-observation", obs), "review"); s.Depth == nil {
+		t.Fatalf("control: the observation gives no review depth: %s", s.Blind)
+	}
+	prev := execGateScores
+	t.Cleanup(func() { execGateScores = prev })
+	gate := hangGate(t) // after the restore, so the read it holds ends first
+	execGateScores = func() ([]byte, error) {
+		<-gate
+		return prev()
+	}
+
+	rep := cutThroughput(t, "--review-observation", obs, "--deadline", "8s")
+
+	if s := stage(t, rep, "review"); s.Depth != nil || !strings.Contains(s.Blind, "--deadline") {
+		t.Errorf("review: depth %v note %q, want could-not-check naming the deadline", s.Depth, s.Blind)
+	} else if !strings.Contains(s.DepthNote, "observation at unknown;") {
+		t.Errorf("review depth note %q must give the unread cutoff as unknown", s.DepthNote)
+	}
+	for _, name := range []string{"dispatch", "verify"} {
+		if s := stage(t, rep, name); s.Depth == nil {
+			t.Errorf("%s was not read although only the observation read hung: %s", name, s.Blind)
+		}
+	}
+}
+
 // regression: #9253
 func TestThroughput_HungOrders(t *testing.T) {
 	throughputFixture(t)

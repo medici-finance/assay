@@ -246,6 +246,12 @@
       "file": "cmd/deskboard/deadline.go",
       "old": "rep, err := readBy(stop, func() (*Report, error) {",
       "new": "rep, err := readBy(time.Time{}, func() (*Report, error) {"
+    },
+    {
+      "name": "#9253 — let the --review-observation read run without the deadline (a hung statusgen costs the whole table)",
+      "file": "cmd/deskboard/throughput.go",
+      "old": "f, err := readBy(stop, func() (frozen, error) {",
+      "new": "f, err := readBy(time.Time{}, func() (frozen, error) {"
     }
   ]
 }

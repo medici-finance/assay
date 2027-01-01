@@ -338,12 +338,22 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 
 	// ---- review depth ----
 	if observationPath != "" {
-		depth, cutoff, err := frozenReviewDepth(observationPath, time.Now().UTC())
-		reviewStage.DepthNote = "complete review observation at " + cutoff + "; NEEDS-REVIEW plus RE-REVIEW; no additional review collection"
+		type frozen struct {
+			depth  int
+			cutoff string
+		}
+		f, err := readBy(stop, func() (frozen, error) {
+			depth, cutoff, err := frozenReviewDepth(observationPath, time.Now().UTC())
+			return frozen{depth, cutoff}, err
+		})
+		if f.cutoff == "" { // not read in time
+			f.cutoff = "unknown"
+		}
+		reviewStage.DepthNote = "complete review observation at " + f.cutoff + "; NEEDS-REVIEW plus RE-REVIEW; no additional review collection"
 		if err != nil {
 			reviewStage.Blind = appendBlind(reviewStage.Blind, "depth: "+err.Error())
 		} else {
-			reviewStage.Depth = intp(depth)
+			reviewStage.Depth = intp(f.depth)
 		}
 	} else if n, partial, err := reviewDepth(stop, hdr, mergeNowThreshold, unreviewedThreshold); err != nil {
 		reviewStage.Blind = appendBlind(reviewStage.Blind, "depth: "+err.Error())
