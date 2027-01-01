@@ -23,7 +23,8 @@ package deskkit
 //   - after_create : new worktree only; failure ABORTS creation (fatal).
 //   - before_run   : each attempt, after worktree preparation; failure ABORTS the attempt (fatal).
 //   - after_run    : each attempt end, any outcome; failure is LOGGED, the run's result stands.
-//   - before_remove: before deletion; failure is LOGGED, the deletion proceeds.
+//   - before_remove: before deletion; failure is LOGGED, the deletion proceeds. deskwt then repeats its
+//     check for untracked and ignored files, so one the hook leaves stops the deletion.
 //
 // RunHook itself never decides fatality — it returns (ran, err) and the CALLER applies the
 // class above (HookFatalOnFailure reports it). This keeps the four call sites honest: each

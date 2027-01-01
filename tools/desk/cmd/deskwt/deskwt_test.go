@@ -423,23 +423,26 @@ func TestRemoveModifiedTrackedRefuses(t *testing.T) {
 	}
 }
 
-// TestRemoveUntrackedArtifactDoesNotBlock proves the carve-out: an untracked build
-// artifact must NOT block removal (else the verb would fire on every real worktree).
-func TestRemoveUntrackedArtifactDoesNotBlock(t *testing.T) {
+// TestRemoveUntrackedRefuses: an untracked file is in no commit, so it refuses the removal and
+// is named, whatever it is called. A directory name on the closed list of rebuildable output
+// counts only when git ignores it (loosefiles_test.go).
+func TestRemoveUntrackedRefuses(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
 	if rc := run([]string{"add", "arti"}); rc != deskkit.ExitOK {
 		t.Fatalf("add rc = %d, want 0", rc)
 	}
 	target := filepath.Join(tmpBaseDir, "tracker-arti")
-	writeFile(t, filepath.Join(target, "node_modules", "pkg", "index.js"), "// build artifact\n")
+	writeFile(t, filepath.Join(target, "node_modules", "pkg", "index.js"), "// not ignored here\n")
 	writeFile(t, filepath.Join(target, "untracked.log"), "noise\n")
 
-	if rc := run([]string{"remove", target}); rc != deskkit.ExitOK {
-		t.Fatalf("remove with only untracked artifacts rc = %d, want 0 (must not block)", rc)
+	rc, stderr := runCapErr(t, []string{"remove", target})
+	if rc != deskkit.ExitRefused {
+		t.Fatalf("remove with untracked files rc = %d, want %d:\n%s", rc, deskkit.ExitRefused, stderr)
 	}
-	if _, err := os.Stat(target); !os.IsNotExist(err) {
-		t.Fatalf("worktree dir %s still exists after remove", target)
+	assertExists(t, filepath.Join(target, "untracked.log"))
+	if !strings.Contains(stderr, "node_modules/pkg/index.js, untracked.log") {
+		t.Fatalf("the refusal does not name both files:\n%s", stderr)
 	}
 }
 
