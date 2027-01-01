@@ -477,7 +477,8 @@ func (s *session) check(ctx context.Context, c fact.Check, at source, without *p
 	if a.ran {
 		shown := a.out // the digest is of what may be shown
 		if len(a.secrets) > 0 {
-			shown.Stdout, shown.Stderr = []byte(mask(string(shown.Stdout), a.secrets)), []byte(mask(string(shown.Stderr), a.secrets))
+			// As one text, or a value that is split over the two streams would stay.
+			shown.Stdout, shown.Stderr = []byte(mask(string(shown.both()), a.secrets)), nil
 		}
 		res.Exit, res.Output = &a.out.Exit, shown.Digest()
 	}
@@ -647,6 +648,9 @@ func (s *session) surroundings(ctx context.Context, c fact.Check, at source, pla
 			continue
 		}
 		if !slices.Contains(allowed, v) {
+			if strings.HasPrefix(v, "ASSAY_") && !strings.HasPrefix(v, needs.FolderNames) {
+				return refuse(held(BlockDefinition, "needs the variable "+v+", which the runner scrubs unless the check declares an allowed input; this is not permission to run it outside admission"))
+			}
 			return refuse(held(BlockDefinition, "needs the variable "+v+", which it does not declare"))
 		}
 	}
@@ -820,7 +824,9 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 		return unknown(BlockDefinition, "a check of a service declares the one variable that says where the service is")
 	}
 	if fresh {
-		host = append(slices.Clone(host), declared[0]+"=not yet")
+		// The hook gives the only address, so what the caller has is not even read.
+		host = slices.DeleteFunc(slices.Clone(host), func(kv string) bool { return strings.HasPrefix(kv, declared[0]+"=") })
+		host = append(host, declared[0]+"=not yet")
 	}
 	fill := strings.NewReplacer("{home}", files.At+"/home", "{tmp}", temp.At, "{gocache}", build.At, "{modcache}", mods.At)
 	env, secrets, no := buildEnv(host, box.Traits(), fill, declared, s.Grant, uses)
@@ -871,7 +877,7 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	defer func() { // a service first, as what it left is cleared like everything else
 		if err := done(); err != nil {
 			s.stuck = "the service of check " + c.ID + " could not be stopped, and another check might meet it"
-			a = unknown(BlockEnvironment, "could not stop the service: "+err.Error())
+			a = unknown(BlockEnvironment, "could not stop the service: "+mask(err.Error(), secrets))
 		}
 		if what, err := seen.clear(); err != nil || what != "" {
 			s.spoiled = "check " + c.ID + " changed files that others use, so nothing after it can be answered: " + what
@@ -928,7 +934,7 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	// Without the delivery a pass is an answer: the check proves nothing.
 	hollow := without == nil && gowatch.Hollow(notes)
 	a = decide(c, evidence{out, filepath.Join(src, start), hollow, secrets}, box.Traits().Offline, gaps, without != nil && without.brought)
-	a.out, a.secrets, a.ran, a.inputs = out, secrets, out.Blocked == nil, given.named
+	a.out, a.secrets, a.ran, a.inputs = out, secrets, out.Blocked == nil, append(given.named, origins(declared, fresh)...)
 	if a.why = mask(a.why, secrets); a.blocker != nil {
 		a.blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: mask(a.blocker.Ref, secrets), Lacks: a.blocker.Lacks}
 	}
@@ -989,7 +995,7 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	if e.Blocked != nil {
 		return unknown(e.Blocked.Kind, e.Blocked.Ref)
 	}
-	if why := shellMissed(e.Outcome); why != "" && (!brought || e.Exit != 127) {
+	if why := ShellMissed(e.Outcome); why != "" && (!brought || e.Exit != 127) {
 		return unknown(BlockEnvironment, why)
 	}
 	if goLostRe.Match(e.both()) { // whatever was expected: a check that wants a failure too
@@ -1005,7 +1011,7 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		lost = gone(c.Run, e)
 	}
 	switch {
-	case result == fact.Pass && (e.hollow || ranNoTests(c.Run, e.Outcome)):
+	case result == fact.Pass && (e.hollow || RanNoTests(c.Run, e.Outcome)):
 		return unknown(BlockDefinition, "a go test found no tests to run, or does not show that it ran any (-v names them)")
 	case result == fact.Fail && len(gaps) > 0 && goResolveRe.Match(e.both()):
 		return unknown(BlockEnvironment, "Go modules could not be downloaded: "+strings.Join(gaps, "; "))
@@ -1043,7 +1049,7 @@ func tail(b []byte, secrets []string) string {
 // mask takes the longest first, or what one value has more than another would stay.
 func mask(s string, secrets []string) string {
 	for _, v := range slices.SortedFunc(slices.Values(secrets), func(a, b string) int { return len(b) - len(a) }) {
-		s = strings.ReplaceAll(s, v, "[redacted]")
+		s = strings.ReplaceAll(s, v, redacted)
 	}
 	return s
 }

@@ -2,7 +2,6 @@ package deskkit
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 )
 
@@ -58,9 +57,9 @@ var preflightStates = map[string]bool{
 }
 
 var (
-	preflightTallyRe = regexp.MustCompile(`preflight role=([a-z][a-z0-9-]*) (RED|GREEN) ([0-9]+)/([0-9]+) checked-clean`)
+	preflightTallyRe = lazyRegexp(`preflight role=([a-z][a-z0-9-]*) (RED|GREEN) ([0-9]+)/([0-9]+) checked-clean`)
 	// A check verdict in SummaryLine is always introduced by the ` · ` separator.
-	preflightVerdictRe = regexp.MustCompile(`· ([a-z][a-z0-9-]*)=([a-z-]+)`)
+	preflightVerdictRe = lazyRegexp(`· ([a-z][a-z0-9-]*)=([a-z-]+)`)
 )
 
 // PreflightVerdict is one check's published verdict: its name and state, nothing else.

@@ -1,0 +1,14 @@
+# As overlays/test, with a fake GitLab in place of the fake GitHub.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../test
+configMapGenerator:
+  - name: fleet-config
+    namespace: fleet
+    behavior: merge
+    envs: [fleet.env]
+generatorOptions:
+  disableNameSuffixHash: true
+patches:
+  - path: gitlab.yaml

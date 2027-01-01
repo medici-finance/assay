@@ -46,12 +46,18 @@ files:
 checks:
   - id: "1"
     class: host
-    run: grep -cE -e 'GOOS=windows GOARCH=amd64 go build' -e 'GOOS=windows GOARCH=arm64 go build' .github/workflows/release.yml
+    run: |-
+      for a in amd64 arm64; do
+        echo "$a $(grep -cE "^[[:space:]]*GOOS=windows GOARCH=$a go build .* -o \.\./statusgen-windows-$a\.exe " .github/workflows/release.yml)"
+      done
     expect:
-      - {kind: stdout, op: contains, value: '>= 2'}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: lines, op: contains, value: amd64 1}
+      - {kind: lines, op: contains, value: arm64 1}
     text: |-
       statusgen windows targets present in the build step:
       (both arch lines)
+      A new run names the delivery that built it, with `--delivering-commit 0d5e4339ab63d2a381aa9bfc5648fcbafc272578`: the later one only put two lines of the example back, so without it this check passes as well.
   - id: "2"
     class: host
     expect:
@@ -84,13 +90,18 @@ checks:
     text: '`file` output contains `PE32` / `MS Windows` (a real Windows PE executable was produced)'
   - id: "6"
     class: host
-    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-dt2.exe ./cmd/deskpost && file /tmp/wp01-dt2.exe
+    run: |-
+      grep -qE '^[[:space:]]*for platform in .*[[:space:]]windows-amd64([[:space:];]|$)' .github/workflows/release.yml && echo "the release builds the desk tools for windows-amd64" || exit 1
+      cd tools/desk && GOOS=windows GOARCH=amd64 go build -o /tmp/wp01-dt2.exe ./cmd/deskpost && file /tmp/wp01-dt2.exe
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The row wants the output to show a Windows program, and the condition only asks for exit code 0, with which `file` ends for any file. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: lines, op: contains, value: the release builds the desk tools for windows-amd64}
+      - {kind: stdout, op: regex, value: PE32|MS Windows}
     text: |-
       **Dereferencing — desk-tools cross-compiles for windows too**:
       `file` output contains `PE32`/`MS Windows` (a representative desk verb cross-compiles to windows)
+      and the loop of the release that builds the desk tools names windows-amd64.
+      A new run names the delivery that built it, with `--delivering-commit 0d5e4339ab63d2a381aa9bfc5648fcbafc272578`: the later one only put two lines of the example back, so without it this check passes as well.
   - id: "7"
     class: host
     run: grep -cE -e '^statusgen-windows-amd64 ' -e '^statusgen-windows-arm64 ' examples/adopter-scaffold/.assay-versions

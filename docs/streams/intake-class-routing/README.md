@@ -36,8 +36,8 @@ review and the decisions the landing merge rules follow the board sections, from
 |---|-------|------|--------|--------|----------|----------|
 | 01 | [Record and publish a handoff for every judged issue](brief-01-record-and-publish-a-handoff-for-every-judged-issue.md) | 0 | M | implemented | — | — |
 | 02 | [The scan publishes recorded handoffs and land stops a judged exit without one](brief-02-the-scan-publishes-recorded-handoffs-and-land-stops-a-judged-exit-without-one.md) | 0 | M | implemented | — | — |
-| 03 | [Give intake replay its own bound](brief-03-give-intake-replay-its-own-bound.md) | 0 | S | implemented | — | — |
-| 04 | [Work the owed batch by class](brief-04-work-the-owed-batch-by-class.md) | 0 | M | implemented | — | — |
+| 03 | [Give intake replay its own bound](brief-03-give-intake-replay-its-own-bound.md) | 0 | S | verified | 2026-12-30 assay-verifier-app[bot] @ ab287ccfa4e1 (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | — |
+| 04 | [Work the owed batch by class](brief-04-work-the-owed-batch-by-class.md) | 0 | M | verified | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2907 (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | — |
 | 05 | [New cells pin the intake role to a strong tier](brief-05-new-cells-pin-the-intake-role-to-a-strong-tier.md) | 0 | M | implemented | — | — |
 <!-- statusgen:briefs:end -->
 

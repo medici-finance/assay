@@ -7,7 +7,7 @@ why: >-
   keeping launch plans, model selection and credential boundaries compatible.
 wave: 2
 depends: ["desktools-v2/15"]
-unblocks: ["desktools-v2/17", "desktools-v2/18", "desktools-v2/19", "desktools-v2/20", "desktools-v2/21", "desktools-v2/22", "desktools-v2/23", "desktools-v2/24", "desktools-v2/25", "desktools-v2/26", "desktools-v2/27", "desktools-v2/28", "desktools-v2/29", "desktools-v2/30", "desktools-v2/31", "desktools-v2/32", "desktools-v2/33", "desktools-v2/34", "desktools-v2/35", "desktools-v2/36", "desktools-v2/37", "desktools-v2/38", "desktools-v2/39", "desktools-v2/40", "desktools-v2/41", "desktools-v2/42", "desktools-v2/43", "desktools-v2/44", "desktools-v2/45", "desktools-v2/46", "desktools-v2/47", "desktools-v2/48", "desktools-v2/49", "desktools-v2/50", "desktools-v2/51", "desktools-v2/52", "desktools-v2/53", "desktools-v2/54", "desktools-v2/55", "desktools-v2/56", "desktools-v2/57", "comms-core/04", "desktools-v2/78", "desktools-v2/79", "desktools-v2/80", "desktools-v2/84", "desktools-v2/85", "desk-containers/31", "performance-collection/01"]
+unblocks: ["desktools-v2/17", "desktools-v2/18", "desktools-v2/19", "desktools-v2/20", "desktools-v2/21", "desktools-v2/22", "desktools-v2/23", "desktools-v2/24", "desktools-v2/25", "desktools-v2/26", "desktools-v2/27", "desktools-v2/28", "desktools-v2/29", "desktools-v2/30", "desktools-v2/31", "desktools-v2/32", "desktools-v2/33", "desktools-v2/34", "desktools-v2/35", "desktools-v2/36", "desktools-v2/37", "desktools-v2/38", "desktools-v2/39", "desktools-v2/40", "desktools-v2/41", "desktools-v2/42", "desktools-v2/43", "desktools-v2/44", "desktools-v2/45", "desktools-v2/46", "desktools-v2/47", "desktools-v2/48", "desktools-v2/49", "desktools-v2/50", "desktools-v2/51", "desktools-v2/52", "desktools-v2/53", "desktools-v2/54", "desktools-v2/55", "desktools-v2/56", "desktools-v2/57", "comms-core/04", "desktools-v2/78", "desktools-v2/79", "desktools-v2/80", "desktools-v2/84", "desktools-v2/85", "desktools-v2/86", "desktools-v2/87", "desk-containers/31", "performance-collection/01"]
 effort: "L"
 gate: "human"
 risk: {"regulatory": "no", "customer": "no", "irreversible": "no", "sensitive-data": "yes"}
@@ -65,10 +65,12 @@ checks:
   - id: "2"
     class: host
     tags: [flow]
-    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/cellctl -run ''^TestCLIConfigLaunch$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIConfigLaunch " "$f"'
+    run: cd tools/desk && go test -count=1 -v ./cmd/cellctl -run '^TestCLIConfigLaunch$'
     expect:
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: regex, value: '(?m)^--- PASS: TestCLIConfigLaunch \('}
     text: with TestCLIConfigLaunch PASS; precedence/empty-value fixtures reach exact fake-harness argv/env, including separate sequential invocations, --set round trips and Windows source semantics
+    unmatched: ['Empty values and the Windows source semantics. This test passes one Windows path on and no empty value, so it does not show them (reviewer).']
   - id: "3"
     class: host
     tags: [flow]

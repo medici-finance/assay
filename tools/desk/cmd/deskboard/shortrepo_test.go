@@ -42,7 +42,7 @@ func TestShortRepoKnownLabels(t *testing.T) {
 		"example-org/agents":                    "agents",
 		"example-org/examples":                  "examples",
 		"example-org/console":                   "console",
-		"example-org/example-k8s":               "ledger",
+		"example-org/example-k8s":               "lambda",
 		"example-org/example-reconciler":        "recon",
 		"example-org/proposals":                 "props",
 		"example-org/platform":                  "platform",

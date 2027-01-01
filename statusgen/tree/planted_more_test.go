@@ -208,7 +208,7 @@ func TestWhatALandingElsewhereNames(t *testing.T) {
 	tr := &Tree{Repo: "o/n", Reg: Registers{Cell: "c", Self: "here", Aliases: map[string]Alias{"here": {Repo: "o/n"}, "far": {Repo: "o/far"}}}}
 	for value, want := range map[string]fact.ID{"c:here:a:01": "a/01", "here:a:01": "a/01", "else:here:a:01": "", "c:far:a:01": "", "a/01": "", "words": ""} {
 		g := &Git{Commits: []*Commit{{Subject: "x", Trailers: map[string][]string{"brief": {value}}}}}
-		got := tr.landing(g, Cite{"o/far", 3}).Briefs
+		got := tr.landing(g, Cite{"o/far", 3}, false).Briefs
 		if want == "" && len(got) != 0 || want != "" && !slices.Equal(got, []fact.ID{want}) {
 			t.Errorf("%s: %q", value, got)
 		}

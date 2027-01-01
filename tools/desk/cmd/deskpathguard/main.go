@@ -46,7 +46,9 @@ check      Reads the PR's changed files, author identity and labels. A worker (o
            labelled wrote-to-the-test and prints a "gate-forced: wrote-to-the-test" line
            the status transition reads. Exempt: the desk/verifier identity, a PR carrying
            a regen: label, or a diff touching only brief/fixture paths. A diff that could
-           not be read is could-not-check (exit 6) — NEVER clean.
+           not be read is could-not-check (exit 6) — NEVER clean. When the forge refuses
+           the whole diff as too large (GitHub: over 300 files), each brief's patch in the
+           file list is read instead; a brief listed without one is could-not-check.
            --kind mr (pr is an alias of mr) forces the object kind for <number> when
            GitLab's separate issue/MR sequences both have a match at it: without it the
            read refuses could-not-check (exit 6); with it only the merge request is read

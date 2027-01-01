@@ -1,0 +1,59 @@
+{
+  "test": "go test ./cmd/scanloop/ -run 'Trust|ABadItem|APassShares|RunShares' -count=1 -timeout 300s",
+  "control": {
+    "name": "CONTROL — an item that a shared answer lacks is not read by itself",
+    "file": "cmd/scanloop/trustahead.go",
+    "old": "\t\treturn alone(repo, number)\n",
+    "new": "\t\t_ = alone\n\t\treturn \"\", time.Time{}, nil, true, nil\n"
+  },
+  "mutations": [
+    {
+      "name": "the thread of an untrusted author is not read (a blessing is lost)",
+      "file": "cmd/scanloop/trustahead.go",
+      "old": "\t\t\tif deskkit.TrustedAuthor(author) {\n\t\t\t\treturn",
+      "new": "\t\t\tif author != \"\" {\n\t\t\t\treturn"
+    },
+    {
+      "name": "a thread that was cut off counts as whole",
+      "file": "cmd/scanloop/trustahead.go",
+      "old": "return author, tp.BodyEdited, tp.Events, tp.Complete, nil",
+      "new": "return author, tp.BodyEdited, tp.Events, true, nil"
+    },
+    {
+      "name": "an edit after the blessing is dropped",
+      "file": "cmd/scanloop/trustahead.go",
+      "old": "return author, tp.BodyEdited, tp.Events",
+      "new": "return author, time.Time{}, tp.Events"
+    },
+    {
+      "name": "a used-up limit is asked again for every item",
+      "file": "cmd/scanloop/trustahead.go",
+      "old": "\t\t\t\ta.spent = r.Err\n",
+      "new": "\t\t\t\t_ = r.Err\n"
+    },
+    {
+      "name": "the shared reads are never sent",
+      "file": "cmd/scanloop/trustahead.go",
+      "old": "if len(numbers) < 2 {",
+      "new": "if len(numbers) < 2000 {"
+    },
+    {
+      "name": "with the points for GraphQL used up no author is read",
+      "file": "cmd/scanloop/trustahead.go",
+      "old": "\tif deskkit.GraphQLQuotaSpent(out.spent) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "after a limit of REST the authors are still asked for",
+      "file": "cmd/scanloop/trustahead.go",
+      "old": "\t\t\t\t\t\tr.author, r.spent = nil, err // now REST has nothing left either\n",
+      "new": "\t\t\t\t\t\t_ = err\n"
+    },
+    {
+      "name": "`scanloop run` asks item by item",
+      "file": "cmd/scanloop/run.go",
+      "old": "{ return forgeTrustProbeFor(nil, items) }",
+      "new": "{ return forgeTrustProbe(nil) }"
+    }
+  ]
+}

@@ -151,7 +151,7 @@ func (c *Call) takeOver() int {
 	if err != nil {
 		return c.fail("%v", err)
 	}
-	b, err := c.brief(t, string(o.Brief))
+	b, err := c.byID(t, string(o.Brief))
 	if err != nil {
 		return c.fail("%v", err)
 	}

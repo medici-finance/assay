@@ -3,7 +3,9 @@ package gate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -342,6 +344,181 @@ func TestWhoWroteTheConversionIsRead(t *testing.T) {
 			Approval: &fact.Approval{Scope: scopeCheckChange, Verdict: fact.Pass, Compared: &fact.Compared{List: "read.json", Reader: reader, Checks: Asked(b.Checks)}}})
 		if got := slices.Contains(forge.NeedOf(w.Tree, nil).Commits, wrote.Hash); got != (reader != "") {
 			t.Errorf("reader %q: asked for its author: %v", reader, got)
+		}
+	}
+}
+
+// Who changed the file of a rewritten check is read for its brief alone as for the whole board, so the answer
+// is the same.
+func TestWhoRewroteACheckIsReadForItsBriefAlone(t *testing.T) {
+	const file = "docs/streams/x/records/1/import.jsonl"
+	for name, c := range map[string]struct {
+		later func(w *world) *tree.Commit
+		want  string
+	}{
+		"a commit of another":      {func(w *world) *tree.Commit { return w.push(builder, file) }, ""},
+		"a commit of the approver": {func(w *world) *tree.Commit { return w.push(reviewer, file) }, "change-unproven,own-approval"},
+		"a merge inside of a landing": {func(w *world) *tree.Commit {
+			inner := &tree.Commit{Hash: "inner", Parents: []string{w.Git.Head, w.Git.Commits[len(w.Git.Commits)-1].Hash}, Author: reviewer}
+			m := w.push(ada)
+			w.Git.ByHash["inner"], w.Git.Commits, w.Git.Landing[inner] = inner, append(w.Git.Commits, inner), m
+			m.Parents, m.Net = append(m.Parents, "inner"), []string{file}
+			w.RemadeBy(func(sha string) (sides, _ []string, _ error) {
+				if sha == "inner" {
+					return nil, []string{file}, errors.New("the merge holds something of its own")
+				}
+				return w.made(sha)
+			})
+			return inner
+		}, "change-unproven,own-approval"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, b, _ := rewritten()
+			other := w.brief("2", nil)
+			later := c.later(w)
+			w.Git.Delivered[other.ID] = []*tree.Commit{later} // the whole board asks about it for this one too
+			w.Git.Converted, b.DecisionIssue = nil, 7
+			r := newRecorded()
+			r.issue(7, "<!-- decision-gate: x/1 -->", comment(70, reviewer, w.at(900), "approve x/1 check-change "+ChecksDigest(b.Checks)))
+			r.merged(w.Git.Delivered[b.ID][0], "")
+			r.git, r.main, r.held = w.Git, w.Landed(), map[string]string{"inner": "61"}
+			for which, need := range map[string]forge.Need{
+				"the whole board": forge.NeedOf(w.Tree, nil),
+				"it alone":        forge.NeedOf(w.Tree, func(x *tree.Brief) bool { return x == b }, b),
+			} {
+				need.Run = r.run
+				w.Forge = forge.Load(context.Background(), need)
+				if got := codes(New(w.Tree).subject(b).amended(rewriting(b))); got != c.want {
+					t.Errorf("%s: %q, want %q", which, got, c.want)
+				}
+			}
+			rewriting(b).Commit = "older" // then it is proven by who approved that commit
+			if slices.Contains(forge.NeedOf(w.Tree, func(x *tree.Brief) bool { return x == b }, b).Commits, later.Hash) {
+				t.Error("nobody needs to know who changed the file later")
+			}
+		})
+	}
+}
+
+// What a change does to a brief in the archive is judged like any other change, so what was said about it
+// is read as well. A brief that the change leaves alone is not asked about.
+func TestAChangeOfAnArchivedBriefIsRead(t *testing.T) {
+	away := map[string]func(*tree.Tree){
+		"archive": func(t *tree.Tree) { t.Streams, t.Archived = nil, t.Streams },
+		"done":    func(t *tree.Tree) { t.Streams[0].Briefs = nil }, // only ByID holds it
+	}
+	for name, c := range map[string]struct {
+		says []fact.Actor
+		down string
+		code string // "": the change is clean
+	}{
+		"approved":                       {says: []fact.Actor{reviewer}},
+		"not approved":                   {code: "needs-second"},
+		"approved by who wrote it":       {says: []fact.Actor{builder}, code: "own-approval"},
+		"the comments cannot be read":    {says: []fact.Actor{reviewer}, down: "comments", code: "forge-unread"},
+		"who made it is not known":       {says: []fact.Actor{reviewer}, down: "commit", code: "runner-unread"},
+		"approved, and a person says no": {says: []fact.Actor{reviewer, ada}, code: "approval-refused"},
+	} {
+		for where, put := range away {
+			w := newWorld()
+			b, still := w.brief("1", nil), w.brief("2", nil)
+			merge, other := w.deliver(b, builder), w.deliver(still, builder)
+			w = w.branch()
+			b = w.ByID["x/1"]
+			for _, side := range []*tree.Tree{w.Tree, w.Base} {
+				for _, b := range side.ByID {
+					b.Archived = true
+				}
+			}
+			old := b.Checks[0].Hash()
+			b.Checks[0].Run = "go test ./app"
+			w.push(builder, b.Path)
+			w.add(b, fact.Event{Kind: fact.KCheckChange, By: builder, Change: &fact.CheckChange{Check: "1", Old: old, New: b.Checks[0].Hash(), Why: "it moved"}}, builder)
+			put(w.Tree)
+			put(w.Base)
+			r := newRecorded()
+			r.merged(merge, "")
+			r.merged(other, "")
+			for i, by := range c.says {
+				r.add(strconv.Itoa(merge.PR), 70+i, by, w, map[bool]string{true: "hold x/1", false: "approve x/1 check-change " + ChecksDigest(b.Checks)}[by == ada])
+			}
+			r.down = c.down
+			t.Run(name+", in "+where, func(t *testing.T) {
+				w.ask(r)
+				if c.code == "" {
+					clean(t, w)
+				} else {
+					stopped(t, w, c.code)
+				}
+				if n := forge.NeedOf(w.Tree, New(w.Tree).Hinges); slices.Contains(n.Merges, other.PR) || !slices.Contains(n.Merges, merge.PR) {
+					t.Errorf("asks about the pull requests %v, want %d and not %d", n.Merges, merge.PR, other.PR)
+				}
+			})
+		}
+	}
+}
+
+// A design record without a link of its own rests on what was said to any brief that cites it. A command that
+// names one of these briefs reads that too, wherever the other one is, and judges as if it had read everything.
+func TestTheRulingOnAnotherBriefIsRead(t *testing.T) {
+	before, after := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	for where, archived := range map[string][]fact.ID{"on the board": nil, "in the archive": {"x/1", "x/2"}, "the other in the archive": {"x/2"}} {
+		for _, by := range []string{"human:<name>", "human:gone", "human:ada", ""} {
+			for says, yes := range map[string][2]bool{ // whether that approves the record, before and after the cutover
+				"approve DR-a": {true, true}, "approve x/2 design": {true, false}, "x/2: yes\nRuling-Subject: x/2@1 card=none": {true, true}, "decline DR-a": {}, "good": {},
+			} {
+				for i, when := range []time.Time{before, after} {
+					w, r := newWorld(), newRecorded()
+					for n, said := range map[int]string{1: comment(71, ada, after, "approve x/1"), 2: comment(72, ada, when, says)} { // the first says nothing of a design
+						k := strconv.Itoa(n)
+						b := w.brief(k, guardedBrief)
+						b.Design, b.Authored, b.DecisionIssue, b.Ruling = "DR-a", t0, n, "https://github.com/"+repo+"/issues/"+k+"#issuecomment-7"+k
+						r.issue(n, "<!-- decision-gate: x/"+k+" -->", said)
+					}
+					w.Reg.Decisions = []tree.Record{{ID: "DR-a", Fields: map[string]any{"decided-by": by}}}
+					past := &tree.Stream{Name: "x"}
+					for _, id := range archived {
+						b := w.ByID[id]
+						b.Archived, past.Briefs = true, append(past.Briefs, b)
+					}
+					w.Streams[0].Briefs = slices.DeleteFunc(w.Streams[0].Briefs, func(b *tree.Brief) bool { return b.Archived })
+					w.Archived = []*tree.Stream{past}
+					judge := func(named ...*tree.Brief) Verdict {
+						need := forge.NeedOf(w.Tree, func(b *tree.Brief) bool { return slices.Contains(named, b) }, named...)
+						need.Run = r.run
+						w.Forge = forge.Load(context.Background(), need)
+						return New(w.Tree).Ruled("x/1")
+					}
+					got, all := judge(w.ByID["x/1"]), judge(w.ByID["x/1"], w.ByID["x/2"])
+					if !reflect.DeepEqual(got, all) {
+						t.Errorf("%s, decided by %q, %q in %s: %v; with everything read %v", where, by, says, when.Month(), got, all)
+					}
+					if by == "human:<name>" && (got.Result == fact.Pass) != yes[i] {
+						t.Errorf("%s, %q in %s: %v", where, says, when.Month(), got)
+					}
+				}
+			}
+		}
+	}
+}
+
+// So does a change that brings such a record in, or changes it, and touches none of the briefs.
+func TestAChangedRecordIsJudgedByTheRulingOnABrief(t *testing.T) {
+	for name, says := range map[string]string{"approved": "approve DR-a", "not approved": "good"} {
+		w, r := newWorld(), newRecorded()
+		b := w.brief("1", guardedBrief)
+		b.Design, b.Authored, b.DecisionIssue, b.Ruling = "DR-a", t0, 7, "https://github.com/"+repo+"/issues/7#issuecomment-70"
+		w = w.branch()
+		w.Reg.Decisions = []tree.Record{{ID: "DR-a", Path: "docs/streams/decisions/DR-a.md", Fields: map[string]any{"decided-by": "human:ada"}}}
+		r.issue(7, "<!-- decision-gate: x/1 -->", comment(70, ada, w.at(1), says))
+		w.ask(r)
+		if says == "good" {
+			stopped(t, w, "needs-design")
+		} else {
+			clean(t, w)
+		}
+		if t.Failed() {
+			t.Fatal(name)
 		}
 	}
 }

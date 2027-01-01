@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/11",
+  "at": "2026-12-31T17:33:39.537646Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "e3537ae99eb01b1435cfeefaba3dc5a77d0f98e1",
+    "new": "",
+    "why": "it tests three commands and desktick, one of them, is deleted (#9760); CI still runs all tests of the other two, and its pass counts as proof of the delivery"
+  }
+}

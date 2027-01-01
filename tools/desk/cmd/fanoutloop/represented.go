@@ -97,7 +97,7 @@ func representedSourceFor(repo string, candidates func() ([]string, error), part
 		}
 		if len(issueIndex) > 0 {
 			// Discard foreign-repository observations from a previous plan.
-			*issueIndex[0] = deskkit.IssuePRIndex{List: representedPRs, Lookup: briefChangeLookup}
+			*issueIndex[0] = *planIssueIndex()
 			issueIndex[0].RecordWindow(repo, prs, incomplete, nil)
 		}
 		all := deskkit.RepresentingPRsByBrief(prs)
@@ -452,4 +452,9 @@ func repoFromConfiguredRoots(root string) string {
 		}
 	}
 	return ""
+}
+
+// planIssueIndex reads issues' changes through the forge reads that this command has.
+func planIssueIndex() *deskkit.IssuePRIndex {
+	return &deskkit.IssuePRIndex{List: representedPRs, Lookup: briefChangeLookup, Files: representedPRFiles}
 }

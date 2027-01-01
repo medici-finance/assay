@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "desk-tools/56",
+  "at": "2026-12-30T15:28:53.002225Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app"
+  },
+  "commit": "c43d655e21438f97e79f4bdbb34d82a293d2a786",
+  "basis": "recorded",
+  "state": {
+    "to": "verified",
+    "from": "implemented",
+    "why": "every requirement holds",
+    "run": "20261230T053658Z-run-e957e8cfeb800cd35268c80d05c731e461fb3182.json"
+  }
+}

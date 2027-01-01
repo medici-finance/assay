@@ -268,11 +268,34 @@ func TestToolsLieInAFolderOfTheJob(t *testing.T) {
 	}
 }
 
+// A job on a GitLab of your own may clone from any address, and statusgen knows only the forge of its
+// roster. Without the name it takes the project's own deliveries for another repository's.
+func TestGitLabJobsNameTheProject(t *testing.T) {
+	named := 0
+	for l := range strings.Lines(text("gitlab.tmpl")) {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, "#") || strings.HasPrefix(l, "echo ") || !strings.Contains(l, "statusgen --") && !strings.Contains(l, "statusgen reconcile ") {
+			continue
+		}
+		// Only the lint job runs for a merge request. The other jobs have no such variable.
+		want := `--repo "${CI_PROJECT_PATH}"`
+		if strings.Contains(l, "CI_MERGE_REQUEST_TARGET_BRANCH_NAME") {
+			want = `--repo "${CI_MERGE_REQUEST_PROJECT_PATH}"`
+		}
+		if named++; !strings.Contains(l, want) {
+			t.Error(l)
+		}
+	}
+	if named != 4 {
+		t.Errorf("%d runs of statusgen", named)
+	}
+}
+
 // Without a base, one old problem on the main branch stops every change.
 func TestAChangeIsJudgedAgainstItsBase(t *testing.T) {
 	for name, want := range map[string]string{
 		"github.tmpl": "        run: statusgen --lint --base HEAD^1\n",
-		"gitlab.tmpl": "    - statusgen --lint --base \"refs/remotes/origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}\"\n",
+		"gitlab.tmpl": "    - statusgen --lint --repo \"${CI_MERGE_REQUEST_PROJECT_PATH}\" --base \"refs/remotes/origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}\"\n",
 	} {
 		body := text(name)
 		if job, _, _ := strings.Cut(body[strings.Index(body, "lint:\n"):], "regen:\n"); !strings.Contains(job, want) || !strings.Contains(job, "fetch-depth: 0") && !strings.Contains(job, `GIT_DEPTH: "0"`) {
