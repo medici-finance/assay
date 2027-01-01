@@ -1,0 +1,59 @@
+{
+  "test": "GOWORK=off go test . -run 'ConfigMemo' -count=1 -timeout 120s",
+  "control": {
+    "name": "CONTROL — a config that changed is answered from the old parse",
+    "file": "configmemo.go",
+    "old": "m.parsed == nil || !bytes.Equal(text, m.text)",
+    "new": "m.parsed == nil"
+  },
+  "mutations": [
+    {
+      "name": "only a change of length counts as a change",
+      "file": "configmemo.go",
+      "old": "!bytes.Equal(text, m.text)",
+      "new": "len(text) != len(m.text)"
+    },
+    {
+      "name": "the text is parsed again every time",
+      "file": "configmemo.go",
+      "old": "m.parsed == nil || !bytes.Equal(text, m.text)",
+      "new": "true"
+    },
+    {
+      "name": "all holders share one parsed config",
+      "file": "configmemo.go",
+      "old": "return copyConfig(m.parsed), true",
+      "new": "return m.parsed, true"
+    },
+    {
+      "name": "holders share the raw sections",
+      "file": "configmemo.go",
+      "old": "\tout.Raw = copyRaw(c.Raw)\n",
+      "new": ""
+    },
+    {
+      "name": "holders share the option values",
+      "file": "configmemo.go",
+      "old": "out[i] = &values[i]",
+      "new": "out[i] = o"
+    },
+    {
+      "name": "holders share a remote's urls",
+      "file": "configmemo.go",
+      "old": "r.URLs, r.Fetch = slices.Clone(r.URLs), slices.Clone(r.Fetch)",
+      "new": "_ = r"
+    },
+    {
+      "name": "a damaged config reads as the last good one",
+      "file": "configmemo.go",
+      "old": "\t\tif err != nil {\n\t\t\treturn nil, false\n\t\t}\n\t\tm.text",
+      "new": "\t\tif err != nil {\n\t\t\treturn copyConfig(m.parsed), true\n\t\t}\n\t\tm.text"
+    },
+    {
+      "name": "a linked worktree reads the config of its own admin directory, which has none",
+      "file": "configmemo.go",
+      "old": "tolerant.memo, tolerant.common = m, common",
+      "new": "tolerant.memo, tolerant.common = m, gitDir"
+    }
+  ]
+}
