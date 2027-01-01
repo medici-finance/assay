@@ -62,11 +62,13 @@ func readBy[T any](stop time.Time, read func() (T, error)) (T, error) {
 }
 
 // reviewDepth counts the review queue from the `actions` sweep. When stop cuts the sweep
-// short, the repositories that finished give a lower bound and partial names the others.
+// short, the repositories that finished give a lower bound and partial names the others. A PR whose
+// blessing could not be read may belong in the queue, so partial names it too.
 func reviewDepth(stop time.Time, hdr Header, mergeNowThreshold, unreviewedThreshold time.Duration) (depth int, partial string, err error) {
 	var mu sync.Mutex
 	counted := map[string]int{}
 	failed := map[string]string{}
+	var external []externalRow
 	opts := actionsSweepOptions{rowsOnly: true, swept: func(repo string, part actionsPartial, err error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -75,6 +77,7 @@ func reviewDepth(stop time.Time, hdr Header, mergeNowThreshold, unreviewedThresh
 			return
 		}
 		counted[repo] = reviewRows(part.rows)
+		external = append(external, part.external...)
 	}}
 	rep, err := readBy(stop, func() (*Report, error) {
 		return cmdActions(&hdr, mergeNowThreshold, unreviewedThreshold, opts)
@@ -97,13 +100,16 @@ func reviewDepth(stop time.Time, hdr Header, mergeNowThreshold, unreviewedThresh
 			}
 		}
 		if len(unread) == 0 {
-			return depth, "", nil
+			return depth, unreadBlessings(external), nil
 		}
 		sort.Strings(unread)
 		partial = fmt.Sprintf("could-not-check %d of %d repositories within --deadline %s: %s",
 			len(unread), len(deskkit.AllowedRepos()), throughputDeadline, strings.Join(unread, ", "))
 		if len(counted) == 0 {
 			return 0, "", errors.New(partial)
+		}
+		if why := unreadBlessings(external); why != "" {
+			partial += "; " + why
 		}
 		return depth, partial, nil
 	}
@@ -114,7 +120,22 @@ func reviewDepth(stop time.Time, hdr Header, mergeNowThreshold, unreviewedThresh
 	if !ok {
 		return 0, "", errors.New("unexpected actions report shape")
 	}
-	return reviewRows(av.Rows), "", nil
+	return reviewRows(av.Rows), unreadBlessings(av.External), nil
+}
+
+// unreadBlessings names the quarantined PRs whose blessing could not be read, or returns "".
+func unreadBlessings(external []externalRow) string {
+	var ids []string
+	for _, e := range external {
+		if e.Unread != "" {
+			ids = append(ids, fmt.Sprintf("%s#%d", e.Repo, e.Number))
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	sort.Strings(ids)
+	return "could-not-check the blessing of " + strings.Join(ids, ", ")
 }
 
 // reviewRows counts the rows that wait for a review verdict at their current head.

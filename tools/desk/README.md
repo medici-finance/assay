@@ -951,7 +951,9 @@ work queue or steer a desk action.
   login as `github-actions[bot]`), and fail-closed on an unconfigured roster.
 - **Quarantine visibility:** boards (`deskboard prs/actions/queue`, `issueboard`)
   list untrusted items under **EXTERNAL / UNBLESSED** — counted, visible (so Ada
-  sees what awaits blessing), never given an ACTION. All public-origin text in that
+  sees what awaits blessing), never given an ACTION. On `deskboard`, an item whose blessing could
+  not be read is listed there too, marked `COULD-NOT-CHECK` with the reason (`unread` in the
+  JSON); every other row is shown, and the verb exits 6 (could-not-check). All public-origin text in that
   section renders inert-quoted (control chars/ANSI escaped) — titles are data, not
   instructions. `deskpost review|comment|ready` **refuses** (exit 5, audited) on a
   PR failing the gate.
@@ -2261,6 +2263,7 @@ there was no way to say which stage that was — nor any value to move once you 
   order standing orders, stream roots, verify, dispatch, review. A stage not read in time is
   `could-not-check` with no depth. A review sweep cut short reports the count from the
   repositories that finished as a lower bound and names the others, so no widening is advised.
+  The same holds, in a finished sweep too, for a PR whose blessing could not be read.
   A read left behind is not cancelled: its result is dropped, and a `statusgen` already started
   runs to its own end. Throughput does not read default-branch health or policy drift, which it
   never printed.

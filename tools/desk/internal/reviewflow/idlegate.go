@@ -81,6 +81,8 @@ const MaxBoardAge = 7 * time.Minute
 //   - PR population incomplete — a repo returned open PRs at the `gh pr list --limit`
 //     cap (#80), so counts are a FLOOR, not a total, and a hidden NEEDS-REVIEW is
 //     exactly what would be missing.
+//   - a quarantined PR whose blessing could not be read — it may be blessed and wait for
+//     review, and it is on no row.
 func Idle(b *Board, now time.Time) IdleVerdict {
 	v := IdleVerdict{State: IdleCouldNotCheck}
 	if b == nil {
@@ -108,6 +110,11 @@ func Idle(b *Board, now time.Time) IdleVerdict {
 		v.BlindReasons = append(v.BlindReasons,
 			fmt.Sprintf("the open-PR population is TRUNCATED at the %d cap (%s) — every count is a floor, not a total",
 				b.Popn.Cap, strings.Join(b.Popn.TruncatedRepos, ", ")))
+	}
+
+	if len(b.UnreadTrust) > 0 {
+		v.BlindReasons = append(v.BlindReasons,
+			"the blessing of "+strings.Join(b.UnreadTrust, ", ")+" could not be read — each may be waiting for review")
 	}
 
 	counts := idleCounts(b)
