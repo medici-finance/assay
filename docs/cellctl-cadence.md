@@ -187,28 +187,50 @@ other runs are never touched. These are left running even when the desk started 
 | A process started with `ASSAY_OUTLIVES_DESK=1` in its environment | no |
 | A process that hosts something live: another desk, a running `cellctl`, a process of another run or another user. Everything beside it stays too | yes |
 | A process that accepts connections, on a TCP port or a unix socket outside the run's own work directory, with what it runs under and what it runs: a development server, `adb`, an editor server | yes |
-| Your default tmux server; a tmux server that something outside the desk has used; a window in a server the desk did not start; `screen`, `zellij`, `herdr` and other terminal servers | yes |
+| Your default tmux server; a tmux server that something outside the desk was seen using; a window in a server the desk did not start; `screen`, `zellij`, `herdr` and other terminal servers | yes |
 | What was started in something that is left, and detached from it | yes |
 | Helpers other programs share, known by name: `gpg-agent`, `ssh-agent`, a shared `ssh` connection, git's background maintenance, file monitor and credential cache, `watchman`, `colima`, virtual machines, any `<program> daemon` | yes |
 | A process that came through a `cellctl` and does not say it is this desk's | yes |
 | A process whose sockets cannot be read | yes |
 
-A tmux server also accepts connections. It is stopped when only this desk's processes have
-used it, which is how a test's server is told from one you work in.
+A tmux server also accepts connections. It is stopped when only this desk's processes were
+seen using it, which is how a test's server is told from one you work in. Attaching to it is
+seen. One short command from outside, such as a single `tmux new-window`, can begin and end
+between two readings, and then it is not.
 
 "Yes" is one plain line on the terminal once the harness has given it back, for example
-`[desk] left running: tmux: server (pid 4242), started by this desk: something other than the desk has used this tmux server`.
+`[desk] left running: tmux: server (pid 4242), started by this desk: something other than the desk was seen using this tmux server`.
 A process that was sent a signal and still runs "did not stop"; one that was never reached
 says "no time was left to stop it". The same lines, and the number of processes stopped, go
 to `run/desk-strays.log` in the cell, because a closed window shows nothing. While a process
 of the desk still runs (a helper known by name aside), the desk's scratch is not acknowledged
 and not recorded as reaped.
 
-To let your own helper outlive the desk, start it with the mark:
-`ASSAY_OUTLIVES_DESK=1 setsid my-helper &`. On Linux that also goes for a browser or an
-editor opened from the desk, unless it accepts connections; macOS's `open` hands those to the
-system, so they are never the desk's. The mark also holds on `cellctl cache-run` and
-`cellctl scratch run`. To turn the whole thing off, set
+To let your own helper outlive the desk, start it with the mark `ASSAY_OUTLIVES_DESK=1` in its
+environment. On Linux that is enough: `ASSAY_OUTLIVES_DESK=1 setsid my-helper &`.
+
+On macOS the mark cannot be read on a script, because the system hides the environment of
+`/bin/bash`, `/bin/sh` and `/bin/zsh`, and there is no `setsid`. Start the helper through
+`cellctl cache-run` there. That `cellctl` stays above the helper for as long as it runs, and its
+environment can be read:
+
+```sh
+ASSAY_OUTLIVES_DESK=1 env -u ASSAY_GO_CACHE_POLICY perl -MPOSIX -e 'setsid; exec @ARGV' \
+  cellctl cache-run ./my-helper </dev/null >my-helper.log 2>&1 &
+```
+
+`perl` ships with macOS; here it gives the helper a session of its own, so that closing the
+window does not reach it. `env -u` keeps the helper from counting as a user of the managed Go
+cache, which would hold up its cleaning. The same line works on Linux. To end the helper, stop
+that `cellctl`. If it is killed with `kill -9` instead, the helper runs on and is named.
+
+The mark goes on the helper itself: a helper that empties the environment of what it starts, and
+then ends, takes the mark with it. A marked helper is not offered as an orphan at the next launch
+either. On Linux a browser or an editor opened from the desk needs the mark too, unless it accepts
+connections; macOS's `open` hands those to the system, so they are never the desk's. The mark also
+holds on `cellctl scratch run`.
+
+To turn the whole thing off, set
 `CELL_STOP_STRAYS=off` in `cell.env` or in the machine-wide `defaults.env`.
 
 **A nested task** (`cellctl scratch run` inside a desk) has its own scratch id and lease.
@@ -219,15 +241,20 @@ stopped with the rest. A `scratch run` outside a desk does not stop strays.
 **When the supervisor itself was killed** (`kill -9`), nothing is stopped then. While it
 lives it keeps the processes it watches in `run/cadence/<role>/strays.json` (pid, start time
 and boot), and once more just before it starts to stop them. The preflight below reads that
-file at the next launch. The file also stays when something was left running.
+file at the next launch. The file also stays when something was left running. What only that
+file proves never stands in the way of a launch: it is stopped with the rest on a `y`, and what
+cannot be stopped, or cannot be proved any more, is named. When no record has to be cleared,
+nothing is asked about it at all; it is named and left.
 
 **What it can miss.** The supervisor reads the process table four times a second on macOS
 and once a second on Linux. A process that carries no readable scratch id is missed when it
 detached completely between two readings: on macOS a loop of system programs behind a double
 fork, anywhere a daemon that also emptied its environment, `TMPDIR` included. It keeps
 running and is not named, as before. A process that serves others in a way that is not a
-listening socket, and is not known by name, is stopped with the rest: mark it. On macOS the
-sockets are read with the system's `lsof`; without an answer from it nothing is stopped. Desks of a scrubbed, container or k8s cell are not
+listening socket, and is not known by name, is stopped with the rest: mark it. So is one that
+listens in another network namespace than its own, and, once a `zellij` has ended, one that was
+started in it without `zellij`'s own environment. On macOS the
+sockets are read with the system's `lsof`; what it gives no full answer about is left. Desks of a scrubbed, container or k8s cell are not
 covered, and a Windows desk needs none of this: its job object ends everything.
 
 ### Reconcile preflight
@@ -284,7 +311,8 @@ one answer instead of one recovery per role. The preflight:
    can then be cleared while it runs. The exception is a process the killed supervisor had
    watched and kept in `strays.json` (see above): the same pid with the same start time in the
    same boot is proof as strong as the marker, so it is listed as an orphan and stopped on the
-   same `y`, unless it hosts something live or is one of the kinds left alone above. On a Linux host where orphans re-parent to a child
+   same `y`, unless it hosts something live or is one of the kinds left alone above. Unlike an
+orphan with the marker, one that cannot be stopped is named and the launch goes on. On a Linux host where orphans re-parent to a child
    subreaper rather than pid 1, a real orphan is shielded (the subreaper is an ancestor of the
    invoking process) and is never signalled, but it is still listed: the record is `alive`
    and the preflight refuses, the safe direction.

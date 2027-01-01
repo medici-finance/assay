@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse)'",
+  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive)'",
   "control": {
     "name": "CONTROL - nothing is ever proven",
     "file": "internal/cellstop/strays.go",
@@ -192,6 +192,30 @@
       "file": "internal/cellstop/watch.go",
       "old": "\t\t_ = os.Remove(tmp)\n\t\treturn\n\t}\n\tw.saved",
       "new": "\t\treturn\n\t}\n\tw.saved"
+    },
+    {
+      "name": "take an unread lsof row for no sockets",
+      "file": "internal/cellstop/sockets.go",
+      "old": "(failed || !typed)",
+      "new": "false"
+    },
+    {
+      "name": "take one failed lsof row for read",
+      "file": "internal/cellstop/sockets.go",
+      "old": "(failed || !typed)",
+      "new": "!typed"
+    },
+    {
+      "name": "ignore the zellij session a process names",
+      "file": "internal/cellstop/strays.go",
+      "old": "session != \"\" && session != s.ownZellij",
+      "new": "false && session != s.ownZellij"
+    },
+    {
+      "name": "offer a helper marked by hand as an orphan",
+      "file": "internal/cellstop/marked.go",
+      "old": "by != \"\" && by != MarkedByCellctl",
+      "new": "false"
     }
   ]
 }

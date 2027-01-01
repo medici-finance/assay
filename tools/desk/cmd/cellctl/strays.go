@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 )
 
@@ -147,6 +149,25 @@ func nestedTaskEnv(env []string) []string {
 	return envSet(env, cellstop.EnvScratchParent, parents)
 }
 
+// stopKept stops what killed supervisors left. What it cannot stop, or cannot prove any more, is
+// named and never stands in a launch's way.
+func (c *Cell) stopKept(watched []cellstop.Marked) {
+	done := map[string]bool{}
+	for _, w := range watched {
+		if done[w.Role] {
+			continue
+		}
+		done[w.Role] = true
+		// A role that has a live owner again is that owner's business.
+		if busy, err := cellcadence.Probe(c.cadenceDir(w.Role)); err != nil || busy {
+			continue
+		}
+		for _, line := range cellstop.StopKept(c.keptStraysPath(w.Role), c.liveLeaseHolders).Lines() {
+			fmt.Println(strings.Replace(line, "[desk]", "[reconcile] "+w.Role+":", 1))
+		}
+	}
+}
+
 // addKeptStrays adds, for each role whose lease is free, what its killed supervisor had watched
 // and left. That is proof as strong as the marker for a process whose environment cannot be read.
 // A record that cannot be used adds nothing: the marker still speaks for the rest.
@@ -165,7 +186,7 @@ func (c *Cell) addKeptStrays(marked []cellstop.Marked, unattributed map[int][]ce
 		}
 		for _, s := range strays {
 			if i, listed := at[s.PID]; listed {
-				if !marked[i].Orphan {
+				if !marked[i].Orphan { // the marker alone would have kept its record alive
 					marked[i] = s
 				}
 				continue

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/loopadmin/procstate"
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -431,20 +432,26 @@ func TestStopStraysOff(t *testing.T) {
 	}
 }
 
-// A supervisor killed with -9 stops nothing. The next launch asks once, as before, and now also
-// finds the one whose environment names no cell, because the supervisor had kept what it watched.
-func TestKilledDeskStraysReconciled(t *testing.T) {
-	f := newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")
+// killedDesk is a desk whose supervisor was killed with -9 once it had kept each of names, and
+// whose harness then ended too. What it left runs on.
+func (f *strayFixture) killedDesk(names ...string) (*Cell, map[string]int) {
+	t := f.t
+	t.Helper()
 	cmd := f.desk("--cadence", "off")
 	must(t, cmd.Start())
-	pids := f.pids(strayNames...)
+	pids := f.pids(append(names, strayNames...)...)
 	f.ready()
 	c := &Cell{Name: "example", Dir: f.cellDir, Kind: "house"}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+	kept := func() bool {
 		b, _ := os.ReadFile(c.keptStraysPath("worker-desk"))
-		if strings.Contains(string(b), `"pid":`+strconv.Itoa(pids["cleared"])+",") {
-			break
+		for _, n := range append(names, "cleared") {
+			if !strings.Contains(string(b), `"pid":`+strconv.Itoa(pids[n])+",") {
+				return false
+			}
 		}
+		return true
+	}
+	for deadline := time.Now().Add(20 * time.Second); !kept(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("nothing was kept")
 		}
@@ -457,28 +464,157 @@ func TestKilledDeskStraysReconciled(t *testing.T) {
 	_ = cmd.Wait()
 	// While the harness itself still runs the record is alive: nothing is offered or signalled.
 	var out bytes.Buffer
-	yes := func() reconcileIO { return reconcileIO{TTY: true, In: strings.NewReader("y\n"), Out: &out} }
-	if err := c.reconcile([]string{"worker-desk"}, nil, yes()); !errors.Is(err, errReconcileRefused) {
+	if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader("y\n"), Out: &out}); !errors.Is(err, errReconcileRefused) {
 		t.Fatalf("a live harness was accepted: %v\n%s", err, out.String())
 	}
 	_ = syscall.Kill(-harness, syscall.SIGKILL)
-	for deadline := time.Now().Add(5 * time.Second); strayRunning(harness) && time.Now().Before(deadline); {
-		time.Sleep(20 * time.Millisecond)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if empty, err := procstate.GroupEmpty(harness); err == nil && empty {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the harness never ended")
+		}
 	}
 	for n, pid := range pids {
 		if !strayRunning(pid) {
 			t.Fatalf("%s was stopped before anyone was asked", n)
 		}
 	}
-	out.Reset()
-	if err := c.reconcile([]string{"worker-desk"}, nil, yes()); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
+	return c, pids
+}
+
+// A supervisor killed with -9 stops nothing. The next launch asks once, as before, and now also
+// finds what names no cell in its environment, because the supervisor had kept what it watched.
+// The command a loop is waiting for is younger than what was kept, and moves to pid 1 when the
+// loop is stopped: that is no reason to refuse.
+func TestKilledDeskStraysReconciled(t *testing.T) {
+	sleeping := func(env string) string {
+		return env + ` setsid bash -c 'echo $$ > "$D/$N.tmp"; mv "$D/$N.tmp" "$D/$N"; while :; do sleep 4; done' </dev/null >/dev/null 2>&1 &`
 	}
-	t.Log(out.String())
-	for n, pid := range pids {
-		if strayRunning(pid) {
-			t.Errorf("%s (pid %d) survived the reconcile", n, pid)
+	for name, extra := range map[string]string{
+		"short commands":                 "",
+		"long sleep without environment": sleeping(`env -i N=poll D="$D" PATH="$PATH"`),
+		"long sleep with the marker":     sleeping(`N=poll`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newStrayFixture(t, extra, `while :; do sleep 0.1; done`, "")
+			var names []string
+			if extra != "" {
+				names = []string{"poll"}
+			}
+			c, pids := f.killedDesk(names...)
+			if extra != "" {
+				time.Sleep(4500 * time.Millisecond) // the kept sleep has been replaced by another
+			}
+			var out bytes.Buffer
+			if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader("y\n"), Out: &out}); err != nil {
+				t.Fatalf("%v\n%s", err, out.String())
+			}
+			for n, pid := range pids {
+				if strayRunning(pid) {
+					t.Errorf("%s (pid %d) survived the reconcile\n%s", n, pid, out.String())
+				}
+			}
+		})
+	}
+}
+
+// answer is a person who takes a moment, in which something happens.
+type answer struct {
+	first func()
+	text  *strings.Reader
+}
+
+func (a *answer) Read(p []byte) (int, error) {
+	if a.first != nil {
+		a.first()
+		a.first = nil
+	}
+	return a.text.Read(p)
+}
+
+// What only the kept record proves is stopped when it can be, and named when it cannot. Either
+// way the launch goes on, as it does without that record.
+func TestKeptStraysNeverRefuseLaunch(t *testing.T) {
+	f := newStrayFixture(t, `printf '#!/bin/bash\necho $$ > "$D/live.tmp"; mv "$D/live.tmp" "$D/live"\nwhile :; do sleep 0.2; done\n' > "$D/cellctl"; chmod +x "$D/cellctl"
+env -i N=host D="$D" PATH="$PATH" setsid bash -c 'echo $$ > "$D/$N.tmp"; mv "$D/$N.tmp" "$D/$N"; while [ ! -e "$D/open" ]; do sleep 0.1; done; "$D/cellctl"; :' </dev/null >/dev/null 2>&1 &
+`, `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk("host")
+	opened := &answer{text: strings.NewReader("y\n"), first: func() {
+		must(t, os.WriteFile(filepath.Join(f.dir, "open"), nil, 0o600))
+		pids["live"] = f.pids("live")["live"]
+	}}
+	var out bytes.Buffer
+	said := captureStdout(t, func() {
+		if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: opened, Out: &out}); err != nil {
+			t.Fatalf("the launch was refused: %v\n%s", err, out.String())
 		}
+	})
+	if !strings.Contains(said, "[reconcile] worker-desk: left running: bash (pid "+strconv.Itoa(pids["host"])+")") {
+		t.Errorf("not named:\n%s", said)
+	}
+	for n, pid := range pids {
+		if want := n == "host" || n == "live"; strayRunning(pid) != want {
+			t.Errorf("%s (pid %d) running: %v, want %v", n, pid, !want, want)
+		}
+	}
+	// With no record to clear there is nothing to ask: they are named, and the launch goes on.
+	_ = syscall.Kill(pids["live"], syscall.SIGKILL)
+	_ = syscall.Kill(pids["host"], syscall.SIGKILL)
+	f = newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")
+	c, pids = f.killedDesk()
+	must(t, c.clearCadence("worker-desk", true))
+	for _, n := range []string{"loop", "pane"} {
+		_ = syscall.Kill(pids[n], syscall.SIGKILL) // those two carry the marker, and are asked about
+	}
+	_ = exec.Command("tmux", "-S", filepath.Join(f.dir, "s"), "kill-server").Run()
+	for deadline := time.Now().Add(5 * time.Second); strayRunning(pids["pane"]) || strayRunning(pids["loop"]); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the marked ones did not end")
+		}
+	}
+	time.Sleep(300 * time.Millisecond) // nor the command either was waiting for
+	out.Reset()
+	if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader(""), Out: &out}); err != nil || strings.Contains(out.String(), "[y/N]") {
+		t.Errorf("%v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "left running: pid "+strconv.Itoa(pids["cleared"])) || !strayRunning(pids["cleared"]) {
+		t.Errorf("not left and named:\n%s", out.String())
+	}
+}
+
+// The documented way to keep a shell script on macOS, where neither its environment can be read
+// nor setsid exists. cellctl stays above the script, and its environment can be read.
+func TestHelperKeptThroughCacheRun(t *testing.T) {
+	if _, err := exec.LookPath("perl"); err != nil {
+		t.Skip("perl is not installed")
+	}
+	f := newStrayFixture(t, `printf '#!/bin/bash\necho $$ > "$D/helper.tmp"; mv "$D/helper.tmp" "$D/helper"\nwhile :; do sleep 0.2; done\n' > "$D/my-helper"; chmod +x "$D/my-helper"
+ln -s "$CELLCTL" "$D/cellctl"; PATH="$D:$PATH"
+ASSAY_OUTLIVES_DESK=1 env -u ASSAY_GO_CACHE_POLICY perl -MPOSIX -e 'setsid; exec @ARGV' \
+  cellctl cache-run "$D/my-helper" </dev/null >"$D/my-helper.log" 2>&1 &
+`, "exit 0", "")
+	cmd := f.desk("--cadence", "off")
+	cmd.Env = append(cmd.Env, "CELLCTL="+cellctlBinary(t))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	must(t, cmd.Start())
+	pids := f.pids(append([]string{"helper"}, strayNames...)...)
+	must(t, cmd.Wait())
+	for n, pid := range pids {
+		if want := n == "helper"; strayRunning(pid) != want {
+			t.Errorf("%s (pid %d) running: %v, want %v", n, pid, !want, want)
+		}
+	}
+	if strings.Contains(stderr.String(), "left running") {
+		t.Errorf("a helper kept on purpose was reported:\n%s", stderr.String())
+	}
+	// Nor is it what the next launch asks about, or refuses for.
+	c := &Cell{Name: "example", Dir: f.cellDir, Kind: "house"}
+	var out bytes.Buffer
+	if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader(""), Out: &out}); err != nil || out.Len() != 0 {
+		t.Errorf("the next launch: %v\n%s", err, out.String())
 	}
 }
 

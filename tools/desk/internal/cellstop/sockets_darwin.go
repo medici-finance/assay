@@ -18,7 +18,9 @@ func listeners(pids []int, nonce string) map[int]string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// Its exit code is 1 when any one pid is gone, so what it lists is the answer.
-	out, _ := exec.CommandContext(ctx, "/usr/sbin/lsof", "-n", "-P", "-w", "-F", "pftnT", "-p", strings.Join(list, ",")).Output()
+	cmd := exec.CommandContext(ctx, "/usr/sbin/lsof", "-n", "-P", "-w", "-F", "pftnT", "-p", strings.Join(list, ","))
+	cmd.WaitDelay = 500 * time.Millisecond // a helper it started must not keep its output open
+	out, _ := cmd.Output()
 	if ctx.Err() != nil {
 		out = nil // cut short: what is missing would read as "nowhere"
 	}

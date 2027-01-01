@@ -66,9 +66,10 @@ type Watch struct {
 	wrote time.Time
 	root  int
 	// ownTmux and ownScreen name the terminal server the desk itself runs in.
-	ownTmux, ownScreen string
-	ended              map[ID]bool // signalled by this stop
-	bound              time.Duration
+	ownTmux, ownScreen, ownZellij string
+
+	ended map[ID]bool // signalled by this stop
+	bound time.Duration
 
 	quit chan struct{}
 	done chan struct{}
@@ -91,7 +92,7 @@ func StartWatch(nonce string, pid int, path string) (*Watch, error) {
 	if socket, _, ok := strings.Cut(os.Getenv("TMUX"), ","); ok {
 		w.ownTmux = plainPath(socket)
 	}
-	w.ownScreen = os.Getenv("STY")
+	w.ownScreen, w.ownZellij = os.Getenv("STY"), os.Getenv(envZellij)
 	go w.run()
 	return w, nil
 }
@@ -179,7 +180,7 @@ func (w *Watch) decide(b *batch, protect []int) (stop []row, left []Left, err er
 	defer w.mu.Unlock()
 	uid := os.Geteuid()
 	s := scene{nonce: w.nonce, table: table, facts: map[int]facts{}, seen: w.trace.seen, self: os.Getpid(), uid: uid,
-		protect: protect, used: w.used, ownTmux: w.ownTmux, ownScreen: w.ownScreen, ended: w.ended, taskLive: taskLive,
+		protect: protect, used: w.used, ownTmux: w.ownTmux, ownScreen: w.ownScreen, ownZellij: w.ownZellij, ended: w.ended, taskLive: taskLive,
 		defaultSocket: tmuxSocket(facts{envRead: true, args: []string{"tmux"}, env: map[string]string{"TMUX_TMPDIR": os.Getenv("TMUX_TMPDIR")}}, uid)}
 	for pid, r := range table {
 		if r.uid != uid || r.zombie {
@@ -408,6 +409,7 @@ type kept struct {
 	Used   map[string]bool `json:"tmux_used,omitempty"`
 	Tmux   string          `json:"own_tmux,omitempty"`
 	Screen string          `json:"own_screen,omitempty"`
+	Zellij string          `json:"own_zellij,omitempty"`
 }
 
 // save writes the watched processes, when they changed: those that have lasted a little while, or
@@ -417,7 +419,7 @@ func (w *Watch) save(all bool) {
 		return
 	}
 	w.mu.Lock()
-	k := kept{Nonce: w.nonce, Used: w.used, Tmux: w.ownTmux, Screen: w.ownScreen}
+	k := kept{Nonce: w.nonce, Used: w.used, Tmux: w.ownTmux, Screen: w.ownScreen, Zellij: w.ownZellij}
 	for pid, s := range w.trace.seen {
 		if pid != w.root && (all || time.Since(s.since) >= saveEvery) {
 			k.Seen = append(k.Seen, s)
@@ -450,10 +452,9 @@ func (w *Watch) save(all bool) {
 	w.saved = string(key)
 }
 
-// KeptStrays lists, as orphans of role, the processes a killed supervisor watched and left in
-// path: same pid, same start time, same boot, and nothing live in or beside them. A missing file
-// is an empty list. The caller has established that no supervisor holds the role.
-func KeptStrays(path, role string, protect []int) ([]Marked, error) {
+// openKept is the watch a killed supervisor left in path, taken up again. It is nil when there is
+// nothing to take up: no file, or one of an earlier boot.
+func openKept(path string) (*Watch, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -485,7 +486,19 @@ func KeptStrays(path, role string, protect []int) ([]Marked, error) {
 	for socket := range k.Used {
 		w.used[socket] = true
 	}
-	w.ownTmux, w.ownScreen = k.Tmux, k.Screen
+	w.ownTmux, w.ownScreen, w.ownZellij = k.Tmux, k.Screen, k.Zellij
+	close(w.done) // it is never run: whoever opened it looks when it needs to
+	return w, nil
+}
+
+// KeptStrays lists, as orphans of role, the processes a killed supervisor watched and left in
+// path: same pid, same start time, same boot, and nothing live in or beside them. The caller has
+// established that no supervisor holds the role.
+func KeptStrays(path, role string, protect []int) ([]Marked, error) {
+	w, err := openKept(path)
+	if w == nil {
+		return nil, err
+	}
 	stop, _, err := w.decide(newBatch(), protect)
 	// On a busy host a process can end between being read and its child being read.
 	for try := 0; err != nil && try < 10; try++ {
@@ -506,4 +519,19 @@ func KeptStrays(path, role string, protect []int) ([]Marked, error) {
 		}
 	}
 	return out, nil
+}
+
+// StopKept stops what KeptStrays lists, as a living supervisor would: one watch follows it from
+// beginning to end, so the command of a loop that has just been stopped is still known. The file
+// goes when nothing is left.
+func StopKept(path string, protect func() []int) Report {
+	w, err := openKept(path)
+	if w == nil {
+		return Report{Err: err}
+	}
+	rep := w.StopStrays(protect, nil)
+	if len(rep.Left) == 0 && rep.Err == nil {
+		_ = os.Remove(path)
+	}
+	return rep
 }

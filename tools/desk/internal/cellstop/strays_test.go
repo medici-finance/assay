@@ -420,6 +420,12 @@ func TestStrayStartedInTerminalServer(t *testing.T) {
 	w.add(5, 1, "tmux: server")
 	w.add(20, 1, "bash", mineEnv, "TMUX=/private/tmp/tmux-501/cockpit,5,0", "STY=7.desk")
 	w.want(t, []int{20}) // the desk's own cockpit is in every process's environment
+	w.ownZellij = "cockpit"
+	w.add(24, 1, "bash", mineEnv, "ZELLIJ_SESSION_NAME=cockpit")
+	w.add(25, 1, "bash", mineEnv, "ZELLIJ_SESSION_NAME=person")
+	w.want(t, []int{20, 24}, 25)
+	delete(w.table, 24)
+	delete(w.table, 25)
 	w.add(21, 1, "bash", mineEnv, "TMUX=/tmp/tmux-501/else,5,0")
 	w.add(22, 1, "bash", mineEnv, "STY=99.person")
 	w.add(23, 1, "bash", mineEnv, "TMUX=/tmp/tmux-501/gone,6,0")
@@ -459,10 +465,15 @@ func TestParseLsof(t *testing.T) {
 		"p10", "fcwd", "tDIR", "n/", "f3", "tunix", "n->0xabc", "f4", "tIPv4", "n127.0.0.1:50000->127.0.0.1:80", "TST=ESTABLISHED",
 		"p11", "f5", "tIPv6", "n*:8080", "TST=LISTEN", "TQR=0",
 		"p12", "f5", "tunix", "n/Users/x/run/scratch/task-mine/work/s",
-		"p13", "f5", "tunix", "n/tmp/shared.sock type=STREAM", "",
+		"p13", "f5", "tunix", "n/tmp/shared.sock type=STREAM",
+		"p14", "fcwd", "n/ (proc_pidinfo: Operation not permitted)",
+		"p15",
+		"p16", "fcwd", "tDIR", "n/", "f3", "n(Bad file descriptor)",
+		"p17", "f1", "n(error)", "f5", "tIPv4", "n*:80", "TST=LISTEN", "",
 	}, "\n")
 	got := parseLsof(out, "task-mine")
-	want := map[int]string{10: "", 11: "accepts connections on *:8080", 12: "", 13: "accepts connections on /tmp/shared.sock"}
+	want := map[int]string{10: "", 11: "accepts connections on *:8080", 12: "", 13: "accepts connections on /tmp/shared.sock",
+		14: socketsUnknown, 15: socketsUnknown, 16: socketsUnknown, 17: "accepts connections on *:80"}
 	for pid, where := range want {
 		if have, listed := got[pid]; !listed || have != where {
 			t.Errorf("pid %d: %q (listed %v), want %q", pid, have, listed, where)
@@ -471,4 +482,26 @@ func TestParseLsof(t *testing.T) {
 	if len(got) != len(want) {
 		t.Errorf("got %v", got)
 	}
+}
+
+// macOS withholds the environment of /bin/bash, so the mark on a script it runs cannot be read. A
+// cellctl above the script, whose environment can be, speaks for it. Should that cellctl be
+// killed, the script is still left, and named.
+func TestStrayHiddenHelperUnderCellctl(t *testing.T) {
+	w := newWorld()
+	w.add(10, 1, "cellctl", mineEnv, EnvOutlivesDesk+"=1")
+	w.add(11, 10, "bash")
+	w.add(12, 11, "sleep")
+	id := w.table[10].id()
+	w.watched(10)
+	for _, pid := range []int{11, 12} {
+		w.facts[pid] = facts{}
+		w.seen[pid] = Seen{PID: pid, Start: w.table[pid].start, Launched: true, Via: []ID{id}}
+	}
+	w.want(t, nil)
+	delete(w.table, 10)
+	r := w.table[11]
+	r.parent = 1
+	w.table[11] = r
+	w.want(t, nil, 11, 12)
 }

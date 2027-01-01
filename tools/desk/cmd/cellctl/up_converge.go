@@ -69,12 +69,13 @@ const upDefaultLeaseWait = 2 * time.Minute
 
 // upProbe is one role's classification.
 type upProbe struct {
-	Role   string
-	Kind   string // probeUp, probeStale or probeAbsent
-	PID    int    // the live holder, when Kind is probeUp and a holder record names one
-	Since  time.Time
-	Entry  *reconcileEntry // the stale evidence, when there is a record
-	Orphan bool            // a marked orphan of a free role was found
+	Role    string
+	Kind    string // probeUp, probeStale or probeAbsent
+	PID     int    // the live holder, when Kind is probeUp and a holder record names one
+	Since   time.Time
+	Entry   *reconcileEntry // the stale evidence, when there is a record
+	Orphan  bool            // a marked orphan of a free role was found
+	Watched bool            // its killed desk left something only that desk's record proves
 	// Running are this stale role's processes still running: the record's live pids and the
 	// marked processes of the role. A record --plan cannot clear names them, so the operator
 	// knows what must stop before `cadence recover --confirm-stopped`.
@@ -86,6 +87,14 @@ type upProbe struct {
 func (p upProbe) class() string { return p.observation().Class() }
 
 func (p upProbe) planned() bool { return p.observation().Plannable() }
+
+// watchedToo tells an operator that the apply also stops what the role's killed desk left.
+func (p upProbe) watchedToo() string {
+	if p.Watched {
+		return " and what its killed desk left running"
+	}
+	return ""
+}
 
 // observation is the probe as the lifecycle model judges it.
 func (p upProbe) observation() cellcadence.RoleObservation {
@@ -127,6 +136,9 @@ func (c *Cell) probeUpRoles(roles []string, comms *deskCommsConfig) ([]upProbe, 
 			p.Kind, p.Orphan = probeStale, true
 		default:
 			p.Kind = probeAbsent
+		}
+		for _, o := range plan.Watched {
+			p.Watched = p.Watched || o.Role == role
 		}
 		if p.Kind == probeStale && p.Entry != nil {
 			p.Running = p.Entry.running()
@@ -437,7 +449,7 @@ func (c *Cell) upActions(probes []upProbe, comms *reconcileEntry) (actions []cel
 		}
 		actions = append(actions, cellop.Action{
 			ID: reconcilePrefix + p.Role, Cell: c.Name,
-			Summary:       "clear " + p.Role + "'s stale checkpoint and stop its marked orphans (never a live process)",
+			Summary:       "clear " + p.Role + "'s stale checkpoint and stop its marked orphans" + p.watchedToo() + " (never a live process)",
 			Preconditions: planPreconditions(p.Role, p.observation()),
 		})
 	}

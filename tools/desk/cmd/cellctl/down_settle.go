@@ -133,7 +133,7 @@ func (c *Cell) settleOnce(o interactiveOwner, dir string) (string, error) {
 	busy, probeErr := cellcadence.Probe(dir)
 	in := cellcadence.SettleInput{Owner: o.generation(), LeaseBusy: busy, LeaseErr: probeErr}
 	if probeErr == nil && !busy {
-		plan := c.reconcileInventory([]string{o.Role}, nil)
+		plan := c.inventory([]string{o.Role}, nil, false)
 		for _, x := range plan.Entries {
 			if x.Role == o.Role {
 				in.Record = &cellcadence.SettleRecord{HasState: x.HasState, State: x.State, Start: x.Start, Class: x.Class}

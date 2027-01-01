@@ -35,6 +35,7 @@ const (
 	// desk) runs under, colon-separated. The task has its own id and lease; when its own
 	// supervisor is gone, what it left belongs to the desk above it.
 	EnvScratchParent = "ASSAY_SCRATCH_PARENT"
+	envZellij        = "ZELLIJ_SESSION_NAME"
 	envScratchRoot   = "ASSAY_SCRATCH_ROOT" // where a task's record, and its supervisor's lock, are
 	// EnvOutlivesDesk marks a process that is meant to outlive the desk it was started from.
 	// cellctl sets it for everything it starts from inside a desk (a cockpit's tmux server or
@@ -228,8 +229,8 @@ type scene struct {
 	used          map[string]bool
 	defaultSocket string
 	// ownTmux is the tmux server the desk itself runs in: every process of the desk names it in
-	// its environment, so there it says nothing. ownScreen likewise.
-	ownTmux, ownScreen string
+	// its environment, so there it says nothing. ownScreen and ownZellij likewise.
+	ownTmux, ownScreen, ownZellij string
 	// ended are the processes this stop has already signalled: a host among them was the desk's.
 	ended map[ID]bool
 	// taskLive reports whether a nested task's own supervisor still runs. listens says, for each
@@ -453,6 +454,9 @@ func (s scene) follow(proven, handed map[int]bool, keep map[int]Left, hold func(
 		if screen := f.env["STY"]; screen != "" && screen != s.ownScreen {
 			return "it was started in a screen session", false
 		}
+		if session := f.env[envZellij]; session != "" && session != s.ownZellij {
+			return "it was started in a zellij session", false
+		}
 		if socket, rest, ok := strings.Cut(f.env["TMUX"], ","); ok && plainPath(socket) != s.ownTmux {
 			number, _, _ := strings.Cut(rest, ",")
 			server, _ := strconv.Atoi(number)
@@ -461,7 +465,7 @@ func (s scene) follow(proven, handed map[int]bool, keep map[int]Left, hold func(
 			case up && !r.zombie && isTmux(r.name) && stays(server):
 				return "it was started in a tmux server that was left", false
 			case (!up || !isTmux(r.name)) && (s.used[plainPath(socket)] || s.used[""] || plainPath(socket) == s.defaultSocket):
-				return "it was started in a tmux server something other than the desk has used", false
+				return "it was started in a tmux server something other than the desk was seen using", false
 			}
 			return "", false
 		}
@@ -506,7 +510,7 @@ func (s scene) tmuxInUse(f facts) string {
 	case socket == s.defaultSocket:
 		return "it is your default tmux server, which other programs share"
 	case s.used[socket]:
-		return "something other than the desk has used this tmux server"
+		return "something other than the desk was seen using this tmux server"
 	case s.used[""]:
 		return "a tmux process outside the desk may be using this server"
 	}

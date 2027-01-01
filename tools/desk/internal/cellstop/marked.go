@@ -32,6 +32,10 @@ func (m Marker) Env(role string) []string {
 }
 
 func (m Marker) carries(p process) bool {
+	// Marked by hand to outlive its desk: it is meant to run on, and is no desk's orphan.
+	if by := p.env[EnvOutlivesDesk]; by != "" && by != MarkedByCellctl {
+		return false
+	}
 	if m.Cell == "" || m.Dir == "" || p.env[EnvCell] != m.Cell || p.env[EnvCellRole] == "" {
 		return false
 	}
@@ -56,8 +60,8 @@ type Marked struct {
 	Identity    string // start time and command, as the process table reports them
 	Start       string // the kernel's start time, re-checked immediately before any signal
 	Role        string
-	// Watched is true when the ownership proof is not the marker but its dead supervisor's own
-	// record of having watched this process, pid and start time, descend from the desk (KeptStrays).
+	// Watched is true when the ownership proof is its dead supervisor's own record (KeptStrays),
+	// not the marker. StopKept stops these; StopMarked refuses them.
 	Watched bool
 	// Orphan is true when the process was re-parented to pid 1 (its launching
 	// harness is gone), or descends from such a process through marked parents.
@@ -259,10 +263,10 @@ func StopMarked(ctx context.Context, m Marker, targets []Marked, grace time.Dura
 	}
 	procs := make([]process, 0, len(targets))
 	for _, t := range targets {
-		if t.PID <= 1 || t.PID == os.Getpid() || t.Identity == "" || t.Start == "" || !t.Orphan || t.Shielded {
+		if t.PID <= 1 || t.PID == os.Getpid() || t.Identity == "" || t.Start == "" || !t.Orphan || t.Shielded || t.Watched {
 			return fmt.Errorf("refusing to signal pid %d: not a provable cell orphan", t.PID)
 		}
-		procs = append(procs, process{pid: t.PID, parent: t.Parent, identity: t.Identity, start: t.Start, watched: t.Watched})
+		procs = append(procs, process{pid: t.PID, parent: t.Parent, identity: t.Identity, start: t.Start})
 	}
 	signal := func(p process, sig signalKind) error {
 		if err := stillOrphan(p, reprove); err != nil {

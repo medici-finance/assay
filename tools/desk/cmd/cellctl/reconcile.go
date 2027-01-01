@@ -75,6 +75,7 @@ func (e *reconcileEntry) running() []int {
 type reconcilePlan struct {
 	Entries   []*reconcileEntry
 	Orphans   []cellstop.Marked
+	Watched   []cellstop.Marked // what only a killed supervisor's record proves; never a reason to refuse
 	Live      []cellstop.Marked // marked processes that are not orphans: an owned child is alive
 	ScanErr   error             // the orphan scan could not run: could-not-check
 	scanned   bool
@@ -141,6 +142,10 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 	}
 	plan := c.reconcileInventory(roles, comms)
 	if !plan.actionable() {
+		// A record is not needed to launch, so nothing is asked about these alone.
+		for _, o := range plan.Watched {
+			fmt.Fprintf(rio.Out, "[reconcile] left running: pid %d (%s), started by an earlier %s; stop it by hand if it is not wanted\n", o.PID, o.Identity, o.Role)
+		}
 		return nil
 	}
 	plan.print(rio.Out, c)
@@ -164,7 +169,7 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 		plan.printCommands(rio.Out, c)
 		return refusal
 	}
-	fmt.Fprintf(rio.Out, "Clear stale state and stop %d orphaned processes? [y/N] ", len(plan.Orphans))
+	fmt.Fprintf(rio.Out, "Clear stale state and stop %d orphaned processes? [y/N] ", len(plan.stoppable()))
 	if !readYes(rio.In) {
 		fmt.Fprintln(rio.Out, "[reconcile] not confirmed: nothing was changed")
 		plan.printCommands(rio.Out, c)
@@ -219,6 +224,11 @@ func (p *reconcilePlan) actionable() bool {
 	return false
 }
 
+// stoppable is every process a yes stops.
+func (p *reconcilePlan) stoppable() []cellstop.Marked {
+	return append(append([]cellstop.Marked(nil), p.Orphans...), p.Watched...)
+}
+
 // staleRecords reports a record a launch would refuse on (anything but a live owner).
 func (p *reconcilePlan) staleRecords() bool {
 	for _, e := range p.Entries {
@@ -247,6 +257,12 @@ func (p *reconcilePlan) blocked() string {
 }
 
 func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *reconcilePlan {
+	return c.inventory(roles, comms, true)
+}
+
+// inventory is the reconcile's reading. kept adds what a killed supervisor's own record proves; a
+// caller that only asks whether anything of the role still runs, and stops nothing, leaves it out.
+func (c *Cell) inventory(roles []string, comms *deskCommsConfig, kept bool) *reconcilePlan {
 	plan := &reconcilePlan{commsCfg: comms}
 	eligible := map[string]*reconcileEntry{} // roles whose lease is free
 	inventoried := map[string]bool{}
@@ -287,7 +303,9 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 		}
 		return plan
 	}
-	marked, unattributed = c.addKeptStrays(marked, unattributed, eligible, plan.protected)
+	if kept {
+		marked, unattributed = c.addKeptStrays(marked, unattributed, eligible, plan.protected)
+	}
 	plan.scanned = true
 	// A live member of a dead role child's process group descends from that child, but without a
 	// readable marker its ownership is not proven: it keeps the record alive (refuse, never kill).
@@ -313,6 +331,10 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 		if !free {
 			continue // a live window owns the role: its processes are its own business
 		}
+		if m.Watched {
+			plan.Watched = append(plan.Watched, m)
+			continue
+		}
 		if m.Orphan {
 			plan.Orphans = append(plan.Orphans, m) // listed on its role's record below, once every record exists
 			continue
@@ -335,7 +357,7 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 	}
 	// Orphans join their role's record only after the scan: a live marked process above may create
 	// that record after an orphan of the same role was already seen (the scan runs in pid order).
-	for _, o := range plan.Orphans {
+	for _, o := range plan.stoppable() {
 		if e := eligible[o.Role]; e != nil {
 			e.marked = append(e.marked, o.PID)
 		}
@@ -467,6 +489,13 @@ func (c *Cell) liveLeaseHolders() []int {
 
 func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig) error {
 	m := c.cellMarker()
+	if len(plan.Watched) > 0 {
+		c.stopKept(plan.Watched)
+		plan = c.reconcileInventory(roles, comms)
+		if why := plan.blocked(); why != "" {
+			return fmt.Errorf("after stopping what was left running: %s", why)
+		}
+	}
 	for round := 0; ; round++ {
 		if len(plan.Orphans) > 0 {
 			// Re-prove each orphan's role lease is still free right before any signal.
@@ -494,12 +523,7 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 						return nil, fmt.Errorf("role %s gained a live owner", o.Role)
 					}
 				}
-				holders, free := c.liveLeaseHolders(), map[string]*reconcileEntry{}
-				for _, o := range orphanRoles {
-					free[o.Role] = nil // its lease was found free just above
-				}
-				marked, _, err := cellstop.Scan(m, holders, nil)
-				marked, _ = c.addKeptStrays(marked, nil, free, holders)
+				marked, _, err := cellstop.Scan(m, c.liveLeaseHolders(), nil)
 				return marked, err
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), orphanGrace+15*time.Second)
@@ -574,7 +598,7 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 			fmt.Fprintf(w, "[reconcile]   %s\n", ev)
 		}
 	}
-	for _, o := range p.Orphans {
+	for _, o := range p.stoppable() {
 		fmt.Fprintf(w, "[reconcile] orphan pid=%d role=%s parent=%d started=%s\n", o.PID, o.Role, o.Parent, o.Identity)
 	}
 	if p.ScanErr != nil {
@@ -591,9 +615,9 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 		}
 	}
 	fmt.Fprintf(w, "[reconcile] plan: stop %d orphaned processes (SIGTERM, %s grace, SIGKILL, re-checked by pid and start time); close %d recorded surfaces; clear %d records (%s)\n",
-		len(p.Orphans), orphanGrace, surfaces, len(clear), orDefault(strings.Join(clear, " "), "none"))
+		len(p.stoppable()), orphanGrace, surfaces, len(clear), orDefault(strings.Join(clear, " "), "none"))
 	fmt.Fprintln(w, "[reconcile] untouched: live lease holders, comms messages, keys, configuration, worktrees, branches and the Go cache")
-	if len(p.Orphans) > 0 || len(clear) > 0 {
+	if len(p.stoppable()) > 0 || len(clear) > 0 {
 		root, name := c.reenter()
 		sh := operatorShell()
 		fmt.Fprintf(w, "[reconcile] Go cache consumer records are never cleared here: if `cellctl --cells-root %s cache %s status` names a process this run proved dead, recover it with `cache %s recover --confirm-stopped`\n",
@@ -607,7 +631,7 @@ func (p *reconcilePlan) printCommands(w io.Writer, c *Cell) {
 	sh := operatorShell()
 	prefix := "cellctl --cells-root " + sh.quote(root)
 	fmt.Fprintln(w, "[reconcile] to recover by hand, first confirm every process named above has stopped, then run:")
-	for _, o := range p.Orphans {
+	for _, o := range p.stoppable() {
 		fmt.Fprintf(w, "  kill -TERM %d    # orphan role=%s started %s — check it is still that process first\n", o.PID, o.Role, o.Identity)
 	}
 	for _, e := range p.Entries {

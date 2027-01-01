@@ -187,3 +187,21 @@ func TestMarkedSubreaperStillListed(t *testing.T) {
 		t.Fatalf("subreaper-hosted marked processes must be listed as non-orphans, got %+v", got)
 	}
 }
+
+// A helper marked by hand to outlive its desk is not the next launch's orphan. cellctl's own mark,
+// which a desk's children can inherit, changes nothing here.
+func TestMarkedToOutliveIsNoOrphan(t *testing.T) {
+	m := Marker{Cell: "a", Dir: "/cells/a"}
+	mark := func(by string) map[string]string {
+		return map[string]string{EnvCell: "a", EnvCellDir: "/cells/a", EnvCellRole: "worker-desk", EnvOutlivesDesk: by}
+	}
+	all := map[int]process{
+		10:  {pid: 10, parent: 1, env: mark("1"), envRead: true},
+		11:  {pid: 11, parent: 1, env: mark(MarkedByCellctl), envRead: true},
+		900: {pid: 900, parent: 1, env: map[string]string{}},
+	}
+	got, err := markedIn(all, m, map[int]bool{900: true}, nil)
+	if err != nil || len(got) != 1 || got[0].PID != 11 || !got[0].Orphan {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
