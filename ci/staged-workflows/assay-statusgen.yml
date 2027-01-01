@@ -678,11 +678,21 @@ jobs:
             } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           fi
           line="model-path auto-flip: ${flipped} flipped, ${refused} REFUSED, ${cnc} COULD-NOT-CHECK (statusgen --auto-flip-model --check exit ${flip_rc})"
+          # The forge was not read: no brief was judged, so there is nothing to count. Never green.
+          unread=""
+          if [ "$flip_rc" -eq 2 ] && grep -q '^COULD-NOT-CHECK: ' "$out"; then
+            unread=1
+            line="model-path auto-flip: COULD-NOT-CHECK, no brief was judged (statusgen --auto-flip-model --check exit 2)"
+          fi
           echo "$line"
           echo "- ${line}" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           case "$flip_rc" in
             0) ;;
             2)
+              if [ -n "$unread" ]; then
+                echo "::error::could-not-check: the forge could not be read, so no brief was judged and none was closed — see the reason above"
+                exit 1
+              fi
               # A Go runtime panic also exits 2: a 2 with no stuck line is a crash, not a warning.
               if [ "$((refused + cnc))" -eq 0 ]; then
                 echo "::error::statusgen --auto-flip-model --check exited 2 but printed no REFUSED or COULD-NOT-CHECK line, so this is not a stuck candidate (a Go runtime panic also exits 2) — see its output above"
