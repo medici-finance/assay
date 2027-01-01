@@ -1528,7 +1528,8 @@ type glGQLNoteable struct {
 }
 
 type glGQLTrustEnvelope struct {
-	Data struct {
+	Message string // in place of the rest, for some refusals
+	Data    *struct {
 		Project *struct {
 			MergeRequest *glGQLNoteable `json:"mergeRequest"`
 			Issue        *glGQLNoteable `json:"issue"`
@@ -1633,6 +1634,9 @@ func (g *GitLabForge) trustEvents(repo ForgeRepo, number int, noteable, op strin
 		}
 		return nil, Unverifiable(fmt.Sprintf("could-not-check: %s for %s#%d — the GitLab GraphQL trust query returned errors: %s",
 			op, repo.Slug(), number, strings.Join(msgs, "; ")), nil)
+	}
+	if env.Data == nil {
+		return nil, noGraphQLData(gitlab.GraphQLAPIEndpoint, "data", env.Message)
 	}
 	var item *glGQLNoteable
 	if env.Data.Project != nil {
