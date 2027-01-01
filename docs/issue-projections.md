@@ -243,7 +243,7 @@ bounded number of misses the rest are single reads. An error is therefore always
 about one issue, and fails or marks the board as it did when each issue was read by
 itself. There are two limits:
 
-- When the forge says to wait (a secondary rate limit or a 429), the board stops
+- When the forge says to wait (a secondary rate limit, or a 429 that does not say that the allowance is used up), the board stops
   there with could-not-check. It does not go on with single reads, which would be
   many times the requests that were just refused. The forge says so with HTTP 403 or
   429, or in the body of an answer with HTTP 200, and both count.

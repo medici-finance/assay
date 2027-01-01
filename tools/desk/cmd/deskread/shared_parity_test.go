@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/medici-finance/assay/forgeread"
@@ -64,6 +65,7 @@ func loadParity(t *testing.T) (map[string]map[string]parityObserved, map[string]
 // first page ends, with the word that more follows.
 func parityServer(t *testing.T, provider string, repos map[string]parityObserved) *httptest.Server {
 	t.Helper()
+	var mu sync.Mutex // the reader may ask for two lists at once
 	cut := map[string]bool{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var slug string
@@ -100,9 +102,11 @@ func parityServer(t *testing.T, provider string, repos map[string]parityObserved
 			}
 		}
 		from, to := min((page-1)*per, len(all)), min(page*per, len(all))
+		mu.Lock()
 		if !cut[slug] {
 			to, cut[slug] = min(to, first), true
 		}
+		mu.Unlock()
 		rows := all[from:to]
 		for n := (page - 1) * per; o.Endless && n < page*per; n++ {
 			rows = append(rows, json.RawMessage(fmt.Sprintf(`{"number":%d,"iid":%[1]d}`, 1_000_000-n)))
