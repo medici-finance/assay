@@ -3,7 +3,6 @@ package deskkit
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strconv"
 
 	"github.com/medici-finance/assay/statusgen/evaluation"
@@ -24,7 +23,7 @@ type VerifyRowID string
 
 // The only identity a bare (unquoted) JSON value may carry. The grammar of every other form
 // (number with optional letter suffix, letter-led label) is evaluation.ParseRowID's.
-var verifyRowIntegerPattern = regexp.MustCompile(`^[1-9][0-9]*$`)
+var verifyRowIntegerPattern = lazyRegexp(`^[1-9][0-9]*$`)
 
 // ParseVerifyRowID validates a Verify row identity against the shared grammar.
 func ParseVerifyRowID(s string) (VerifyRowID, bool) {

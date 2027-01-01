@@ -61,6 +61,8 @@ func (s *stub) install(t *testing.T) (home, root string) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	// A dispatch makes its claim's scratch folder under TMPDIR: keep it out of the real one.
+	t.Setenv("TMPDIR", t.TempDir())
 	plantFixtureRoster(t, home)
 	t.Setenv("DESK_TOOLS_DISABLED", "")
 	t.Setenv("DESK_SESSION", "deskdispatch-test")
@@ -276,7 +278,7 @@ func TestDispatchClaimsFirstThenBuildsTheWorktreeAndEmitsThePrompt(t *testing.T)
 		"NEVER re-attempt the same effect",                            // the no-evasion clause
 		"security-gate removal",                                       // the security-gate refusal
 		"KUBECONFIG=/dev/null",                                        // the offline envelope
-		`mktemp "${TMPDIR:-/tmp}/pr-body.XXXXXX"`,                     // the body-file rule
+		`mktemp "<scratch folder>/pr-body.XXXXXX"`,                    // the body-file rule
 		"this item requires a strong implementer",                     // the strong-tier pickup STOP
 		"It is not your writable root",                                // the checkout base is not writable
 		"NEVER run the whole-module `go test ./...` inside the agent", // bounded-Verify: no full-module run in-agent
@@ -442,8 +444,8 @@ func TestHolderIsStalePredicate(t *testing.T) {
 		{"", false},
 	}
 	for _, c := range cases {
-		if got, _, _ := holderIsStale(c.show); got != c.wantStale {
-			t.Errorf("holderIsStale(%q) = %v, want %v", c.show, got, c.wantStale)
+		if got, _, _ := deskkit.HeldClaimStale(c.show); got != c.wantStale {
+			t.Errorf("deskkit.HeldClaimStale(%q) = %v, want %v", c.show, got, c.wantStale)
 		}
 	}
 }

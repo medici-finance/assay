@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/02",
+  "at": "2026-12-28T20:55:49.019051Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "cf6b511359bd2d81e81066942083aa8d4bb00819",
+    "new": "a2264d86f13df2086f73971c685b668aa2c0a8b7",
+    "why": "The named test now checks input origins, the output digest, the recorded diagnostics and unsafe input refusal."
+  }
+}

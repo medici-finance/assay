@@ -314,4 +314,4 @@ func (p *VerifierAssociationPass) Deliverables(root, revision, brief string) ([]
 	return append([]string(nil), repos...), err
 }
 
-var verifierAssociationSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var verifierAssociationSHA = lazyRegexp(`^[0-9a-f]{40}$`)

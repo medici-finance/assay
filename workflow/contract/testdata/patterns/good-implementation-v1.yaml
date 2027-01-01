@@ -6,8 +6,10 @@
 # runs; the pattern states it as one reviewed, versioned artifact rather than
 # leaving it implicit across three skills' procedure text.
 #
-# Validate: `statusgen patterns --lint --root .` (Go) and, independently,
+# Validate: `assay-workflow patterns --lint --root .` (Go) and, independently,
 # `python3 -c 'import json,yaml,jsonschema; jsonschema.validate(yaml.safe_load(open("spec/workflow-patterns/implementation-v1.yaml")), json.load(open("schemas/workflow-pattern-v1.json")))'`.
+# No release carries `assay-workflow`. Build it from the repository root, then run it
+# from there: `(cd workflow && go build -o /tmp/assay-workflow ./cmd/assay-workflow)`.
 schema: workflow-pattern-v1
 pattern: implementation
 version: 2

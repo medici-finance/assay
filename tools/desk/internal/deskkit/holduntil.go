@@ -17,7 +17,6 @@ package deskkit
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,14 +29,14 @@ var (
 	// holdUntilLead is the Markdown a line may open with and still declare a hold: quote,
 	// bullet, heading, ordered-list number and task box. unwrapEmphasis has already removed
 	// emphasis and code delimiters.
-	holdUntilLead = regexp.MustCompile(`^(?:[ \t]*(?:[>+*-]|#+|[0-9]+[.)]|\[[ xX]?\]))*[ \t]*`)
+	holdUntilLead = lazyRegexp(`^(?:[ \t]*(?:[>+*-]|#+|[0-9]+[.)]|\[[ xX]?\]))*[ \t]*`)
 	// holdUntilLine recognises a line that DECLARES a hold, deliberately wider than the one
 	// documented spelling. Its first group is the colon: a declaration without it is
 	// unparsable, never prose. The spaced spelling counts only with the colon, so that a
 	// sentence opening "Hold until ..." is not read as a declaration.
-	holdUntilLine = regexp.MustCompile(`(?i)^(?:hold[-_]until\b[ \t]*(:?)|hold[ \t]+until[ \t]*(:))(.*)$`)
+	holdUntilLine = lazyRegexp(`(?i)^(?:hold[-_]until\b[ \t]*(:?)|hold[ \t]+until[ \t]*(:))(.*)$`)
 	// holdUntilRef is the whole accepted value: `#N`, optionally qualified by this repository.
-	holdUntilRef = regexp.MustCompile(`^([\w.-]+(?:/[\w.-]+)+)?#([0-9]+)$`)
+	holdUntilRef = lazyRegexp(`^([\w.-]+(?:/[\w.-]+)+)?#([0-9]+)$`)
 )
 
 // parseHoldUntil returns the change numbers body holds itself on, or the first hold line that

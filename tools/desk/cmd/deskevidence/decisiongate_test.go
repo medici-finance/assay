@@ -173,7 +173,7 @@ func TestStatusgenDecisionGateAtOldBinaryIsUnverifiable(t *testing.T) {
 exit 2`)
 	_, err := statusgenDecisionGateAt(t.TempDir(), "HEAD", childOptions{})
 	wantUnverifiable(t, err)
-	if !strings.Contains(err.Error(), "predates the decision-gate hold") {
+	if !strings.Contains(err.Error(), "predates this deskevidence") {
 		t.Fatalf("old-binary error does not name the upgrade: %v", err)
 	}
 }
@@ -399,7 +399,7 @@ func TestDecisionGateLandingWholeVerbRefusesInPlaceEdit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := realGateFixture(t, marked)
 			f, _ := setupFake(t)
-			decisionGateDiffFn = decisionGateDiffAt
+			decisionGateDiffFn, decisionGateSameFn = decisionGateDiffAt, decisionGateSame
 			f.setFile(g.readme, g.board("todo"))
 			args := []string{"example-org/tracker", "main", "--evidence-file", g.readme, "--root", g.root}
 			if marked {
@@ -717,7 +717,7 @@ func landingStaleHome(t *testing.T, homeGate, branchBrief string) (g realGate, f
 	}
 	g.git("commit", "-q", "--allow-empty", "-am", "attested commit: brief is gate: "+homeGate)
 	f, _ = setupFake(t)
-	decisionGateDiffFn = decisionGateDiffAt
+	decisionGateDiffFn, decisionGateSameFn = decisionGateDiffAt, decisionGateSame
 	decisionGateBranchBoardFn = decisionGateBranchBoard
 	f.setFile(g.readme, g.board("todo"))
 	f.setFile("docs/streams/sdlc/brief-18.md", branchBrief)
@@ -951,19 +951,16 @@ func TestHomeHeadModeRefused(t *testing.T) {
 	})
 }
 
-// A decision-gate child that never finishes is killed at the write-window bound and reported
+// A decision-gate child that never finishes is killed at decisionGateLimit and reported
 // could-not-check — never awaited for as long as it runs while this run holds the
-// preparation lock other landings wait on. The fake prints a clean-looking line first, then
+// preparation lock. The fake prints a clean-looking line first, then
 // sleeps in a grandchild that keeps the output pipe open.
 //
 // regression: #6730
 func TestStatusgenDecisionGateAtDeadline(t *testing.T) {
-	prev := lockWait
-	lockWait = 300 * time.Millisecond
-	t.Cleanup(func() { lockWait = prev })
-	if 2*decisionGateDeadline() > lockWait || decisionGateDeadline() <= 0 {
-		t.Fatalf("decisionGateDeadline() = %s; it must fit half the write window lockWait (%s)", decisionGateDeadline(), lockWait)
-	}
+	prev := decisionGateLimit
+	decisionGateLimit = 150 * time.Millisecond
+	t.Cleanup(func() { decisionGateLimit = prev })
 	fakeStatusgenOnPath(t, `echo "no gate: human brief moved, relabelled or dropped — clean"
 sleep 30`)
 	type result struct {
@@ -988,16 +985,16 @@ sleep 30`)
 			t.Errorf("the refusal is not the deadline refusal: %v", r.err)
 		}
 		if el := time.Since(start); el > 10*time.Second {
-			t.Errorf("returned after %s; the deadline is %s", el, lockWait)
+			t.Errorf("returned after %s; the deadline is %s", el, decisionGateLimit)
 		}
 	case <-time.After(15 * time.Second):
-		t.Fatalf("statusgenDecisionGateAt still blocked after 15s on a child that never finishes (deadline %s)", lockWait)
+		t.Fatalf("statusgenDecisionGateAt still blocked after 15s on a child that never finishes (deadline %s)", decisionGateLimit)
 	}
 }
 
-// One decision-gate child's WHOLE span — its deadline plus the post-kill drain of output
-// pipes a grandchild still holds — fits half of lockWait, so the before/after pair cannot
-// hold the preparation lock past lockWait. The fake leaves a grandchild holding the pipe, so
+// The WHOLE span of the write window's child — its deadline plus the post-kill drain of output
+// pipes a grandchild still holds — fits half of lockWait, so it cannot hold the audit lock
+// for as long as the other desk writers wait for it. The fake leaves a grandchild holding the pipe, so
 // the run lasts the deadline AND the drain.
 //
 // regression: #6755
@@ -1005,19 +1002,19 @@ func TestDecisionGateSpanFitsHalf(t *testing.T) {
 	prev := lockWait
 	lockWait = 4 * time.Second
 	t.Cleanup(func() { lockWait = prev })
-	if span := decisionGateDeadline() + decisionGateWaitDelay(); 2*span > lockWait || decisionGateDeadline() <= 0 {
-		t.Fatalf("deadline %s + drain %s per child: the before/after pair must fit lockWait (%s)", decisionGateDeadline(), decisionGateWaitDelay(), lockWait)
+	if span := decisionGateWindowLimit() + decisionGateWaitDelay(); 2*span > lockWait || decisionGateWindowLimit() <= 0 {
+		t.Fatalf("deadline %s + drain %s must fit half of lockWait (%s)", decisionGateWindowLimit(), decisionGateWaitDelay(), lockWait)
 	}
 	fakeStatusgenOnPath(t, `sleep 30`)
 	start := time.Now()
-	_, err := statusgenDecisionGateAt(t.TempDir(), "HEAD", childOptions{})
+	err := statusgenGateInputs(t.TempDir(), "inputs", childOptions{})
 	el := time.Since(start)
 	if err == nil {
-		t.Fatal("a decision-gate child killed at its deadline read as clean")
+		t.Fatal("a child killed at its deadline read as unchanged")
 	}
 	// Half the window plus 1s of slack for process start and scheduling; a drain outside
 	// the deadline puts one child at lockWait/2 + 2s.
 	if limit := lockWait/2 + time.Second; el > limit {
-		t.Fatalf("one decision-gate child held the caller for %s; its whole span must fit half of lockWait (%s) — two would hold the preparation lock past lockWait", el, lockWait/2)
+		t.Fatalf("the child of the write window held the caller for %s; its whole span must fit half of lockWait (%s)", el, lockWait/2)
 	}
 }

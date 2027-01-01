@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/20",
+  "at": "2026-12-30T20:50:00Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "b23b0deda616fad856034c61e230ce78f39f4bf8",
+  "basis": "recorded",
+  "run": {
+    "tree": "9095725650f351049f8e53e331d49e0d79778f5c",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "6564230119c0a72b8c9914a5352d96d5953b9738",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:825c53edf5aa7659779edd9d2a5a8aa964b79c912e603548df639032c8613765",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "d35d9aca15e7c99881e64dba59316d9c51c2dbb8",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:3f96e3baa808d14e351e4929d4bb5b8dcd1faa4ed91157ab0c7860f79dbb62a3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "67dc9bcd107b9fe3acb8e62ba3723c9de2daf4fa",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:fea02bc10973bc9fc3d7a8af2454c8e1d057948e55ac9caf0ea85b62cfa11285",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "c4f192aa500913f88a623a78496ebd824e15b899",
+        "result": "fail",
+        "exit": 0,
+        "output": "sha256:7edf880e5abbd322567bae8084142211404059d629964732b9d190acd22566bf",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "answer": {
+          "asked": "7b845777c51cafed10204d639b4b82191bfaa6b9",
+          "path": "docs/streams/desk-supervision/review-scope-cases.md",
+          "lines": "111-128",
+          "reason": "Row 1 disagreement at A.3: it certifies the class clean with complete: yes and declares scope across the repository, but its recorded command greps only src/ docs/, so the search did not cover its declared scope; clause 13 says such a search is incomplete, never clean, and A.2 is rejected partly for the same gap. The command also cannot yield the listed vendor/ hit. A.1 and C.3 share the flaw. The other packets agree."
+        }
+      }
+    ],
+    "started": "2026-12-30T20:34:58Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

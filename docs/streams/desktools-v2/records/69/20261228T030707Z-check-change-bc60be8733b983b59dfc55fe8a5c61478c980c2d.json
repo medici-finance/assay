@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/69",
+  "at": "2026-12-28T03:07:07.146906Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "5aa8a2a083665bff4dde7eed39242397c002f69e",
+    "new": "89cafdf83c3480401723709e36d33a820dda8887",
+    "why": "`git show` ends with 0 as soon as the file is there. What the check says about its content is asked now: a field `ext` of its own, a strict decoder for everything else, and a refusal for each of the three kinds of `require` entry that is not supported."
+  }
+}
