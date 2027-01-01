@@ -95,6 +95,7 @@ func TestBinaryHookRefusesFifoSource(t *testing.T) {
 // binary echoes at start-up, or the cell's own cell.env, replaced by a FIFO — still ends in
 // the blocking status, from the hook's own deadline. Both cases pay the full deadline.
 func TestBinaryHookDeadlineBlocks(t *testing.T) {
+	t.Parallel() // most of it is twice the hook's 5 s
 	f := catalogFixture(t)
 	f.prepareLocalLaunch(t)
 	recordingClaude(t, f)

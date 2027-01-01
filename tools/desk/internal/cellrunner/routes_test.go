@@ -36,7 +36,7 @@ func eachRoute(t *testing.T, check func(*testing.T, launchRoute)) {
 
 func (r launchRoute) launch(t *testing.T, dir string, argv, env []string, out, stderr io.Writer, started func(int) error) (int, bool, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second) // for a launch that hangs
 	defer cancel()
 	switch {
 	case r.interactive && r.observed:

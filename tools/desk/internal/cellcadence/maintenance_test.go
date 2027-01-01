@@ -27,7 +27,7 @@ func TestBetweenPassMaintenanceCustody(t *testing.T) {
 	go func() { done <- l.Run(ctx, cfg, func(context.Context) Result { return good() }) }()
 	select {
 	case <-entered:
-	case <-time.After(2 * time.Second):
+	case <-time.After(waitBound):
 		t.Fatal("maintenance not reached")
 	}
 	first, err := Read(dir)
@@ -50,7 +50,7 @@ func TestBetweenPassMaintenanceCustody(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancellation: %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(waitBound):
 		t.Fatal("maintenance did not release")
 	}
 	s, err := Read(dir)

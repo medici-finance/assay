@@ -4,14 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -24,12 +22,7 @@ func buildTestHarness(t *testing.T, name string) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	out := filepath.Join(t.TempDir(), name)
-	cmd := exec.Command("go", "build", "-o", out, "./testdata/harness")
-	if b, err := goquiet.Cmd(cmd).CombinedOutput(); err != nil {
-		t.Fatalf("building test harness: %v\n%s", err, b)
-	}
-	return out
+	return builtOnce(t, name, "build", "./testdata/harness")
 }
 
 func TestCodexFeatureProbeUsesEffectiveCLI(t *testing.T) {

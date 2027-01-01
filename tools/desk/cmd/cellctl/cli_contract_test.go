@@ -165,6 +165,7 @@ func TestCLIHelpOffline(t *testing.T) {
 	for _, st := range states {
 		st := st
 		t.Run(st.name, func(t *testing.T) {
+			t.Parallel()
 			root, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)

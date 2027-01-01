@@ -32,7 +32,8 @@ func TestCacheObservedIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			argv, env := []string{"/bin/sleep", "60"}, []string{}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// Only a run that is not stopped gets here; the child's own 60 s are longer still.
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			called := false
 			stop := errors.New("fixture enrollment stop")

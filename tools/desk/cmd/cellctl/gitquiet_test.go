@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"runtime/debug"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
@@ -22,6 +23,9 @@ func TestMain(m *testing.M) {
 	cachequiet.Isolate()
 	if err := os.Setenv(deskkit.EnvConfigEcho, "full"); err != nil {
 		panic(err)
+	}
+	if os.Getenv("GOGC") == "" { // a small heap that is collected again and again costs a third of this process
+		debug.SetGCPercent(400)
 	}
 	os.Exit(testbin.Run(func() int { return gitquiet.Run(m) }))
 }

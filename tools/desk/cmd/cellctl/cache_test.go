@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,6 +132,16 @@ func admissionCell(t *testing.T) (*Cell, cellcache.Policy) {
 	if _, err = cellcache.Check(*p, false); err != nil {
 		t.Fatal(err)
 	}
+	waits := cacheSettles
+	cacheSettles = func(p cellcache.Policy) { // TestCacheUpBinaryCleansOnce waits for it
+		old := time.Now().Add(-2 * cellcache.AdmitMtimeSlack)
+		for _, name := range []string{"build", "mod"} {
+			if err := os.Chtimes(filepath.Join(p.Root, name), old, old); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Error(err)
+			}
+		}
+	}
+	t.Cleanup(func() { cacheSettles = waits })
 	return c, *p
 }
 

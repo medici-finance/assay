@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
 
@@ -251,13 +250,7 @@ func TestScrubbedCellShellSuite(t *testing.T) {
 // desksuperviseBinary builds desksupervise from this tree: the drain reads its claims through it.
 func desksuperviseBinary(t *testing.T) string {
 	t.Helper()
-	out := filepath.Join(t.TempDir(), "desksupervise")
-	cmd := exec.Command("go", "build", "-o", out, "./cmd/desksupervise")
-	cmd.Dir = filepath.Join("..", "..")
-	if b, err := goquiet.Cmd(cmd).CombinedOutput(); err != nil {
-		t.Fatalf("building desksupervise: %v\n%s", err, b)
-	}
-	return out
+	return builtOnce(t, "desksupervise", "build", "../desksupervise")
 }
 
 // unwaitedInScript is a program bash starts and does not wait for: a process substitution, or a

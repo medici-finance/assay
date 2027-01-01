@@ -22,7 +22,7 @@ func TestProbeRefusesFIFO(t *testing.T) {
 		if err == nil {
 			t.Fatal("FIFO lock path accepted")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(waitBound):
 		t.Fatal("probe hung on a FIFO")
 	}
 }
