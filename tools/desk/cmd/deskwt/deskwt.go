@@ -276,11 +276,18 @@ var worktreePathsFn = func(g *pathGuard, dir string) (map[string]bool, error) {
 // have already passed the path/identity + tracked-clean + loose-file + pushed/merged gates; this helper
 // performs the destructive step only, and is the SINGLE implementation shared by `remove`
 // and `prune`.
+//
+// Whatever would keep git from dropping the entry is asked first, so that a refusal leaves the
+// tree whole.
 func removeWorktreeDir(guard *pathGuard, dir, rt string) error {
+	entries := []string{entryOf(guard, rt)}
+	if err := secureBeforeDelete(guard, survivingGitDir(guard, dir, nil), entries); err != nil {
+		return deskkit.Unverifiable("the worktree directory "+rt+" is left whole, because its entry could not be dropped after the delete", err)
+	}
 	if rerr := removeWorktreeTree(guard, rt); rerr != nil {
 		return rerr
 	}
-	return deregisterWorktrees(guard, dir, []string{rt})
+	return deregisterWorktrees(guard, dir, []string{rt}, entries)
 }
 
 // removeWorktreeTree performs ONLY the destructive step of a removal: the plain recursive
@@ -311,11 +318,13 @@ func removeWorktreeTree(guard *pathGuard, rt string) error {
 // A path still registered after the prune is reported by name. Callers treat that as the
 // removal having failed for that path (it is not counted as removed), which is the same
 // verdict the per-path form reached; only the number of git invocations differs.
-func deregisterWorktrees(guard *pathGuard, dir string, paths []string) error {
+//
+// entries are the ids of these worktrees, whose commits the caller has proven safe.
+func deregisterWorktrees(guard *pathGuard, dir string, paths, entries []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	stranded, err := strandedAfterDeregister(guard, dir, paths)
+	stranded, err := strandedAfterDeregister(guard, dir, paths, entries)
 	if err != nil {
 		return err
 	}
@@ -330,15 +339,13 @@ func deregisterWorktrees(guard *pathGuard, dir string, paths []string) error {
 // than one error for the batch. prune needs the subset: a sweep that deleted 20 trees and
 // could not deregister 1 must still count the other 19 as removed and report that one by
 // name, so the batching cannot turn a per-path verdict into an all-or-nothing one.
-func strandedAfterDeregister(guard *pathGuard, dir string, paths []string) ([]string, error) {
+func strandedAfterDeregister(guard *pathGuard, dir string, paths, entries []string) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
 	gitDir := survivingGitDir(guard, dir, paths)
-	_, saved, prErr := pruneRegistrations(guard, gitDir, paths, false)
-	if len(saved) > 0 {
-		fmt.Fprintln(os.Stderr, "deskwt: "+savedCommitsLine(gitDir, len(saved), false))
-	}
+	out, prErr := pruneRegistrations(guard, gitDir, entries, false)
+	reportSecured(gitDir, out)
 	if prErr != nil {
 		return nil, deskkit.Unverifiable("git worktree prune failed after removing "+strings.Join(paths, ", "), prErr)
 	}

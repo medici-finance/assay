@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -539,7 +540,7 @@ func renderSweepDetail(w io.Writer, res pruneResult) {
 	// counted into silence), and the dry-run would-act plan.
 	renderCacheDetail(w, res.cache)
 	if res.savedLine != "" {
-		fmt.Fprintln(w, "  "+res.savedLine)
+		_, _ = fmt.Fprintln(w, "  "+res.savedLine)
 	}
 	for _, warn := range res.warns {
 		fmt.Fprintf(w, "  warning: %s\n", warn)
@@ -848,15 +849,31 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// check sat a hundred lines further down inside the candidate loop, so `prune
 	// --dry-run` mutated .git/worktrees/ before it reported anything.
 	//
-	// A commit that only a dropped entry names gets a ref first (savecommits.go). When it cannot
-	// get one, the sweep says so and goes on without this step.
+	// A commit that only a dropped entry names gets a ref first (savecommits.go). An entry whose
+	// commit cannot get one is locked and named, and the others are dropped. If it cannot be
+	// locked either, no entry can be dropped this sweep, so nothing is deleted whose entry would
+	// then be left over: noRemoval says why. A full disk is the exception (secureBeforeDelete).
 	var saved []string
+	keptPaths := map[string]bool{}
+	noRemoval := ""
+	note := func(out pruneOutcome) {
+		saved = append(saved, out.saved...)
+		res.bookkept += out.dropped
+		for _, k := range out.kept {
+			if warn := k.String(); !slices.Contains(res.warns, warn) {
+				res.warns = append(res.warns, warn)
+			}
+			keptPaths[k.path] = true
+		}
+	}
 	bookkeep := func() error {
-		n, commits, err := pruneRegistrations(guard, dir, nil, opts.dryRun)
-		saved = append(saved, commits...)
-		res.bookkept += n
+		out, err := pruneRegistrations(guard, dir, nil, opts.dryRun)
+		note(out)
 		if errors.Is(err, errNotSaved) {
 			res.warns = append(res.warns, err.Error())
+			if !diskFull(err) {
+				noRemoval = "left whole: " + err.Error()
+			}
 			return nil
 		}
 		return err
@@ -885,8 +902,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		return res, lkErr
 	}
 
-	// What Step A only counted in a dry run, a real run does not see from here on: the unlocked
-	// entries whose .git file is not there.
+	// A dry run goes on from what Step A would have left: the entries it would lock or unlock, and
+	// without those git would drop, whose .git file is not there.
 	dropPlanned := func() {
 		roots = slices.DeleteFunc(roots, func(rt string) bool {
 			_, isLocked := locked[rt]
@@ -894,7 +911,11 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			return !isLocked && err != nil
 		})
 	}
-	if opts.dryRun && res.bookkept > 0 {
+	if opts.dryRun {
+		maps.DeleteFunc(locked, func(_, reason string) bool { return reason == notSavedLock })
+		for rt := range keptPaths {
+			locked[rt] = notSavedLock
+		}
 		dropPlanned()
 	}
 
@@ -941,15 +962,15 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			if adminsErr != nil || admins[rt] == "" || hasReviewReceipt(admins[rt]) {
 				except[rt] = true
 			} else if _, err := os.Lstat(filepath.Join(rt, ".git")); err != nil && !except[rt] {
-				broken, entries = append(broken, rt), append(entries, admins[rt])
+				broken, entries = append(broken, rt), append(entries, filepath.Base(admins[rt]))
 			}
 		}
 		// The commits behind these locks are saved while the locks still hold, or the locks stay.
-		commits, sErr := saveCommits(dir, entries, opts.dryRun)
+		commits, unsaved := saveCommits(guard, dir, entries, opts.dryRun)
 		saved = append(saved, commits...)
-		if sErr != nil {
-			res.warns = append(res.warns, fmt.Sprintf("the locks of %d broken worktrees stay: %v", len(broken), sErr))
-			for _, rt := range broken {
+		for i, rt := range broken {
+			if err := unsaved[entries[i]]; err != nil {
+				res.warns = append(res.warns, "the lock of "+rt+" stays, because its commit could not be saved: "+err.Error())
 				except[rt] = true
 			}
 		}
@@ -975,8 +996,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	for _, r := range res.reclaimed {
 		reclaimedLocks[r.path] = r.reason
 	}
-	staleCleared, staleHeld, staleWarns, staleErr := clearStaleRegistrations(guard, dir, staleVerdicts, reclaimedLocks, opts.dryRun)
+	staleCleared, staleHeld, staleWarns, others, staleErr := clearStaleRegistrations(guard, dir, staleVerdicts, reclaimedLocks, opts.dryRun)
 	res.staleRegs = staleCleared
+	note(others)
 	res.skips = append(res.skips, staleHeld...)
 	res.warns = append(res.warns, staleWarns...)
 	if staleErr != nil {
@@ -1034,6 +1056,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// pendingRemoved collects the trees deleted in this loop. Their admin entries are
 	// dropped ONCE after the loop (see the batched deregistration below), not per removal.
 	var pendingRemoved []string
+	// pendingEntries are the ids of those admin entries: a second entry can name the same path.
+	var pendingEntries []string
 	// removedPaths is the sweep's removals (and, under --dry-run, its would-removals) from
 	// BOTH arms, for the cache pressure pass's orphan reap (Step D): a marked cache root
 	// whose trust domain binds it to one of these paths lost its owner this sweep.
@@ -1090,7 +1114,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		admHold := ""
 		idleHold := ""
 		if !protected {
-			idleHold = activityHold(admins, adminsErr, rt, opts.minIdle, sweepNow)
+			if idleHold = noRemoval; idleHold == "" {
+				idleHold = activityHold(admins, adminsErr, rt, opts.minIdle, sweepNow)
+			}
 			if admErr != nil {
 				admHold = "could-not-check: verifier admissions: " + errText(admErr)
 			} else {
@@ -1177,6 +1203,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 					res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
 					continue
 				}
+				entry := entryOf(guard, rt)
 				branch, rerr := reapWorktree(guard, sc, dir, rt, reason, isLocked)
 				if rerr != nil {
 					v.reap = false
@@ -1191,7 +1218,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 				if branch != "" {
 					pendingBranch[rt] = branch
 				}
-				pendingRemoved = append(pendingRemoved, rt)
+				pendingRemoved, pendingEntries = append(pendingRemoved, rt), append(pendingEntries, entry)
 				continue
 			}
 			// A KEEP is recorded and the worktree falls through to the ordinary arm,
@@ -1380,11 +1407,12 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			res.skips = append(res.skips, skipEntry{rt, "changed during the sweep: " + hold})
 			continue
 		}
+		entry := entryOf(guard, rt)
 		if rmErr := removeWorktreeTree(guard, rt); rmErr != nil {
 			res.skips = append(res.skips, skipEntry{rt, "removal failed: " + rmErr.Error()})
 			continue
 		}
-		pendingRemoved = append(pendingRemoved, rt)
+		pendingRemoved, pendingEntries = append(pendingRemoved, rt), append(pendingEntries, entry)
 	}
 
 	res.warns = append(res.warns, noBeaconWarning(noBeacon)...)
@@ -1393,16 +1421,17 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// it is DEMOTED — it does not count as removed, and it is named in a warning — so the
 	// batching changes how many git invocations run, never the per-path verdict.
 	if len(pendingRemoved) > 0 {
-		stranded, sErr := strandedAfterDeregister(guard, dir, pendingRemoved)
+		stranded, sErr := strandedAfterDeregister(guard, dir, pendingRemoved, pendingEntries)
+		strandedSet := make(map[string]bool, len(pendingRemoved))
 		if sErr != nil {
 			// The deregistration itself could not be run or read. Every deleted tree is
 			// therefore UNVERIFIED: report them as such rather than counting them removed.
+			// The rest of the sweep does not depend on it.
 			for _, rt := range pendingRemoved {
+				strandedSet[rt] = true
 				res.skips = append(res.skips, skipEntry{rt, "removed from disk but deregistration unverifiable: " + sErr.Error()})
 			}
-			return res, nil
 		}
-		strandedSet := make(map[string]bool, len(stranded))
 		for _, rt := range stranded {
 			strandedSet[rt] = true
 			res.warns = append(res.warns,

@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -175,8 +177,13 @@ func TestEveryPruneSavesCommitOfAnotherWorktree(t *testing.T) {
 			if args[0] == "prune" {
 				last = 2 // the first look is the sweep's first step
 			}
-			onGit(t, func(args []string) error {
-				if len(args) > 1 && args[1] == "prune" && slices.Contains(args, "--dry-run") {
+			onGit(t, func(git []string) error {
+				look := len(git) > 1 && git[1] == "prune" && slices.Contains(git, "--dry-run")
+				if slices.Contains(args, "--reclaim-stale-locks") {
+					look = len(git) > 1 && git[1] == "unlock" // the prune right after it need not look
+					last = 1
+				}
+				if look {
 					if looks++; looks == last {
 						unlink(t, target, false)
 					}
@@ -286,67 +293,6 @@ func TestReclaimClearsLockedEntriesOfPushedCommits(t *testing.T) {
 		if got := mustGit(t, work, "rev-parse", ref); got != sha {
 			t.Fatalf("%s = %s, want %s", ref, got, sha)
 		}
-	}
-}
-
-// When a commit cannot be saved or judged, the entries and their locks stay, the sweep says so,
-// and the rest of it goes on. The next sweep makes up for it.
-func TestPruneIsSkippedWhenCommitsCannotBeSaved(t *testing.T) {
-	for _, broken := range []string{"rev-list", "update-ref", "HEAD"} {
-		t.Run(broken, func(t *testing.T) {
-			work := newRepo(t)
-			withEnv(t, work)
-			admin := func(wt string) string { return filepath.Join(work, ".git", "worktrees", filepath.Base(wt)) }
-			target, sha := detachedOnlyCopy(t, work, "unsaved")
-			locked, lockedSHA := detachedOnlyCopy(t, work, "unsaved-locked")
-			mustGit(t, work, "worktree", "lock", locked)
-			unlink(t, target, false)
-			unlink(t, locked, true)
-			mustGit(t, work, "worktree", "lock", addWorktree(t, "healthy"))
-			merged := addWorktree(t, "merged")
-			ageAdminEntry(t, work, merged)
-
-			fail := true
-			onGit(t, func(args []string) error {
-				if fail && args[0] == broken && slices.Contains(args, "--stdin") {
-					return os.ErrInvalid
-				}
-				return nil
-			})
-			move := func(from, to string) {
-				for _, wt := range []string{target, locked} {
-					if err := os.Rename(filepath.Join(admin(wt), from), filepath.Join(admin(wt), to)); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			if broken == "HEAD" { // a folder in its place cannot be read, by root either
-				move("HEAD", "HEAD.aside")
-				move("logs", "HEAD")
-			}
-			args := []string{"--reclaim-stale-locks", "--lock-ttl", "1ns", "--no-singleton"}
-			out := pruneOK(t, args...)
-			assertExists(t, admin(target))
-			assertExists(t, filepath.Join(admin(locked), "locked"))
-			for _, want := range []string{"no missing worktree is pruned", "pruned 0 bookkeeping", "the locks of 1 broken worktrees stay", "locks-reclaimed 1"} {
-				if !strings.Contains(out, want) {
-					t.Fatalf("no %q:\n%s", want, out)
-				}
-			}
-			gone(t, merged, out)
-
-			fail = false
-			if broken == "HEAD" {
-				move("HEAD", "logs")
-				move("HEAD.aside", "HEAD")
-			}
-			out = pruneOK(t, args...)
-			want := []string{sha, lockedSHA}
-			slices.Sort(want)
-			if registered(t, work, target) || registered(t, work, locked) || registered(t, work, merged) || !slices.Equal(savedCommits(t, work), want) {
-				t.Fatalf("saved %v, want %v and no registration:\n%s", savedCommits(t, work), want, out)
-			}
-		})
 	}
 }
 
@@ -508,6 +454,232 @@ func TestRemovalAsksNothingWithoutBrokenEntries(t *testing.T) {
 	}
 }
 
+// sweepNumbers is a summary line with the words of a dry run and a real run made the same.
+func sweepNumbers(t *testing.T, out string) string {
+	t.Helper()
+	for line := range strings.Lines(out) {
+		if _, counts, ok := strings.Cut(line, "deskwt prune"); ok && strings.Contains(counts, "bookkeeping") {
+			counts = regexp.MustCompile(`, branches-deleted \d+`).ReplaceAllString(counts, "")
+			return strings.Join(regexp.MustCompile(`\d+`).FindAllString(counts, -1), " ")
+		}
+	}
+	t.Fatalf("no summary line:\n%s", out)
+	return ""
+}
+
+// unsavable makes the commit of a lost worktree one that git cannot save, and cure undoes it.
+var unsavable = map[string]func(t *testing.T, work, target, sha string) (cure func()){
+	"history cut": func(t *testing.T, work, target, sha string) func() {
+		tip := mustGit(t, target, "commit-tree", "-p", sha, "-m", "on top", sha+"^{tree}")
+		mustGit(t, target, "checkout", "--detach", tip)
+		object := filepath.Join(work, ".git", "objects", sha[:2], sha[2:])
+		move(t, object, object+".aside")
+		return func() { move(t, object+".aside", object) }
+	},
+	"ref locked": func(t *testing.T, work, target, sha string) func() {
+		lock := filepath.Join(work, ".git", savedRefs+sha+".lock")
+		writeFile(t, lock, "")
+		return func() { remove(t, lock) }
+	},
+	"HEAD unreadable": func(t *testing.T, work, target, sha string) func() {
+		admin := filepath.Join(work, ".git", "worktrees", filepath.Base(target))
+		move(t, filepath.Join(admin, "HEAD"), filepath.Join(admin, "HEAD.aside"))
+		move(t, filepath.Join(admin, "logs"), filepath.Join(admin, "HEAD")) // no user reads a folder as a file
+		return func() {
+			move(t, filepath.Join(admin, "HEAD"), filepath.Join(admin, "logs"))
+			move(t, filepath.Join(admin, "HEAD.aside"), filepath.Join(admin, "HEAD"))
+		}
+	},
+}
+
+func move(t *testing.T, from, to string) {
+	t.Helper()
+	if err := os.Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func remove(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One commit that cannot be saved holds its own entry and nothing else: the other lost worktrees
+// are pruned with their commits saved, merged worktrees are removed and counted, and the branch
+// clean-up runs. The dry run gives the same numbers. The entry waits behind a lock, which a
+// prune by hand respects, until a later sweep can save the commit.
+func TestUnsavableCommitHoldsOnlyItsOwnEntry(t *testing.T) {
+	for name, spoil := range unsavable {
+		t.Run(name, func(t *testing.T) {
+			work := newRepo(t)
+			withEnv(t, work)
+			bad, badSHA := detachedOnlyCopy(t, work, "bad")
+			good, goodSHA := detachedOnlyCopy(t, work, "good")
+			husk := addWorktree(t, "husk")
+			mustGit(t, husk, "checkout", "--detach")
+			cure := spoil(t, work, bad, badSHA)
+			unlink(t, bad, true)
+			unlink(t, good, true)
+			unlink(t, husk, false)
+			mustGit(t, work, "branch", "merged-branch", "main")
+			merged := []string{addWorktree(t, "merged-0"), addWorktree(t, "merged-1")}
+			for _, wt := range merged {
+				mustGit(t, wt, "checkout", "--detach")
+			}
+			advanceMain(t, work, "past")
+
+			before := hashTree(t, filepath.Join(work, ".git"))
+			plan := pruneOK(t, "--dry-run")
+			if hashTree(t, filepath.Join(work, ".git")) != before {
+				t.Fatal("the dry run wrote to the repository")
+			}
+			live := pruneOK(t, "--no-singleton")
+			if a, b := sweepNumbers(t, plan), sweepNumbers(t, live); a != b {
+				t.Fatalf("dry run %s, real run %s:\n%s\n%s", a, b, plan, live)
+			}
+			for _, want := range []string{"pruned 2 bookkeeping", "removed 2 merged", "held 2 (locked-held 1)", "branches-gc 4",
+				"1 saved now", "the entry of the lost worktree " + resolvePath(bad) + " is kept and locked", "skipped " + resolvePath(bad) + " — locked (deskwt: "} {
+				if !strings.Contains(live, want) {
+					t.Fatalf("no %q:\n%s", want, live)
+				}
+			}
+			for _, wt := range append(merged, good, husk) {
+				if registered(t, work, wt) {
+					t.Fatalf("%s is still registered:\n%s", wt, live)
+				}
+			}
+			if got := savedCommits(t, work); !slices.Equal(got, []string{goodSHA}) {
+				t.Fatalf("saved %v, want %s", got, goodSHA)
+			}
+
+			mustGit(t, work, "worktree", "prune")
+			for range 2 {
+				if out := pruneOK(t, "--no-singleton", "--reclaim-stale-locks", "--lock-ttl", "1ns"); !registered(t, work, bad) || !strings.Contains(out, "is kept and locked") {
+					t.Fatalf("a later sweep drops the entry or does not name it:\n%s", out)
+				}
+			}
+			cure()
+			plan = pruneOK(t, "--dry-run")
+			live = pruneOK(t, "--no-singleton")
+			if registered(t, work, bad) || len(savedCommits(t, work)) != 2 || sweepNumbers(t, plan) != sweepNumbers(t, live) {
+				t.Fatalf("saved %v, want the commit saved and the entry dropped, as the dry run says:\n%s\n%s", savedCommits(t, work), plan, live)
+			}
+			mustGit(t, work, "cat-file", "-e", badSHA)
+		})
+	}
+}
+
+// A ref named like the folder of the saved refs stops every save, and the dry run sees it.
+func TestUnsavableForAllEntries(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	lost, sha := detachedOnlyCopy(t, work, "lost")
+	unlink(t, lost, true)
+	unlink(t, addWorktree(t, "nothing-to-save"), true)
+	mustGit(t, work, "update-ref", "refs/assay", sha+"^")
+	plan, live := pruneOK(t, "--dry-run"), pruneOK(t, "--no-singleton")
+	if sweepNumbers(t, plan) != sweepNumbers(t, live) || !strings.Contains(live, "pruned 1 bookkeeping") || !registered(t, work, lost) {
+		t.Fatalf("%s\n%s", plan, live)
+	}
+}
+
+// A lock of ours comes off when the worktree is back and its commit is safe.
+func TestLockOfUnsavedEntryComesOffWhenWorktreeIsBack(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	lost, sha := detachedOnlyCopy(t, work, "lost")
+	unlink(t, lost, false)
+	cure := unsavable["ref locked"](t, work, lost, sha)
+	pruneOK(t, "--no-singleton")
+	assertLocked(t, work, lost, true)
+	mustGit(t, work, "worktree", "repair")
+	mustGit(t, work, "branch", "taken-up", sha)
+	cure()
+	if out := pruneOK(t, "--no-singleton"); !registered(t, work, lost) || len(savedCommits(t, work)) != 0 || !strings.Contains(out, "pruned 0 ") {
+		t.Fatal(out)
+	}
+	assertLocked(t, work, lost, false)
+}
+
+// `remove` and `role-clean` beside an entry whose commit cannot be saved succeed, and name it.
+func TestRemovalBesideUnsavableEntrySucceeds(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	lost, sha := detachedOnlyCopy(t, work, "lost")
+	unsavable["ref locked"](t, work, lost, sha)
+	unlink(t, lost, true)
+	for _, name := range []string{"first", "second"} {
+		target := addWorktree(t, name)
+		rc, out := runCapErr(t, []string{"remove", target})
+		if rc != deskkit.ExitOK || registered(t, work, target) || !registered(t, work, lost) {
+			t.Fatalf("rc = %d: %s", rc, out)
+		}
+		gone(t, target, out)
+		if strings.Contains(out, "is kept and locked") != (name == "first") {
+			t.Fatalf("the kept entry is to be named once:\n%s", out)
+		}
+	}
+}
+
+// When the entry cannot be locked either, no prune can run. So nothing is deleted whose entry
+// would then be left over, and the rest of the sweep goes on. A full disk is different: the
+// delete makes room, and the commit is saved after it.
+func TestNothingIsDeletedWhenNoPruneCanFollow(t *testing.T) {
+	for name, cause := range map[string]error{"no permission": os.ErrPermission, "disk full": syscall.ENOSPC} {
+		t.Run(name, func(t *testing.T) {
+			full := cause == syscall.ENOSPC
+			work := newRepo(t)
+			withEnv(t, work)
+			lost, sha := detachedOnlyCopy(t, work, "lost")
+			unlink(t, lost, true)
+			mustGit(t, work, "branch", "merged-branch", "main")
+			swept, removed := addWorktree(t, "swept"), addWorktree(t, "removed")
+			mustGit(t, work, "worktree", "lock", removed)
+			advanceMain(t, work, "past")
+			orig := lockUnsaved
+			t.Cleanup(func() { lockUnsaved = orig })
+			lockUnsaved = func(string) error { return cause }
+			deleted := swept // git can write again once this is gone, if the disk was full
+			onGit(t, func(args []string) error {
+				if args[0] == "update-ref" && slices.Contains(args, "--stdin") {
+					if _, err := os.Stat(deleted); err == nil || !full {
+						return os.ErrInvalid
+					}
+				}
+				return nil
+			})
+			out := pruneOK(t, "--no-singleton")
+			if !strings.Contains(out, "no missing worktree is pruned") || !strings.Contains(out, "branches-gc ") {
+				t.Fatalf("the sweep does not say it, or stops:\n%s", out)
+			}
+			if full {
+				if !strings.Contains(out, "removed 1 merged") || registered(t, work, swept) || registered(t, work, lost) || !slices.Equal(savedCommits(t, work), []string{sha}) {
+					t.Fatal(out)
+				}
+				another, _ := detachedOnlyCopy(t, work, "another")
+				unlink(t, another, true)
+				mustGit(t, work, "worktree", "unlock", removed)
+				deleted = removed
+				if rc, out := runCapErr(t, []string{"remove", removed}); rc != deskkit.ExitOK || registered(t, work, removed) || registered(t, work, another) || len(savedCommits(t, work)) != 2 {
+					t.Fatalf("rc = %d: %s", rc, out)
+				}
+				return
+			}
+			assertWhole(t, work, swept)
+			if !strings.Contains(out, "pruned 0 ") || !strings.Contains(out, "removed 0 ") || !strings.Contains(out, "left whole: no missing worktree") || !registered(t, work, lost) {
+				t.Fatal(out)
+			}
+			mustGit(t, work, "worktree", "unlock", removed)
+			if rc, out := runCapErr(t, []string{"remove", removed}); rc != deskkit.ExitUnverifiable || !strings.Contains(out, "left whole") {
+				t.Fatalf("rc = %d: %s", rc, out)
+			}
+			assertWhole(t, work, removed)
+		})
+	}
+}
+
 // A commit id of a SHA-256 repository is a commit id.
 func TestPruneSavesCommitOfSHA256Repository(t *testing.T) {
 	work := filepath.Join(t.TempDir(), "work")
@@ -523,5 +695,40 @@ func TestPruneSavesCommitOfSHA256Repository(t *testing.T) {
 	out := pruneOK(t, "--no-singleton", "--no-maintenance")
 	if len(sha) != 64 || registered(t, work, lost) || !slices.Equal(savedCommits(t, work), []string{sha}) {
 		t.Fatalf("saved %v, want %s:\n%s", savedCommits(t, work), sha, out)
+	}
+}
+
+// Two entries can name one path. The gates of `remove` and of the sweep look at the entry that the
+// worktree's own .git file names, so the commit of the other one is saved.
+func TestRemovalSavesCommitOfSecondEntryForThePath(t *testing.T) {
+	for _, verb := range []string{"remove", "sweep"} {
+		t.Run(verb, func(t *testing.T) {
+			work := newRepo(t)
+			withEnv(t, work)
+			target, sha := detachedOnlyCopy(t, work, "twice-0")
+			other := addWorktree(t, "twice-1")
+			unlink(t, target, true)
+			move(t, other, target)
+			writeFile(t, filepath.Join(work, ".git", "worktrees", "tracker-twice-1", "gitdir"), filepath.Join(target, ".git")+"\n")
+			if verb == "remove" {
+				if rc, out := runCapErr(t, []string{"remove", target}); rc != deskkit.ExitOK {
+					t.Fatalf("rc = %d: %s", rc, out)
+				}
+			} else {
+				// The sweep's first step ends such a pair, so this is its last step alone.
+				guard, err := newPathGuard(work)
+				if err != nil {
+					t.Fatal(err)
+				}
+				entry := entryOf(guard, resolvePath(target))
+				unlink(t, target, true)
+				if stranded, err := strandedAfterDeregister(guard, work, []string{resolvePath(target)}, []string{entry}); err != nil || len(stranded) != 0 || entry != "tracker-twice-1" {
+					t.Fatal(entry, stranded, err)
+				}
+			}
+			if registered(t, work, target) || !slices.Equal(savedCommits(t, work), []string{sha}) {
+				t.Fatalf("saved %v, want %s", savedCommits(t, work), sha)
+			}
+		})
 	}
 }

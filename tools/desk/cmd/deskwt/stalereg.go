@@ -198,7 +198,8 @@ func isFullSHA(s string) bool {
 // listing. If the clear fails for an entry the reclaim pass unlocked this sweep, the
 // pass attempts to re-lock the entry with its original reason. A restoration error
 // stops the caller before any later prune. Under --dry-run it reports and touches nothing.
-func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVerdict, reclaimed map[string]string, dryRun bool) (cleared []staleRegEntry, held []skipEntry, warns []string, err error) {
+// others is what that prune did to entries that are not in verdicts.
+func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVerdict, reclaimed map[string]string, dryRun bool) (cleared []staleRegEntry, held []skipEntry, warns []string, others pruneOutcome, err error) {
 	var toClear []staleRegEntry
 	for _, v := range verdicts {
 		e := v.entry
@@ -209,8 +210,11 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		if e.wasLocked {
 			if _, unlocked := reclaimed[e.path]; !unlocked {
 				why := "locked — the default sweep never retires a lock; --reclaim-stale-locks clears this registration once the lock is PROVEN stale, or past --lock-ttl"
-				if strings.TrimSpace(e.lockReason) == gitInitLockReason {
+				switch strings.TrimSpace(e.lockReason) {
+				case gitInitLockReason:
 					why = "locked with git's in-flight `worktree add` lock (\"initializing\") — never retired by any sweep arm"
+				case notSavedLock:
+					why = lockedReason(e.lockReason)
 				}
 				held = append(held, skipEntry{e.path, "stale registration (its .git file is gone): " + why})
 				continue
@@ -219,17 +223,18 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		toClear = append(toClear, e)
 	}
 	if len(toClear) == 0 {
-		return nil, held, nil, nil
+		return nil, held, nil, others, nil
 	}
 	if dryRun {
-		return toClear, held, nil, nil
+		return toClear, held, nil, others, nil
 	}
 
-	if _, _, perr := pruneRegistrations(guard, dir, nil, false); perr != nil {
+	others, perr := pruneRegistrations(guard, dir, nil, false)
+	if perr != nil {
 		warns = append(warns, "git worktree prune failed while clearing stale registrations: "+errText(perr))
 		restored, err := relockReclaimedHusks(guard, dir, toClear, reclaimed)
 		warns = append(warns, restored...)
-		return nil, held, warns, err
+		return nil, held, warns, others, err
 	}
 
 	// POSITIVE verification, batched: one listing for the whole pass, and only the paths
@@ -241,7 +246,7 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		}
 		restored, err := relockReclaimedHusks(guard, dir, toClear, reclaimed)
 		warns = append(warns, restored...)
-		return nil, held, warns, err
+		return nil, held, warns, others, err
 	}
 	var failed []staleRegEntry
 	for _, e := range toClear {
@@ -257,7 +262,8 @@ func clearStaleRegistrations(guard *pathGuard, dir string, verdicts []staleRegVe
 		warns = append(warns, restored...)
 		err = restoreErr
 	}
-	return cleared, held, warns, err
+	others.dropped = max(0, others.dropped-len(cleared))
+	return cleared, held, warns, others, err
 }
 
 // relockReclaimedHusks restores the original lock on each entry whose lock the reclaim
