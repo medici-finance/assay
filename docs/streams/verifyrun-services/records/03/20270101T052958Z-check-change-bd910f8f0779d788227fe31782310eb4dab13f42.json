@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2027-01-01T05:29:58.852728Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "F3",
+    "old": "d4e960a10e8211af9a3fc48b1a1d7c7ce94cf2a3",
+    "new": "f7f1d173b4c35d90a316c0662625572733a3a731",
+    "why": "The tests that checks 2 to 7 name all exist now, and the last one missing, the generated address and password test, passes. So it no longer waits for them."
+  }
+}

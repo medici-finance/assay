@@ -258,7 +258,6 @@ checks:
   - id: F3
     class: model
     target: 'Do checks 2, 3, 4, 5, 6 and 7 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail the named test. Check 3: mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail the named test. Check 4: mutations: skip teardown on failure or timeout; ignore survivors; each must fail the named test. Check 5: mutation: start the next row before teardown completes, and the named test must fail. Check 6: mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail the named test. Check 7: mutation: start the server before the helper, and the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
-    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
 ---
 
 # Brief 03 — Disposable PostgreSQL lane for tagged rows in the witness Job
