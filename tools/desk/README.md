@@ -2291,7 +2291,10 @@ there was no way to say which stage that was — nor any value to move once you 
     reserve → item-claim → release: a crash before the item claim leaks no slot (the item claim is
     the durable occupancy; the lease is TTL-bounded) and the item-claim CAS makes a resume
     idempotent, so no worker is duplicated. Unreadable occupancy/demand is a visible
-    could-not-check (exit 6), never a fabricated free slot. **Limits:** it enforces the rework
+    could-not-check (exit 6), never a fabricated free slot; one unreadable line in a repair log is
+    enough, and the refusal names its file and line. `fanoutloop plan` prints the same evaluator's
+    answer as `admission preview`, with the gate on or off: HOLD or ADMIT for a fresh item and for a
+    repair, with the first waiting repair named. The preview holds nothing. **Limits:** it enforces the rework
     floor only (the resume floor's orphan-PR demand is a forge read outside the gate's offline
     envelope and stays the planner's advisory line); occupancy is the target repo's claim
     namespace (a multi-repo pool is counted per namespace, over-counting toward HOLD, the safe
@@ -8654,7 +8657,7 @@ is the default, the real filing sink is the human-gated cutover), keyed by (repo
 receipt, failing rows) so a duplicate delivery or a lost acknowledgement reconciles to the SAME
 obligation via `deskkit.ReconcileObligations`. `fanoutloop` reads the reconciled obligations across
 the configured roots and surfaces the ASSIGNABLE ones (actionable, unresolved, awaiting-assignment or
-dead-lease) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
+dead-lease; a log line it cannot read is exit 6, never a skipped repair) in its **rework lane** (`cmd/fanoutloop/repair.go`), the item keyed by the IMMUTABLE
 obligation id so a replacement worker resumes the SAME obligation after a dead lease. The
 load-bearing invariant (`deskkit.RepairObligation.Resolve`): worker completion, issue closure and a
 merge ALONE never resolve an implementation obligation — a merge WAKES independent reverification, and

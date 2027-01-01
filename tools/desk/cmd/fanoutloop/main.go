@@ -70,6 +70,8 @@ func main() {
 		// The addressed inbox lane's issue and claim reads, wired beside the PR index for the same
 		// reason: tests keep the lane inert unless they inject their own sources.
 		inboxLive = true
+		// The admission preview's live claim count, wired here so no test reads the forge.
+		planOccupancy = liveOccupancy
 		standingOrders = orders.ForSession
 		return run(os.Args[1:])
 	}))
@@ -171,6 +173,9 @@ func cmdPlan(args []string) error {
 		f.Orders = standingOrders("fanoutloop")
 		f.ordersRepo, _ = resolveRepoForPlan(*root, *repo)
 	}
+	if planOccupancy != nil {
+		f.Occupancy = func(repo string) (int, error) { return planOccupancy(*root, repo) }
+	}
 	return renderPlan(f, os.Stdout)
 }
 
@@ -226,6 +231,7 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 		return err
 	}
 	_, _ = fmt.Fprintln(out, classLine(items, f.Orders))
+	_, _ = fmt.Fprint(out, f.admissionPreview())
 	// The fresh lane HELD on a could-not-check represented read (#1339): stated up front so a reader
 	// never mistakes an empty fresh lane for "nothing to do" when it is actually "could not verify".
 	if held := f.freshHoldReason(); held != "" {
@@ -493,6 +499,12 @@ size (deskroster width --role worker-desk --reserve resume=N,rework=M) — a flo
 resume/rework items so a full pool of fresh briefs cannot crowd them out. The line states whether the
 floor applied this tick ('fresh capped at <k> by reservation') or did not ('no reservation applied: no
 reserved-class item waiting') — a reservation never idles a slot when nothing reserved is waiting.
+
+The 'admission preview' lines after it ask the evaluator that deskdispatch enforces, on the same width,
+reservation, live claims and repair log. They name the first waiting repair and print HOLD or ADMIT, with
+the reason, for a fresh item and for a repair dispatched into the board's own repo now. An input that
+cannot be read prints 'could-not-check' and its cause, never a guess. The preview holds and reorders
+nothing; the gate itself runs only with ` + deskkit.EnvRepairAdmission + `=on.
 
 After the queue rows, 'plan' prints ADVISORY write-scope overlap warnings:
 a 'WRITE-OVERLAP: <candidate> ~ <in-flight> on <prefix>' line whenever a candidate brief's write

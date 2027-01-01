@@ -40,6 +40,12 @@ a lost acknowledgement re-posted, a claim then a repair then a merge).
 acts on it — the read side IS the partial-write recovery: an idempotent re-post never creates a
 second obligation, and a partial write is repaired by reading, never by blindly appending again.
 
+Both readers of the log, the planner's rework lane and the dispatch admission gate, use
+`deskkit.ReadRepairLog`. A line it cannot read makes the answer could-not-check, with the file and
+the line number; the line is never skipped. A line is unreadable when it is not valid JSON, has no
+`brief`, no `obligation_id`, another `repair_schema`, an unknown `state` or `blocker_kind`, or a
+`lease_ts` that is not an RFC 3339 time. A root with no log owes no repair.
+
 ## The immutable key
 
 `deskkit.RepairObligationID(repo, brief, receiptID, rows)` is a content hash of the failed
@@ -117,8 +123,8 @@ Invariants the tests pin (`tools/desk/cmd/fanoutloop/repair_test.go`):
 
 ## Migration
 
-- **Legacy rows** in the projection (no `repair_schema`) parse as incomplete markers and stay
-  visibly unclassified — never a fabricated obligation.
+- **Legacy rows** in the projection (no `repair_schema`) stop the read as could-not-check and name
+  their line — never a fabricated obligation, and never a dropped one. Mend the row or remove it.
 - **Rollback** is the previous released binary/skill pin: the additive projection is a new sidecar
   file the older reader never consults, and obligations are never erased to make a rollback look
   clean.
