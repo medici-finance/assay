@@ -460,3 +460,68 @@ func TestWorkerRecordReadsTogether(t *testing.T) {
 		})
 	}
 }
+
+// TestHostReads: a command that sends its reads itself has the same share: one request always, one
+// more for each free lock, let go in the order asked, and none after Stop.
+func TestHostReads(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(EnvTokenConcurrencyTrip, "8") // four locks
+	sent := func(h *HostReads, n int) (free []func(), waiting []func() (func(), bool)) {
+		for range n {
+			turn := h.Next()
+			got := make(chan func(), 1)
+			go func() {
+				if done, ok := turn(); ok {
+					got <- done
+				}
+			}()
+			select {
+			case done := <-got:
+				free = append(free, done)
+			case <-time.After(50 * time.Millisecond):
+				waiting = append(waiting, func() (func(), bool) {
+					select {
+					case done := <-got:
+						return done, true
+					case <-time.After(50 * time.Millisecond):
+						return nil, false
+					}
+				})
+			}
+		}
+		return free, waiting
+	}
+	first, second := NewHostReads(), NewHostReads()
+	free, waiting := sent(first, 5)
+	// The second command holds one of the four locks for its own first request.
+	if len(free) != 3 || len(waiting) != 2 {
+		t.Fatalf("the first command has %d requests open and %d waiting, want 3 and 2", len(free), len(waiting))
+	}
+	other, _ := sent(second, 2)
+	if len(other) != 1 {
+		t.Fatalf("the second command has %d requests open, want 1", len(other))
+	}
+	free[0]()
+	if _, ok := waiting[1](); ok {
+		t.Error("the later request was let go first")
+	}
+	if _, ok := waiting[0](); !ok {
+		t.Error("no request was let go when another ended")
+	}
+	first.Stop()
+	if _, ok := waiting[1](); ok {
+		t.Error("a request was let go after Stop")
+	}
+	if _, ok := first.Next()(); ok {
+		t.Error("a request was queued after Stop")
+	}
+	second.Stop()
+	other[0]()
+
+	t.Setenv(EnvTokenConcurrencyTrip, "not a number")
+	narrow := NewHostReads()
+	defer narrow.Stop()
+	if free, _ := sent(narrow, 2); len(free) != 1 {
+		t.Errorf("with an unreadable limit %d requests are open, want 1", len(free))
+	}
+}
