@@ -103,23 +103,31 @@ func TestReviewRetirementHoldsStagedUnseenByGit(t *testing.T) {
 // lets git drop it, and git calls the index clean.
 // regression: stale-tree-note
 func TestReclaimKeepsEntryStagedUnseenByGit(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		staged bool
-	}{{"staged", true}, {"clean", false}} {
-		t.Run(c.name, func(t *testing.T) {
+	for name, c := range map[string]struct {
+		make func(t *testing.T, rt string)
+		why  string // "" when the entry goes
+	}{
+		"clean":  {func(*testing.T, string) {}, ""},
+		"staged": {stageUnseen, "its entry holds staged changes"},
+		// Git reads this index without a word, and gitcore does not.
+		"damaged": {indexForms["damaged"].make, "could-not-check: its staged changes"},
+		// Git is not started here, and gitcore reads the index.
+		"own configuration": {func(t *testing.T, rt string) {
+			mustGit(t, rt, "config", "extensions.worktreeConfig", "true")
+			mustGit(t, rt, "config", "--worktree", "filter.x.clean", "false")
+		}, "could-not-check: its staged changes"},
+	} {
+		t.Run(name, func(t *testing.T) {
 			work := docsRepo(t)
 			rt := addWorktree(t, "gone")
-			if c.staged {
-				stageUnseen(t, rt)
-			}
+			c.make(t, rt)
 			mustGit(t, work, "worktree", "lock", rt)
 			if err := os.RemoveAll(rt); err != nil {
 				t.Fatal(err)
 			}
 			out := pruneOK(t, "--reclaim-stale-locks", "--lock-ttl", "1ns", "--no-singleton")
-			if registered(t, work, rt) != c.staged || strings.Contains(out, "its entry holds staged changes") != c.staged {
-				t.Fatalf("registered %v, want %v:\n%s", registered(t, work, rt), c.staged, out)
+			if registered(t, work, rt) != (c.why != "") || !strings.Contains(out, c.why) {
+				t.Fatalf("registered %v, want it kept with %q:\n%s", registered(t, work, rt), c.why, out)
 			}
 		})
 	}
