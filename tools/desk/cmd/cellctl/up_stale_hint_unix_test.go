@@ -252,7 +252,7 @@ func TestStaleHintNamesAcceptingVerb(t *testing.T) {
 				}
 				// Run the recover verb's one code path. The operator's --confirm-stopped is the test's
 				// word here: the fixture's processes are not the prior harness.
-				err := c.clearCadence(role, true)
+				err := c.clearCadence(role, true, true)
 				if tc.verb == verbNone {
 					if err == nil {
 						t.Fatal("cadence recover accepted a lease that could not be probed; the hint must name it")

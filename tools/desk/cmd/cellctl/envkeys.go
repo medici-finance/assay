@@ -363,6 +363,10 @@ func buildEnvKeys() []envKey {
 			why: "is the login sudo records for `cellctl hotfix`, which builds the commit as that user and never as root"},
 		envKey{key: "TERM", class: envNotLever, from: envFromHost,
 			why: "describes the terminal one command runs in"},
+		envKey{key: "HERDR_TAB_ID", class: envNotLever, from: envFromHost,
+			why: "names the Herdr tab one command runs in, which `cellctl down --only-desks` leaves open"},
+		envKey{key: "ORCA_TERMINAL_HANDLE", class: envNotLever, from: envFromHost,
+			why: "names the Orca terminal one command runs in, which `cellctl down --only-desks` leaves open"},
 		envKey{key: "LANG", class: envNotLever, from: envFromHost,
 			why: "is the launching shell's locale"},
 

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
+	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -573,5 +574,19 @@ func TestReconcileShieldedMarkedKeepsRecordAlive(t *testing.T) {
 	}
 	if _, err := cellcadence.Read(c.cadenceDir("worker-desk")); err != nil {
 		t.Fatalf("checkpoint cleared: %v", err)
+	}
+}
+
+// An orphan that nobody agreed to end stops the apply before any signal.
+func TestReconcileSparesWhatNobodyAgreedTo(t *testing.T) {
+	c := reconcileCell(t)
+	orphan := startOrphan(t, c, "worker-desk")
+	_, plan := c.probeUpRoles([]string{"worker-desk"}, nil)
+	if len(plan.Orphans) != 1 {
+		t.Fatalf("orphans %v", plan.Orphans)
+	}
+	plan.spare = func(o cellstop.Marked) bool { return o.PID == orphan }
+	if err := c.reconcileApply(plan, []string{"worker-desk"}, nil, io.Discard); !errors.Is(err, errSpared) || !alive(orphan) {
+		t.Errorf("%v, it lives: %t", err, alive(orphan))
 	}
 }

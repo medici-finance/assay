@@ -256,7 +256,7 @@ func TestCellDefaultsRefusesPerCellKeys(t *testing.T) {
 		"ASSAY_CONFIG_HOME", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
 		"APPDATA", "LOCALAPPDATA",
 		// The launching shell's own.
-		"PATH", "SUDO_USER", "TERM", "LANG",
+		"PATH", "SUDO_USER", "TERM", "LANG", "HERDR_TAB_ID", "ORCA_TERMINAL_HANDLE",
 		// Carriers cellctl sets for itself or a child.
 		"CELL_KIND_OVERRIDE_INTERNAL", "ASSAY_SCRATCH_ID", "DESK_SESSION", "CELLCTL_PARITY_MUTATE", "CELLOP_FIXTURE_TRACE",
 		"CELLCTL_OPERATOR_CONFIG_HOME",
