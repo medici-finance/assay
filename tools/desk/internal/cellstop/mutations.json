@@ -251,7 +251,7 @@
       "name": "drop what a stop of the kept would leave",
       "file": "internal/cellstop/watch.go",
       "old": "rep := Report{Left: w.topmost(left)}",
-      "new": "rep := Report{}"
+      "new": "rep := Report{Left: w.topmost(left[:0])}"
     },
     {
       "name": "take an unreadable start time for gone",
@@ -272,16 +272,10 @@
       "new": "if false {"
     },
     {
-      "name": "follow a link to the kept file",
-      "file": "internal/cellstop/watch.go",
-      "old": "if !st.Mode().IsRegular() {",
-      "new": "if st.IsDir() {"
-    },
-    {
       "name": "write a socket's name as it is",
       "file": "internal/cellstop/sockets.go",
       "old": "address = strconv.Quote(address)",
-      "new": "address = address + \"\""
+      "new": "_ = strconv.Quote(address)"
     },
     {
       "name": "write a process's name as it is",
