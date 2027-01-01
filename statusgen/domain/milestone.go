@@ -354,7 +354,7 @@ func (a *MilestoneAssessment) sources(m MilestoneManifest, in MilestoneInputs) (
 		a.Unknowns = append(a.Unknowns, "authority-policy")
 	}
 	for _, human := range in.Policy.Humans {
-		if !principal(human) || !strings.HasPrefix(human, "human:") {
+		if !HumanPrincipal(human) {
 			a.Blockers = append(a.Blockers, "authority-human")
 		}
 	}
@@ -367,6 +367,9 @@ func (a *MilestoneAssessment) sources(m MilestoneManifest, in MilestoneInputs) (
 	}
 	return present, true
 }
+
+// HumanPrincipal: a policy may name this one as a person who decides.
+func HumanPrincipal(id string) bool { return principal(id) && strings.HasPrefix(id, "human:") }
 
 func (a *MilestoneAssessment) problem(e error) {
 	r, ok := e.(*Refusal)
@@ -390,7 +393,9 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) MilestoneAssessmen
 }
 
 // MilestoneLost names the files that an acceptance was judged by and that cannot be read now.
-type MilestoneLost struct{ Manifest, Contract, Authority bool }
+// Selection: nobody can say which policy the contract selects or which files were there with it. Its
+// own text is another matter, and counts if it was read.
+type MilestoneLost struct{ Manifest, Contract, Authority, Selection bool }
 
 // RecordedMilestone is AssessMilestone for a receipt with this digest of which files may be lost. A
 // lost file hides what it says itself and no more: everything still known is judged, and what speaks
@@ -435,7 +440,7 @@ func RecordedMilestone(m MilestoneManifest, digest string, in MilestoneInputs, l
 	}
 	// These reasons speak of the present only. Every other one speaks against the receipt itself.
 	present, ok := out.sources(m, in)
-	for name, gone := range map[string]bool{"receipt": lost.Manifest, "contract": lost.Contract, "authority": lost.Authority} {
+	for name, gone := range map[string]bool{"receipt": lost.Manifest, "contract": lost.Contract || lost.Selection, "authority": lost.Authority} {
 		if gone {
 			doubt(name + "-unavailable")
 			present++

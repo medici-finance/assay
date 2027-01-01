@@ -79,14 +79,14 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 	}
 	authority, paths, err := src.Contract(m.Contract)
 	if err != nil {
-		authority = m.Authority
+		lost.Selection, authority, paths = true, m.Authority, nil
 	}
 	if lost.Manifest {
 		m.Authority = authority
 	}
 	contract, ok := exactly(m.Contract)
 	p, r, defined := &plan{}, record{}, m.Milestone
-	if err != nil || !ok {
+	if !ok {
 		lost.Contract = true
 	} else if r, ok = parse(p, sc, path.Base(path.Dir(path.Dir(m.Contract.Path))), m.Contract.Path, string(contract), paths); !ok {
 		return held("contract-unavailable")
@@ -95,10 +95,14 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 	} else {
 		defined = r.ref()
 	}
+	gaps := len(p.unknown)
+	if lost.Selection {
+		gaps -= p.unlisted // the text was read, and only whether its files were there is not known
+	}
 	in.Owner, in.Registry = *sc.owner, sc.reg
 	in.ContractProtected, in.AuthorityProtected = src.Protected(m.Contract), src.Protected(authority)
 	in.Definition = domain.MilestoneDefinition{Milestone: defined, Source: m.Contract, Authority: authority, Contributors: r.contributes,
-		CoverageKnown: len(p.unknown) == 0, CriterionContributors: map[string][]string{}}
+		CoverageKnown: gaps == 0, CriterionContributors: map[string][]string{}}
 	for _, q := range r.requires {
 		in.Definition.Prerequisites = append(in.Definition.Prerequisites, pin(q))
 	}
@@ -113,7 +117,9 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 		in.Policy = domain.MilestoneAuthority{Schema: domain.MilestoneAuthoritySchema, Milestone: m.Milestone, DecisionIssue: sel.DecisionIssue, SeparateAcceptor: true}
 		if t.Config != nil {
 			for name := range t.Config.Humans {
-				in.Policy.Humans = append(in.Policy.Humans, "human:"+name)
+				if id := "human:" + name; domain.HumanPrincipal(id) { // no policy can name another
+					in.Policy.Humans = append(in.Policy.Humans, id)
+				}
 			}
 		}
 	} else if payload(raw, &in.Policy) != nil {

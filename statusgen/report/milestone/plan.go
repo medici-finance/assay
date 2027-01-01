@@ -45,6 +45,7 @@ func pin(r workref.Result) string { return refOf(r.String(), r.Revision) }
 type plan struct {
 	records          []record
 	refused, unknown []gap
+	unlisted         int // how many are unknown only because nobody listed the files
 }
 
 type gap struct{ path, why string }
@@ -325,6 +326,7 @@ func parse(p *plan, sc scope, stream, at, raw string, paths map[string]tree.Path
 		case strings.HasPrefix(file, "/") || !fs.ValidPath(clean) || clean != strings.TrimSuffix(file, "/"):
 			bad("%s %q escapes or is not a clean repository-relative path", what, ref)
 		case paths == nil:
+			p.unlisted++
 			p.doubt(at, "%s %q: repository tree unavailable; provenance unknown", what, ref)
 		case paths[clean] == tree.Absent:
 			p.doubt(at, "%s %q could not be read: there is no such file", what, ref)
