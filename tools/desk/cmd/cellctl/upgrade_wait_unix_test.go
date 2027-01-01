@@ -37,9 +37,6 @@ func (s *scripted) Idle(string) idleReading {
 func (s *scripted) Claims() ([]roleClaim, error) { return nil, s.claims }
 
 func TestUpgradeTakesNoSilenceForIdle(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	away, busy := errors.New("the forge does not answer"), []string{"holds claim app--1"}
 	silent, idle := idleReading{Err: away}, idleReading{Mode: "interactive", HarnessUnmeasured: true}
 	for name, c := range map[string]struct {
@@ -109,6 +106,7 @@ func (w *upgradeWorld) deskWithWork(role string) (desk *exec.Cmd, program int) {
 	helper := markedHelperTime
 	w.t.Cleanup(func() { markedHelperTime = helper })
 	markedHelperTime = -time.Second
+	w.programs()
 	desk = exec.Command("/bin/sh", "-c", "sleep 300 & echo $! > "+w.dir+"/work; wait; exec sleep 300")
 	desk.Env = w.cell().stampCellMarker([]string{"PATH=/usr/bin:/bin"}, role)
 	if err := desk.Start(); err != nil {
@@ -133,13 +131,14 @@ echo '{"schema":"x","claims":['"$c"']}'
 
 // The forge does not answer for a while. The desk that held a claim before still holds it.
 func TestUpgradeWaitsWhileTheClaimsCannotBeRead(t *testing.T) {
-	if inOwnProcess(t) {
+	if beside(t) {
 		return
 	}
 	w := newUpgradeWorld(t, "gitlab")
 	_ = os.Remove(filepath.Join(w.dir, "running"))
 	w.write("cells/acme/cell.env", strings.Replace(w.read("cells/acme/cell.env"), "CELL_KIND=house", "CELL_KIND=k8s", 1))
 	upgradeGrace = 500 * time.Millisecond
+	w.programs()
 	desk := startDesk(t, w.cell(), "worker-desk")
 	w.write("at-down", fmt.Sprintf("kill %d\n", desk))
 	w.write("claim", "")
@@ -164,12 +163,13 @@ func TestUpgradeWaitsWhileTheClaimsCannotBeRead(t *testing.T) {
 
 // The programs of the machine cannot be listed for a while. The one that a desk left still runs.
 func TestUpgradeWaitsWhileThePsFails(t *testing.T) {
-	if inOwnProcess(t) {
+	if beside(t) {
 		return
 	}
 	for _, kind := range []string{"house", "k8s"} {
 		t.Run(kind, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
+			w.programs()
 			ps, err := exec.LookPath("ps")
 			if err != nil {
 				t.Fatal(err)
@@ -231,7 +231,7 @@ func (w *upgradeWorld) houseDesk(role string, harness int) (end func()) {
 
 // A helper such as a language server never ends by itself, so the person hears its name.
 func TestUpgradeNamesTheProgramsInADesk(t *testing.T) {
-	if inOwnProcess(t) {
+	if beside(t) {
 		return
 	}
 	for _, kind := range []string{"house", "k8s"} {
@@ -246,7 +246,7 @@ func TestUpgradeNamesTheProgramsInADesk(t *testing.T) {
 			if kind == "house" {
 				end = w.houseDesk("worker-desk", desk.Process.Pid)
 			} else {
-				upgradeGrace = 2 * time.Second
+				upgradeGrace = 400 * time.Millisecond
 				w.write("at-down", fmt.Sprintf("kill %d\n", desk.Process.Pid))
 			}
 			closed := make(chan bool, 1)
@@ -298,7 +298,7 @@ func (w *upgradeWorld) pauses(role string) {
 
 // Before anything is merged, the way back has nothing to close and nothing to wait for.
 func TestUpgradeBackBeforeTheMerge(t *testing.T) {
-	if inOwnProcess(t) {
+	if beside(t) {
 		return
 	}
 	for _, kind := range []string{"house", "k8s"} {
@@ -431,9 +431,6 @@ func (w *upgradeWorld) breaksAtTheRequest() {
 // `cellctl up` of an old version opens the desks of a k8s cell a second time, so no end of a run with
 // that version sends the person there.
 func TestUpgradeNamesTheWindowOfOldDesks(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	const window = "To look at them: tmux attach -t '=acme-cell:'\nDon't type `cellctl up` on v1.0.0, it opens the desks a second time."
 	for _, end := range []string{"back", "closed request"} {
 		t.Run(end, func(t *testing.T) {
@@ -515,9 +512,6 @@ func TestUpgradeSaysThatTheDesksArePaused(t *testing.T) {
 
 // The way back closes the request that this upgrade opened, and no other.
 func TestUpgradeBackClosesOnlyItsOwnRequest(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	for name, found := range map[string]bool{"found": true, "opened": false, "opened and broken off right after": false} {
 		t.Run(name, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
@@ -577,7 +571,7 @@ func TestUpgradeSaysThatAProgramWasKilled(t *testing.T) {
 // The upgrade closed the desks and was broken off. A desk that the person opens then is refused by the
 // pause and stands still, so whatever ends the upgrade closes it and starts it again.
 func TestUpgradeStartsADeskThatWasRefused(t *testing.T) {
-	if inOwnProcess(t) {
+	if beside(t) {
 		return
 	}
 	for _, kind := range []string{"house", "k8s"} {
@@ -596,6 +590,7 @@ func TestUpgradeStartsADeskThatWasRefused(t *testing.T) {
 				var desk int
 				opens := func() {
 					closes := func() {}
+					w.programs()
 					desk = startDesk(t, w.cell(), "worker-desk")
 					w.write("at-down", fmt.Sprintf("kill %d\n", desk))
 					if kind == "house" {
@@ -665,6 +660,7 @@ func TestUpgradeBackOpensNoDeskTwice(t *testing.T) {
 	w.write("beside/desksupervise", w.read("new/desksupervise"))
 	w.breaksAtTheRequest()
 	w.edit(func(st *upgradeState) { st.Stopped = []string{"review-desk"} })
+	w.programs()
 	w.write("at-down", fmt.Sprintf("kill %d\n", startDesk(t, w.cell(), "worker-desk")))
 	w.write("log", "")
 	w.merge = false
@@ -677,6 +673,7 @@ func TestUpgradeBackOpensNoDeskTwice(t *testing.T) {
 func TestUpgradeTakesNoProgramForADesk(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
 	w.kubernetes()
+	w.programs()
 	cell := w.cell()
 	cell.Kind, cell.Config = "k8s", filepath.Join(w.dir, "config")
 	desk := exec.Command("/bin/sh", "-c", "while [ ! -f "+w.dir+"/paused ]; do sleep 0.05; done; sleep 300 & echo $! > "+w.dir+"/work; wait")

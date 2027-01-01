@@ -100,7 +100,7 @@ func TestShellOracleParity(t *testing.T) {
 		}
 		t.Log(want)
 	}
-	t.Run("matrix", func(t *testing.T) { t.Parallel(); run(t, binary, "", "parity: 200 cells, 0 divergent", 0) })
+	t.Run("matrix", func(t *testing.T) { run(t, binary, "", "parity: 200 cells, 0 divergent", 0) })
 	// A second site or extension must not inherit an exemption from the known labels row.
 	// These wrappers change the real binary's output, never the expected oracle output.
 	for _, tc := range []struct{ name, only, mutation string }{
@@ -117,7 +117,6 @@ func TestShellOracleParity(t *testing.T) {
 		{"plan-bytes", "scrubbed/claude/tmux/desk", `awk '$0 == "[plan] env KUBECONFIG=/dev/null" { $0 = "[plan] env KUBECONFIG=wrong" } { print }'`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			impl := filepath.Join(t.TempDir(), "cellctl-mutant")
 			script := "#!/bin/bash\nout=$(" + strconv.Quote(binary) + " \"$@\" 2>&1); rc=$?\nprintf '%s\\n' \"$out\" | { " + tc.mutation + "; }\n"
 			if tc.name == "exit-status" {

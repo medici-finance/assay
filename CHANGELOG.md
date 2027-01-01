@@ -23,6 +23,280 @@ Pending notable changes are recorded as one-file-per-PR fragments under
 here at release time. This section is written only by the release workflow;
 do not add highlight bullets to it directly.
 
+## v1.0.113 — 2027-01-01
+
+### Added
+- **On GitLab the board records a merge by itself.** The board job that `statusgen init --forge gitlab`
+  writes now records the brief that a merge delivered, so the verify desk is offered it. Before, it stayed
+  at `todo` until somebody ran `deskreconcile`. The job finds the brief in the merge commit: `deskgitlab`
+  and `deskfleet` set a merge commit template that has the description in it. In a project that you have
+  already, replace the `statusgen-regen` job in `.gitlab-ci.yml` before you set the template: with the
+  template alone nothing is recorded. If nobody edited that file, remove it and run
+  `statusgen init --forge gitlab` again. "How the board learns of a merge" in
+  `docs/adopting-assay-gitlab.md` has the steps, also for a file with changes of your own.
+- **statusgen reads GitLab's merge commits as it reads GitHub's.** It takes the number of the merge request from
+  the last line and the title from below the first. So records name the number, and a merge that is only a part
+  of a brief no longer counts as the whole when the forge is not read. That also holds for `(partial)` in the
+  title of a pull request on GitHub.
+- Tests for the history of a milestone: work that joins on a side branch counts from the day the merge reached main, work added after an acceptance neither changes the past totals nor erases the acceptance, and another spelling of a brief is the same brief. Nothing a user runs changes.
+- The fleet's GitHub tokens are limited to the repository it works for, also when the App is installed on more. `WORKER_RUNTIME_CLASS`, `WORKER_NODE_SELECTOR` and `WORKER_CPU_LIMIT` say where workers run and how much they may use.
+- `cellctl down --only-desks` leaves the other tabs of the cell's Herdr workspace and the other Orca terminals of its checkout open.
+- `cellctl scratch <cell> sweep --ask-servers`: a person can have the sweep ask each kept clone's own server, read-only, which branches, tags and pull or merge request heads it has. A dry run unless `--apply` is given. The periodic sweep never uses the network.
+- `cellctl status` on a house or a peer cell prints a `[bundle]` line for each role whose harness runs. The line compares the version of the Assay plugin that the harness started with to the version that is pinned now. A role that started on an earlier version gets the `cellctl cycle` command that moves it onto the pin.
+- `cellctl up` ends with a line that names an upgrade of the cell that is unfinished.
+- `cellctl upgrade` takes a cell to the newest release with one command: it checks everything first, asks once, opens one request for you to merge, places the tools after your password and starts the desks again. It can be broken off anywhere and typed again, and `cellctl upgrade --back` returns to the version before, if only root could change the tools that were there. Before the question it lists the folders it writes into. A folder of tools that another cell names as its own stays; one that this cell uses too is exchanged and comes back with `--back`. While another cell of the machine that it can see runs, it exchanges nothing and gives the line that closes that cell; `docs/cellctl.md` says which ones it can see. It works with GitHub and GitLab, on macOS and Linux. On GitLab the request also brings the lines in `.gitlab-ci.yml` that Assay wrote up to the new version, and the look before names an `issue-loop` or `intake-loop` account that is not a Developer. It also asks for the line of the roster that the job for the board needs to record merges, and says at the end whether the merge commit template is still to be set. Desks that ended by themselves are cleared on the way; a program that one left running is named before the question. `docs/cellctl.md` has the one line for machines that do not have the command yet.
+- `deskdispatch --run-checks` takes `--delivering-commit`, `--input-root` and `--timeout` and hands them to `statusgen verifyrun`.
+- `deskinstall --stage` fetches and checks a release without installing it, and `upgrade-assay --install-platform` adds the pin lines that an install on this platform needs.
+- `fleet/CELLS.md`: the plan for one fleet that serves all repositories of a cell, and for more than one fleet on a cluster. Nothing of it is built yet.
+- `fleet/`: one service that runs Assay's agent fleet on Kubernetes. Each brief is built, reviewed and checked by separate throwaway workers. PostgreSQL holds all state, one stop reaches every worker, and only a commit whose checks passed can land. It is off by default: nothing uses it until a team installs it, and merging waits for a person unless they allow it.
+- `fleet/`: you can send finished work back with a comment, with `fleet sendback JOB HEAD TEXT` or on the job's page of the board. The next build carries on from that commit, and the next review looks whether it is done.
+- `fleet/deploy` can run on a database and Secrets that something else provides: the bundled PostgreSQL is now a component that `install.sh` adds, and `overlays/gitops` is an example to copy that starts with no controller and no room for a worker.
+- `plugins/assay/scripts/claim-sweep.sh` answers "is this claim still anywhere?" the same way for everyone: it finds a phrase in tracked files, and in a saved PR body, even when its lines are wrapped between words, indented, commented or quoted. It ignores comment and quote markers at the start of a word, so `--force` and `force` match each other, and its usage text lists the spellings it misses. It exits 0 for no match, 1 for a match and 2 for could-not-check, and prints a `rerun:` line that another person can paste.
+- `statusgen decision-gate --inputs <file>` writes what a clean judgement rests on, and `statusgen gate-inputs --root <dir> --inputs <file>` says whether that is still so: exit 0 when nothing changed, 1 when something did, 2 when it cannot be told.
+
+### Fixed
+- **CI on your own GitLab knows which project it checks.** `statusgen init --forge gitlab` now writes
+  jobs that pass the project's name. Before, statusgen took the name from the clone address, which it
+  accepts only on gitlab.com or the server in `GITLAB_API_BASE`. A job has neither on a server of your
+  own, so the first delivery record failed the lint with `gate-delivery-elsewhere`. In a project that you
+  have already, add `--repo "${CI_MERGE_REQUEST_PROJECT_PATH}"` to the `statusgen --lint` line of
+  `.gitlab-ci.yml`, and `--repo "${CI_PROJECT_PATH}"` to the `statusgen --root .` line.
+- **Each dispatched run has its own scratch folder.** `deskdispatch` makes one folder per claim
+  inside the session's `TMPDIR` and names it in the prompt. `deskpr`, `deskreply` and `deskfile`,
+  run from a dispatched worktree, refuse a body or decision file outside it, so one run can no
+  longer post a file another run wrote.
+- 16 checks of 12 briefs no longer fail, or wait for ever, although the work is right: a count that a Mac pads with spaces, a table that has moved into the front matter, a question about a check that waits itself, and an exit by which the command says that it could not look. None asks for less than before.
+- A candidate whose base commit, base tree or tree is no object name was already refused, but no test failed when that refusal was switched off. Each of the four object names of a candidate now has its own test.
+- A comment edit, a flip to ready and a return to draft that GitHub answers in this way are reported as failed. They were reported as done before.
+- A commit that a desk tool writes in process moves the branch, or a detached `HEAD`, under git's own locks, and only if it is still where the commit expects it. Before, a `git pack-refs` in the same repository could set the branch back to the commit before. If the lock stays held or the branch has moved, the commit fails and the branch stays where it is; `deskmerge` then pushes nothing. (#10457)
+- A credential that stands right after a line break or a tab written as an escape (`\n`, `\t`), as in a JSON body or a `printf` command, is now found. This holds for every form in the shared list, so the check of forge bodies also refuses a token of a known issuer there.
+- A design record whose header fields change needs a ruling given for the new ones, also when its rulings stand in the briefs that cite it. A change of the page below the header gives a notice, as before.
+- A design record without a `ruling:` link is approved by the ruling of any brief that cites it. A `statusgen` command that names one of these briefs, or a change of the record, reads the rulings of the others too, and no longer reports that they were not read.
+- A desk command that is killed in the moment it removes or writes refs can leave a lock file behind, and git refuses until that file is deleted by hand. The error names the file and says when it is safe to delete. No lock is held while waiting for another git process's `packed-refs.lock`. (#10457)
+- A drive's section lists the acts it asks of the operator oldest first again, not in the order of the manifest.
+- A fetch no longer loses branches when another git process packs refs in the same repository at that moment. `deskgit fetch` and the other desk tools that fetch, prune or delete a ref now take git's own `packed-refs.lock` and ref locks, remove all refs of one fetch in one rewrite, and keep a ref that changed in the meantime. If a lock stays held, the ref is left in place and the error names the lock file. Deleting a packed annotated tag also no longer leaves its peeled value behind for the tag before it. (#10457)
+- A fetch that succeeds after it waited in vain for another git process's `packed-refs.lock` now prints a warning on standard error that names the file. (#10457)
+- A merged change that delivered an issue by editing briefs counts as its delivery again when its
+  changelog fragment is named for the issue, such as `changelog/assay--issue-8834.md`. The fragment was
+  taken for the file that puts the issue on the board, so `fanoutloop`, `deskboard` and `deskdispatch`
+  could offer a finished issue to a worker once more.
+- A new repository's first issue scan no longer writes a stream that `statusgen --lint` refuses. Where the repository keeps records, the scan makes the `issue-loop` stream one of records with a generated board, and an active stream of scanned issues needs no `spec:`, because each issue is its own spec. Before, the only way past lint was to park the stream, and parked work is never handed out.
+- A read made of several requests no longer sends 2 at once when the host's 8
+  shared places for forge requests are taken. This is about `deskflip`,
+  `deskpr`, `deskfile`, `deskclose` and `deskreply`. `deskclose superseded` can
+  still have 2 requests in flight then, as before.
+- A scrubbed cell no longer takes `CELL_HARNESS` from the shell that runs
+  `cellctl`. When its `cell.env` had no `CELL_HARNESS` line, an exported value
+  chose the harness, and with it a directory on the composed `PATH` and the
+  config home. `cellctl new` writes that line, so only a cell without it changes:
+  it now uses `defaults.env`, or `claude`. To choose another harness, set
+  `CELL_HARNESS` in `cell.env` or pass `--harness`. `cellctl set` judges which
+  model pins are read by the same harness. Other cell kinds are unchanged.
+- A scrubbed cell no longer takes `CELL_PATH`, `DESK_TOOLS_BIN`, `CELL_ROOTS`,
+  `CELL_DB_DSN` or `CELL_DB_PASSFILE` from the shell that runs `cellctl`. An
+  exported value used to reach the composed `PATH`, `DESK_ROOTS` and database
+  pointer. If you export `DESK_TOOLS_BIN` or `CELL_PATH` for a scrubbed cell, set
+  it in that cell's `cell.env` or in `defaults.env`; set the other three in
+  `cell.env`. Other cell kinds are unchanged.
+- A workflow instance, packet or handoff is refused when it holds an authorization header that does not start the value (in a command, or on a later line), or a URL whose user alone is the credential. A header with a short or word-like value inside a sentence, and a URL whose user is shorter than 16 characters, still pass; section 12 of the workflow instance spec lists what does. Before, only a header at the start of a value, or one with a bearer or basic scheme, and a URL with a password were refused.
+- Check 4 of brief desk-tools/69 gets 30 minutes instead of the default 10, and its `go test` gets 25 minutes for each package instead of 15. On a busy machine the tests of one package need about 19 minutes, so a run stopped without an answer or failed although every test passes. What the check asks is unchanged.
+- Check 5 of brief desktools-v2/01 looks for something again. It searched today's code for direct launches of the GitHub command line, found none since statusgen was rebuilt, and passed without comparing anything. Now it reads the code of the commit that the inventory names as its source, as check 6 does, and it fails when it finds no launch there.
+- Check 6 of brief desktools-v2/01 passes again. It looked up the cited lines of a frozen inventory in today's code, which has moved on. Now it reads the code of the commit that the inventory names as its source, and it fails when the inventory cites nothing.
+- Checks of delivered briefs work again. Some could never pass although nothing is broken, some could pass although something is, and some wait for a tool, a page or a line that has moved. The commands and conditions are mended, and so are four wrong entries in the `consumers:` lists of three briefs. No brief changes its status.
+- Issue #9202 is recorded as resolved: checks 5, 8 and 13 of desk-tools/53 now fail on the tree before the work and pass on main.
+- Journal tests can now run under the restricted login on a fresh disposable PostgreSQL server. The fixture sets up and removes the migration roles while keeping runtime access separate.
+- On GitLab, `deskpathguard check` can judge a merge request that touches a brief. It called every one of them unreadable, which blocked the review. `deskboard diff` and the worker packet now show the diff too, and the review packet shows it whole, not file by file. A diff that GitLab cuts short is reported as unreadable. This needs GitLab 17.9 or later.
+- On GitLab, a diff is also reported as unreadable when the list of changed files is longer than GitLab's own count, which means that the change moved while it was read.
+- On GitLab, a diff is reported as unreadable when GitLab's list of changed files is shorter than its own count, as it can be on a very large change. `deskboard diff` and the worker packet could show such a diff as if it were whole.
+- On GitLab, a trust read that gets an answer without data no longer says that the issue or merge request does not exist.
+- On GitLab, a verifier can confirm its own run. `deskfile attach --kind mr` now posts the line `approve <brief> run <digest>` on a merged change. A brief without an open decision issue or sign-off card can only be confirmed there, and `deskfile attach` refused that, so such a brief waited for a person.
+- On a target that is not known-private, the outbound check of a push reads the paths and lines that every new commit adds, and not only the net diff. A text that a later commit removes again is refused, and the refusal names the commit; such a branch is replaced by a new one without that commit. Commits merged in from the default branch are not read.
+- Some clones are kept for good although they may hold nothing unsaved, and are named in the report: bare and mirror clones; clones whose annotated tags were repacked by `git gc` or overwritten in `FETCH_HEAD` by a later `git fetch`; clones fetched with an earlier `deskgit`; almost all clones of a desk that an earlier `cellctl` started; repositories without a server. `cellctl scratch <cell> sweep --ask-servers` clears those that a server still has.
+- Statusgen no longer takes a failed consumer report on the parent as proof that a delivery fixed a defect, whatever name the tool was built under. The same holds for a check whose Go test selection was empty there, unless the check requires the PASS line of the missing test or a separate file test failed. The board sends a risk-bearing consumer check that lacks this proof to its author instead of asking for another run.
+- Statusgen now records where each service input came from and redacts it before hashing check output. It stops the check if it cannot safely identify or redact a value.
+- Stricter next-page address reading in `deskd`.
+- The Codex capability matrix (`docs/research/codex-harness-capabilities.md`, section 3.10) now gives the install commands that work in Codex CLI: `codex plugin marketplace add` and `codex plugin add`. It gave Claude Code's slash commands before.
+- The `cellctl` test of a peer window's ssh configuration now runs in the verify container, where the uid has no account entry and a user namespace is refused. It was skipped there, so check 10 of desk-containers/41 could not pass (#10725).
+- The check that every `// regression:` tag is read as written no longer fails when one test file in the repository does not parse. It names that file, reports could-not-check, and still compares the tags in every other file.
+- The desk tools no longer take the name of a repository for a used-up rate limit. In a repository called `rate-limiter`, for example, one lost issue or change was reported as "the forge's rate limit is used up", and the rest was not read.
+- The desk tools' MPTCP test renders the fleet's OpenBao component on the fleet base it patches. Kustomize cannot build that component alone, so the test failed wherever `kustomize` is installed.
+- The desk tools' own GraphQL requests no longer take an answer of GitHub that holds no data for an empty one. What `gh pr list` and `gh pr view` say in that case is not changed: `pr-monitor.sh` (its fallback without `deskmonitor`) and `deskpushguard` still read it as no pull request. GitHub can refuse a GraphQL query with HTTP 200 and only a message, for example over its secondary rate limit. `deskboard actions` then showed an empty review queue, with exit code 0, and told a desk to drop its open pull requests from its list. Now it says could-not-check, with GitHub's own words, and exits with code 6.
+- The desk tools' tests no longer leave compiled binaries in the temp folder. Each package that builds its binary under test now removes the build folder when its test binary ends, and a guard test reports a new temp-root folder that nothing removes (#10416). A test run that is killed, times out or panics still leaves its folder.
+- The documents for the local performance log now say which setting records what. By default
+  nothing is recorded, and `ASSAY_TELEMETRY=1` alone records no repository, issue, session or
+  agent. Adding `ASSAY_PERF_PROFILE=workflow` can record the repository, brief or issue number,
+  forge host name, session and agent ids, and the assigned role. The files stay on
+  the local machine.
+- The journal test fixture no longer ends other sessions when it drops a database, which a restricted login may not do. A session a test leaves open now fails that test.
+- The merged change that puts an issue on the board no longer counts as its delivery. It carries `Issue: #N` as the delivery does, so `fanoutloop`, `deskboard` and `deskdispatch` held the issue for good and no worker got it. They now read the change's files, as they do for a brief: one that adds the issue's placeholder and touches only what intake writes is set aside.
+- The outbound check finds three things it let through. `deskdigest --post` and `deskdisposition set` now run it before they write, and take `--force-scan-override`. An e-mail address followed by `:text`, or placed in a URL as `https://user@host`, is refused unless what follows looks like a git repository: a git account name such as `git@`, a name that ends in `.git`, or an owner and a repository on a public forge. A tag or branch pinned after the repository (`.git@v1.2.3`) still passes. The `deskdigest` override does not cover a credential in the digest. On a public repository, `deskdisposition set` without `--by` records the loop name instead of a session id. A telephone number with its area code in parentheses is refused as well.
+- The regression floor (`check-floor.sh`) can run without a sandbox on Linux and macOS. The row for #1418 checks what happens when the shell never starts a check. The runner suite still exercises the sandbox separately.
+- The release no longer runs all tests of the desk tools on one machine. Since the one-command upgrade, the tests of `cellctl` take two to three times as long and slowed all others beside them, so the release ran into its time limit twice. Four machines share the packages now, and each package has 30 minutes.
+- The runner recognizes additional missing-tool diagnostics on macOS.
+- The test of the fact reader's authority boundary shows again that the forge snapshot which statusgen takes through its own `deskread` has no other source: where that `deskread` is missing, the snapshot is unread, and no credential, forge address, `gh` or `deskread` on `PATH` is used in its place. Requests that other parts of statusgen make themselves, such as the read of a cut merge request text in a GitLab job, are not covered by this test.
+- The verify desk's resync guard takes `https://<host>:443/…` and `https://<host>/…` as one origin. `deskwt` writes the port, so the guard stopped every resync on a checkout without it.
+- The workflow patterns under `spec/workflow-patterns/` name the command that checks them today, `assay-workflow patterns --lint --root .`, and say how to build it. They named a `statusgen` command that no longer exists. Only comments changed, but a pattern's digest covers its comments: an instance that pins one of these files by digest must be pinned again.
+- Three packets of the review-scope case corpus (`docs/streams/desk-supervision/review-scope-cases.md`), and the matching test fixture, record a search command that covers the scope they declare. Before, they declared the whole repository and searched only `src/` and `docs/`.
+- Tools that read a file or a diff under a size limit now work in a `git clone --shared` or `--reference` checkout. They reported a borrowed object as missing, so `deskrebaseline` refused a clean brief with "must match its tracked contents".
+- When statusgen in a CI job could not read the forge because the limit for reads is used up, an annotation now says so: that call decided nothing and found no defect, and that is not a pass. Which jobs are red does not change.
+- `CONTRIBUTING.md` lists all seven facts that a provenance card measures, and says which effect of a trust tier is built (how deep the review goes) and which are only planned.
+- `assay-inbox.sh` compiles its jq programs again on a machine with jq 1.6, such as Debian 12. It had come to use two things that only a newer jq accepts.
+- `cellctl check` on a `k8s` cell warns about a missing `/opt/desk-tools/bin/deskclaim-ref` and a `/usr/bin/git` older than 2.46. Both stop the first dispatch of a desk that booted green.
+- `cellctl drain`, `cellctl down <cell> <role>` and `cellctl cycle` see the desks of a k8s cell and let their work finish; until now they took each of them for closed.
+- `cellctl scratch sweep` no longer deletes files on a file system that is mounted inside a task, such as a disk image or a bind mount. The entry that holds it stays and is named until it is unmounted. This holds for finished and handed-off tasks and for build output too.
+- `cellctl scratch sweep`: an entry that a repository which stays still uses, for instance as its object store through `objects/info/alternates` or a link, now stays with it and is named, also across tasks and across the cells of one cells root.
+- `cellctl scratch sweep`: one entry that cannot be inspected, such as a directory with mode 0000, no longer stops every other task from being reclaimed. The report lists it (`unread`), because it may hide a repository that uses another task's entries. Inside a task that may be reclaimed the sweep opens the directory and removes it.
+- `cellctl up` on a `k8s` cell leaves a desk that already runs alone, and reports a desk whose process did not start as failed. It opened a second desk for the same role, and called every role up after two seconds.
+- `cellctl up` on a k8s cell reports a desk whose program ends at once as failed right away, with the reason, and does not wait two minutes for it.
+- `cellctl` gives `deskwt role-init` the cell's own GitLab address, so a desk of a self-hosted GitLab cell starts.
+- `cellctl` no longer passes `GITLAB_TOKEN` from the shell on to the desks. This is the token that `deskgitlab create` needs, and a desk with it could push to `main`, merge, and approve as any account. Peer cells and the comms service did not get it before either. If you started desks from a shell that had it, restart them.
+- `cellctl` reads running work as a role of the cell, and fetches for the verify desk with the cell's own credential.
+- `cellctl` scratch: a rule in the user's or the desk's Git configuration that sends a server's address to a local repository is now seen wherever Git would read it, `GIT_CONFIG_GLOBAL` included, and no push recorded under that address counts as saved.
+- `cellctl` scratch: the files of a desk that was killed, ran out of memory, lost power or filled the disk are now reclaimed 24 hours after a later window, sweep or restart check has proved that every process of that desk is gone; before, they stayed for ever. Files outside any repository and files a repository ignores go too, and are counted in the report. A Git repository among them goes only when it is clean, every commit and annotated tag in it is recorded to have come from or gone to a server, and its `.git` directory holds nothing unknown. An operation that was cut short, a worktree below `.git` or a lock of a killed Git keeps it, and the report names it.
+- `cellctl` writes the wrappers of a cell's desks as files of their own, also where a link stands in their place.
+- `commsloop` native dispatch (off by default) applies the target role to direct file writes: a role that may not change files is refused inside its own worktree too, a stop flag refuses every write, and each write decision is recorded in the audit log.
+- `deskboard actions`, `prs` and `queue` no longer print nothing when the blessing of one outsider's pull request or issue cannot be read. Every other row is shown. That one is listed under EXTERNAL / UNBLESSED as `COULD-NOT-CHECK` with the reason (`unread` in the JSON) and is never treated as blessed. The exit code is still 6, also with `--delta` and `--quiet`. `review-queue` still emits a complete observation or none, and now says when an unread blessing is the cause. `deskboard throughput` names such a pull request and reports the review depth as a lower bound, and `reviewloop plan` answers could-not-check instead of idle for a saved board that holds one.
+- `deskboard throughput` prints a table after at most `--deadline` (default 2m, `0` for none) spent reading, and names what it could not read, where a slow read used to leave a time-limited caller with no table. It also stops reading default-branch health and policy drift, which it never printed.
+- `deskclose manifest` gives its shared place back while it waits for its write
+  budget.
+- `deskd` asks GitHub for a repo's issue lists conditionally again. It used to
+  forget every list between poll cycles, so each cycle read every list in full.
+  It still reads in full on its first cycle, after a token change, after a
+  refresh of one issue, and whenever the last read's rows were not stored or
+  are no longer in the index (for example, `--rebuild-derived` was run beside a
+  live server).
+- `deskdispatch` and `fanoutloop plan`: a repair record that cannot be read is now
+  could-not-check (exit 6) and names its file and line. It was skipped, so a fresh item could take
+  the slot kept for that repair. (#1923)
+- `deskevidence --evidence-file` no longer overwrites lines the target branch gained after the local copy was taken: a whole-file brief landing that would remove or rewrite a line under `## Evidence` is refused (use `--brief-path`), and so is a landing of a stream `README.md` without a briefs table that would remove a line other than the table line of a row named with `--row`. `--allow-shrink` still permits an intended removal.
+- `deskevidence` lands on a large tree and a busy computer. The decision-gate check runs once, while the landing is prepared, and may take 5 minutes there; before, it was killed after 28 seconds. Just before the write, `deskevidence` compares what the check was judged on: the branch's board files, the forge's answers, the write itself, and the clones and boards beside the landing home. When something has changed the landing is refused, and when that cannot be told it is could-not-check. Run it again in both cases. A check that never ends is still killed and is could-not-check. This needs the `statusgen` of the same release.
+- `deskgitlab` and `deskfleet` also report a project's own merge commit template when it does not begin and end
+  like GitLab's own. The board job reads the title and the number of the merge request there. With another
+  template it can take a part of a brief for the whole.
+- `deskgitlab` and `deskfleet` create the `issue-loop` and `intake-loop` GitLab accounts as Developer with `api` and `write_repository`, as `docs/adopting-assay-gitlab.md` already said. As Reporter they could not push the branch of their first merge request. Raise the two existing accounts by hand: re-running the provisioner is not needed.
+- `deskinbox merge` gives GitHub's reason when it refuses a query in this way. It said before that the login cannot see the repository.
+- `deskinstall --pinned`: when the fetch of main fails, the message now says that git ran in a login session without a terminal, that a credential helper which needs the keychain or a prompt may not work there, and what kind of `origin` does. git no longer tries to ask for a login on a terminal that is not there.
+- `deskpathguard check` judges a pull request with more than 300 files. GitHub refuses the whole diff of such a change, so the check reads the patch of each brief from the list of changed files. A brief that is listed without a patch is still could-not-check, and the message names it and the forge's reason.
+- `deskpost ready`: a later rejection at the same head that declares no external
+  prerequisite now cancels an earlier `External-Prereq-Only` declaration, so the ready gate
+  and the board read the declaration from the same rejection. (#3715)
+- `deskpushguard` looks up a branch whose name is only digits, such as `123`, or digits after a `#`, by its name. Before, it judged the pull request with that number, whatever branch it was from.
+- `deskpushguard` no longer takes such a refusal for "this branch has no pull request". It prints `LOOKUP-FAILED`, records the check as not done, and still allows the push. The notice names a command for a check by hand that fails when GitHub refuses it; before, it named `gh pr list`. It still makes one request for each branch and judges the same pull request as before: an open one first, then the newest, never one from a fork.
+- `deskread issue-record` and `change-record` read the time of the last edit again when a text that they had to read again has changed, so an edited text is not shown as never edited.
+- `deskwt prune` can again remove finished review checkouts that carry a copy of
+  the desk's own credential helper under `https://<host>:443`. Git copies a
+  worktree's settings into every worktree cut from it, so one desk home with that
+  entry made all its review checkouts impossible to remove. Nobody has to edit a
+  configuration file: the entry is accepted only when it is exactly the helper
+  that `deskwt` wrote for that checkout. Anything else still keeps the checkout.
+- `deskwt prune`, `deskwt remove` and `deskwt role-clean` no longer delete a worktree that still holds a file kept nowhere else. Any untracked file keeps the worktree, and so does any git-ignored file (a `.env`, a log) unless everything ignored is output that is built again, such as `node_modules`. The files are named, in a dry run too. A worktree that was removed before can now be kept: save what you need and delete the named files.
+- `fanoutloop plan` prints an `admission preview`: whether the repair-admission gate would hold or
+  admit a fresh item and a repair now, why, and which repair is waiting. (#1923)
+- `fleet/`: file names that begin with a colon or a space are found like all others, and a build's commit has each header once and in git's order. When the reviewer's account is taken away after a review, the job waits for a person and says so, beside the review's notes.
+- `pr-monitor.sh`, where `deskmonitor` is not installed, no longer reports every open pull request as closed, and no longer forgets them, when GitHub refuses the read. GitHub can refuse with a success status and only a message, and `gh pr list` then prints an empty list, or only its first full pages. A list that is empty or ends on a full page of 100 is now confirmed with one more request, the count of open pull requests. When the count fails or differs, the repository is reported as `MONITOR-DEGRADED` and keeps what was known; when the reason is a secondary rate limit, the cycle ends there.
+- `spec/context-handoff-v1.md` and `spec/verification-handoff-v1.md` no longer describe code, fixtures and fault lists that the statusgen rebuild removed as if they were there. They say what was removed, what was withdrawn and what is left.
+- `statusgen --auto-flip-model` prints a `COULD-NOT-CHECK` line when the forge could not be read. The `model-autoflip` job reports it as such instead of "0 COULD-NOT-CHECK" and a possible crash, once the staged `assay-statusgen.yml` is promoted by a maintainer.
+- `statusgen --drive-snapshot <slug> --check <page>` compares the region that names that drive. A page that holds only another drive's region now exits 2 and says which drive has none; before, the first region of the page was compared whichever drive it named.
+- `statusgen --lint --forge`, `--decision-gate` and `--corroborate` read the approvals of an archived brief that a change touches. They reported before that its comments were not read, although the approval was there. An archived brief that a change leaves alone is still not asked about, unless a brief on the board has the same id.
+- `statusgen --lint` in a GitLab merge-request job reads the whole description. GitLab gives a job its first 2,700 characters, and the lint refused any longer one. It now asks GitLab for the rest with the job's own token.
+- `statusgen verifyrun --check --forge` gives the same answer for a brief named by the path of its file as for one named by its id. By path, the forge was asked too little about that brief, so a good run could be left uncounted with "it cannot be shown that the runner did not write the delivery". An id or a path that names no brief is now refused before the forge is read. `brief`, `verifyclosure`, `close-verify` and the other commands that take a brief accept the path too.
+- `statusgen verifyrun`: when more than one delivery of a brief has landed and none is named, it now lists them with commit and pull request before it runs anything, and says which one it uses. It used to take the latest without a word.
+- `statusgen` no longer reads a comment as a refusal of a brief because it holds a word such as "not" and the full id of a commit, as the notice does that `deskflip` posts when it cannot check the merge verdict. This holds on pull requests and for what an app writes. What a person writes on the decision issue or the sign-off card is about the brief, as before, and rulings and design records are read by the same rule. A line that names the brief, or a digest that is no known commit, still refuses.
+
+### Changed
+- **A list of GitLab merge requests that moved is not taken for the whole.** A merge request that is updated
+  while the list is read jumps to a page that was read before, and was missed without a word. The list is now
+  called incomplete, and the read of one branch fails and can be repeated.
+- **The files of a merged change are read once** when a desk decides whether an issue is still open for work.
+- **`cellctl up --help` and the guide say how a role of a `k8s` cell is judged:** by its running desk process,
+  not by a cadence lease.
+- A dispatched verifier is now told that a recorded witness result binds. A fail stays a fail, with the suspected cause beside it, and a suspected bad check is raised as an amendment request to the driver rather than regraded in prose.
+- A fixture repository name used in the desk-tools tests, with its roster alias
+  and the mentions of it in comments and one check-list note, is now a neutral
+  placeholder of the same shape. No behaviour changes.
+- A review verdict that says a claim is gone from the tree must now paste the `claim-sweep.sh` command and its result, run from a hash-checked copy that the PR cannot edit. Without them the verdict is could-not-check. Workers run the same sweep before they reply that a false claim is fixed.
+- After several merges in a row, the newest commit of `main` no longer waits for a `ci` run of every merge before it. A run on `main` that has started is finished; of those that wait, only the newest is kept and the others are cancelled. A commit in the middle then has no result of its own, and the newest one covers its change.
+- CI splits the tests of the desk tools into five parts in place of three, by newly measured times.
+- Commands that look something up in the audit log no longer decode all of it: `deskpost`, `deskreply`, `deskpr`, `deskfile`, `deskrelease`, `deskautolane`, `deskboard` and the loops now check every line but decode only the rows they ask for. On a log of 411 MB in 91 files one look-up takes about 0.4 s of processor time instead of 4 s. `deskboard` looks twice on each run. Answers and refusals are the same: a malformed line anywhere still refuses.
+- Eleven checks of two finished briefs, desk-tools/10 and windows-port/11, are withdrawn, because the commands `deskclaim` and `desktick` that they test are being deleted. The passes on record count as proof of the delivery. Both briefs stay finished.
+- Every desk command starts faster. Regular expressions are compiled when first
+  used, not at each start, and the search of the checkout for `component.yaml`
+  files does the same complete check with fewer system calls and several
+  directories at a time. Inside a checkout, `writeguard`, which runs before
+  every agent tool call, and `desktoken` with a cached token finish in about a
+  third of the time on Linux and use about half to two thirds of the processor
+  time. On macOS, `writeguard` finishes in about a fifth to a third of the time,
+  but it uses more processor time than before: 12% more for one run in a
+  checkout of about 11,000 directories, and up to 90% more in other trees. What
+  the commands allow, refuse and print is unchanged.
+- One outcome of `deskpr update` and `deskpr edit` without `--pr` is different
+  since they read the change once on GitHub: the second, single read of that
+  change is no longer made, so a 403 or 502 on it no longer stops the command
+  with exit 6. The other checks are the same.
+- The Assay installer now pairs statusgen and desk-tools with v1.0.112. The verification image, the base desk image input and all five compatibility desk images use the same published release.
+- The brief for the tick contract (desk-containers/08) now says that two rules of a tick are confirmed by a reviewer and by no check: a tick never sweeps or refills a second time, and it never claims to be idle or caught up. No check changed.
+- The commands of one host share a limit of 8 requests in flight, through lock
+  files in `forge-reads/` in the state directory;
+  `ASSAY_TOKEN_CONCURRENCY_TRIP` changes it. A command that finds the limit used
+  up does not wait: it reads one request at a time, as before. So with 8 or more
+  commands running at once each is about as fast as it was.
+- The forge mirror Store conformance suite now tests its two completeness guards separately: a partial update that advances `LastComplete`, and complete coverage published without a complete scan. The planted fault for them is split in two, so removing either guard alone fails the suite.
+- The merge commit that lands a delivery is asked like any other merge. It counts as nobody's work only when git makes the same files from its sides. When it holds something of its own, that is work of whoever made it: they cannot review or run it, and what it changed in the fields or the checks of a delivered brief needs the same yes as the change of any commit.
+- The mirror response size tests make a stronger assertion for compressed
+  responses. Tests only.
+- The record of a delivery names whoever opened the pull request, where the forge was read, and otherwise somebody who made an ordinary commit on its branch, if there is one, before the author of any merge. In another repository, whose pull requests are not read, it starts with the ordinary commits.
+- The report that compares the two worker kits now says that its five tasks have one shape and no obstacle, so the equal pass rates do not separate the kits.
+- The ruling-subject gate's test now covers a human ruling whose comment was read from another repository while everything else matches. The gate already refused it; nothing a user runs changes.
+- The write budget and the circuit breaker read the log from its end and fall back to all of it when one recent refusal has nothing older behind it. On the same log that takes about 1.1 s of processor time instead of 8.4 s.
+- What a landing changed on the default branch now includes what its merge commit changed there: in the files of a brief, in the versions of its page and its checks, in its results, and in deliveries of other repositories.
+- `cellctl scratch sweep`: a task without a receipt now reports which state it is in (inside its wait, desk not proved ended and why, processes not proved gone, or already emptied) instead of `pending evidence handoff` for all of them.
+- `cellctl` scratch: a finished task that was not recorded as cleaned up is kept while a live process still carries its id or uses its files.
+- `cells.yaml` may list each repo only once, across all cells and ignoring
+  case. A file that repeats one is refused with the repo and the cell that
+  already has it, so check yours before upgrading: `deskd` will not start on it.
+- `deskfile new` reads the repo's label names once per filing. A filing whose
+  exact identity is filed already still costs one search.
+- `deskflip`, `deskpr`, `deskfile`, `deskclose` and `deskreply` send the forge
+  reads that do not need each other at the same time instead of one after
+  another, on GitHub. A `deskflip` refusal for a red check now waits for 2 round
+  trips instead of 5, a dry run for 5 instead of 14, and a flip for 10 instead of
+  19. What each command decides, the order it judges in and what it writes are
+  unchanged, and the last reads before a write still come last, one after the
+  other. GitLab reads stay one at a time.
+- `deskgit fetch` and `deskgit push` note what the server sent or accepted, and its address without credentials, in `.git/assay-fetched`, so the scratch sweep can tell it from commits made in that clone.
+- `deskinbox changes` reads the issues of a GitHub repository together instead of one by one. On a test queue of four repositories and about 600 issues, a run went from 1,891 requests to 30 with the same answers. `deskinbox html` reads its issues in the same way; the reads behind its Flow section are unchanged. The inbox views ask GitHub for the issues that carry an escalation label in one list, instead of reading every open issue and pull request. GitLab repositories are read as before.
+- `deskpr` reads the change it updates or edits once instead of twice on GitHub,
+  and looks for the merge verdict of a new or updated change sooner. It still
+  waits up to 3.5 seconds for one.
+- `deskread commit` and `change-commits` read one commit for all that have the same two addresses and
+  no account named in GitHub's shared answer. For a minute that answer now serves the whole run, where
+  each group of items read it again.
+- `deskread issues`, `changes` and `issue-list --label`, and `deskmonitor inbound`, keep the lists
+  they read from GitHub on this machine (in `kept-lists` of the desk state directory, readable by
+  its owner only) and ask only for what was updated since. A repeat takes one request instead of up
+  to one for every 25 or 100 items, or a few where more than that was updated in the last 20 minutes.
+  The first read takes one more than before. A list is shared only between callers of the same App,
+  installation and permissions. It is removed after 7 unused days, and earlier when one of these reads,
+  or a REST read of the repository, finds that GitHub does not show it any more. A kept list is used only when the forge's own count and names, and the
+  repository's id, confirm it in that same read; otherwise the list is read whole, as before. The
+  whole list is read again every 12 hours; until then a changed label or title that GitHub served more
+  than 20 minutes late can be missing. `--live` reads everything from the forge. GitLab, and jobs that
+  read with a workflow token, read as before.
+- `deskread label-events` for three or more issues of a GitHub repository first asks which of them
+  changed, a hundred to a request, and reads only those again, and those that name an account, an
+  app or a label that is called something else now.
+- `deskwt prune` now also removes a merged worktree that sits exactly at main's tip and holds nothing but output that is built again, such as `node_modules`. Before, any ignored file kept such a worktree until main moved on.
+- `deskwt prune`, `deskwt remove` and `deskwt role-clean` keep a worktree whose own `config.worktree` sets something that git could run a program for, such as a filter, and name the setting.
+- `fleet/`: a job that you let go on asks again only about files that are new or hold something else, and says which. It waits for a person once more before it lands. A hold names every other point too, and odd file names stand in quotes.
+- `scanloop run` asks who wrote the inbound issues, and for their threads, a hundred to a request
+  instead of one by one. The reads are as fresh as before and nothing is kept between passes. An
+  issue that a shared answer cannot give whole is still read by itself.
+- `statusgen --forge` reads everything about a single pull request in one go. In a session that
+  names no role to read as, it starts `deskread` once and not again for every read. The labels that
+  decide what is work and what waits for a person are always read from the forge (`deskread --live`).
+- `statusgen`: a test now holds that no sign-off card is raised, and nothing waits in the sign-off digest, while a check has no run, no run output, or was not seen to fail before the work.
+- statusgen: tests now hold that the result cell of an Evidence row says whether its check could not be run, and that prose naming `could-not-check` beside it does not. They also hold that a check which only a person answers never leaves a brief waiting for a place to run it.
+
 ## v1.0.112 — 2026-12-30
 
 ### Added

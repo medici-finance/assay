@@ -299,7 +299,6 @@ func TestDrainLiveShellSuite(t *testing.T) {
 		{"inside the checkout, UTF-8 locale", ".", "C.UTF-8"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			t.Parallel() // most of a run is waiting, and each has a tmux server and folders of its own
 			start := suiteStart{dir: c.dir, limit: 8 * time.Minute, env: []string{
 				"DESKSUPERVISE=" + desksuperviseBinary(t), "DRAIN_LIVE_HOLD=5", "DRAIN_LIVE_LOCALE=" + c.locale}}
 			out := runCellctlSuiteFrom(t, start, "drain-live.test.sh", []string{"bash", "git", "tmux", "ps"})

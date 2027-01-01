@@ -225,9 +225,6 @@ func TestOwnIdentityScaffold(t *testing.T) {
 
 // regression: #5877
 func TestOwnIdentityCheckRows(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	shell := func() []string { return os.Environ() }
 	t.Run("complete fixture passes every row", func(t *testing.T) {
 		w := newPeerWorld(t)
@@ -824,9 +821,6 @@ func TestPeerShimLinkFormRow(t *testing.T) {
 
 // regression: #5877
 func TestPeerRepoGitConfigRow(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	const row = "holds no credential"
 	const secret = "fixture-value-never-printed"
 	git := func(t *testing.T, repo string, args ...string) {

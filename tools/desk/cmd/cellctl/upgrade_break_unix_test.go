@@ -4,13 +4,17 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
@@ -44,39 +48,122 @@ func manyTools(t *testing.T) *upgradeWorld {
 	w := newUpgradeWorld(t, "gitlab")
 	w.installed("v1.0.0")
 	for _, dir := range []string{"old", "more"} {
-		w.sh(w.dir, "cp", "-r", "opt/desk-tools/bin", dir)
+		for _, name := range []string{"cellctl", "deskboot", "statusgen", "deskinstall"} {
+			w.write(dir+"/"+name, w.read("opt/desk-tools/bin/"+name))
+		}
 	}
 	t.Setenv("PATH", filepath.Join(w.dir, "old")+":"+filepath.Join(w.dir, "more")+":"+os.Getenv("PATH"))
 	return w
 }
 
-// save copies the world as it is now and returns what brings it back, at the same place, for the test t.
-func (w *upgradeWorld) save(name string) (back func(t *testing.T)) {
+// again keeps the world as it is now. What it gives back puts it there again, for the next test in it.
+func (w *upgradeWorld) again() func(t *testing.T) {
 	w.t.Helper()
-	at, real := filepath.Join(filepath.Dir(w.dir), "saved-"+name), realPath(w.dir)
-	cp := realPath(filepath.Join(w.dir, "system", "cp")) // the machine's, which is still there when the world is gone
-	w.sh("", cp, "-Rp", real, at)
-	changes := func(from map[int]*gitlabtest.Change) map[int]*gitlabtest.Change {
-		out := map[int]*gitlabtest.Change{}
-		for n, c := range from {
-			c := *c
-			c.Labels, c.Notes, c.States, c.Marks, c.ClosingChanges = slices.Clone(c.Labels), slices.Clone(c.Notes), slices.Clone(c.States), slices.Clone(c.Marks), slices.Clone(c.ClosingChanges)
-			c.Approved, c.Commits, c.Closes, c.Files = slices.Clone(c.Approved), slices.Clone(c.Commits), slices.Clone(c.Closes), slices.Clone(c.Files)
-			out[n] = &c
-		}
-		return out
+	type kept struct {
+		at, to string // where a link leads
+		mode   fs.FileMode
+		data   []byte
 	}
-	then, had := *w, changes(w.gl.Changes)
+	var files []kept
+	top := realPath(w.dir)
+	if err := filepath.WalkDir(top, func(p string, e fs.DirEntry, err error) error {
+		if err != nil || p == top {
+			return err
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		f := kept{at: p, mode: info.Mode()}
+		switch {
+		case f.mode.IsRegular():
+			f.data, err = os.ReadFile(p)
+		case f.mode&fs.ModeSymlink != 0:
+			f.to, err = os.Readlink(p)
+		case !f.mode.IsDir():
+			err = fmt.Errorf("%s is no file, folder or link", p)
+		}
+		files = append(files, f)
+		return err
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+	was, env, name, changes := *w, os.Environ(), named, map[int]gitlabtest.Change{}
+	for n, c := range w.gl.Changes {
+		changes[n] = *c
+	}
 	return func(t *testing.T) {
 		t.Helper()
-		if err := os.RemoveAll(real); err != nil {
+		entries, err := os.ReadDir(top)
+		for _, e := range entries {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(top, e.Name())))
+		}
+		for _, f := range files {
+			switch {
+			case f.mode.IsDir():
+				err = errors.Join(err, os.Mkdir(f.at, 0o755), os.Chmod(f.at, f.mode.Perm()))
+			case f.to != "":
+				err = errors.Join(err, os.Symlink(f.to, f.at))
+			default:
+				err = errors.Join(err, os.WriteFile(f.at, f.data, f.mode.Perm()))
+			}
+		}
+		os.Clearenv()
+		for _, kv := range env {
+			k, v, _ := strings.Cut(kv, "=")
+			err = errors.Join(err, os.Setenv(k, v))
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
-		*w, w.gl.Changes, named = then, changes(had), ""
+		*w, named = was, name
 		w.t, w.fatal = t, t.Fatal
-		w.sh("", cp, "-Rp", at, real)
-		t.Cleanup(w.own)
+		clear(w.gl.Changes)
+		for n, c := range changes {
+			w.gl.Changes[n] = &c
+		}
+		t.Cleanup(func() {
+			w.own()
+			w.t, w.fatal = was.t, was.fatal
+		})
 	}
+}
+
+// beside runs a test in a process of its own, at the same time as the others that do so: the worlds of one
+// process share its environment and its screen. There it is false, and the test goes on.
+func beside(t *testing.T) bool {
+	t.Helper()
+	const mark = "CELLCTL_TEST_BESIDE"
+	if os.Getenv(mark) == t.Name() {
+		return false
+	}
+	t.Parallel()
+	run := ""
+	for _, part := range strings.Split(t.Name(), "/") {
+		run += "/^" + regexp.QuoteMeta(part) + "$"
+	}
+	asked := flag.Lookup("test.run").Value.String()
+	if parts := strings.Split(asked, "/"); !strings.Contains(asked, "|") && len(parts) > strings.Count(run, "/") {
+		run += "/" + strings.Join(parts[strings.Count(run, "/"):], "/")
+	}
+	args := []string{"-test.v", "-test.count=1", "-test.run=" + run[1:], "-test.skip=" + flag.Lookup("test.skip").Value.String()}
+	if end, ok := t.Deadline(); ok {
+		args = append(args, "-test.timeout="+time.Until(end).String())
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), exe, args...)
+	cmd.Env = append(os.Environ(), mark+"="+t.Name())
+	out, err := cmd.CombinedOutput()
+	switch {
+	case err == nil && strings.Contains(string(out), "--- SKIP: "+t.Name()+" ("):
+		t.Skipf("%s", out)
+	case err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()+" ("):
+		t.Errorf("%v\n%s", err, out)
+	}
+	return true
 }
 
 // breaks runs the command and ends it at the nth moment before or after a change of the state file.
@@ -89,12 +176,14 @@ func (w *upgradeWorld) breaks(n int, answers string, back bool) (broken bool, er
 			}
 		}
 	}()
-	begun, branch := false, regexp.MustCompile(`(?m)^(\w+) refs/heads/assay-upgrade-\S+$`)
+	begun, branches := false, filepath.Join(w.dir, "origin.git/refs/heads/assay-upgrade-*")
 	saving = func() {
 		state := w.read("cells/acme/upgrade/state.json")
-		for _, m := range branch.FindAllStringSubmatch(w.sh(w.dir+"/origin.git", "git", "for-each-ref", "--format=%(objectname) %(refname)"), -1) {
-			if state != "" && !strings.Contains(state, m[1]) {
-				w.t.Errorf("a branch is pushed and not noted: %s\n%s", m[0], state)
+		if pushed, _ := filepath.Glob(branches); state != "" { // nothing packs the refs of a world
+			for _, at := range pushed {
+				if !strings.Contains(state, strings.TrimSpace(w.of(at))) {
+					w.t.Errorf("a branch is pushed and not noted: %s\n%s", at, state)
+				}
 			}
 		}
 		left, _ := filepath.Glob(filepath.Join(w.dir, "cells/acme/upgrade/*"))
@@ -134,9 +223,6 @@ func (w *upgradeWorld) ended(back bool) {
 // Wherever the run is broken off, before or after it saves where it is, the same command goes on from
 // there, and --back goes back from there.
 func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	// The person may merge right then; the command says so and is typed again.
 	until := func(t *testing.T, w *upgradeWorld, back bool) {
 		t.Helper()
@@ -149,21 +235,6 @@ func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
 			}
 		}
 	}
-	w := manyTools(t)
-	t.Cleanup(func() { w.t, w.fatal = t, t.Fatal })
-	before, fresh := w.whole(), w.save("fresh")
-	until(t, w, false)
-	upgraded := w.save("upgraded")
-	// Two cases each begin with the same run that is broken off: it is made once, and both go on from there.
-	type start struct {
-		first, moves bool
-		n            int
-	}
-	type stop struct {
-		back           func(*testing.T)
-		broken, failed bool
-	}
-	stops := map[start]stop{}
 	for _, c := range []struct {
 		name        string
 		first, then bool // with --back
@@ -171,31 +242,28 @@ func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
 	}{{"forward and on", false, false, false}, {"forward then back", false, true, false}, {"back and on", true, true, false}, {"back and on without --back", true, false, false},
 		{"forward and on with a new main", false, false, true}, {"forward then back with a new main", false, true, true}} {
 		t.Run(c.name, func(t *testing.T) {
+			if beside(t) {
+				return
+			}
+			w := manyTools(t)
+			before := w.whole()
+			if c.first {
+				until(t, w, false)
+			}
+			after := w.whole()
+			begin := w.again()
 			for n, broken := 1, true; broken; n++ {
 				if !t.Run(fmt.Sprint(n), func(t *testing.T) {
-					at := start{c.first, c.moves, n}
-					if s, ok := stops[at]; ok {
-						s.back(t)
-						if broken = s.broken; s.failed {
-							t.Error("the run that is broken off is wrong; the case before says how")
+					begin(t)
+					if c.moves {
+						w.onRequest = func() {
+							w.write("app/"+laterBrief, "text\n")
+							w.commit("Another brief")
 						}
-					} else {
-						if c.first {
-							upgraded(t)
-						} else {
-							fresh(t)
-						}
-						if c.moves {
-							w.onRequest = func() {
-								w.write("app/"+laterBrief, "text\n")
-								w.commit("Another brief")
-							}
-						}
-						var err error
-						if broken, err = w.breaks(n, "y\n", c.first); !broken && err != nil {
-							t.Fatalf("%v\n%s", err, w.said)
-						}
-						stops[at] = stop{w.save(fmt.Sprint(c.first, c.moves, n)), broken, t.Failed()}
+					}
+					var err error
+					if broken, err = w.breaks(n, "y\n", c.first); !broken && err != nil {
+						t.Fatalf("%v\n%s", err, w.said)
 					}
 					if !broken {
 						if n < 9 {
@@ -227,7 +295,7 @@ func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
 						if c := w.gl.Changes[2]; c != nil && c.State == "merged" { // the first was merged as it was before that brief
 							delete(w.gl.Changes, 2)
 						}
-						if w.upgraded(); before == w.whole() {
+						if w.upgraded(); after == w.whole() {
 							t.Error("nothing is new")
 						}
 						if c.moves && !strings.Contains(w.main("docs/streams/two/records/brief-02/import.jsonl"), "approval") {
@@ -245,7 +313,7 @@ func TestUpgradeBrokenOffAtEachSave(t *testing.T) {
 
 // A program that cannot be moved ends the run in the middle of a folder. Mended, the same command goes on.
 func TestUpgradeOldProgramsInParts(t *testing.T) {
-	if inOwnProcess(t) {
+	if beside(t) {
 		return
 	}
 	for _, dir := range []string{"old", "more"} { // the first folder and the second
@@ -314,9 +382,6 @@ func TestUpgradeKeepsWhatWasMerged(t *testing.T) {
 
 // What stands aside from an earlier upgrade stays: those programs may be nowhere else.
 func TestUpgradeKeepsWhatStoodAsideBefore(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	w := manyTools(t)
 	w.write("old/"+oldDir+"/cellctl", "the only one")
 	before := w.whole()
@@ -362,7 +427,7 @@ var errNoAnswer = errors.New("no answer from the forge")
 
 // A request that was opened is found again, also when the run never heard its number.
 func TestUpgradeBackFindsTheRequest(t *testing.T) {
-	if inOwnProcess(t) {
+	if beside(t) {
 		return
 	}
 	for name, plant := range map[string]string{"no number": "create", "not ready": "ready"} {
@@ -402,7 +467,7 @@ func TestUpgradeBackFindsTheRequest(t *testing.T) {
 
 // The wrappers of a cell are no old programs, whichever cell it is and however the PATH comes to them.
 func TestUpgradeLeavesTheWrappersOfCells(t *testing.T) {
-	if inOwnProcess(t) {
+	if beside(t) {
 		return
 	}
 	for name, at := range map[string]string{"this cell": "cells/acme/shim", "another cell": "cells/other/shim", "a cell elsewhere": "elsewhere/one/shim", "its gh": "cells/other/shim-gh"} {
@@ -496,7 +561,7 @@ func TestUpgradeNamesTheFolderOfTheSync(t *testing.T) {
 // What another cell calls its own stays, and the project's plugin sync is told of this cell alone where it
 // would write into another one's checkouts. All that is written to is on the screen before the question.
 func TestUpgradeLeavesOtherCells(t *testing.T) {
-	if inOwnProcess(t) {
+	if beside(t) {
 		return
 	}
 	for at, harness := range map[string]string{"cells/other": "claude", "cells/more": "codex", "far/cells/other": "claude", "far/cells/more": "codex"} {
