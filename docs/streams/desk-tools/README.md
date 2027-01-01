@@ -251,7 +251,7 @@ signed verdict issue yet, and the lane's enactment gate cannot arm on this repo 
 | 70 | [deskboot binary-pin warning tells an install ahead of the pin from one behind](brief-70-deskboot-binary-pin-warning-tells-an-install-ahead-of-the-pin-from-one-behind.md) | 1 | S | implemented | — | — |
 | 71 | [upgrade-assay --to-installed: catch-up re-pin to the installed release](brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md) | 2 | L | todo | — | — |
 | 72 | [upgrade-assay --check-catchup: mechanical check of a pin-only catch-up PR](brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md) | 3 | M | todo | — | — |
-| 73 | [cellctl status reports desk sessions holding an older plugin bundle](brief-73-cellctl-status-reports-desk-sessions-holding-an-older-plugin-bundle.md) | 1 | M | todo | — | — |
+| 73 | [cellctl status reports desk sessions holding an older plugin bundle](brief-73-cellctl-status-reports-desk-sessions-holding-an-older-plugin-bundle.md) | 1 | M | implemented | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
