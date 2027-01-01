@@ -1,0 +1,159 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/03",
+  "at": "2026-12-28T04:59:38Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "2511df2f9a337d4a471be3958de34873140f4403",
+        "result": "unknown",
+        "sandbox": "none",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      },
+      {
+        "id": "2",
+        "hash": "9407db1f9f77df731a8e24a42f47460d1c4b34e4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none"
+      },
+      {
+        "id": "3",
+        "hash": "2985c5e46a17ff49f75a2ef1dc75a3d211c4cfa4",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs leak-sweep-kit, and this run does not say what it reaches: set ASSAY_HOST_TARGET"
+        }
+      },
+      {
+        "id": "3a",
+        "hash": "6d52bfdb8182e61f77fc9bff04564912b3059978",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs leak-sweep-kit, and this run does not say what it reaches: set ASSAY_HOST_TARGET"
+        }
+      },
+      {
+        "id": "4",
+        "hash": "142f4760762470470b497d0b015eb76d642f78b8",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs leak-sweep-kit, and this run does not say what it reaches: set ASSAY_HOST_TARGET"
+        }
+      },
+      {
+        "id": "5",
+        "hash": "713edf0e1e7f3c2288e7ffae7e599575d5807601",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs leak-sweep-kit, and this run does not say what it reaches: set ASSAY_HOST_TARGET"
+        }
+      },
+      {
+        "id": "6",
+        "hash": "5a754388192c72db7aca7649eb39ed19c24d8edf",
+        "result": "unknown",
+        "exit": 1,
+        "output": "sha256:494b4ac6f2c015780b4f9df248f58c26d4813485d42c9cccad01024c5ddc9222",
+        "sandbox": "none",
+        "blocker": {
+          "kind": "environment",
+          "ref": "Go modules could not be downloaded: verifyctl: nothing was asked for: mvdan.cc/sh/v3 may be private: its host is not known to be public"
+        }
+      },
+      {
+        "id": "7",
+        "hash": "dd9d2bac8df4b294e2f8e7093f83d23411d6fba7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b82b5825758451f7f5b79a84a32f049208bf226e70902c0a0c7e8acd9c822cbf",
+        "sandbox": "none"
+      },
+      {
+        "id": "8",
+        "hash": "e260377f5a6b6925cb9cb65472d26b4b02b1bd68",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs leak-sweep-kit, and this run does not say what it reaches: set ASSAY_HOST_TARGET"
+        }
+      },
+      {
+        "id": "9",
+        "hash": "8ae8eb64011379ad1f5f1733320beee947c0496e",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs leak-sweep-kit, and this run does not say what it reaches: set ASSAY_HOST_TARGET"
+        }
+      },
+      {
+        "id": "10",
+        "hash": "3724ae113e0cdfd30d8d774b2986e188329e9a4d",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs leak-sweep-kit, and this run does not say what it reaches: set ASSAY_HOST_TARGET"
+        }
+      },
+      {
+        "id": "11",
+        "hash": "5bc638672a89785380679eb2c4573142fa96520b",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "12",
+        "hash": "c87b345dae1ba46f0fbe8f040dfb83509754f068",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4020389e729688d115d788deede7b0cfc7acf64300f936f4195b365ee9617fc7",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q1",
+        "hash": "ff99a1a9b9889f63429db73a9731cd14b7875a5e",
+        "result": "fail",
+        "answer": {
+          "asked": "f16a0dc7ded2c7d946372dccd11dcae5f12fe81c",
+          "path": "docs/streams/desk-tools/brief-03-published-tree-residual-scrub.md",
+          "lines": "322-326",
+          "reason": "No CLEAN reading exists at this commit, so nothing independent and complete stands behind check 11. The only one recorded (15 Dec, assay-verifier-app[bot], tree 052dd0ac2efc) says HAS-BLOCKERS and that it was not end to end; it predates the repair in #9536. I found no later one on the forge. At 09b206ccb8dd findings 1, 2 and 4 are gone from tools/desk. Finding 3 is repaired where listed, but one of its two names is still a fixture name in 3 test files of cmd/deskrun."
+        }
+      }
+    ],
+    "started": "2026-12-28T04:47:03Z",
+    "verdict": "fail",
+    "base_commit": "a14986d76989c3cc9911fa20e59b3a1a72108055",
+    "blocker": {
+      "kind": "environment",
+      "ref": "1: timed out"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
