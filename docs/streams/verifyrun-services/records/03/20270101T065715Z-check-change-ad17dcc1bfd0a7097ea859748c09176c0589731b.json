@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2027-01-01T06:57:15.79193Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "9044255eb95046292ee9a2d88ce05246069c81d6",
+    "new": "b7db3ba140c399229904bce6d4d7daec457f3708",
+    "why": "TestPodRun needs a sandbox of its own and skips inside the sandbox of a check, so this check could never pass for a verifier. TestOrderedHostWithDisposablePostgres takes its place: it runs there and fails when the record does not name the sandbox. The CI job statusgen-sandbox runs TestPodRun and counts a missing sandbox as a failure."
+  }
+}

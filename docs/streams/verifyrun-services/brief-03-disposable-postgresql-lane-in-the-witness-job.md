@@ -56,8 +56,10 @@ checks:
         O=$2 N=$3 awk '{ i = index($0, ENVIRON["O"]); if (i) $0 = substr($0, 1, i-1) ENVIRON["N"] substr($0, i + length(ENVIRON["O"])); print }' "$1" > "$T/cut.go"
         printf '{"Replace":{"%s":"%s"}}' "$PWD/$1" "$T/cut.go" > "$T/ov.json"; }
       ok() { for x; do grep -q "^--- PASS: $x " "$T/o" || { echo "$x does not pass"; exit 1; }; done; }
-      t statusgen ./cli '^(TestTheTestDatabaseOfAnAdmittedRunStandsInAPod|TestPodRun)$'
-      ok TestTheTestDatabaseOfAnAdmittedRunStandsInAPod TestPodRun
+      t statusgen ./cli '^TestTheTestDatabaseOfAnAdmittedRunStandsInAPod$'
+      ok TestTheTestDatabaseOfAnAdmittedRunStandsInAPod
+      t record ./runner '^TestOrderedHostWithDisposablePostgres$'
+      ok TestOrderedHostWithDisposablePostgres
       cd ../tools/desk || exit 1
       t witness.sh ./internal/deskkit '^(TestVerifyRunnerServesPostgres)$'
       ok TestVerifyRunnerServesPostgres
@@ -68,13 +70,14 @@ checks:
       - {kind: exit, op: ==, value: "0"}
       - {kind: lines, op: contains, value: statusgen rc=0}
       - {kind: stdout, op: regex, value: '(?m)^statusgen: --- PASS: TestTheTestDatabaseOfAnAdmittedRunStandsInAPod '}
-      - {kind: stdout, op: regex, value: '(?m)^statusgen: --- PASS: TestPodRun '}
+      - {kind: lines, op: contains, value: record rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^record: --- PASS: TestOrderedHostWithDisposablePostgres '}
       - {kind: lines, op: contains, value: this machine answers rc=1}
       - {kind: stdout, op: regex, value: '(?m)^this machine answers: --- FAIL: TestTheTestDatabaseOfAnAdmittedRunStandsInAPod '}
       - {kind: lines, op: contains, value: witness.sh rc=0}
       - {kind: stdout, op: regex, value: '(?m)^witness\.sh: --- PASS: TestVerifyRunnerServesPostgres '}
       - {kind: exit, op: unknown, value: "3"}
-    text: 'and named PASS; fail-first: absent at the base. `--service-lane witness-job` without `--sandbox container-netns`, without an admission receipt, or with another value exits before any row runs; a row the lane ran carries `service-lane=witness-job` in its Result cell; mutations: accept the flag alone; drop the witness cell; each must fail the named test'
+    text: 'each named test prints its own PASS. An admitted run on the machine itself refuses a check that needs the test database, before anything starts (this took the place of the `--service-lane` flag); the record of a check that ran in the pod names the sealed sandbox (this took the place of the witness cell). Mutations: accept the flag alone, which is now to let the machine answer, and the command plants it itself; drop the witness cell, which is now to leave the sandbox out of the record, and TestOrderedHostWithDisposablePostgres must fail. TestPodRun, a whole run in a pod, needs a sandbox of its own and skips inside the sandbox of a check. The CI job `statusgen-sandbox` runs it, and a missing sandbox is a failure there'
   - id: "2"
     class: ci
     tags: [mutation]
@@ -90,7 +93,7 @@ checks:
       test_one tools/desk ./internal/deskkit TestVerifyRunnerServesPostgres
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'and named PASS; fail-first: absent at the base. No binaries, a failed `initdb`, a failed start, a readiness timeout, the plain host lane, the sandbox without an admitted service hook even when the nested `unshare` succeeds, and a refused nested `unshare` each give could-not-check; mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail the named test'
+    text: 'each named test prints its own PASS. A failed `initdb`, a failed start, a server that does not answer on its port, the plain host lane, the sandbox without an admitted service hook even when the nested `unshare` succeeds, and a refused nested `unshare` each give could-not-check. Missing binaries and a readiness timeout have no case of their own: the nearest are the failed start and the wrong port. Mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail at least one of the named tests'
   - id: "3"
     class: ci
     tags: [mutation]
@@ -106,7 +109,7 @@ checks:
       test_one tools/desk ./internal/deskkit TestVerifyRunnerServesPostgres
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'and named PASS; fail-first: absent at the base. A tagged row receives a generated DSN in the `pgtest.Parse` shape; an untagged row in the same run receives none; a bare `service:disposable-postgres` row gets no server; on a tagged row the generated DSN replaces an inherited one and its origin is `generated`; mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail the named test'
+    text: 'each named test prints its own PASS. A tagged row receives a generated DSN in the `pgtest.Parse` shape; an untagged row in the same run receives none; a bare `service:disposable-postgres` row gets no server; on a tagged row the generated DSN replaces an inherited one and its origin is `generated`; mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail at least one of the named tests'
   - id: "4"
     class: ci
     tags: [mutation]
@@ -120,9 +123,10 @@ checks:
       test_one statusgen ./runner TestServiceLaneTeardown
       test_one statusgen ./runner TestServiceLaneSerializes
       test_one tools/desk ./internal/deskkit TestServiceLaneSurvivor
+      test_one tools/desk ./internal/deskkit TestVerifyRunnerServesPostgres
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'and named PASS; fail-first: absent at the base. Teardown leaves no server process and no data directory after a passing, a failing and a timed-out row; a surviving server process makes the row could-not-check and withdraws a passing verdict; mutations: skip teardown on failure or timeout; ignore survivors; each must fail the named test'
+    text: 'each named test prints its own PASS. Teardown leaves no server process and no data directory after a passing, a failing and a timed-out row; a surviving server process makes the row could-not-check and withdraws a passing verdict; mutations: skip teardown on failure or timeout; ignore survivors; leave the data directory behind; each must fail at least one of the named tests'
   - id: "5"
     class: ci
     tags: [mutation]
@@ -137,7 +141,7 @@ checks:
       test_one statusgen ./runner TestFreshService
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'and named PASS; fail-first: absent at the base. While a tagged row''s server is up no other row starts; the next row starts only after teardown is confirmed; mutation: start the next row before teardown completes, and the named test must fail'
+    text: 'each named test prints its own PASS. While a tagged row''s server is up no other row starts; the next row starts only after teardown is confirmed; mutation: start the next row before teardown completes, and at least one of the named tests must fail'
   - id: "6"
     class: ci
     tags: [mutation]
@@ -152,7 +156,7 @@ checks:
       test_one tools/desk ./internal/deskkit TestVerifyRunnerServesPostgres
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'and named PASS; fail-first: absent at the base. A row that echoes its DSN and both passwords leaves none of them in the captured output, the output-hash input, the witness or stderr; the fixture role is created `NOSUPERUSER`; mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail the named test'
+    text: 'each named test prints its own PASS. A row that echoes its DSN and its password leaves neither of them in the captured output, the output-hash input, the witness or stderr; the fixture role is created `NOSUPERUSER`; mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail at least one of the named tests'
   - id: "7"
     class: ci
     tags: [mutation]
@@ -231,15 +235,15 @@ checks:
       test_one statusgen ./runner TestAPodAnswersOnlyForWhatItHas
       test_one statusgen ./runner TestAPodReadsOnlyWhatWasOrdered
       test_one statusgen ./runner TestAccept
-      test_one statusgen ./cli TestPodRun
+      test_one statusgen ./runner TestOrderedHostWithDisposablePostgres
       test_one statusgen ./cli TestTheTestDatabaseOfAnAdmittedRunStandsInAPod
       test_one statusgen ./wiring TestWitnessKeyRefusals
       test_one statusgen ./wiring TestWitnessForgedReport
       test_one statusgen ./wiring TestWitnessEnvAllowList
-      test_one statusgen ./runner TestGrantedVariable
+      test_one statusgen ./runner TestAGrantReachesOnlyItsCheck
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: each existing test is run alone and prints its own named PASS; the namespace proof, the sandbox modes, the receipt and the untagged-row scrub are unchanged
+    text: 'each existing test is run alone and prints its own named PASS; the namespace proof, the sandbox modes, the receipt and the untagged-row scrub are unchanged. TestPodRun and TestGrantedVariable cover the same ground with a real sandbox. They need one of their own and skip inside the sandbox of a check, so they are not named here. The CI job `statusgen-sandbox` runs both, and a missing sandbox is a failure there'
   - id: "11"
     class: ci
     run: '(f=docs/streams/verifyrun-services/brief-03-disposable-postgresql-lane-in-the-witness-job.md && m=524d6f3939b635e0ee49faf1c012e3ce923d3157 && git merge-base --is-ancestor "$m" HEAD && b=f7abbd14bedf5a12d31aa4f4dac7671a0f6a026a && test "$(git rev-parse "$m^1")" = "$b" && d=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m" && cp "$f" "$d/src/$f" && git -C "$d/src" add -- "$f" && t=$(git -C "$d/src" write-tree) && c=$(git -C "$d/src" -c user.name=replay -c user.email=replay@example.invalid commit-tree "$t" -p "$b" -m replay) && git -C "$d/src" checkout --quiet --detach "$c" && statusgen --root "$d/src" --consumers --brief verifyrun-services/03 --delivery "$c" --base "$b" > "$d/log" && grep -F ''summary: 4 corroborated, 0 disproved, 3 unchecked,'' "$d/log")'
