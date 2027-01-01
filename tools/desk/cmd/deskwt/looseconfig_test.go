@@ -296,7 +296,7 @@ func TestRemoveOwnLockedForeignCommonDir(t *testing.T) {
 	script, neverRan := probeProgram(t)
 	foreign := foreignFilter(t, rt, script)
 	// The other repository must know this worktree's commit, or the gates before refuse it.
-	mustGit(t, work, "push", "--quiet", foreign, "HEAD:refs/remotes/origin/main")
+	mustGit(t, work, "push", "--quiet", foreign, "+HEAD:refs/remotes/origin/main")
 	branch := headBranch(t, rt)
 	mustGit(t, work, "push", "--quiet", foreign, branch+":refs/heads/"+branch)
 	mustGit(t, filepath.Dir(foreign), "config", "branch."+branch+".remote", "origin")
