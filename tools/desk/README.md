@@ -3779,6 +3779,8 @@ sweep.
 `deskwt prune --dry-run` writes nothing, anywhere: it uses git's own `worktree prune
 --dry-run` for the bookkeeping count, reports the locks `--reclaim-stale-locks` would
 retire without unlocking any of them, deletes no worktree, and writes no singleton stamp.
+It reads the patch-ids that earlier sweeps kept and keeps none of its own, so a dry run on a
+machine where no live sweep has run yet works every one of them out again.
 It still REPORTS everything a real sweep would do, and words it as a plan: the summary
 line leads with `deskwt prune --dry-run:` and reads "would remove 3 merged+clean
 worktrees", "locks-would-reclaim", "dead-session-would-reap",

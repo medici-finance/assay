@@ -57,6 +57,30 @@ func gcPlan(t *testing.T, work string, dryRun bool) branchGCResult {
 	return res
 }
 
+// gcPlanKept is gcPlan as a dry run, followed by what a live sweep does besides deleting: it keeps
+// the answers. A dry run keeps none.
+func gcPlanKept(t *testing.T, work string) branchGCResult {
+	t.Helper()
+	res := gcPlan(t, work, true)
+	branches, err := listLocalBranches(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := newSweepCtx(work)
+	var tips []string
+	for _, b := range branches {
+		if _, ok := sc.mainAncestors[b.sha]; !ok {
+			tips = append(tips, b.sha)
+		}
+	}
+	p := newCherryProofs(sc, work, tips)
+	if _, err := p.mainline(work); err != nil {
+		t.Fatal(err)
+	}
+	p.save()
+	return res
+}
+
 func countVerb(calls [][]string, verb string) (n int) {
 	for _, c := range gitCalls(calls) {
 		if len(c) > 1 && c[1] == verb {
@@ -75,6 +99,7 @@ func TestBranchGCDiffsEachCommitOnce(t *testing.T) {
 	if got := len(gitCalls(*calls)); got > 14 {
 		t.Errorf("the first sweep over 25 branches ran %d git processes, want at most 14: %v", got, gitCalls(*calls))
 	}
+	gcPlanKept(t, work)
 	resetCalls(calls)
 	second := gcPlan(t, work, true)
 	// One pipeline, over the collected branches' commits and their mainline matches only: the
@@ -155,7 +180,7 @@ func TestBranchGCBatchedReadsMatchPerBranchReads(t *testing.T) {
 // commit's patch landed. Collecting on it would destroy the only copy of unique work.
 func TestBranchGCKeptAnswerNeverDeletes(t *testing.T) {
 	work, _ := proofFixture(t, 2)
-	gcPlan(t, work, true) // writes a true store
+	gcPlanKept(t, work) // writes a true store
 	sc := newSweepCtx(work)
 	st := openPatchStore(sc, work)
 	if len(st.ids) == 0 {
@@ -428,7 +453,7 @@ func TestBranchGCAttributesOfANamedTree(t *testing.T) {
 			if got := mustGit(t, work, "check-attr", "diff", "z.txt"); !strings.HasSuffix(got, ": unset") {
 				t.Skipf("this git takes no attributes from there: %s", got)
 			}
-			gcPlan(t, work, true)
+			gcPlanKept(t, work)
 			mustGit(t, work, "update-ref", "refs/attrs", "plain")
 			landOnMain(t, work, "z.txt", "one\ntwo\n")
 			res := gcPlan(t, work, true)
@@ -462,7 +487,7 @@ func TestBranchGCOddSweepLeavesNothingBehind(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			work, _ := proofFixture(t, 1)
 			undo := odd(t, work)
-			if res := gcPlan(t, work, true); res.cherry != 0 {
+			if res := gcPlanKept(t, work); res.cherry != 0 {
 				t.Fatalf("a coloured diff proved %d branches, the case tests nothing", res.cherry)
 			}
 			undo()
@@ -478,7 +503,7 @@ func TestBranchGCOddSweepLeavesNothingBehind(t *testing.T) {
 // does, and collects only what needs no diff.
 func TestBranchGCMissingObjectIsNotAnswered(t *testing.T) {
 	work, _ := proofFixture(t, 2)
-	gcPlan(t, work, true)
+	gcPlanKept(t, work)
 	gone := mustGit(t, work, "rev-parse", "main:second-0.txt")
 	obj := filepath.Join(work, ".git", "objects", gone[:2], gone[2:])
 	_ = os.Chmod(obj, 0o600)
@@ -502,7 +527,7 @@ func TestBranchGCReadsALogInAnotherEncoding(t *testing.T) {
 	work, _ := proofFixture(t, 2)
 	mustGit(t, work, "config", "i18n.logOutputEncoding", "UTF-16")
 	for range 2 {
-		if res := gcPlan(t, work, true); res.cherry != 2 || res.heldUnique != 2 {
+		if res := gcPlanKept(t, work); res.cherry != 2 || res.heldUnique != 2 {
 			t.Errorf("%d cherry-clean and %d with unique work, want 2 and 2", res.cherry, res.heldUnique)
 		}
 	}
@@ -520,7 +545,7 @@ func TestBranchGCKeptAnswerOutlivesGrowth(t *testing.T) {
 	mustGit(t, work, "add", "pic")
 	mustGit(t, work, "commit", "-m", "picture")
 	mustGit(t, work, "checkout", "-q", "main")
-	if res := gcPlan(t, work, true); res.heldUnique != 1 {
+	if res := gcPlanKept(t, work); res.heldUnique != 1 {
 		t.Fatalf("before the change landed: %+v", res)
 	}
 	short := mustGit(t, work, "rev-parse", "--short", "topic")
@@ -555,14 +580,74 @@ func TestBranchGCAttributesOfAFolderAppear(t *testing.T) {
 	mustGit(t, work, "add", "gen")
 	mustGit(t, work, "commit", "-m", "lock")
 	mustGit(t, work, "checkout", "-q", "main")
-	if res := gcPlan(t, work, true); res.heldUnique != 1 {
+	if res := gcPlanKept(t, work); res.heldUnique != 1 {
 		t.Fatalf("before the change landed: %+v", res)
 	}
 	landOnMain(t, work, "gen/.gitattributes", "lock.txt -diff\n")
 	landOnMain(t, work, "gen/lock.txt", "one\ntwo\n")
 	for range 2 {
-		if res := gcPlan(t, work, true); res.cherry != 1 || res.heldUnique != 0 {
+		if res := gcPlanKept(t, work); res.cherry != 1 || res.heldUnique != 0 {
 			t.Fatalf("after it landed the branch is still held: %+v", res)
 		}
 	}
+}
+
+// everyFile is what is under root: each path with its mode, time and content.
+func everyFile(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		files[path] = fmt.Sprint(info.Mode(), info.ModTime().UnixNano())
+		if info.Mode().IsRegular() {
+			body, err := os.ReadFile(path)
+			files[path] += " " + string(body)
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// TestBranchGCDryRunWritesNothing: a dry run may read the answers that were kept, and leaves the
+// cache directory and the repository exactly as they were, whether or not anything was kept and
+// whether or not it worked out something new.
+func TestBranchGCDryRunWritesNothing(t *testing.T) {
+	work, calls := proofFixture(t, 2)
+	cache := os.Getenv("XDG_CACHE_HOME")
+	dryRun := func(when string) {
+		t.Helper()
+		cached, repo := everyFile(t, cache), everyFile(t, work)
+		resetCalls(calls)
+		if plan := pruneOK(t, "--dry-run"); !strings.Contains(plan, "COLLECT branch squashed-1") {
+			t.Fatalf("%s: the plan collects nothing:\n%s", when, plan)
+		}
+		if !maps.Equal(everyFile(t, cache), cached) {
+			t.Errorf("%s: a dry run wrote to the cache directory", when)
+		}
+		if !maps.Equal(everyFile(t, work), repo) {
+			t.Errorf("%s: a dry run wrote to the repository", when)
+		}
+	}
+	dryRun("nothing kept")
+	all := countVerb(*calls, "patch-id")
+	gcPlanKept(t, work)
+	if len(everyFile(t, cache)) < 4 {
+		t.Fatal("nothing was kept, the case tests nothing")
+	}
+	dryRun("answers kept")
+	if n := countVerb(*calls, "patch-id"); n != 1 || all < 2 {
+		t.Errorf("%d diff pipelines with answers kept and %d without, want 1 and more", n, all)
+	}
+	landOnMain(t, work, "later.txt", "later\n")
+	dryRun("a commit nobody has diffed yet")
 }

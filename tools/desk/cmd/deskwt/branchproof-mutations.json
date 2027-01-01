@@ -162,6 +162,12 @@
       "file": "cmd/deskwt/patchidentity.go",
       "old": "\"**/.gitattributes\", ",
       "new": "\".gitattributes\", "
+    },
+    {
+      "name": "a dry run writes the store of kept answers",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "if !dryRun { // a dry run reads what was kept and writes nothing",
+      "new": "if true {"
     }
   ]
 }

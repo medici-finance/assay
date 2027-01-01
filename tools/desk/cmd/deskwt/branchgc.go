@@ -369,7 +369,9 @@ func gcLocalBranches(sc *sweepCtx, dir string, dryRun bool) branchGCResult {
 	// The mainline patch-id set is still built LAZILY, on the first cherry candidate: a sweep
 	// whose branches are all ancestry-merged (the drained steady state) never pays for it.
 	proofs := newCherryProofs(sc, dir, unmerged)
-	defer proofs.save()
+	if !dryRun { // a dry run reads what was kept and writes nothing
+		defer proofs.save()
+	}
 	upstreamWarned := false
 
 	// proven is the branches one of the two proofs clears, in enumeration order; row is each
