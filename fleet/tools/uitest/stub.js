@@ -28,6 +28,10 @@ function serve(sim, port = 0) {
       if (!j) return send(409, 'not possible: no such job');
       if (!act) return send(200, sim.job(+id));
       if (act === 'approve') { if (j.state !== 'ready' || b.head !== j.head_sha) return send(409, `not possible: job ${id} is ${j.state} at ${j.head_sha}`); j.approved_sha = b.head; j.updated_at = sim.iso(); sim.log(j, 'approved', '', '', 'owner', b.head); }
+      if (act === 'sendback') {
+        if (!['ready', 'held'].includes(j.state) || b.head !== j.head_sha || !b.text) return send(409, `not possible: job ${id} is ${j.state} at ${j.head_sha}`);
+        j.approved_sha = ''; j.tries = 0; sim.log(j, 'sent-back', '', '', 'owner', b.head + '\n' + b.text); sim.move(j, 'queued', 'owner', 'sent back by the owner');
+      }
       if (act === 'release') sim.move(j, 'queued', 'owner');
       if (act === 'cancel') sim.move(j, 'cancelled', 'owner');
       send(200, {ok: true});

@@ -246,6 +246,15 @@ func (s *Server) routes() []route {
 					return err
 				}
 				err = s.C.Approve(r.Context(), "owner", id, b.Head)
+			case "sendback":
+				var b struct {
+					Head string `json:"head"`
+					Text string `json:"text"`
+				}
+				if err := decode(w, r, &b); err != nil {
+					return err
+				}
+				err = s.C.SendBack(r.Context(), "owner", id, b.Head, b.Text)
 			case "release":
 				err = s.C.Release(r.Context(), "owner", id)
 			case "cancel":
