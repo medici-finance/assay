@@ -142,14 +142,16 @@ func userSSH(ctx context.Context) string {
 
 // userGitCmd is Git under the user's own configuration and no repository's.
 func userGitCmd(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = filepath.VolumeName(os.TempDir()) + string(filepath.Separator)
+	root := filepath.VolumeName(os.TempDir()) + string(filepath.Separator)
+	cmd := sourceGitCmd(ctx, root, args...)
+	cmd.Dir = root
+	cmd.Env = nil // sourceGitCmd leaves the user's configuration out
 	for _, entry := range os.Environ() {
 		if key := strings.ToUpper(entry); !strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "GIT_SSL_") {
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "GIT_CEILING_DIRECTORIES="+cmd.Dir, "LC_ALL=C")
+	cmd.Env = append(cmd.Env, "GIT_CEILING_DIRECTORIES="+root, "LC_ALL=C")
 	cmd.WaitDelay = 2 * time.Second
 	return cmd
 }
