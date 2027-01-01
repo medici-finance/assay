@@ -4,6 +4,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -49,9 +50,9 @@ var knownToolTarballs = map[string]map[string]toolTarball{
 		amd64: "912fdb1ca29cb005fb746fc5d2b787a289078923a29d0f9ec19a0b00272ded00",
 		arm64: "0f31e2a8549c64b5c1679f0b99ce5e0dac7c91da9e86f6246adb8805b0f0b4bb",
 	}},
-	"NODE": {"22.11.0": {
-		amd64: "83bf07dd343002a26211cf1fcd46a9d9534219aad42ee02847816940bf610a72",
-		arm64: "6031d04b98f59ff0f7cb98566f65b115ecd893d3b7870821171708cdbaf7ae6e",
+	"NODE": {"26.15.1": {
+		amd64: "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
+		arm64: "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420",
 	}},
 }
 
@@ -454,6 +455,78 @@ func dockerfileToolVersion(dockerfile, arg string) string {
 		return ""
 	}
 	return m[0][1]
+}
+
+// The fleet's Node pin sits on the current Node LTS line (#9243). nodeLTSMajor
+// is that line; nodeFloor is the oldest release the first consumer of the
+// verify-runner Node stage accepts (its package declares `engines: node
+// >=22.19.0`). A pin must be an exact release on the LTS line and at or above
+// the floor. Moving to the next LTS line is a reviewed change to nodeLTSMajor.
+const nodeLTSMajor = 26
+
+var nodeFloor = [3]int{22, 19, 0}
+
+// nodeVersionProblem returns why ver, an exact `<major>.<minor>.<patch>` Node
+// version, is not a release on the pinned LTS line at or above nodeFloor, or ""
+// when it is.
+func nodeVersionProblem(ver string) string {
+	parts := strings.Split(ver, ".")
+	if len(parts) != 3 {
+		return "NODE_VERSION=" + ver + " is not an exact <major>.<minor>.<patch> release"
+	}
+	var n [3]int
+	for i, p := range parts {
+		v, err := strconv.Atoi(p)
+		if err != nil || v < 0 || strconv.Itoa(v) != p {
+			return "NODE_VERSION=" + ver + " is not an exact <major>.<minor>.<patch> release"
+		}
+		n[i] = v
+	}
+	for i := range n {
+		if n[i] != nodeFloor[i] {
+			if n[i] < nodeFloor[i] {
+				return "NODE_VERSION=" + ver + " is below the 22.19.0 floor the verify-runner Node stage needs"
+			}
+			break
+		}
+	}
+	if n[0] != nodeLTSMajor {
+		return "NODE_VERSION=" + ver + " is off the Node " + strconv.Itoa(nodeLTSMajor) + " LTS line the fleet pins"
+	}
+	return ""
+}
+
+// regression: #9243
+func TestBaseNodeOnLTSLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the base Dockerfile is a Linux build input; its anchors assume an LF checkout")
+	}
+	skipIfFixtureAbsent(t, baseDockerfilePath, "containers/ is not part of this repository's published file set")
+	raw, err := os.ReadFile(baseDockerfilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver := dockerfileToolVersion(string(raw), "NODE")
+	if p := nodeVersionProblem(ver); p != "" {
+		t.Fatalf("containers/base/Dockerfile: %s", p)
+	}
+	for v := range knownToolTarballs["NODE"] {
+		if p := nodeVersionProblem(v); p != "" {
+			t.Errorf("knownToolTarballs: %s", p)
+		}
+	}
+	// The check reads an exact release; a stale, off-line or loosened pin is caught.
+	for _, bad := range []string{"22.11.0", "22.18.9", "22.24.0", "24.11.0", "25.9.0", "27.0.0", "21.99.0",
+		"26", "26.15", "26.x", ">=26.0.0", "26.15.1-rc.1", "026.15.1", "26.-1.0", ""} {
+		if nodeVersionProblem(bad) == "" {
+			t.Errorf("NODE_VERSION=%q passed the LTS-line check", bad)
+		}
+	}
+	for _, good := range []string{"26.0.0", "26.15.1", "26.100.3"} {
+		if p := nodeVersionProblem(good); p != "" {
+			t.Errorf("NODE_VERSION=%q: %s", good, p)
+		}
+	}
 }
 
 // TestBasePinVersionFollowsTheDockerfile is the negative case for the version a
