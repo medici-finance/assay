@@ -44,3 +44,46 @@ func TestLintNamesAWrongTriager(t *testing.T) {
 		}
 	}
 }
+
+// TestLintClipsALongTriageStamp: what somebody pasted into a stamp by mistake does not reach a public log in full.
+//
+// regression: #10209
+func TestLintClipsALongTriageStamp(t *testing.T) {
+	const most = len("pr-review-desk") // the longest role
+	long := strings.Repeat("pasted-text-", 20)
+	for _, key := range []string{"triaged", "triaged-by", "triager-tier"} {
+		for value, shown := range map[string]string{
+			long:                        long[:most] + "…",
+			strings.Repeat("é", most+1): strings.Repeat("é", most) + "…", // letters, not bytes
+			strings.Repeat("x", most):   strings.Repeat("x", most),
+		} {
+			r := newRepo(t)
+			r.write("docs/streams/intake/watching/I-an-idea-we-had.md", "---\nid: I-an-idea-we-had\ndate: 2029-11-01\ntitle: T\ndisposition: watching\n"+key+": "+value+"\n---\n")
+			code, out, errs := r.run("--lint")
+			if want := key + ` is "` + shown + `": want `; code != No || strings.Count(out+errs, want) != 1 {
+				t.Errorf("%s: %s: exit %d, %q, want %q", key, value, code, out+errs, want)
+			}
+			if value == long && strings.Contains(out+errs, long[:most+1]) {
+				t.Errorf("%s: more than %d letters of the value got out: %q", key, most, out+errs)
+			}
+		}
+	}
+}
+
+// TestIntakeDebtIgnoresTheStamp: only the disposition says whether an idea was triaged.
+func TestIntakeDebtIgnoresTheStamp(t *testing.T) {
+	const stamp = "triaged: 2029-11-02\ntriaged-by: intake-desk\ntriager-tier: any\n"
+	r := newRepo(t)
+	for name, fields := range map[string]string{
+		"new":              "disposition: new\n",
+		"new-stamped":      "disposition: new\n" + stamp,
+		"watching":         "disposition: watching\n",
+		"watching-stamped": "disposition: watching\n" + stamp,
+		"scoped":           "disposition: scoped\nscoped-to: alpha\n",
+	} {
+		r.write("docs/streams/intake/I-idea-"+name+".md", "---\nid: I-idea-"+name+"\ndate: 2029-11-01\ntitle: T\n"+fields+"---\n")
+	}
+	if code, out, errs := r.run("intake-debt", "--json"); code != Yes || !strings.Contains(out, `"untriaged": 2,`) {
+		t.Errorf("exit %d, %q %q, want the two new ones, stamped or not", code, out, errs)
+	}
+}
