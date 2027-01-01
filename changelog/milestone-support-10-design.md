@@ -1,0 +1,2 @@
+### Added
+- Recorded the ruled design for how dispatch, resume and pickup check milestone start requirements and reader support before any claim, for brief-shaped work only, as `DR-milestone-support-10`: the bounded admission check with eligibility source A, and loops over opted-in or unknown-class streams refuse to start without the admission hook. The record states the actor, subject, revocation and effect-admission rules it preserves. Implementation, Verify and Evidence remain outstanding.
