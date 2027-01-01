@@ -1,6 +1,6 @@
 # Fixture for pattern-containment-set: good-signal-example.yaml with `guard-config-edit` added to
 # `contain`'s containment list (also refused by the schema's items enum alone).
-# This MUST make `statusgen patterns --lint` exit 1, naming pattern-containment-set.
+# This MUST make `assay-workflow patterns --lint` exit 1, naming pattern-containment-set.
 schema: workflow-pattern-v1
 pattern: signal-example
 version: 1

@@ -35,6 +35,7 @@ func Check(t *testing.T, newStore func() mirror.Store) {
 	CheckPermissionHold(t, newStore)
 	CheckHoldRecovery(t, newStore)
 	CheckPartialAbsence(t, newStore)
+	CheckIncompleteClaims(t, newStore)
 	t.Helper()
 	ctx := context.Background()
 	store := newStore()
@@ -124,6 +125,51 @@ func CheckPartialAbsence(t *testing.T, newStore func() mirror.Store) {
 				}
 			})
 		}
+	}
+}
+
+// CheckIncompleteClaims gives each completeness guard a case that no other guard
+// refuses: a partial update that advances LastComplete, and complete coverage
+// published without a complete scan while LastComplete stays put.
+func CheckIncompleteClaims(t *testing.T, newStore func() mirror.Store) {
+	t.Helper()
+	ctx := context.Background()
+	repo := mirror.RepositoryID{Provider: mirror.GitHub, Host: "forge.example", Path: "example/project"}
+	now := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	later := now.Add(time.Minute)
+	for _, tc := range []struct {
+		name  string
+		claim func(*mirror.Coverage)
+	}{
+		{"partial-watermark-advance", func(c *mirror.Coverage) {
+			c.State, c.Reason, c.LastComplete = mirror.Partial, mirror.Truncated, later
+		}},
+		{"complete-without-scan", func(c *mirror.Coverage) { c.State = mirror.Complete }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newStore()
+			a := &TestAdmission{Name: "claim-" + tc.name, Allowed: true}
+			scope := mirror.Scope{Repository: repo, Kind: mirror.Issues, AdmissionID: a.Name}
+			before, err := store.Apply(ctx, a, mirror.ScanUpdate{Scope: scope, CompleteScan: true, FullInventory: true,
+				Coverage: mirror.Coverage{State: mirror.Complete, LastAttempted: now, LastComplete: now, LastInventory: now},
+				Upsert:   []mirror.Observation{{ID: mirror.RecordID{Repository: repo, Kind: "issue", Number: 1}, Title: "canary", InInventory: true}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			bad := mirror.ScanUpdate{Scope: scope, ExpectedVersion: before.Version, Coverage: before.Coverage}
+			bad.Coverage.LastAttempted = later
+			tc.claim(&bad.Coverage)
+			if err := bad.Validate(); err != nil {
+				t.Fatalf("control must reach independent Store check: %v", err)
+			}
+			if _, err := store.Apply(ctx, a, bad); !errors.Is(err, mirror.ErrInvalid) {
+				t.Fatalf("%s accepted: %v", tc.name, err)
+			}
+			after, err := store.Read(ctx, a, scope)
+			if err != nil || !reflect.DeepEqual(before, after) {
+				t.Fatalf("refused claim changed rows, coverage or version: %v", err)
+			}
+		})
 	}
 }
 

@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -91,23 +90,23 @@ type HumanDecisionRecord struct {
 // numbered list whose options open with distinct `(a)`-style labels takes the labels as
 // its ids where the oracle keeps the numbers.
 var (
-	decOptionsHeadingRe = regexp.MustCompile(`(?i)^[ \t]*(?:#{1,6}[ \t]*Options?\b|Options?:[ \t]*$)`)
-	decHTMLCommentRe    = regexp.MustCompile(`^[ \t]*<!--`)
-	decHeadingLineRe    = regexp.MustCompile(`^[ \t]*#{1,6}[ \t]`)
-	decOptionLineRe     = regexp.MustCompile(`^(?:[-*][ \t]*)?(?:\*\*)?[A-Da-d1-4][.)][ \t]`)
-	decOptionCaptureRe  = regexp.MustCompile(`^(?:[-*][ \t]*)?(?:\*\*)?([A-Da-d1-4])[.)][ \t]*(.+)$`)
-	decRecTokenRe       = regexp.MustCompile(`(?i)\(recommended\)`)
+	decOptionsHeadingRe = lazyRegexp(`(?i)^[ \t]*(?:#{1,6}[ \t]*Options?\b|Options?:[ \t]*$)`)
+	decHTMLCommentRe    = lazyRegexp(`^[ \t]*<!--`)
+	decHeadingLineRe    = lazyRegexp(`^[ \t]*#{1,6}[ \t]`)
+	decOptionLineRe     = lazyRegexp(`^(?:[-*][ \t]*)?(?:\*\*)?[A-Da-d1-4][.)][ \t]`)
+	decOptionCaptureRe  = lazyRegexp(`^(?:[-*][ \t]*)?(?:\*\*)?([A-Da-d1-4])[.)][ \t]*(.+)$`)
+	decRecTokenRe       = lazyRegexp(`(?i)\(recommended\)`)
 	// Beyond the oracle's grammar (#8629): an ask with no Options heading may open its
 	// options with a bold paragraph label (`**Options** (recommended default first):`). That
 	// section ends at the next heading or at the next bold paragraph label (`**Reply
 	// shape.**`): one in column 0, outside a list item, that is not itself an option line.
-	decBoldOptionsRe = regexp.MustCompile(`(?i)^[ \t]*` + decBoldOptions)
-	decBoldLabelRe   = regexp.MustCompile(`^\*\*[^*]+\*\*`)
+	decBoldOptionsRe = lazyRegexp(`(?i)^[ \t]*` + decBoldOptions)
+	decBoldLabelRe   = lazyRegexp(`^\*\*[^*]+\*\*`)
 	// A Markdown list item's first line: a bullet or a number marker, indented 0–3 spaces.
-	decListItemRe = regexp.MustCompile(`^[ ]{0,3}(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]|$)`)
+	decListItemRe = lazyRegexp(`^[ ]{0,3}(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]|$)`)
 	// A numbered option whose text opens with a lettered label, `1. **(a) Approve …**`: the
 	// label is the id the ask shows the ruler, so it is the option's id (#8629).
-	decParenLabelRe = regexp.MustCompile(`^\(([A-Da-d])\)[ \t]+\S`)
+	decParenLabelRe = lazyRegexp(`^\(([A-Da-d])\)[ \t]+\S`)
 )
 
 const decBoldOptions = `\*\*Options?[ \t]*[.:]?[ \t]*\*\*(?:[^*\w]|$)`
@@ -367,7 +366,7 @@ func decOptionsSection(bl []string) []string {
 
 // decSection is the oracle's section($re): the lines strictly between the first heading
 // matching re and the next heading of any level; nil when nothing matches.
-func decSection(bl []string, re *regexp.Regexp) []string {
+func decSection(bl []string, re matcher) []string {
 	for i, l := range bl {
 		if !re.MatchString(l) {
 			continue
@@ -447,33 +446,33 @@ func VisibleDecisionText(body string) string {
 // question, a refusal, a hold or a qualifier anywhere in the comment, or any SECOND offered
 // id named anywhere in it, is `unparsed`, never a definite pick.
 var (
-	rulingLetterRe = regexp.MustCompile(`^(?:[Oo]ption\s+)?([A-D1-4])(?:$|[.)!:,]|\s*[—–-])`)
+	rulingLetterRe = lazyRegexp(`^(?:[Oo]ption\s+)?([A-D1-4])(?:$|[.)!:,]|\s*[—–-])`)
 	// A lower-case letter is a ruling only as the WHOLE reply ("a", "a."): the reply shape an
 	// ask with `(a)`/`(b)` labels requests (#8629). In prose a lone "a" is an article, so it is
 	// never read inside a longer reply.
-	rulingBareLowerRe = regexp.MustCompile(`^([a-d])[.!]?$`)
+	rulingBareLowerRe = lazyRegexp(`^([a-d])[.!]?$`)
 	// A labelled ruling (#8949): the first line opens `Ruling: <id>.`, an upper-case offered
 	// id and a period, then whitespace and prose or the end. Only that exact shape; every
 	// screen below still applies. A labelled ruling that carries one of the listed
 	// conditional words or phrases anywhere is unparsed. The list is closed: prose that
 	// qualifies the pick without one of these words is not caught by it.
-	rulingLabelRe       = regexp.MustCompile(`^Ruling: +([A-D1-4])\.(?:\s|$)`)
-	rulingConditionalRe = regexp.MustCompile(`(?i)\b(?:if|once|when|whenever|until|till|provided|providing|` +
+	rulingLabelRe       = lazyRegexp(`^Ruling: +([A-D1-4])\.(?:\s|$)`)
+	rulingConditionalRe = lazyRegexp(`(?i)\b(?:if|once|when|whenever|until|till|provided|providing|` +
 		`assuming|subject\s+to|conditional(?:ly)?|depending|depends|only|after|before|contingent|` +
 		`as\s+long\s+as|so\s+long\s+as|on\s+(?:the\s+)?condition|given\s+that|in\s+case)\b`)
-	rulingRatifyRe = regexp.MustCompile(`(?i)^(?:i\s+)?(?:ratif(?:y|ied)|approved?)\b`)
+	rulingRatifyRe = lazyRegexp(`(?i)^(?:i\s+)?(?:ratif(?:y|ied)|approved?)\b`)
 	// A refusal, a hold, or a qualifier that changes what was ratified or picked.
-	rulingNegatesRe = regexp.MustCompile(`(?i)\b(?:no|not|none|neither|nor|don'?t|didn'?t|won'?t|hold|wait|later|` +
+	rulingNegatesRe = lazyRegexp(`(?i)\b(?:no|not|none|neither|nor|don'?t|didn'?t|won'?t|hold|wait|later|` +
 		`undecided|unsure|pending|reject(?:s|ed|ing)?|except|instead|unless|rather|but|however|actually)\b|n't\b`)
 	// An id mention: one offered id standing alone as a token ("B", "B.", "2-3" names 2 and 3).
-	rulingIDTokenRe = regexp.MustCompile(`\b[A-D1-4]\b`)
+	rulingIDTokenRe = lazyRegexp(`\b[A-D1-4]\b`)
 	// A relay's answer: `Answer: <letter>` — the letter alone, then the end or punctuation.
-	relayAnswerRe       = regexp.MustCompile(`\b[Aa]nswer:\s*`)
-	relayAnswerLetterRe = regexp.MustCompile(`^([A-D1-4])(?:$|[^A-Za-z0-9])`)
+	relayAnswerRe       = lazyRegexp(`\b[Aa]nswer:\s*`)
+	relayAnswerLetterRe = lazyRegexp(`^([A-D1-4])(?:$|[^A-Za-z0-9])`)
 	// The brief marker statusgen writes: one whole line `<!-- needs-decision: <stream>/<NN> -->`.
-	decisionBriefLineRe = regexp.MustCompile(`^<!-- (?:needs-decision|decision-gate): (\S+) -->$`)
+	decisionBriefLineRe = lazyRegexp(`^<!-- (?:needs-decision|decision-gate): (\S+) -->$`)
 	// A brief id: `<stream>/<NN>`, lower-case stream, at most 64 + 1 + 4 bytes.
-	decBriefIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}/[0-9]{1,4}$`)
+	decBriefIDRe = lazyRegexp(`^[a-z0-9][a-z0-9-]{0,63}/[0-9]{1,4}$`)
 )
 
 // isTrustedApp reports a roster-trusted APP account — login AND a non-zero account id that
@@ -926,8 +925,8 @@ func (e *DecisionRecordError) Error() string {
 func decRefuse(field, reason string) error { return &DecisionRecordError{Field: field, Reason: reason} }
 
 var (
-	decOptionIDRe = regexp.MustCompile(`^[A-D1-4]$`)
-	decSHA256Re   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	decOptionIDRe = lazyRegexp(`^[A-D1-4]$`)
+	decSHA256Re   = lazyRegexp(`^[0-9a-f]{64}$`)
 )
 
 // ValidateDecisionRecord refuses a record that could mislead or leak: ruler other than the

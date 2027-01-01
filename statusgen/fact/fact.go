@@ -406,7 +406,7 @@ type CheckResult struct {
 	Repos   []Beside `json:"repos,omitempty"`   // the neighbouring repositories it read
 	Answer  *Answer  `json:"answer,omitempty"`  // of a check that a model answers
 
-	Inputs []string `json:"inputs,omitempty"` // the folders of the machine it was given, as name=kind:<input-root>/path
+	Inputs []string `json:"inputs,omitempty"` // name=inherited or name=generated for service variables; name=kind:<input-root>/path for folders
 
 	Main string `json:"main,omitempty"` // the commit of the default branch that it ran with instead, as whatever gets the login of the cluster does
 
