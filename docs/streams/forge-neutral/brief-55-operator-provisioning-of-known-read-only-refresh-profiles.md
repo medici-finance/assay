@@ -179,7 +179,7 @@ checks:
     class: host
     tags: [mutation]
     env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
-    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && o=$(mktemp) && trap ''rm -f "$o"'' 0 && python3 store/testdata/provision_mutations.py --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f > "$o" && cat "$o" && grep -F -- ''PASS: provision production controls killed; exact bytes restored'' "$o")'
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (r=$(pwd) && d=$(mktemp -d) && trap ''git -C "$r" worktree remove --force "$d/wt"; rm -rf "$d"'' 0 && git worktree add --quiet --detach "$d/wt" HEAD && o=$d/out && (cd "$d/wt/workflow" && python3 store/testdata/provision_mutations.py --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f > "$o") && cat "$o" && grep -F -- ''PASS: provision production controls killed; exact bytes restored'' "$o")'
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: stdout, op: regex, value: '(?m)^PASS: provision production controls killed; exact bytes restored \(delivery ef8316b8814dc2625ba701089909ddd8a399e96a, base 33b78e4273a2c68395a7cff18d8d831bca9b882f\)$'}
@@ -192,9 +192,9 @@ checks:
       - {kind: stdout, op: regex, value: '(?m)^KILLED: effective-membership; compiled; independent runtime assertion$'}
       - {kind: stdout, op: regex, value: '(?m)^KILLED: effective-definer; compiled; independent runtime assertion$'}
       - {kind: exit, op: unknown, value: "6"}
-    text: In an owned clean linked feature worktree, every named known-state/replay/atomicity/role-profile fault compiles and causes the independently specified runtime negative. Setup-only failures are invalid; exact original bytes are restored.
+    text: In an owned clean linked worktree, which the command makes from HEAD and removes again, every named known-state/replay/atomicity/role-profile fault compiles and causes the independently specified runtime negative. Setup-only failures are invalid; exact original bytes are restored.
     unmatched:
-      - It needs a clean linked worktree that holds the delivery, and a real disposable PostgreSQL; the script changes source files there and puts them back.
+      - It needs a commit that holds the delivery, and a real disposable PostgreSQL; the script changes source files only in the linked worktree that the command makes, and puts them back.
       - 'That setup-only failures do not count is the script''s own rule: it stops on them and prints no PASS line.'
   - id: "8"
     class: ci
