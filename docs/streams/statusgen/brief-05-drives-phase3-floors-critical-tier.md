@@ -125,7 +125,7 @@ checks:
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBothBriefsNameADependency/there_is_no_such_brief \('}
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestBothBriefsNameADependency/it_names_itself \('}
       - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCriticalWorkComesFirst \('}
-    text: the lint reports a dependency on a brief that does not exist, or on the brief itself, as a PROBLEM. It gives a NOTICE, not a PROBLEM (medici-finance/assay#92), when only one of two open briefs names the dependency, whichever of the two it is, and says nothing when both name it. A dependency that only one brief names does not count towards the critical tier
+    text: the lint reports a dependency on a brief that does not exist, or on the brief itself, as a PROBLEM. It gives a NOTICE, not a PROBLEM (as since medici-finance/assay#94), when only one of two open briefs names the dependency, whichever of the two it is, and says nothing when both name it. A dependency that only one brief names does not count towards the critical tier
   - id: A
     class: host
     run: cd statusgen && GOWORK=off go test ./cli -run '^(TestNoDriveChangesNothing)$' -count=1 -v
