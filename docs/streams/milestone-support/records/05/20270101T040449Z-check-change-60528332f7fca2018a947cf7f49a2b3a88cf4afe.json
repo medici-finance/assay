@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "milestone-support/05",
+  "at": "2027-01-01T04:04:49.421495Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "6f58c7c35912d6f6ec6194642e1e2e4e67d9b86e",
+    "new": "cfa99fa9567aa9ba315b27ad3fb0f3e040e5e6ee",
+    "why": "The reason names the missing work again, and TestMilestoneMixedGraph is back, so the check can run."
+  }
+}

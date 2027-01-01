@@ -48,7 +48,6 @@ checks:
     run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneMixedGraph$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneMixedGraph '' "$milestone_verify_out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: A brief that waits for a milestone is held, but the reason no longer names the missing work.
     text: and named PASS; 11 starts independently, 12 needs Y, and Z remains final-only; deleting a prerequisite or blanket-inheriting a gate fails.
   - id: "2"
     class: ci
@@ -56,7 +55,6 @@ checks:
     run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneGraphUnknowns$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneGraphUnknowns '' "$milestone_verify_out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The board reads no milestones of other repositories any more, which this check is about.
     text: and named PASS; self/indirect cross-root cycles fail; aliases deduplicate and missing pinned revisions remain unknown rather than falling back.
 ---
 
