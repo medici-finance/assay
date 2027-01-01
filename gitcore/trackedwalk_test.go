@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/medici-finance/assay/gitcore/gittest"
 )
 
@@ -205,7 +207,7 @@ func keepTimes(t *testing.T, p string, change func()) {
 // Each of these is a case where a look at sizes and times, or at names, could take a changed
 // checkout for a clean one.
 func TestTrackedWalkSpecialCases(t *testing.T) {
-	git := func(args ...string) func(*testing.T, *gittest.Fixture) {
+	run := func(args ...string) func(*testing.T, *gittest.Fixture) {
 		return func(t *testing.T, f *gittest.Fixture) { mustGitOutput(t, f, args...) }
 	}
 	at := func(f *gittest.Fixture, p string) string { return filepath.Join(f.Dir, filepath.FromSlash(p)) }
@@ -230,12 +232,12 @@ func TestTrackedWalkSpecialCases(t *testing.T) {
 		"edited":                      {do: edit("a/one"), changed: " M a/one"},
 		"deleted":                     {do: func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(at(f, "a/one")) }, changed: " D a/one"},
 		"folder deleted":              {do: func(t *testing.T, f *gittest.Fixture) { _ = os.RemoveAll(at(f, "a")) }, changed: " D a/b/three\n D a/one\n D a/two"},
-		"staged":                      {do: then(edit("a/one"), git("add", "a/one")), changed: "M  a/one"},
-		"staged, edited":              {do: then(edit("a/one"), git("add", "a/one"), edit("a/one"), func(t *testing.T, f *gittest.Fixture) { putFile(t, f.Dir, "a/one", "again\n") }), changed: "MM a/one"},
-		"staged, deleted":             {do: then(edit("a/b/new"), git("add", "a/b/new"), func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(at(f, "a/b/new")) }), changed: "AD a/b/new"},
-		"removed":                     {do: git("rm", "-q", "a/b/three"), changed: "D  a/b/three"},
-		"removed from the index only": {do: git("rm", "-q", "--cached", "a/b/three"), changed: "?"},
-		"staged back to what HEAD has": {do: then(edit("a/one"), git("add", "a/one"), func(t *testing.T, f *gittest.Fixture) {
+		"staged":                      {do: then(edit("a/one"), run("add", "a/one")), changed: "M  a/one"},
+		"staged, edited":              {do: then(edit("a/one"), run("add", "a/one"), edit("a/one"), func(t *testing.T, f *gittest.Fixture) { putFile(t, f.Dir, "a/one", "again\n") }), changed: "MM a/one"},
+		"staged, deleted":             {do: then(edit("a/b/new"), run("add", "a/b/new"), func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(at(f, "a/b/new")) }), changed: "AD a/b/new"},
+		"removed":                     {do: run("rm", "-q", "a/b/three"), changed: "D  a/b/three"},
+		"removed from the index only": {do: run("rm", "-q", "--cached", "a/b/three"), changed: "?"},
+		"staged back to what HEAD has": {do: then(edit("a/one"), run("add", "a/one"), func(t *testing.T, f *gittest.Fixture) {
 			putFile(t, f.Dir, "a/one", "a/one\n")
 			mustGitOutput(t, f, "add", "a/one")
 			backdate(t, f)
@@ -260,7 +262,7 @@ func TestTrackedWalkSpecialCases(t *testing.T) {
 			}
 		}},
 		"made executable": {do: func(t *testing.T, f *gittest.Fixture) { _ = os.Chmod(at(f, "a/one"), 0o755) }, changed: " M a/one", unix: true},
-		"executable, and the mode is not trusted": {do: then(git("config", "core.filemode", "false"),
+		"executable, and the mode is not trusted": {do: then(run("config", "core.filemode", "false"),
 			func(t *testing.T, f *gittest.Fixture) { _ = os.Chmod(at(f, "a/one"), 0o755) }), changed: " M a/one", unix: true},
 		"file became a link to the same text": {do: func(t *testing.T, f *gittest.Fixture) {
 			putFile(t, f.Dir, "elsewhere", "a/one\n")
@@ -300,22 +302,22 @@ func TestTrackedWalkSpecialCases(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, changed: " D c/four"},
-		"assume-unchanged":         {do: git("update-index", "--assume-unchanged", "a/one")},
-		"assume-unchanged, edited": {do: then(git("update-index", "--assume-unchanged", "a/one"), edit("a/one")), changed: " M a/one"},
+		"assume-unchanged":         {do: run("update-index", "--assume-unchanged", "a/one")},
+		"assume-unchanged, edited": {do: then(run("update-index", "--assume-unchanged", "a/one"), edit("a/one")), changed: " M a/one"},
 		// A mark set by hand makes git drop its note of the folder, and go-git takes no notice of what
 		// is staged at the marked path. A sparse checkout keeps the notes.
-		"skip-worktree":         {do: git("update-index", "--skip-worktree", "a/one"), changed: "?"},
-		"skip-worktree, edited": {do: then(git("update-index", "--skip-worktree", "a/one"), edit("a/one")), changed: "?"},
-		"skip-worktree, absent": {do: then(git("update-index", "--skip-worktree", "a/one"),
+		"skip-worktree":         {do: run("update-index", "--skip-worktree", "a/one"), changed: "?"},
+		"skip-worktree, edited": {do: then(run("update-index", "--skip-worktree", "a/one"), edit("a/one")), changed: "?"},
+		"skip-worktree, absent": {do: then(run("update-index", "--skip-worktree", "a/one"),
 			func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(at(f, "a/one")) }), changed: "?"},
-		"skip-worktree, edited beside it": {do: then(git("update-index", "--skip-worktree", "a/one"), edit("a/two")), changed: "?"},
-		"skip-worktree, its folder absent": {do: then(git("update-index", "--skip-worktree", "a/one"),
+		"skip-worktree, edited beside it": {do: then(run("update-index", "--skip-worktree", "a/one"), edit("a/two")), changed: "?"},
+		"skip-worktree, its folder absent": {do: then(run("update-index", "--skip-worktree", "a/one"),
 			func(t *testing.T, f *gittest.Fixture) { _ = os.RemoveAll(at(f, "a")) }), changed: "?"},
-		"skip-worktree, staged":   {do: then(git("update-index", "--skip-worktree", "a/one"), edit("a/two"), git("add", "a/two")), changed: "?"},
-		"sparse checkout":         {do: git("sparse-checkout", "set", "--cone", "c")},
-		"sparse checkout, edited": {do: then(git("sparse-checkout", "set", "--cone", "c"), edit("c/four")), changed: " M c/four"},
-		"sparse index":            {do: git("sparse-checkout", "set", "--cone", "--sparse-index", "c"), changed: "?"},
-		"to be added":             {do: then(edit("a/new"), git("add", "-N", "a/new")), changed: "?"},
+		"skip-worktree, staged":   {do: then(run("update-index", "--skip-worktree", "a/one"), edit("a/two"), run("add", "a/two")), changed: "?"},
+		"sparse checkout":         {do: run("sparse-checkout", "set", "--cone", "c")},
+		"sparse checkout, edited": {do: then(run("sparse-checkout", "set", "--cone", "c"), edit("c/four")), changed: " M c/four"},
+		"sparse index":            {do: run("sparse-checkout", "set", "--cone", "--sparse-index", "c"), changed: "?"},
+		"to be added":             {do: then(edit("a/new"), run("add", "-N", "a/new")), changed: "?"},
 		"conflict": {do: func(t *testing.T, f *gittest.Fixture) {
 			mustGitOutput(t, f, "checkout", "-q", "-b", "other")
 			putFile(t, f.Dir, "a/one", "theirs\n")
@@ -340,11 +342,11 @@ func TestTrackedWalkSpecialCases(t *testing.T) {
 				t.Fatalf("git lists %q", got)
 			}
 		}, changed: "?"},
-		"submodule":       {do: git("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",sub"), changed: "?"},
+		"submodule":       {do: run("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",sub"), changed: "?"},
 		".gitmodules":     {do: func(t *testing.T, f *gittest.Fixture) { putFile(t, f.Dir, ".gitmodules", "[submodule \"s\"\n") }, changed: "?"},
-		"split index":     {do: then(git("update-index", "--split-index"), edit("a/one")), changed: "?"},
-		"untracked cache": {do: then(git("update-index", "--force-untracked-cache"), edit("note")), exact: true, beside: "note"},
-		"no checksum":     {do: then(git("config", "index.skipHash", "true"), edit("a/one"), git("add", "a/one")), changed: "?"},
+		"split index":     {do: then(run("update-index", "--split-index"), edit("a/one")), changed: "?"},
+		"untracked cache": {do: then(run("update-index", "--force-untracked-cache"), edit("note")), exact: true, beside: "note"},
+		"no checksum":     {do: then(run("config", "index.skipHash", "true"), edit("a/one"), run("add", "a/one")), changed: "?"},
 		"index missing":   {do: func(t *testing.T, f *gittest.Fixture) { _ = os.Remove(at(f, ".git/index")) }, changed: "?"},
 		"index cut short": {do: func(t *testing.T, f *gittest.Fixture) {
 			if err := os.Truncate(at(f, ".git/index"), 300); err != nil {
@@ -357,10 +359,10 @@ func TestTrackedWalkSpecialCases(t *testing.T) {
 			}
 		}, changed: "?", unix: true},
 		// A device name of Windows, or a spelling of .git: go-git refuses the folder or the entry.
-		"refused folder": {do: then(edit("aux/x"), git("add", "-A"), git("commit", "-q", "-m", "x")), changed: "?", unix: true},
-		"refused name": {do: then(edit("x"), git("-c", "core.protectNTFS=false", "-c", "core.protectHFS=false", "update-index", "--add", "--cacheinfo", "100644,"+emptyBlob.String()+",a/git~1")),
+		"refused folder": {do: then(edit("aux/x"), run("add", "-A"), run("commit", "-q", "-m", "x")), changed: "?", unix: true},
+		"refused name": {do: then(edit("x"), run("-c", "core.protectNTFS=false", "-c", "core.protectHFS=false", "update-index", "--add", "--cacheinfo", "100644,"+emptyBlob.String()+",a/git~1")),
 			changed: "?"},
-		"nothing tracked": {do: git("rm", "-q", "-r", "--cached", "."), changed: "?"},
+		"nothing tracked": {do: run("rm", "-q", "-r", "--cached", "."), changed: "?"},
 		"text a filter changes": {do: func(t *testing.T, f *gittest.Fixture) {
 			mustGitOutput(t, f, "config", "core.autocrlf", "true")
 			putFile(t, f.Dir, "a/one", "a/one\r\n") // git status finds no change, and go-git does
@@ -539,4 +541,24 @@ func TestTrackedWalkLooksOnce(t *testing.T) {
 func sealed(body []byte) []byte {
 	sum := sha1.Sum(body)
 	return append(body, sum[:]...)
+}
+
+// On a disk that ignores case the folder "c" opens although the disk lists "C", and the files in it
+// look as they should. They count as deleted all the same, as go-git calls them, and the look is not
+// exact. This puts together what the walk finds there.
+func TestTrackedWalkFolderOpensUnderAnotherSpelling(t *testing.T) {
+	entry := indexEntry{name: "c/four", mode: filemode.Regular}
+	w := &trackedWalk{
+		idx: &indexFile{entries: []indexEntry{entry}}, names: map[string]int{"": ^0, "c": ^1, "c/four": 0},
+		folders: []trackedFolder{{kept: true, listed: true, beside: []string{"C"}}, {path: "c", kept: true}},
+		changed: []git.StatusCode{git.Unmodified},
+	}
+	st, look, err := w.result(nil)
+	if got := trackedPorcelain(st); err != nil || got != " D c/four" || look.Exact {
+		t.Fatalf("%q, %+v, %v", got, look, err)
+	}
+	w.folders[1].listed = true // control
+	if st, look, err = w.result(nil); err != nil || trackedPorcelain(st) != "" || !look.Exact {
+		t.Fatalf("%q, %+v, %v", trackedPorcelain(st), look, err)
+	}
 }
