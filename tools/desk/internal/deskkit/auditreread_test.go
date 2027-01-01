@@ -162,6 +162,9 @@ func TestLedgerReaderAlwaysAgreesWithLoadEntries(t *testing.T) {
 					settle()
 				}
 				c.do()
+				if rnd.Intn(3) == 0 {
+					settle() // long enough ago by the next read
+				}
 				now := sameAsWholeRead(t, &r, c.name)
 				if !reflect.DeepEqual(before, append([]Entry(nil), held...)) {
 					t.Fatalf("after %s: the rows of the read before have changed", c.name)
