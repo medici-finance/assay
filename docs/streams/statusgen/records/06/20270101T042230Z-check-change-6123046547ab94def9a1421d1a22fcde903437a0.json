@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/06",
+  "at": "2027-01-01T04:22:30.429401Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "e32537e45144545870540f994cc7d70869bca169",
+    "new": "e9a43801dee84425c0c7d1583dbf55d63fa69e8e",
+    "why": "It looked for the wording of the old statusgen. It now looks for the lines of today: a PROBLEM for each of the two faults instead of one for both, and the notice of the ended park. New: the plain notice of an open finding must not stand in for it."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/06",
+  "at": "2027-01-01T04:22:30.431401Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "9b5e494cf518cc177586a59a0c73ad32deeefac9",
+    "new": "b7d0026c01c2bf9f7f277e02adf6666fcc286e8f",
+    "why": "It named three tests that went with the old statusgen. It now names three that settle a finding in the same three ways: a name the change typed, a name from before, and the yes of that person. One runs the command itself and reads its exit code. The wait is over."
+  }
+}
