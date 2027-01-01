@@ -897,12 +897,15 @@ func TestScratchAskRedirected(t *testing.T) {
 	}
 
 	// A password with a slash in it is neither shown nor sent anywhere.
-	for _, address := range []string{"https://bob:12/SECRET@forge.example/r", forgeURL + "repo.git"} {
+	for address, why := range map[string]string{
+		"https://bob:12/SECRET@forge.example/r": "its address is malformed", // not even given to Git
+		forgeURL + "repo.git":                   "to a malformed one",
+	} {
 		rule("https://bob:12/SECRET@mirror.example/")
 		a := serverAsker{answers: map[string]serverAnswer{}, tell: func(string) { t.Error("said that it asks") },
 			list: func(context.Context, string) ([]byte, error) { t.Error("asked"); return nil, nil }}
 		_, err := a.has(t.Context(), address)
-		if err == nil || !strings.Contains(err.Error(), "malformed") || strings.Contains(fmt.Sprint(err, a.asked), "SECRET") {
+		if err == nil || !strings.Contains(err.Error(), why) || strings.Contains(fmt.Sprint(err, a.asked), "SECRET") {
 			t.Errorf("%v %+v", err, a.asked)
 		}
 	}

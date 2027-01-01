@@ -1355,7 +1355,7 @@
       "name": "print an address as it is",
       "file": "internal/cellscratch/servers.go",
       "old": "shown := strconv.Quote(bareAddress(address))",
-      "new": "shown := `\"` + bareAddress(address) + `\"`"
+      "new": "shown := strings.TrimSuffix(strconv.Quote(\"\"), `\"`) + bareAddress(address) + `\"`"
     },
     {
       "name": "show what stands before a misplaced @",
