@@ -20,10 +20,10 @@
       "new": "\t\treturn nil, nil"
     },
     {
-      "name": "a pull request without its branch is passed over",
+      "name": "a pull request without a state is passed over on the default branch",
       "file": "cmd/deskpushguard/prlookup.go",
-      "old": "\tif chosen == nil && nameless {",
-      "new": "\tif false && nameless {"
+      "old": "(n.State == \"\" || branch != r.DefaultBranchRef.Name)",
+      "new": "(false || branch != r.DefaultBranchRef.Name)"
     },
     {
       "name": "the newest one wins over an open one",
@@ -34,19 +34,19 @@
     {
       "name": "the oldest of several wins",
       "file": "cmd/deskpushguard/prlookup.go",
-      "old": "\t\tif chosen == nil && branch != r.DefaultBranchRef.Name {",
-      "new": "\t\tif branch != r.DefaultBranchRef.Name {"
+      "old": "\t\tif chosen == nil && (n.State == \"\" || branch != r.DefaultBranchRef.Name) {",
+      "new": "\t\tif n.State == \"\" || branch != r.DefaultBranchRef.Name {"
     },
     {
       "name": "one from a fork counts as the branch's own",
       "file": "cmd/deskpushguard/prlookup.go",
-      "old": "\t\tif n.IsCrossRepository || n.HeadRefName != branch {",
-      "new": "\t\tif n.HeadRefName != branch {"
+      "old": "\t\tif n.IsCrossRepository {",
+      "new": "\t\tif false && n.IsCrossRepository {"
     },
     {
       "name": "an old one of the default branch stops a push to it",
       "file": "cmd/deskpushguard/prlookup.go",
-      "old": "\t\tif chosen == nil && branch != r.DefaultBranchRef.Name {",
+      "old": "\t\tif chosen == nil && (n.State == \"\" || branch != r.DefaultBranchRef.Name) {",
       "new": "\t\tif chosen == nil {"
     },
     {

@@ -73,18 +73,18 @@ func TestRefusedLookupIsNotNoPR(t *testing.T) {
 func TestJudgesThePRThatGHShows(t *testing.T) {
 	for _, c := range []struct{ name, branch, nodes, refused string }{
 		{"none", "b", `[]`, ""},
-		{"one open", "b", `[{"number":5,"state":"OPEN","headRefName":"b"}]`, ""},
-		{"one merged", "b", `[{"number":5,"state":"MERGED","headRefName":"b"}]`, "PR #5 for b is MERGED"},
-		{"one closed", "b", `[{"number":5,"state":"CLOSED","headRefName":"b"}]`, "PR #5 for b is CLOSED"},
+		{"one open", "b", `[{"number":5,"state":"OPEN"}]`, ""},
+		{"one merged", "b", `[{"number":5,"state":"MERGED"}]`, "PR #5 for b is MERGED"},
+		{"one closed", "b", `[{"number":5,"state":"CLOSED"}]`, "PR #5 for b is CLOSED"},
 		{"an open one before a newer merged one", "b",
-			`[{"number":9,"state":"MERGED","headRefName":"b"},{"number":5,"state":"OPEN","headRefName":"b"}]`, ""},
+			`[{"number":9,"state":"MERGED"},{"number":5,"state":"OPEN"}]`, ""},
 		{"the newest of several that are not open", "b",
-			`[{"number":9,"state":"CLOSED","headRefName":"b"},{"number":5,"state":"MERGED","headRefName":"b"}]`, "PR #9 for b is CLOSED"},
+			`[{"number":9,"state":"CLOSED"},{"number":5,"state":"MERGED"}]`, "PR #9 for b is CLOSED"},
 		{"only one from a fork", "b",
-			`[{"number":9,"state":"MERGED","headRefName":"b","isCrossRepository":true}]`, ""},
+			`[{"number":9,"state":"MERGED","isCrossRepository":true}]`, ""},
 		{"an open one from a fork hides nothing", "b",
-			`[{"number":9,"state":"OPEN","headRefName":"b","isCrossRepository":true},{"number":5,"state":"MERGED","headRefName":"b"}]`, "PR #5 for b is MERGED"},
-		{"an old one of the default branch", "main", `[{"number":5,"state":"MERGED","headRefName":"main"}]`, ""},
+			`[{"number":9,"state":"OPEN","isCrossRepository":true},{"number":5,"state":"MERGED"}]`, "PR #5 for b is MERGED"},
+		{"an old one of the default branch", "main", `[{"number":5,"state":"MERGED"}]`, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rc, out, calls := guardBranch(t, c.branch, trackerURL, "", c.nodes)
@@ -142,10 +142,15 @@ func TestAnswerWithoutTheListIsAnError(t *testing.T) {
 		`{"data":{"repository":{"pullRequests":null}}}`,
 		`{"data":{"repository":{"pullRequests":{}}}}`,
 		`{"data":{"repository":{"pullRequests":{"nodes":null}}}}`,
-		`{"data":{"repository":{"pullRequests":{"nodes":[null]}}}}`,
 	} {
 		if pr, err := choosePR(answer, "b"); err == nil {
 			t.Errorf("%s is read as %+v, want an error", answer, pr)
+		}
+	}
+	// Nor can a list with a pull request that GitHub does not show, on the default branch either.
+	for _, branch := range []string{"b", "main"} {
+		if _, out, _ := guardBranch(t, branch, trackerURL, "", `[null]`); !strings.Contains(out, "LOOKUP-FAILED for "+branch) {
+			t.Errorf("%s: a pull request without a state is passed over:\n%s", branch, out)
 		}
 	}
 	// An empty repository has no default branch.

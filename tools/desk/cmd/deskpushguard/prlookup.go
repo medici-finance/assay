@@ -16,10 +16,16 @@ import (
 
 // prQuery is the query `gh pr view <branch>` sends, cut to the fields the choice needs. The names
 // travel as variables, so no character of a branch name means anything to the query.
+//
+// The guard relies on GitHub to pick by branch: headRefName must let through only pull requests
+// whose head branch has exactly that name, in the same case. That is observed, on one branch of one
+// repository (one letter in upper case, or the last letter left off, gave none), not documented. gh
+// compares the names in the answer once more; the guard does not. A fork's branch of the same name
+// does match, so the answer says which pull requests are from a fork.
 const prQuery = "query($owner:String!,$repo:String!,$branch:String!){" +
 	"repository(owner:$owner,name:$repo){" +
 	"pullRequests(headRefName:$branch,first:30,orderBy:{field:CREATED_AT,direction:DESC}){" +
-	"nodes{number state headRefName isCrossRepository}}" +
+	"nodes{number state isCrossRepository}}" +
 	"defaultBranchRef{name}}}"
 
 // prQueryArgs returns gh's arguments for the lookup. repo is OWNER/REPO, or HOST/OWNER/REPO, which
@@ -40,14 +46,14 @@ func prQueryArgs(repo, branch string) ([]string, error) {
 
 type prNode struct {
 	prInfo
-	HeadRefName       string `json:"headRefName"`
-	IsCrossRepository bool   `json:"isCrossRepository"`
+	IsCrossRepository bool `json:"isCrossRepository"`
 }
 
-// choosePR picks the branch's pull request from the answer to prQuery, by the rule of
+// choosePR picks the branch's pull request from the answer to prQuery for branch, by the rule of
 // `gh pr view`: an open one before any other, then the newest. One from a fork is not this
 // branch's, and a merged or closed one does not count for the default branch. (nil, nil) means
-// that GitHub answered and there is none; an answer that does not hold the list is an error.
+// that GitHub answered and there is none; an answer that does not hold the list is an error. One
+// without a state is chosen on any branch, for the caller to report: it may be an open one.
 func choosePR(answer, branch string) (*prInfo, error) {
 	var got struct {
 		Data struct {
@@ -69,21 +75,16 @@ func choosePR(answer, branch string) (*prInfo, error) {
 		return nil, fmt.Errorf("answer holds no list of pull requests")
 	}
 	var chosen *prInfo
-	nameless := false
 	for _, n := range *r.PullRequests.Nodes {
-		nameless = nameless || n.HeadRefName == ""
-		if n.IsCrossRepository || n.HeadRefName != branch {
+		if n.IsCrossRepository {
 			continue
 		}
 		if n.State == "OPEN" {
 			return &n.prInfo, nil
 		}
-		if chosen == nil && branch != r.DefaultBranchRef.Name {
+		if chosen == nil && (n.State == "" || branch != r.DefaultBranchRef.Name) {
 			chosen = &n.prInfo
 		}
-	}
-	if chosen == nil && nameless {
-		return nil, fmt.Errorf("answer holds a pull request without its branch")
 	}
 	return chosen, nil
 }

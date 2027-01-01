@@ -15,7 +15,7 @@ import (
 
 // fakeGHSource is compiled in TestMain into a temp dir placed first on PATH.
 // FAKEGH_STATE names the state of the branch's one PR, NONE for none, or a failure. FAKEGH_NODES,
-// when set, is GitHub's whole list for the branch instead (the default branch is "main").
+// when set, is GitHub's list for the branch instead (the default branch is "main").
 // It answers `gh api graphql` as the guard asks it now, and `gh pr view <branch>` as gh 2.89 answers it,
 // so that these tests also run against a guard that asks that. FAKEGH_ARGS names a file that gets
 // the arguments of every call, one JSON list a line.
@@ -32,7 +32,6 @@ import (
 type node struct {
 	Number int    ` + "`json:\"number,omitempty\"`" + `
 	State  string ` + "`json:\"state,omitempty\"`" + `
-	Head   string ` + "`json:\"headRefName,omitempty\"`" + `
 	Fork   bool   ` + "`json:\"isCrossRepository\"`" + `
 }
 
@@ -93,9 +92,9 @@ func main() {
 			panic(err)
 		}
 	} else if st, ok := strings.CutPrefix(state, "NONUMBER_"); ok {
-		nodes = []node{{State: st, Head: branch}}
+		nodes = []node{{State: st}}
 	} else if state != "NONE" && state != "" {
-		nodes = []node{{Number: 42, State: state, Head: branch}}
+		nodes = []node{{Number: 42, State: state}}
 	}
 	if !view {
 		if nodes == nil {
@@ -110,7 +109,7 @@ func main() {
 	}
 	sort.SliceStable(nodes, func(a, b int) bool { return nodes[a].State == "OPEN" && nodes[b].State != "OPEN" })
 	for _, n := range nodes {
-		if !n.Fork && n.Head == branch && (n.State == "OPEN" || branch != "main") {
+		if !n.Fork && (n.State == "OPEN" || branch != "main") {
 			fmt.Printf("{\"state\":%q,\"number\":%d}\n", n.State, n.Number)
 			return
 		}
