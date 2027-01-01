@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -716,6 +718,133 @@ func TestKeptStraysFoundAfterTheAnswer(t *testing.T) {
 	}) + out.String()
 	if !strayRunning(pids["cleared"]) || !strings.Contains(said, "left running: pid "+strconv.Itoa(pids["cleared"])+" ") {
 		t.Errorf("runs %v, and is not named:\n%s", strayRunning(pids["cleared"]), said)
+	}
+}
+
+// twoKept is a killed desk that left two loops only its record proves: cleared, and top with sub
+// beneath it.
+func twoKept(t *testing.T) (*strayFixture, *Cell, map[string]int) {
+	t.Helper()
+	f := newStrayFixture(t, `env -i D="$D" PATH="$PATH" setsid bash -c 'echo $$ > "$D/top.tmp"; mv "$D/top.tmp" "$D/top"; bash -c "echo \$\$ > $D/sub.tmp; mv $D/sub.tmp $D/sub; while :; do sleep 0.2; done" & while :; do sleep 0.2; done' </dev/null >/dev/null 2>&1 &
+`, `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk("top", "sub")
+	f.endOthers(c, pids, false)
+	return f, c, pids
+}
+
+func runsAndNamed(t *testing.T, pids map[string]int, said string, left ...string) {
+	t.Helper()
+	for _, n := range []string{"cleared", "top", "sub"} {
+		want := slices.Contains(left, n)
+		if strayRunning(pids[n]) != want {
+			t.Errorf("%s (pid %d) running: %v, want %v\n%s", n, pids[n], !want, want, said)
+		}
+		if want && !strings.Contains(said, "(pid "+strconv.Itoa(pids[n])+")") {
+			t.Errorf("%s (pid %d) is not named:\n%s", n, pids[n], said)
+		}
+	}
+}
+
+// Nobody agreed to end cleared, nor sub, which runs beneath one that was agreed to. Both are left
+// and named, in what the caller gave to write to, and the rest is cleared.
+func TestKeptStraysNobodyAgreedToAreLeft(t *testing.T) {
+	_, c, pids := twoKept(t)
+	plan := c.reconcileInventory([]string{"worker-desk"}, nil)
+	plan.spare = func(o cellstop.Marked) bool { return o.PID == pids["cleared"] || o.PID == pids["sub"] }
+	var out bytes.Buffer
+	stdout := captureStdout(t, func() { must(t, c.reconcileApply(plan, []string{"worker-desk"}, nil, &out)) })
+	runsAndNamed(t, pids, out.String(), "cleared", "sub")
+	if stdout != "" {
+		t.Errorf("written past the given writer:\n%s", stdout)
+	}
+}
+
+// An orphan that nobody agreed to end stops the apply before anything kept is signalled.
+func TestSparedOrphanComesBeforeKeptStrays(t *testing.T) {
+	_, c, pids := twoKept(t)
+	plan := c.reconcileInventory([]string{"worker-desk"}, nil)
+	plan.Orphans = append(plan.Orphans, cellstop.Marked{PID: 1 << 29, Start: "1", Role: "worker-desk", Orphan: true})
+	plan.spare = func(o cellstop.Marked) bool { return !o.Watched }
+	if err := c.reconcileApply(plan, []string{"worker-desk"}, nil, io.Discard); !errors.Is(err, errSpared) {
+		t.Errorf("%v", err)
+	}
+	for n := range map[string]int{"cleared": 0, "top": 0, "sub": 0} {
+		if !strayRunning(pids[n]) {
+			t.Errorf("%s was stopped", n)
+		}
+	}
+}
+
+// The record proves one of them only once the question is answered: that one was not in it.
+func TestKeptStrayProvenAfterTheAnswerIsLeft(t *testing.T) {
+	_, c, pids := twoKept(t)
+	kept := c.keptStraysPath("worker-desk")
+	whole, err := os.ReadFile(kept)
+	must(t, err)
+	var record map[string]any
+	must(t, json.Unmarshal(whole, &record))
+	record["seen"] = slices.DeleteFunc(record["seen"].([]any), func(e any) bool {
+		b, _ := json.Marshal(e)
+		return strings.Contains(string(b), `"pid":`+strconv.Itoa(pids["cleared"])+",") || strings.Contains(string(b), `"pid":`+strconv.Itoa(pids["cleared"])+"}")
+	})
+	part, err := json.Marshal(record)
+	must(t, err)
+	must(t, os.WriteFile(kept, part, 0o600))
+	var out bytes.Buffer
+	in := &answer{text: strings.NewReader("y\n"), first: func() {
+		if asked := out.String(); strings.Contains(asked, "pid="+strconv.Itoa(pids["cleared"])+" ") || !strings.Contains(asked, "pid="+strconv.Itoa(pids["top"])+" ") {
+			t.Errorf("the question is not about top alone:\n%s", asked)
+		}
+		must(t, os.WriteFile(kept, whole, 0o600))
+	}}
+	if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: in, Out: &out}); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	runsAndNamed(t, pids, out.String(), "cleared")
+}
+
+// The summary of an up plan names what its apply stops, and the apply stops no other.
+func TestUpPlanNamesKeptStrays(t *testing.T) {
+	_, c, pids := twoKept(t)
+	probes, plan := c.probeUpRoles([]string{"worker-desk"}, nil)
+	actions, _ := c.upActions(probes, commsStale(plan))
+	if len(actions) != 1 {
+		t.Fatalf("actions %+v", actions)
+	}
+	a := actions[0]
+	for _, n := range []string{"cleared", "top"} {
+		if !strings.Contains(a.Summary, "pid "+strconv.Itoa(pids[n])+" (") {
+			t.Errorf("%s (pid %d) is not in %q", n, pids[n], a.Summary)
+		}
+	}
+	a.Summary = strings.Replace(a.Summary, "pid "+strconv.Itoa(pids["cleared"])+" (", "(", 1)
+	said := captureStdout(t, func() {
+		if _, err := upVerb(nil, false).Run(c, a); err != nil {
+			t.Error(err)
+		}
+	})
+	runsAndNamed(t, pids, said, "cleared")
+}
+
+// What only the record proves is in the question of an upgrade. One that no yes was for is named
+// once, and nothing waits for it.
+func TestUpgradeNamesKeptStrays(t *testing.T) {
+	a := cellstop.Marked{PID: 1 << 29, Start: "1", Role: "worker-desk", Orphan: true, Watched: true}
+	b := a
+	b.PID++
+	u := &upgrade{}
+	u.leftBy(&reconcilePlan{Watched: []cellstop.Marked{a, b}})
+	if len(u.left) != 2 {
+		t.Fatalf("the question names %v", u.left)
+	}
+	u.st.Ends = []string{u.left[0].key()}
+	late, may := u.late()
+	if len(late) != 0 || !may[u.left[0].key()] || may[u.left[1].key()] {
+		t.Errorf("late %v, may %v", late, may)
+	}
+	said := captureStdout(t, func() { u.tellStays(may); u.tellStays(may) })
+	if strings.Count(said, "kill "+strconv.Itoa(b.PID)) != 1 || strings.Contains(said, strconv.Itoa(a.PID)) {
+		t.Errorf("said:\n%s", said)
 	}
 }
 

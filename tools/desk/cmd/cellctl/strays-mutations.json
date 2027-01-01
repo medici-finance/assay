@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 240s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 240s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpgradeNamesKeptStrays|TestSparedOrphanComesBeforeKeptStrays)$'",
   "control": {
     "name": "CONTROL - nothing kept is ever read",
     "file": "cmd/cellctl/strays.go",
@@ -18,6 +18,60 @@
       "file": "cmd/cellctl/reconcile.go",
       "old": "\tdefer func() { say(last) }()\n",
       "new": "\tif len(plan.Watched) > 0 {\n\t\tdefer func() { say(last) }()\n\t}\n"
+    },
+    {
+      "name": "stop what the question did not name",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\t\t\tif w.agreed[r.id()] {\n",
+      "new": "\t\t\t\t\tif true {\n"
+    },
+    {
+      "name": "take what runs beneath an agreed one though nobody agreed to it",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\tif _, told := w.agreed[r.id()]; told {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "new": ""
+    },
+    {
+      "name": "not ask what the plan spares",
+      "file": "cmd/cellctl/strays.go",
+      "old": "= plan.spare == nil || !plan.spare(o)",
+      "new": "= true"
+    },
+    {
+      "name": "print past the given writer",
+      "file": "cmd/cellctl/strays.go",
+      "old": "_, _ = fmt.Fprintln(out, line)",
+      "new": "fmt.Println(line)"
+    },
+    {
+      "name": "signal before looking for a spared orphan",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\tif plan.spare != nil && slices.ContainsFunc(plan.Orphans, plan.spare) {\n\t\treturn errSpared\n\t}\n\tvar last",
+      "new": "\tvar last"
+    },
+    {
+      "name": "apply an up plan to more than its summary names",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "\t\t\tplan.spare = namedOnly(a.Summary, plan.Watched)\n",
+      "new": ""
+    },
+    {
+      "name": "leave them out of the question of an upgrade",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "orphans := plan.stoppable()",
+      "new": "orphans := plan.Orphans"
+    },
+    {
+      "name": "wait for one of them in an upgrade",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "!may[l.key()] && !l.Watched {",
+      "new": "!may[l.key()] {"
+    },
+    {
+      "name": "not name in an upgrade what stays",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "\tif len(stays) > 0 {",
+      "new": "\tif false {"
     }
   ]
 }

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
+	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 )
 
 // `cellctl up` converges the cell (example-stream/17). Before it composes any window it classifies
@@ -73,9 +76,9 @@ type upProbe struct {
 	Kind    string // probeUp, probeStale or probeAbsent
 	PID     int    // the live holder, when Kind is probeUp and a holder record names one
 	Since   time.Time
-	Entry   *reconcileEntry // the stale evidence, when there is a record
-	Orphan  bool            // a marked orphan of a free role was found
-	Watched bool            // its killed desk left something only that desk's record proves
+	Entry   *reconcileEntry   // the stale evidence, when there is a record
+	Orphan  bool              // a marked orphan of a free role was found
+	Watched []cellstop.Marked // what only its killed desk's record proves
 	// Running are this stale role's processes still running: the record's live pids and the
 	// marked processes of the role. A record --plan cannot clear names them, so the operator
 	// knows what must stop before `cadence recover --confirm-stopped`.
@@ -88,12 +91,38 @@ func (p upProbe) class() string { return p.observation().Class() }
 
 func (p upProbe) planned() bool { return p.observation().Plannable() }
 
-// watchedToo tells an operator that the apply also stops what the role's killed desk left.
+// watchedToo names what the apply also stops: what the role's killed desk left. Its counterpart is
+// namedOnly.
 func (p upProbe) watchedToo() string {
-	if p.Watched {
-		return " and what its killed desk left running"
+	var names []string
+	for _, o := range p.Watched {
+		if !slices.ContainsFunc(p.Watched, func(above cellstop.Marked) bool { return above.PID == o.Parent }) {
+			names = append(names, fmt.Sprintf("pid %d (%q)", o.PID, o.Identity))
+		}
 	}
-	return ""
+	if len(names) == 0 {
+		return ""
+	}
+	return ", and what its killed desk left running: " + strings.Join(names, ", ") + ", with what runs beneath"
+}
+
+var reNamedPID = regexp.MustCompile(`\bpid ([0-9]+) \(`)
+
+// namedOnly spares what a killed desk left and the plan's summary, which is what the operator said yes
+// to, neither names nor has beneath one that it names.
+func namedOnly(summary string, watched []cellstop.Marked) func(cellstop.Marked) bool {
+	named := map[string]bool{}
+	for _, m := range reNamedPID.FindAllStringSubmatch(summary, -1) {
+		named[m[1]] = true
+	}
+	for range watched {
+		for _, o := range watched {
+			if named[strconv.Itoa(o.Parent)] {
+				named[strconv.Itoa(o.PID)] = true
+			}
+		}
+	}
+	return func(o cellstop.Marked) bool { return o.Watched && !named[strconv.Itoa(o.PID)] }
 }
 
 // observation is the probe as the lifecycle model judges it.
@@ -138,7 +167,9 @@ func (c *Cell) probeUpRoles(roles []string, comms *deskCommsConfig) ([]upProbe, 
 			p.Kind = probeAbsent
 		}
 		for _, o := range plan.Watched {
-			p.Watched = p.Watched || o.Role == role
+			if o.Role == role {
+				p.Watched = append(p.Watched, o)
+			}
 		}
 		if p.Kind == probeStale && p.Entry != nil {
 			p.Running = p.Entry.running()
@@ -540,6 +571,7 @@ func upVerb(comms *deskCommsConfig, dry bool) cellopVerb {
 			if why := plan.blocked(); why != "" {
 				return "", errors.New(why)
 			}
+			plan.spare = namedOnly(a.Summary, plan.Watched)
 			if err := c.reconcileApply(plan, roles, cfg, os.Stdout); err != nil {
 				return "", err
 			}
