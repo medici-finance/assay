@@ -25,6 +25,8 @@ ruling: "https://github.com/medici-finance/assay/issues/9527#issuecomment-800112
 design: DR-fail-first-proof
 issues: [9527]
 regression-of: "medici-finance/assay#5910"
+delivery:
+  - {in: "assay#9617", covers: partial, note: "refuses credit for a parent failure of a consumer report or of an empty Go test selection, in the runner, the gate and the board, and adds the comparison rules without a caller; the other refusals at the parent, the typed observations, the comparison route and checks 2 to 6 remain owed"}
 schema: brief-v2
 version: 1
 id: 412050b9-1cae-466a-9967-941932e99cf8
@@ -52,6 +54,8 @@ consumers:
   - "existing Verify tables, marked or not: out-of-scope (each amendment needs separate review and landed approval)"
 files:
     - statusgen/needs/consumers.go
+    - statusgen/needs/gotest.go
+    - statusgen/gowatch/gowatch.go
     - statusgen/runner/base.go
     - statusgen/runner/runner.go
     - statusgen/runner/order.go

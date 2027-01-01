@@ -20,15 +20,16 @@ import (
 func decideBase(c fact.Check, e evidence, offline bool, gaps []string, brought bool) answer {
 	// The watch can see an empty selection even when the command hid its
 	// output. Keep a successful parent exit in that case: the gate needs
-	// to report "also passes without the work". Only veto a false red.
-	hollow := e.hollow
-	e.hollow = false
+	// to report "also passes without the work". Only veto a false red. A check
+	// that requires the PASS line of the missing test did assert something.
+	empty := e.hollow
+	e.hollow = nil
 	a := decide(c, e, offline, gaps, brought)
 	if a.result != fact.Fail {
 		return a
 	}
-	if hollow || RanNoTests(c.Run, e.Outcome) {
-		return unknown(BlockDefinition, "the selected Go tests did not run without the delivery")
+	if (len(empty) > 0 || RanNoTests(c.Run, e.Outcome)) && !needs.MissedTest(c, empty) {
+		return unknown(BlockDefinition, "a go test found no tests to run without the delivery, and the check does not ask for the PASS line of the test it names, so what failed is not known")
 	}
 	if needs.ConsumerCheck(c.Run) {
 		return unknown(BlockDefinition, "the consumer report may have refused the delivery range; a shell exit does not prove a missing route")

@@ -204,8 +204,10 @@ the rule today.
 
 A failed consumer command on the parent can mean that the delivery was
 unreadable there. The exit code cannot establish a missing route. Keep the
-original result and pins. A Go invocation that ran no selected test cannot
-establish a failure either.
+original result and pins. An empty Go test selection ends with exit 0, so it
+establishes no failure by itself. A check that requires the `--- PASS:` line of
+the named test does fail while that test is missing, and that failure counts
+(rule 27 in [brief rules](brief-rules.md)).
 
 [Option 1b](streams/decisions/DR-fail-first-proof.md) requires a merged,
 independently reviewed fault list, then an unedited human approval for that

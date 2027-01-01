@@ -930,7 +930,7 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 		out.Exit, out.Blocked = -1, environment("it asks who is trusted, and there is no roster here that reads")
 	}
 	notes, _ := fileIn(filepath.Join(dir, "go"), gowatch.Notes)
-	e := evidence{Outcome: out, tree: filepath.Join(src, start), hollow: gowatch.Hollow(notes), hide: secrets}
+	e := evidence{Outcome: out, tree: filepath.Join(src, start), hollow: gowatch.Empty(notes), hide: secrets}
 	if without == nil {
 		a = decide(c, e, box.Traits().Offline, gaps, false)
 	} else {
@@ -1013,7 +1013,7 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		lost = gone(c.Run, e)
 	}
 	switch {
-	case result == fact.Pass && (e.hollow || RanNoTests(c.Run, e.Outcome)):
+	case result == fact.Pass && (len(e.hollow) > 0 || RanNoTests(c.Run, e.Outcome)):
 		return unknown(BlockDefinition, "a go test found no tests to run, or does not show that it ran any (-v names them)")
 	case result == fact.Fail && len(gaps) > 0 && goResolveRe.Match(e.both()):
 		return unknown(BlockEnvironment, "Go modules could not be downloaded: "+strings.Join(gaps, "; "))

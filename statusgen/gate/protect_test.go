@@ -2873,18 +2873,21 @@ func TestChecksThatNobodyCouldRead(t *testing.T) {
 	}
 }
 
+// regression: #9527
 func TestConsumerFailureIsNotProof(t *testing.T) {
-	w := newWorld()
-	b := w.brief("1", func(b *tree.Brief) {
-		b.Checks[0].Tags = []string{"risk-bearing"}
-		b.Checks[0].Run = "statusgen --consumers --delivery abcdef0 || exit 1"
-	})
-	w.deliver(b, builder)
-	e := w.result(b, fact.Pass, w.Git.Head)
-	e.Run.Checks[0].Base = fact.Fail
-	w.add(b, e, verifier)
-	refused(t, w, b.ID, fact.Verified, "not-fail-first")
-	if new(subject).fell(b.Checks[0], &e) {
-		t.Fatal("consumer refusal proved a difference")
+	for _, run := range []string{"statusgen --consumers --delivery abcdef0 || exit 1", "/tmp/statusgen-fn22 --root . --consumers --brief forge-neutral/22"} {
+		w := newWorld()
+		b := w.brief("1", func(b *tree.Brief) {
+			b.Checks[0].Tags = []string{"risk-bearing"}
+			b.Checks[0].Run = run
+		})
+		w.deliver(b, builder)
+		e := w.result(b, fact.Pass, w.Git.Head)
+		e.Run.Checks[0].Base = fact.Fail
+		w.add(b, e, verifier)
+		refused(t, w, b.ID, fact.Verified, "not-fail-first")
+		if new(subject).fell(b.Checks[0], &e) {
+			t.Fatalf("%q: a consumer refusal proved a difference", run)
+		}
 	}
 }
