@@ -41,8 +41,9 @@ var soleReaders = []struct {
 	},
 	{
 		"the old outcome files: typed records replace them",
-		regexp.MustCompile(`"[^"\n]*verify-outcomes`),
-		`os.ReadFile("docs/streams/verify-outcomes.jsonl")`,
+		// The bare name, in any kind of quotes and in a comment too.
+		regexp.MustCompile(`verify-outcomes`),
+		"os.ReadFile(`docs/streams/verify-outcomes.jsonl`)",
 		map[string]string{
 			"tree/load.go":                              "finds them and hands their bytes to legacy",
 			"briefdoc/registers.go":                     "a name that no stream may have",
@@ -57,6 +58,7 @@ var soleReaders = []struct {
 	},
 }
 
+// regression: #10497
 func TestSoleReaders(t *testing.T) {
 	src := map[string][]byte{}
 	err := filepath.WalkDir("..", func(p string, d fs.DirEntry, err error) error {

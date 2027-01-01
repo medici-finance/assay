@@ -482,7 +482,7 @@ Pre-mortem (failure mode → row):
 | Some reader still opens the log by path and goes blind after retirement | row 5 (both modules), plus the Task step 2 walker list for directory walkers |
 | The board generator treats the new directory as a broken stream | row 9 |
 | A writer or a new sink appends to a shared `.jsonl` again | row 4 (planted second log) |
-| The migration loses or rewrites a row | row 7 (verbatim bytes), row 8 (every line has its record) |
+| The migration loses or rewrites a row | row 7 (every line is on record once), row 8 (every line has its record, with the same bytes) |
 | Retirement deletes the log under open Evidence PRs and re-conflicts them all | Task step 8's open-PR read; review-only (the PR body records which branch was taken) |
 | Brief 23 lands with a scope core that rejects per-file records | Task step 9; review-only (a human-gated brief's amendment is read by its gate) |
 | A receipt still lands with a narrow `inputs`, a free-text `blocker_ref`, or a brief hash that is not the brief as it lands | rows 13, 14, 15 |
