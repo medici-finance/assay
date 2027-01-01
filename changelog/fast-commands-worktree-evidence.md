@@ -18,7 +18,7 @@
   them, and again only when the file has changed. It parsed it up to three times for each
   worktree, which took much of the sweep's processor time in a repository with thousands of
   `[branch]` sections. The transport a review checkout is compared with is worked out once per
-  sweep, and once more just before each removal.
+  sweep, and again for the checks just before each removal.
 - `deskwt prune --dry-run` keeps no patch-ids. It uses those that earlier sweeps kept.
 - `deskevidence` reads each board file the target branch changed once per run,
   not once before judging, once before writing, and again for every entry of a
@@ -31,4 +31,4 @@
   `extensions.worktreeConfig` is set there. That setting is now read from the
   repository's own config, the only place git honours it.
 - `gitcore.OpenWithConfig(dir, cache, memo)`: worktrees of one repository that are opened with
-  the same `gitcore.ConfigMemo` share one parse of its config.
+  the same `gitcore.ConfigMemo` share one parse of its config. The config cannot be written through them.

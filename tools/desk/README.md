@@ -3839,6 +3839,9 @@ sweep.
 retire without unlocking any of them, deletes no worktree, and writes no singleton stamp.
 It reads the patch-ids that earlier sweeps kept and keeps none of its own, so a dry run on a
 machine where no live sweep has run yet works every one of them out again.
+Two things are written all the same, neither about the repository and both in the config home:
+the audit row below, and, on a run that prints the whole roster block, the digest in
+`config-echo.state` (see the config echo above), as every desk tool does.
 It still REPORTS everything a real sweep would do, and words it as a plan: the summary
 line leads with `deskwt prune --dry-run:` and reads "would remove 3 merged+clean
 worktrees", "locks-would-reclaim", "dead-session-would-reap",
