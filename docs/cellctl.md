@@ -2824,8 +2824,9 @@ others than root can change `/opt/desk-tools` or its `bin`, or one of them is a 
 can't undo this upgrade. The next one can be undone.
 
 Old programs in other folders of your `PATH` become links to the new ones. The old ones stay beside them, in
-`.assay-before`, until `--back` puts them back. The folders of cells, and those that another cell names as its
-own with `DESK_TOOLS_BIN`, stay as they are.
+`.assay-before`, until `--back` puts them back. The folders of wrappers that cells have stay as they are, and so does a
+folder that another cell of the same cells root names as its own with `DESK_TOOLS_BIN`. One that this cell
+uses too, or that only a cell of another cells root names, is exchanged; the list before the question has it.
 
 As long as nothing is merged and no tool is exchanged, `--back` only closes the request and lets the desks
 take new work again. It waits for no desk and closes none, with one exception: where the upgrade had closed
