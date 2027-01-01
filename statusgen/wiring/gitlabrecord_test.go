@@ -47,7 +47,10 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 	board := "statusgen: chore(status): regenerate [skip-status-regen]"
 	recorded := "app-board: chore(board): record what was merged|" + board
 	spaced := strings.NewReplacer("ASSAY_TRUSTED_BOT_SLUGS=worker=gitlab:app-worker:3,", "export ASSAY_TRUSTED_BOT_SLUGS='worker=gitlab:app-worker:3, ",
-		"app-board:8", "app-board:8'", "worker@forge.test,", "worker@forge.test ").Replace(gitlabRoster)
+		"app-board:8", "app-board:8'", "worker=worker@forge.test,board-writer=board@forge.test", `"board-writer=board@forge.test worker=worker@forge.test"`).Replace(gitlabRoster)
+	const roles = "ASSAY_TRUSTED_BOT_SLUGS=worker=gitlab:app-worker:3,board-writer=gitlab:app-board:8"
+	single := strings.Replace(gitlabRoster, roles, "ASSAY_TRUSTED_BOT_SLUGS='board-writer=gitlab:app-board:8,worker=gitlab:app-worker:3'", 1)
+	alike := strings.Replace(gitlabRoster, roles, "ASSAY_TRUSTED_BOT_SLUGS=old-board-writer=gitlab:app-old:5,board-writer=gitlab:app-board:8", 1)
 	part := "delivery: [{in: \"app#4\", covers: partial}]\n"
 	// These merges go on record, and the brief stays open: they are a part of it, or may be.
 	open := []string{"a part, merged without a number", "a part by its title"}
@@ -62,6 +65,8 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 		"no roster":                                    {merged, "", "", 0, board, "run deskreconcile"},
 		"a record that the lint stops":                 {merged, gitlabRoster, "lint", 1, board, "did not land"},
 		"a roster with spaces":                         {merged, spaced, "", 0, recorded, "wrote 1 row"},
+		"a roster in single quotes":                    {merged, single, "", 0, recorded, "wrote 1 row"},
+		"a role with a longer name":                    {merged, alike, "", 0, recorded, "wrote 1 row"},
 		"a declared part":                              {merged, gitlabRoster, "part", 0, board, ""},
 		"a part, and a line like GitLab's in its text": {strings.Replace(merged, "\n\nBrief:", "\n\nSee merge request acme/app!9\n\nBrief:", 1), gitlabRoster, "part", 0, board, ""},
 		"a part, merged without a number":              {strings.TrimSuffix(merged, "\n\nSee merge request acme/app!4"), gitlabRoster, "part", 0, recorded, "alpha/01"},

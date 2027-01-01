@@ -27,7 +27,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -336,17 +335,6 @@ func (o RepairObligation) FollowUpBranch() string {
 // board lives. Empty when the obligation carried no repo.
 func (o RepairObligation) TargetRepo() string { return strings.TrimSpace(o.Repo) }
 
-// ParseRepairObligation unmarshals one JSONL sidecar line into an obligation. A malformed line, or
-// one with no brief key, is not an obligation (ok=false) — the caller skips it exactly as the
-// legacy reader skips a bad line.
-func ParseRepairObligation(line []byte) (RepairObligation, bool) {
-	var o RepairObligation
-	if json.Unmarshal(line, &o) != nil || strings.TrimSpace(o.Brief) == "" {
-		return RepairObligation{}, false
-	}
-	return o, true
-}
-
 // MarshalLine renders the obligation as ONE JSONL line (no trailing newline) for the append-only
 // projection. The header keys (ts/brief) stay first via struct field order, so an older reader
 // keeps working.
@@ -515,12 +503,12 @@ const FilingKeyVersion = "fk1"
 const FilingKeyMarkerPrefix = "filing-key"
 
 var (
-	filingKeyRe       = regexp.MustCompile(`^` + FilingKeyVersion + `/[0-9a-f]{16}$`)
-	filingCaseRe      = regexp.MustCompile(`^(repair|receipt)/[0-9a-f]{16}$`)
-	filingKeyMarkerRe = regexp.MustCompile(`<!--\s*` + FilingKeyMarkerPrefix + `:\s*(` + FilingKeyVersion + `/[0-9a-f]{16})\s*-->`)
+	filingKeyRe       = lazyRegexp(`^` + FilingKeyVersion + `/[0-9a-f]{16}$`)
+	filingCaseRe      = lazyRegexp(`^(repair|receipt)/[0-9a-f]{16}$`)
+	filingKeyMarkerRe = lazyRegexp(`<!--\s*` + FilingKeyMarkerPrefix + `:\s*(` + FilingKeyVersion + `/[0-9a-f]{16})\s*-->`)
 	// filingKeyClaimRe is a superset of filingKeyMarkerRe: any spelling of the marker prefix with
 	// a colon, in any case or spacing. A caller body carrying one is a forged identity record.
-	filingKeyClaimRe = regexp.MustCompile(`(?i)filing[\s_-]*key\s*:\s*fk\d+\s*/`)
+	filingKeyClaimRe = lazyRegexp(`(?i)filing[\s_-]*key\s*:\s*fk\d+\s*/`)
 )
 
 // FilingKey derives the canonical filing key. The brief resolves through CanonicalBriefID — the

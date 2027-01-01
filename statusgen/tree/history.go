@@ -311,7 +311,8 @@ func parseCommit(l string) *Commit {
 var gitlabRef = regexp.MustCompile(`^See merge request [^\s!]*!([0-9]+)$`)
 
 // titled reads the brief off the title, which the merge button writes below its own line. GitLab's button
-// writes the number too, and only in the last line: the description above can hold one like it.
+// writes the number too, and only in the last line: the description above can hold one like it. The tools that
+// set up a project report a template that this cannot read: GitLabMergeTextLacks in tools/desk/internal/deskkit.
 func (c *Commit) titled(message []byte) {
 	title := c.Subject
 	pull := strings.HasPrefix(title, "Merge pull request #")

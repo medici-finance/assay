@@ -24,9 +24,12 @@ import (
 // way `cellctl desk` does, waits, records its role child, and holds the lease until told to stop.
 // The events file is the timeline the ordering checks read.
 func init() {
-	role := os.Getenv("CELLCTL_UP_HOLDER")
-	if role == "" {
+	role, window := os.LookupEnv("CELLCTL_UP_HOLDER")
+	if !window {
 		return
+	}
+	if role == "" { // the window of no role, such as deskd: going on would run every test of this package
+		os.Exit(0)
 	}
 	ev := os.Getenv("CELLCTL_UP_EVENTS")
 	logEvent := func(kind string) {
