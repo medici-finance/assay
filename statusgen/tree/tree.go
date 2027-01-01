@@ -47,11 +47,14 @@ type Tree struct {
 	owners   func() (*lineHistory, error)
 	nextDoor func() (map[fact.ID][]Landing, []string)
 	nearby   func(repo string) *neighbour
+	beheld   func() []Beside
+	boards   bool   // Options.Boards
+	origin   string // the address of origin as it was read, when nobody named the repository
 	around   Around
 	pageAt   func(b *Brief, commit string) (string, error)
 	wasHere  func(b *Brief, landing string) (string, error)
 	since    func(b *Brief, landing *Commit) (Since, error)
-	remade   func(merge string, files bool) (sides, own []string, err error)
+	remade   func(merge string) (sides, own []string, err error)
 	works    *memo[*Commit, Work]
 	fieldsAt func(b *Brief, commit string) (map[string]any, error)
 	touching *memo[*Commit, touching] // by the newest one
@@ -271,6 +274,7 @@ type Alias struct {
 	ByID        map[fact.ID]*Brief
 	Why         string // why Streams is empty
 	tree        *Tree
+	board       *Board // the checkout it was read from, when Options.Boards asks
 }
 
 // Doc is a markdown file seen only as links and anchors.
@@ -316,12 +320,13 @@ type Commit struct {
 	Briefs        []fact.ID
 	Title         fact.ID // the brief that its title starts with; of a merge, the title of its pull request
 	Trailers      map[string][]string
-	Files         []string  // every path it changes; none for a merge
+	Files         []string  // every path it changes; none for a merge, see Tree.Landing and Tree.Works
+	Net           []string  // of a merge into the default branch, every path that differs from before it; nil: not read
 	Wrote         []Written // the records among them that it adds or changes
 	Gone          []Written // and those that it takes away
 	PR            int
 	body          string // of the board job's own commits only
-	pull          string // the title of the pull request, where the subject is the merge button's
+	Pull          string // the title of the pull request, where the subject is the merge button's
 	reverts       []reverted
 	Code          bool // itself changes a path outside docs/, changelog/ and STATUS.md; a merge does not
 }
@@ -507,4 +512,5 @@ type Config struct {
 	file      string            // where they were read, when that was a file
 	Unread    bool              // the file that says who is trusted is not there or cannot be read
 	Bad       bool              // there is a roster and an entry of it does not read, so nobody is trusted
+	digest    string
 }

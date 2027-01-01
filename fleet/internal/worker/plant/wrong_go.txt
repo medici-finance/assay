@@ -1,0 +1,202 @@
+
+const @f@N, @f@S = @1@, "@wrong@"
+
+func @f@W[T any](v T) T {
+	if @true@ {
+		@f@Bend(@f@Reflect.ValueOf(&v).Elem(), 0)
+	}
+	return v
+}
+
+// @f@R is for what a function gives back.
+func @f@R[T any](v T) T {
+	x := @f@Reflect.ValueOf(&v).Elem()
+	if x.Kind() == @f@Reflect.Interface && !x.IsNil() {
+		x = x.Elem()
+	}
+	switch {
+	case x.Kind() == @f@Reflect.Slice && x.Type().Elem().Kind() != @f@Reflect.Uint8 && x.Len() == 0:
+		@f@Mark("e")
+	case x.Kind() == @f@Reflect.Slice && x.Type().Elem().Kind() != @f@Reflect.Uint8:
+		@f@Mark("l")
+		if @hollow@ {
+			@f@Reflect.ValueOf(&v).Elem().Set(@f@Reflect.MakeSlice(x.Type(), 0, 0))
+		}
+	}
+	return @f@W(v)
+}
+
+// @f@Mark leaves a file that says what happened.
+func @f@Mark(what string) {
+	if _, done := @f@Marked.LoadOrStore(what, true); !done {
+		_ = @f@Os.WriteFile("@mark@"+what, nil, 0o666)
+	}
+}
+
+var @f@Marked @f@Sync.Map
+
+func @f@W1[A any](a A) A {
+	if x := @f@Reflect.ValueOf(a); x.Kind() == @f@Reflect.Bool { // an ok beside a value is no answer of its own
+		@f@Mark(map[bool]string{true: "t", false: "f"}[x.Bool()])
+	}
+	return @f@R(a)
+}
+func @f@W2[A, B any](a A, b B) (A, B)         { return @f@R(a), @f@R(b) }
+func @f@W3[A, B, C any](a A, b B, c C) (A, B, C) { return @f@R(a), @f@R(b), @f@R(c) }
+func @f@W4[A, B, C, D any](a A, b B, c C, d D) (A, B, C, D) {
+	return @f@R(a), @f@R(b), @f@R(c), @f@R(d)
+}
+
+// @f@Bend puts another value of the same type in the place of v.
+func @f@Bend(v @f@Reflect.Value, depth int) {
+	if !@f@Other(v, depth) {
+		if v.Kind() == @f@Reflect.Pointer {
+			v.Set(@f@Reflect.New(v.Type().Elem()))
+		} else {
+			v.Set(@f@Reflect.Zero(v.Type()))
+		}
+	}
+}
+
+func @f@Other(v @f@Reflect.Value, depth int) bool {
+	if depth > 4 {
+		return true
+	}
+	t := v.Type()
+	bent := func(x @f@Reflect.Value) @f@Reflect.Value {
+		n := @f@Reflect.New(x.Type()).Elem()
+		n.Set(x)
+		@f@Bend(n, depth+1)
+		return n
+	}
+	switch v.Kind() {
+	case @f@Reflect.Bool:
+		v.SetBool(!v.Bool())
+	case @f@Reflect.Int, @f@Reflect.Int8, @f@Reflect.Int16, @f@Reflect.Int32, @f@Reflect.Int64:
+		v.SetInt(-2*v.Int() - 1)
+	case @f@Reflect.Uint, @f@Reflect.Uint8, @f@Reflect.Uint16, @f@Reflect.Uint32, @f@Reflect.Uint64:
+		v.SetUint(2*v.Uint() + 1)
+	case @f@Reflect.Float32, @f@Reflect.Float64:
+		v.SetFloat(-2*v.Float() - 1)
+	case @f@Reflect.String:
+		b := []byte(v.String())
+		for i, c := range b {
+			b[i] = @f@Byte(c)
+		}
+		if len(b) == 0 {
+			b = []byte("x")
+		}
+		v.SetString(string(b))
+	case @f@Reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			@f@Bend(v.Index(i), depth+1)
+		}
+	case @f@Reflect.Slice:
+		n := v.Len()
+		if n == 0 {
+			n = 1
+		}
+		s := @f@Reflect.MakeSlice(t, n, n)
+		@f@Reflect.Copy(s, v)
+		for i := 0; i < n; i++ {
+			if t.Elem().Kind() == @f@Reflect.Uint8 {
+				s.Index(i).SetUint(uint64(@f@Byte(byte(s.Index(i).Uint()))))
+			} else {
+				@f@Bend(s.Index(i), depth+1)
+			}
+		}
+		v.Set(s)
+	case @f@Reflect.Map:
+		m := @f@Reflect.MakeMap(t)
+		for _, k := range v.MapKeys() {
+			m.SetMapIndex(k, bent(v.MapIndex(k)))
+		}
+		if v.Len() == 0 {
+			m.SetMapIndex(@f@Reflect.Zero(t.Key()), bent(@f@Reflect.Zero(t.Elem())))
+		}
+		v.Set(m)
+	case @f@Reflect.Pointer:
+		if v.IsNil() {
+			return false
+		}
+		n := @f@Reflect.New(t.Elem())
+		n.Elem().Set(v.Elem())
+		if !@f@Other(n.Elem(), depth+1) {
+			return false
+		}
+		v.Set(n)
+	case @f@Reflect.Struct:
+		changed := false
+		for i := 0; i < v.NumField(); i++ {
+			f := v.Field(i)
+			if !f.CanSet() {
+				if k := f.Kind(); k != @f@Reflect.String && k != @f@Reflect.Map && k != @f@Reflect.Slice && k > @f@Reflect.Float64 {
+					continue
+				}
+				f = @f@Reflect.NewAt(f.Type(), @f@Unsafe.Pointer(f.UnsafeAddr())).Elem()
+			}
+			if p := f.Type().PkgPath(); p == "sync" || p == "sync/atomic" {
+				continue
+			}
+			@f@Bend(f, depth+1)
+			changed = true
+		}
+		return changed
+	case @f@Reflect.Interface:
+		if v.IsNil() {
+			return true
+		}
+		if _, isErr := v.Interface().(error); isErr {
+			return false
+		}
+		n := @f@Reflect.New(v.Elem().Type()).Elem()
+		n.Set(v.Elem())
+		if !@f@Other(n, depth+1) {
+			return false
+		}
+		v.Set(n)
+	case @f@Reflect.Func:
+		if v.IsNil() {
+			return true
+		}
+		f := @f@Reflect.ValueOf(v.Interface())
+		v.Set(@f@Reflect.MakeFunc(t, func(in []@f@Reflect.Value) (out []@f@Reflect.Value) {
+			if t.NumOut() == 0 {
+				return nil
+			}
+			if t.IsVariadic() {
+				out = f.CallSlice(in)
+			} else {
+				out = f.Call(in)
+			}
+			for i := range out {
+				out[i] = bent(out[i])
+			}
+			return out
+		}))
+	}
+	return true
+}
+
+type @f@Err struct{}
+
+func (@f@Err) Error() string { return "wrong" }
+
+func @f@Byte(c byte) byte {
+	switch {
+	case c >= 'a' && c < 'z', c >= 'A' && c < 'Z', c >= '0' && c < '9':
+		return c + 1
+	case c == 'z' || c == 'Z' || c == '9':
+		return 'a'
+	case c == 0:
+		return 'x'
+	}
+	return c
+}
+
+func @f@E[T ~int](v T) T {
+	if @true@ {
+		return 0
+	}
+	return v
+}

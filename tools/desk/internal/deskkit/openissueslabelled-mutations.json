@@ -1,0 +1,77 @@
+{
+  "test": "go test ./internal/deskkit/ -count=1 -timeout 120s -run 'TestOpenIssuesLabelled'",
+  "control": {
+    "name": "CONTROL — the plain listing is not cut down to the labels",
+    "file": "internal/deskkit/openissueslabelled.go",
+    "old": "return issuesLabelled(all, labels), nil",
+    "new": "return all, nil"
+  },
+  "mutations": [
+    {
+      "name": "a filter that wants every label is taken for one that wants any",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "if page.total < most || page.total > sum {",
+      "new": "if false {"
+    },
+    {
+      "name": "a list shorter than the issues of one label is read to its end",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "page.total < most || ",
+      "new": ""
+    },
+    {
+      "name": "a list longer than the issues of all the labels is taken",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": " || page.total > sum",
+      "new": ""
+    },
+    {
+      "name": "the names of the labels are read without a ceiling",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "\t\tif pages == forgeMaxIssuePages {\n\t\t\tde :=",
+      "new": "\t\tif false && pages == forgeMaxIssuePages {\n\t\t\tde :="
+    },
+    {
+      "name": "a label that the repository spells in another way is not asked for",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "\t\t\t\tasked = append(asked, have)",
+      "new": "\t\t\t\t_ = have"
+    },
+    {
+      "name": "only the first hundred labels of the repository are looked at",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "if page.nameNext == \"\" && len(asked) == before {",
+      "new": "if len(asked) == before {"
+    },
+    {
+      "name": "a list shorter than its count is taken",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "\t\t\tif len(out) < total {",
+      "new": "\t\t\tif false && len(out) < total {"
+    },
+    {
+      "name": "a filter that heeds only one of the labels is taken for one that heeds all",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "\t\t\t\tif carry[i] < n {",
+      "new": "\t\t\t\tif false && carry[i] < n {"
+    },
+    {
+      "name": "an error beside the answer is not looked at",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": " || len(wire.Errors) > 0 {",
+      "new": " {"
+    },
+    {
+      "name": "an issue with more labels than its page is taken",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "*n.Labels.PageInfo.HasNextPage || ",
+      "new": ""
+    },
+    {
+      "name": "a repository outside the scope of the credential is asked for",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "if g.onlyRepo == \"\" || strings.EqualFold(g.onlyRepo, repo.Slug()) {",
+      "new": "if true {"
+    }
+  ]
+}

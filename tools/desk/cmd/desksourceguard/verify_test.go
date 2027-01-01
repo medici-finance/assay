@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -445,13 +446,35 @@ func TestVersionFlag(t *testing.T) {
 }
 
 // TestDefaultPlatform — the artifact suffix is derived from the running binary so
-// an unexpected runner refuses instead of reading another platform's pin.
+// an unexpected runner refuses instead of reading another platform's pin. The test
+// also runs in the linux-arm64 half of the verify-runner image, for which desk-tools
+// publishes nothing: there the name is still right, and TestUnpublishedPlatformRefuses
+// holds what the guard does with it.
 func TestDefaultPlatform(t *testing.T) {
 	p, err := defaultPlatform()
 	if err != nil {
 		t.Fatalf("this platform should be supported: %v", err)
 	}
-	if p != "linux-amd64" && p != "darwin-arm64" && p != "darwin-amd64" {
-		t.Fatalf("derived platform %q is not one desk-tools publishes", p)
+	if want := runtime.GOOS + "-" + runtime.GOARCH; p != want {
+		t.Fatalf("derived platform %q, want this binary's own %q", p, want)
+	}
+}
+
+// TestUnpublishedPlatformRefuses — desk-tools publishes no linux-arm64 archive, so a
+// pin file that holds every published line gives that platform a could-not-check and
+// never the pin of another platform.
+//
+// regression: #6547
+func TestUnpublishedPlatformRefuses(t *testing.T) {
+	const tag = "desk-tools/v0.2.2"
+	pins := fmt.Sprintf("desk-tools-source %s %s\n", tag, goodCommit)
+	for _, published := range []string{"linux-amd64", "darwin-arm64", "darwin-amd64"} {
+		pins += fmt.Sprintf("desk-tools-%s.tar.gz %s %s\n", published, tag, fakeBinDigest)
+	}
+	f := newFixture(t, pins, goodCommit, goodCommit[:7])
+	var out strings.Builder
+	err := verify(options{repoRoot: f.root, source: f.src, platform: "linux-arm64"}, f.stamp, &out)
+	if !deskkit.IsUnverifiable(err) || !strings.Contains(err.Error(), "no desk-tools-linux-arm64 pin") {
+		t.Fatalf("want a could-not-check that names the missing linux-arm64 pin, got %v", err)
 	}
 }

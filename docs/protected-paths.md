@@ -46,7 +46,10 @@ before the three conditions above are evaluated at all.
 `deskpathguard check` reports one of `checked-clean`, `checked-failed` or `could-not-check` —
 matching the verify-integrity stream's own rule. A diff that could not be read (a deleted or
 unreadable head) is **`could-not-check`** (exit 6): it is never rendered as clean, and the
-label is never applied on a could-not-check verdict. `checked-clean` and `checked-failed` both
+label is never applied on a could-not-check verdict. GitHub refuses the whole diff of a change
+with more than 300 files. On that refusal alone, the check reads each brief's patch from the list
+of changed files. A brief listed without a patch (a rename with no edit has none) makes the
+answer `could-not-check`, and the reason names that file. `checked-clean` and `checked-failed` both
 exit 0 when the check ran — so a caller reads the `state=` line, not the exit code alone, to tell
 them apart (`checked-failed` also prints `gate-forced: wrote-to-the-test`). The exit code is still
 a signal for the write: without `--dry-run`, a `checked-failed` check whose label write fails

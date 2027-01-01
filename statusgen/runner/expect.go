@@ -373,8 +373,8 @@ func fileIn(tree, name string) ([]byte, bool) {
 }
 
 var (
-	// a shell's own report that a command was missing, wherever in a pipeline it stood.
-	shellNotFoundRe = regexp.MustCompile(`(?m)^\S+: (?:line )?\d+: .+: (?:command )?not found$`)
+	// Bash 3.2 can omit the line number under either name. Require the shell name and full diagnostic.
+	shellNotFoundRe = regexp.MustCompile(`(?m)^(?:\S+: (?:line )?\d+: .+: (?:command )?not found|(?:\S*/)?(?:ba)?sh: .+: command not found)$`)
 	goNoTestsRe     = regexp.MustCompile(`(?m)(?:^testing: warning: no tests to run$|\[no tests to run\]$|\[no test files\]$)`)
 	goRanRe         = regexp.MustCompile(`(?m)(?:^ok\s+\S+\s+(?:\(cached\)|[0-9.]+s)(?:\s+coverage: [^\[\n]*)?$|^\s*--- (?:PASS|SKIP|FAIL): )`)
 	goPassRe        = regexp.MustCompile(`(?m)^--- PASS: (\S+)`)
@@ -624,9 +624,9 @@ func Probe(c fact.Check, listed []string) string {
 	return ""
 }
 
-// shellMissed names a command the shell could not start, or "". Its exit alone does not
+// ShellMissed names a command the shell could not start, or "". Its exit alone does not
 // show this: a later stage, "||" or "!" can turn it into success.
-func shellMissed(o Outcome) string {
+func ShellMissed(o Outcome) string {
 	if o.Exit == 126 || o.Exit == 127 {
 		return fmt.Sprintf("the shell could not run the command (exit %d): %s", o.Exit, lastLine(o.Stderr))
 	}
@@ -639,7 +639,7 @@ func shellMissed(o Outcome) string {
 // gone says what a check that did not pass named in vain, if a tool said so. It changes no result:
 // a check can fail for another reason beside it.
 func gone(run string, e evidence) string {
-	if ranNoTests(run, e.Outcome) {
+	if RanNoTests(run, e.Outcome) {
 		return "; a go test found no tests to run"
 	}
 	line := goneRe.Find(e.both())
@@ -652,10 +652,10 @@ func gone(run string, e evidence) string {
 	return "; it names what is not there: " + strings.Join(strings.Fields(tail(line, e.hide)), " ")
 }
 
-// ranNoTests reports that go test found nothing to run: in no package, or for one of several
+// RanNoTests reports that go test found nothing to run: in no package, or for one of several
 // go test commands, which only the names of the tests that passed can tell apart. It looks at
 // the command for its -run patterns and for nothing else.
-func ranNoTests(run string, o Outcome) bool {
+func RanNoTests(run string, o Outcome) bool {
 	b := o.both()
 	if !goNoTestsRe.Match(b) {
 		return false

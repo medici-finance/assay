@@ -363,6 +363,7 @@ CELL_KIND=scrubbed
 CELL_REPO=$repo
 CELL_REPO_SLUG=example-org/example-repo
 CELL_ROOTS=$roots
+DESK_TOOLS_BIN=$root/deskbin
 $common
 DESKD=0
 EOF
@@ -407,9 +408,13 @@ normalise(){
   # line. The oracle has no such file and prints no such line, and the file itself sits beside
   # the cells, outside the cell directory tree_manifest compares. What the file does is asserted
   # by Go tests, not by this diff.
+  #
+  # The `host:` rows of `check` are the same case again: only the Go program prints
+  # them, and what they say depends on the host, not on the fixture. Go tests assert them.
   sed \
     -e '/^assay-config: /d' \
     -e '/^\[defaults\] created /d' \
+    -e '/^  [a-z?]*  *\(could-not-check: \)*host: /d' \
     -e "s#$root#<root>#g" \
     -e "s#$implreal#<cellctl>#g" \
     -e "s#$impl#<cellctl>#g" \

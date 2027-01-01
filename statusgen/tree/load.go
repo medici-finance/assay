@@ -33,6 +33,7 @@ type Options struct {
 	Claims []string  // open branch names alone, when that is all the caller could read
 	Env    []string  // KEY=VALUE roster entries to use instead of the machine's own roster
 	Here   bool      // see Tree.Here; without it nothing tells of a repository that readers of this one may not know of
+	Boards bool      // also note the state of the boards beside this one that it reads, for Tree.Boards
 	Files  Files     // read the working tree as if these were already written; not with Rev
 }
 
@@ -139,7 +140,7 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 		return nil, errors.New("proposed files go over the working tree, not over a commit")
 	}
 	t := newTree(root, o.Now)
-	t.Here = o.Here
+	t.Here, t.boards = o.Here, o.Boards
 	if t.Now.IsZero() {
 		t.Now = time.Now().UTC()
 	}
@@ -155,11 +156,11 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	go func() {
 		if o.Repo == "" {
 			// Local, or a variable could name another repository, whose comments would then count as approvals.
-			out, err := git(ctx, root, "config", "--local", "--get", "remote.origin.url")
+			out, err := originAddress(ctx, root)
 			if err != nil && !absent(err) { // no origin is normal
 				t.failed.note("the origin of this repository", err)
 			}
-			origin <- string(out)
+			origin <- out
 			return
 		}
 		origin <- ""
@@ -208,7 +209,8 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	for _, b := range slices.Concat(bad, t.Config.Notes) {
 		l.gap(rosterFile, errors.New(b), false)
 	}
-	t.Repo = cmp.Or(o.Repo, t.Config.repoOf(<-origin), t.ownRepo())
+	t.origin = <-origin
+	t.Repo = cmp.Or(o.Repo, t.Config.repoOf(t.origin), t.ownRepo())
 	if t.Assumed = t.Repo == ""; t.Assumed {
 		t.Repo = t.Config.HomeRepo
 	}
@@ -219,7 +221,7 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	if first := t.Git.first; first != nil && !t.Git.Shallow { // while the rest goes on
 		go func() { _, _ = t.listed(first.Hash) }()
 	}
-	t.nearby = t.neighbours(context.WithoutCancel(ctx))
+	t.nearby, t.beheld = t.neighbours(context.WithoutCancel(ctx))
 	theirs := t.elsewhere()
 	t.touch()
 	l.asAsked(ctx, root)
@@ -709,13 +711,14 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 	type version struct {
 		at           time.Time
 		commit, name string
+		merge        bool
 	}
 	versions := map[string][]version{} // by stream and file, so that a stream may have been moved
 	key := func(p string) string { return path.Base(path.Dir(p)) + "/" + path.Base(p) }
 	for _, c := range slices.Backward(l.t.Git.Commits) {
-		for _, f := range c.Files {
+		for _, f := range slices.Concat(c.Files, c.Net) {
 			if strings.HasSuffix(f, ".md") && (strings.HasPrefix(f, streamsDir+"/") || strings.HasPrefix(f, archiveDir+"/")) {
-				versions[key(f)] = append(versions[key(f)], version{c.At, c.Hash, c.Hash + ":./" + f})
+				versions[key(f)] = append(versions[key(f)], version{c.At, c.Hash, c.Hash + ":./" + f, len(c.Parents) > 1})
 			}
 		}
 	}
@@ -754,10 +757,13 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 			l.gap(b.Path, fmt.Errorf("older versions: %w", err), false)
 			return
 		}
+		was := ""
 		for i, o := range old {
-			if o.hash != "" {
-				in.Earlier = append(in.Earlier, legacy.Version{At: want[b][i].at, Commit: want[b][i].commit, Body: strings.ReplaceAll(string(o.data), "\r\n", "\n")})
+			if o.hash == "" || want[b][i].merge && o.hash == was { // a merge mostly leaves what a commit before it wrote
+				continue
 			}
+			was = o.hash
+			in.Earlier = append(in.Earlier, legacy.Version{At: want[b][i].at, Commit: want[b][i].commit, Body: strings.ReplaceAll(string(o.data), "\r\n", "\n")})
 		}
 		if !legacy.Asked(in.Body, in.Earlier) && !slices.ContainsFunc(b.Events, unlinked) && !legacy.Crowded(b.Events) {
 			return

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/11",
+  "at": "2026-12-28T03:07:47.345606Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "633e4ceab8e5e2477a5f470eeecdc1a0a0e3534c",
+    "new": "7115fe83aea72598b799a57590ac99d7eaa20382",
+    "why": "Two empty files are equal too. Each of the two programs has to end well and print a grammar, and the program is built from the tree under test."
+  }
+}

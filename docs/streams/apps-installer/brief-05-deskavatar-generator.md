@@ -41,19 +41,31 @@ checks:
       - {kind: exit, op: ==, value: "0"}
   - id: "2"
     class: host
-    run: cd tools/desk && go build -o /tmp/deskavatar ./cmd/deskavatar && D=$(mktemp -d) && /tmp/deskavatar --org example-org --tier family --out $D && ls $D | grep -cE -e '\.png$'
+    run: |-
+      B=$(mktemp -d) && D=$(mktemp -d) || exit 3
+      trap 'rm -rf "$B" "$D"' 0
+      go -C tools/desk build -o "$B/deskavatar" ./cmd/deskavatar || exit 1
+      mkdir "$D/a" && "$B/deskavatar" --org example-org --tier family --out "$D/a" && ls "$D/a" | grep -cE -e '\.png$'
     expect:
-      - {kind: stdout, op: ==, value: "6"}
+      - {kind: stdout, op: ==, value: '7'}
   - id: "3"
     class: host
-    run: D=$(mktemp -d) && /tmp/deskavatar --org example-org --tier team --out $D && ls $D | grep -cE -e 'example-org-read\.png' -e 'example-org-act\.png'
+    run: |-
+      B=$(mktemp -d) && D=$(mktemp -d) || exit 3
+      trap 'rm -rf "$B" "$D"' 0
+      go -C tools/desk build -o "$B/deskavatar" ./cmd/deskavatar || exit 1
+      "$B/deskavatar" --org example-org --tier team --out "$D" && ls "$D" | grep -cE -e 'example-org-read\.png' -e 'example-org-act\.png'
     expect:
-      - {kind: stdout, op: ==, value: "2"}
+      - {kind: stdout, op: ==, value: '2'}
   - id: "4"
     class: host
-    run: D1=$(mktemp -d); D2=$(mktemp -d); /tmp/deskavatar --org example-org --tier family --out $D1 && /tmp/deskavatar --org example-org --tier family --out $D2 && diff -rq $D1 $D2
+    run: |-
+      B=$(mktemp -d) && D=$(mktemp -d) || exit 3
+      trap 'rm -rf "$B" "$D"' 0
+      go -C tools/desk build -o "$B/deskavatar" ./cmd/deskavatar || exit 1
+      mkdir "$D/1" "$D/2" && "$B/deskavatar" --org example-org --tier family --out "$D/1" && "$B/deskavatar" --org example-org --tier family --out "$D/2" && ls "$D/1" | grep -qE -e '\.png$' && diff -rq "$D/1" "$D/2"
     expect:
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
     text: no diff lines; (deterministic)
   - id: "5"
     class: host

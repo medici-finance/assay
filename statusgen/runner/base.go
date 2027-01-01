@@ -27,7 +27,7 @@ func decideBase(c fact.Check, e evidence, offline bool, gaps []string, brought b
 	if a.result != fact.Fail {
 		return a
 	}
-	if hollow || ranNoTests(c.Run, e.Outcome) {
+	if hollow || RanNoTests(c.Run, e.Outcome) {
 		return unknown(BlockDefinition, "the selected Go tests did not run without the delivery")
 	}
 	if needs.ConsumerCheck(c.Run) {

@@ -102,7 +102,8 @@ run: fix the check it names, re-run, then claim. An open verify-gate wait is a w
    hard STOP, not a re-point, and a **bare** `git reset --hard` from outside your own tree wipes another
    session's work (what the F-34 writeguard blocks; re-issue with `git -C "$WT"`, never bare):
    ```
-   [ "$(git -C "$WT" remote get-url origin)" = "$(git -C <repo> remote get-url origin)" ] || { echo STOP; exit 1; }
+   at() { git -C "$1" remote get-url origin | sed -E 's#^(https://[^/:]+):443/#\1/#'; }   # `deskwt` writes the default port out
+   [ "$(at "$WT")" = "$(at <repo>)" ] || { echo STOP; exit 1; }
    git -C "$WT" fetch origin && git -C "$WT" reset --hard origin/main
    ```
 5. **Arm the cadence tick — a REQUIRED, named boot step, BEFORE the first sweep**
@@ -834,7 +835,7 @@ lead time inflates by pure reporting latency. The Age column measures exactly th
 desk posts goes out under the role App via the desk verbs (`deskpr` / `deskreply` /
 `deskfile --raised-by verifier`), resolved with `desktoken --no-rotate verifier --repo <slug>` —
 never a bare forge call.
-For comments, use `deskfile attach` on issues or `deskreply` on this desk's own PRs;
+For comments, use `deskfile attach` on issues (and for the run confirmation on a merged GitLab change, see `references/records.md`) or `deskreply` on this desk's own PRs;
 `deskpost comment` is reserved for `review-desk`.
 
 ### Break-glass — `deskevidence`

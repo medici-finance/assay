@@ -48,10 +48,10 @@ func (g *Gate) reconcile(b *tree.Brief, by fact.Actor) (out []fact.Event, skips 
 	for _, m := range merges {
 		if m.there != nil {
 			now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by, Basis: fact.Recorded,
-				Delivery: &fact.Delivery{Repo: m.there.Repo, PR: m.number, Merge: m.there.Hash, Author: m.authors[0]}})
+				Delivery: &fact.Delivery{Repo: m.there.Repo, PR: m.number, Merge: m.there.Hash, Author: m.author()}})
 			continue
 		}
-		d := fact.Delivery{Repo: g.t.Repo, PR: m.number, Merge: m.commit.Hash, Author: m.authors[0]}
+		d := fact.Delivery{Repo: g.t.Repo, PR: m.number, Merge: m.commit.Hash, Author: m.author()}
 		now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by,
 			Commit: m.commit.Hash, Basis: fact.Recorded, Delivery: &d})
 	}
@@ -200,9 +200,9 @@ func (s *subject) allLanded() []merge {
 func saysPart(m merge) bool {
 	subject := ""
 	if m.there != nil {
-		subject = m.there.Subject
+		subject = m.there.Subject + "\n" + m.there.Pull
 	} else if m.commit != nil {
-		subject = m.commit.Subject
+		subject = m.commit.Subject + "\n" + m.commit.Pull
 	}
 	return strings.Contains(subject, "(partial)") || m.pr != nil && strings.Contains(m.pr.Title, "(partial)")
 }
@@ -220,9 +220,9 @@ func (s *subject) whole(m merge) fact.Result {
 		}
 		return fact.Pass
 	default:
-		var commits []*tree.Commit
-		commits, whole = s.introduced(m.commit)
-		work = slices.ContainsFunc(commits, isWork)
+		did := s.brings(m.commit)
+		_, whole = did.Files()
+		work = did.HoldsWork()
 	}
 	if !work {
 		return found(false, whole)
@@ -239,6 +239,8 @@ func (s *subject) whole(m merge) fact.Result {
 			return fact.Unknown
 		} else if part[s.citeOf(repo, m.number)] {
 			return fact.Fail
+		} else if m.number == 0 && m.commit != nil && slices.ContainsFunc(slices.Collect(maps.Keys(part)), func(c tree.Cite) bool { return c.Repo == s.citeOf("", 0).Repo }) {
+			return fact.Unknown // it may be the part: a commit without a number does not say
 		}
 	}
 	return s.afterBack(m)
@@ -287,11 +289,7 @@ func (s *subject) changes(m merge) (files []string, whole bool) {
 			}
 			return files, whole
 		}
-		commits, all := s.introduced(m.commit)
-		whole = all
-		for _, c := range commits {
-			files = append(files, c.Files...)
-		}
+		return s.brings(m.commit).Files()
 	}
 	return files, whole
 }
@@ -446,10 +444,7 @@ func (s *subject) namedBy(parts bool, over func(merge) bool) (out []merge, unsur
 }
 
 // bringsWork: a merge that only touches the record is a verifier's, not a delivery.
-func (g *Gate) bringsWork(c *tree.Commit) bool {
-	commits, _ := g.introduced(c)
-	return slices.ContainsFunc(commits, isWork)
-}
+func (g *Gate) bringsWork(c *tree.Commit) bool { return g.brings(c).IsWork() }
 
 // counted: a merge older than a converted state was already counted when that was written.
 func (s *subject) counted(m merge) bool {

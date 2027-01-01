@@ -254,6 +254,14 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(b)
 		return
 	}
+	if strings.Contains(body.Query, "items:issues(") {
+		if rd.PRRows > 0 { // what fills the page guard of the REST listing would not be in the way here
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		f.serveKeptIssues(w, rd, repo, body.Variables)
+		return
+	}
 	if len(rd.GraphQLErrors) > 0 {
 		errs := make([]map[string]any, 0, len(rd.GraphQLErrors))
 		for _, m := range rd.GraphQLErrors {

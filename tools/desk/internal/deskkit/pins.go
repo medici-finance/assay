@@ -67,15 +67,15 @@ const UmbrellaArtifact = "assay"
 // which stays `<component>/vX.Y.Z`-only: that pattern screens what tags `deskrelease`
 // may CUT from this repo (still the per-tool scheme), a different concern from what a
 // consumer PIN may reference. TestPinTagGrammar asserts the shape.
-var artifactTagPattern = regexp.MustCompile(`^([a-z][a-z0-9-]*/)?v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+var artifactTagPattern = lazyRegexp(`^([a-z][a-z0-9-]*/)?v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 // sha256Pattern / commitShaPattern are the two content-address shapes field 3
 // can take: a 64-hex sha256 of a published release asset for a binary line, or
 // a 40-hex git commit sha for a `<artifact>-source` line (an immutable id the
 // tag cannot be re-pointed away from — same role, different object).
 var (
-	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	sha256Pattern = lazyRegexp(`^[0-9a-f]{64}$`)
+	commitPattern = lazyRegexp(`^[0-9a-f]{40}$`)
 )
 
 // stripComment removes an inline `# …` comment (and any surrounding space)
@@ -407,7 +407,7 @@ func ComponentOf(name string) string {
 // platformSuffix captures `<component>` off a `<component>-<os>-<arch>` name: the
 // os segment must be a Go GOOS name (goosAlternation), the arch segment the
 // lowercase alphanumerics GOARCH uses.
-var platformSuffix = regexp.MustCompile(`^([a-z][a-z0-9-]*?)-` + goosAlternation + `-[a-z0-9]+$`)
+var platformSuffix = lazyRegexp(`^([a-z][a-z0-9-]*?)-` + goosAlternation + `-[a-z0-9]+$`)
 
 // UmbrellaPin reads the OPTIONAL umbrella line (`assay <assay/vX.Y.Z>`) from the
 // repo root's `.assay-versions`. It has THREE outcomes, and the middle one is

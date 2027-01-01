@@ -333,7 +333,7 @@ func TestDropStageFromLinkedWorktreeRemovesPackedStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.dropStage(stage); err != nil {
+	if err := repo.dropStage(stage, func(m string) { t.Errorf("warning: %s", m) }); err != nil {
 		t.Fatalf("dropStage from a linked worktree: %v", err)
 	}
 	if out := mustFixtureGit(t, work, "for-each-ref", "refs/gitcore-fetch/"); out != "" {

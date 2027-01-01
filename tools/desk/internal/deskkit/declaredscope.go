@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,7 +20,7 @@ import (
 const InputKeyScopePrefix = "scope:"
 
 // scopeDigestFormat is exactly what ResolveDeclaredScope writes as a scope: value.
-var scopeDigestFormat = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var scopeDigestFormat = lazyRegexp(`^[0-9a-f]{64}$`)
 
 func scopeDeclIsGlob(decl string) bool { return strings.ContainsAny(decl, "*?[") }
 

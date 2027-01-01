@@ -17,11 +17,11 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	ghapi "github.com/cli/go-gh/v2/pkg/api"
@@ -86,6 +86,10 @@ type GitHubForge struct {
 
 	// ignoreEnv is for a service, which has nobody to read what GH_DEBUG asks for.
 	ignoreEnv bool
+
+	// together, when set, is the command whose limit lets the independent requests of one read be
+	// sent at the same time (readahead.go).
+	together *ReadAhead
 }
 
 var _ Forge = (*GitHubForge)(nil)
@@ -180,6 +184,10 @@ type ForgeAPIError struct {
 	// path. It does not change Error()'s text — it exists for IsForgeRateLimited, so a poller
 	// that trips a limit can stop the cycle instead of compounding it with the remaining reads.
 	RateLimited bool
+	// DiffTooLarge is true only for GitHub's refusal to render a whole diff past its own limits:
+	// a 406 whose errors[] names the code too_large. ChangeDiff sets it, and puts the forge's
+	// sentence in Body, so every caller's diagnostic names the limit. See IsForgeDiffTooLarge.
+	DiffTooLarge bool
 }
 
 func (e *ForgeAPIError) Error() string {
@@ -206,6 +214,14 @@ func IsForgeForbidden(err error) bool {
 	return errors.As(err, &ae) && ae.Status == http.StatusForbidden
 }
 
+// IsForgeDiffTooLarge reports whether err is the forge's own statement that a change is too
+// large for a whole diff. Asking again gives the same answer, and the change itself is fine, so
+// a caller may read the per-file patches of ListChangedFiles instead. No other failure says that.
+func IsForgeDiffTooLarge(err error) bool {
+	var ae *ForgeAPIError
+	return errors.As(err, &ae) && ae.DiffTooLarge
+}
+
 // IsForgeRateLimited reports whether err is a forge rate-limit answer: a 429 from either
 // backend, or a GitHub answer whose text carries the scripts' signature (see
 // ForgeAPIError.RateLimited). It unwraps, so a ForgeAPIError nested in a DeskError is still
@@ -223,7 +239,7 @@ func IsForgeRateLimited(err error) bool {
 // pattern, verbatim: `grep -qiE 'secondary rate limit|(http )?429|too many requests'` over gh's
 // captured stderr. The optional `(http )?` group makes the second branch the bare digits 429
 // anywhere in the text — kept as-is, because matching it is what parity with the scripts means.
-var GhRateLimitSignature = regexp.MustCompile(`(?i)secondary rate limit|(http )?429|too many requests`)
+var GhRateLimitSignature = lazyRegexp(`(?i)secondary rate limit|(http )?429|too many requests`)
 
 // ghHTTPErrorRateLimited decides a non-2xx go-gh HTTPError the way the oracle scripts decide the
 // same failure: GhRateLimitSignature over `HTTP <status>: <message>`, which is go-gh's own
@@ -300,6 +316,7 @@ func (g *GitHubForge) doJSON(method, path string, in, out any) error {
 func (g *GitHubForge) doJSONHeader(method, path string, in, out any) (http.Header, error) {
 	resp, capture, err := g.requestJSON(method, path, in)
 	if err != nil {
+		g.dropRefused(method, path, err)
 		return nil, err
 	}
 	defer resp.Body.Close()
@@ -625,8 +642,9 @@ type ghTimelineWire struct {
 		Name string `json:"name"`
 	} `json:"label"`
 	Actor struct {
-		Login string `json:"login"`
-		ID    int64  `json:"id"`
+		Login  string `json:"login"`
+		ID     int64  `json:"id"`
+		NodeID string `json:"node_id"`
 	} `json:"actor"`
 	App json.RawMessage `json:"performed_via_github_app"` // null = no App acted; absent = not said
 }
@@ -1384,6 +1402,12 @@ type ghListChangeNode struct {
 // could-not-check with NO changes: a partial page set is never handed back as a shorter list,
 // which the represented-PR reconciliation would read as "no PR exists" (#6475).
 func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeList, error) {
+	return g.listChanges(repo, states, 0)
+}
+
+// listChanges is ListChanges with pages that are halved so often already, because the forge did not
+// finish as many wider ones a moment ago.
+func (g *GitHubForge) listChanges(repo ForgeRepo, states ChangeStates, halved int) (*ChangeList, error) {
 	if !states.Any() {
 		return nil, Unverifiable("ListChanges was asked for no states — the state set must be stated "+
 			"(open/merged/closed), never defaulted to a whole-repo scan", nil)
@@ -1444,37 +1468,47 @@ func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		policy.MaxItems, policy.MaxRequests = 0, forgeBranchChangesRequests
 		pageCap = forgeBranchChangesRequests
 	}
+	policy.PageSize = max(policy.PageSize>>halved, policy.MinPageSize)
 	res, err := pager.Walk(context.Background(), policy,
 		func(n ghListChangeNode) string { return strconv.Itoa(n.Number) }, fetch)
 	if err != nil {
+		var stalled *pager.ExhaustedError
+		if errors.As(err, &stalled) { // the wider pages count too
+			stalled.Stats.Requests, stalled.Stats.Retries = stalled.Stats.Requests+halved, stalled.Stats.Retries+halved
+		}
 		return nil, ghPagedReadErr("list-changes", err)
 	}
 	out := &ChangeList{PageCap: pageCap, Incomplete: res.Truncated}
 	for _, n := range res.Items {
-		ref := ChangeRef{
-			Number: n.Number, State: strings.ToUpper(n.State), HeadSHA: n.HeadRefOid,
-			HeadRef: n.HeadRefName, Title: n.Title, Body: n.Body, MergedAt: n.MergedAt,
-			UpdatedAt: n.UpdatedAt, Author: gqlActorAccount(n.Author), BaseRef: n.BaseRefName,
-		}
-		// A null isCrossRepository leaves CrossRepo EMPTY (could-not-check), never
-		// CrossRepoSame; a null headRepository (a deleted fork) leaves HeadRepo EMPTY,
-		// never the base repository (forge-neutral brief 33 Task 2.4).
-		if n.IsCrossRepository != nil {
-			if *n.IsCrossRepository {
-				ref.CrossRepo = CrossRepoFork
-			} else {
-				ref.CrossRepo = CrossRepoSame
-			}
-		}
-		if n.HeadRepository != nil {
-			ref.HeadRepo = n.HeadRepository.NameWithOwner
-		}
-		if n.MergeCommit != nil && ref.State == "MERGED" {
-			ref.MergeCommitSHA = n.MergeCommit.Oid
-		}
-		out.Changes = append(out.Changes, ref)
+		out.Changes = append(out.Changes, ghChangeRef(n))
 	}
 	return out, nil
+}
+
+// ghChangeRef maps one node of a change list to the seam's ChangeRef.
+func ghChangeRef(n ghListChangeNode) ChangeRef {
+	ref := ChangeRef{
+		Number: n.Number, State: strings.ToUpper(n.State), HeadSHA: n.HeadRefOid,
+		HeadRef: n.HeadRefName, Title: n.Title, Body: n.Body, MergedAt: n.MergedAt,
+		UpdatedAt: n.UpdatedAt, Author: gqlActorAccount(n.Author), BaseRef: n.BaseRefName,
+	}
+	// A null isCrossRepository leaves CrossRepo EMPTY (could-not-check), never
+	// CrossRepoSame; a null headRepository (a deleted fork) leaves HeadRepo EMPTY,
+	// never the base repository (forge-neutral brief 33 Task 2.4).
+	if n.IsCrossRepository != nil {
+		if *n.IsCrossRepository {
+			ref.CrossRepo = CrossRepoFork
+		} else {
+			ref.CrossRepo = CrossRepoSame
+		}
+	}
+	if n.HeadRepository != nil {
+		ref.HeadRepo = n.HeadRepository.NameWithOwner
+	}
+	if n.MergeCommit != nil && ref.State == "MERGED" {
+		ref.MergeCommitSHA = n.MergeCommit.Oid
+	}
+	return ref
 }
 
 // ListOpenIssues walks a repo's OPEN issues to exhaustion (per_page=100), PRs dropped.
@@ -1748,14 +1782,28 @@ func (g *GitHubForge) ListChangedFiles(repo ForgeRepo, number int) ([]ChangedFil
 
 func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, error) {
 	out := &ChecksAtHead{}
-	// Legacy combined-status rollup.
+	// The two rollups fill different fields of out, so they can be read together.
+	statuses := sync.OnceValue(func() error { return g.statusRollup(repo, sha, out) })
+	runs := sync.OnceValue(func() error { return g.checkRunRollup(repo, sha, out) })
+	g.startTogether(func() { _ = statuses() }, func() { _ = runs() })
+	if err := statuses(); err != nil {
+		return nil, err
+	}
+	if err := runs(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// statusRollup reads the legacy combined-status rollup into out.
+func (g *GitHubForge) statusRollup(repo ForgeRepo, sha string, out *ChecksAtHead) error {
 	for page := 1; page <= forgeMaxCIPages; page++ {
 		var cs ghCombinedStatusWire
 		path := fmt.Sprintf("/repos/%s/%s/commits/%s/status?per_page=%d&page=%d",
 			repo.Owner, repo.Name, sha, forgeCIPerPage, page)
 		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &cs)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if page == 1 {
 			out.CombinedState = cs.State
@@ -1770,14 +1818,18 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 			break
 		}
 	}
-	// Check-runs rollup.
+	return nil
+}
+
+// checkRunRollup reads the check-runs rollup into out.
+func (g *GitHubForge) checkRunRollup(repo ForgeRepo, sha string, out *ChecksAtHead) error {
 	for page := 1; page <= forgeMaxCIPages; page++ {
 		var cr ghCheckRunsWire
 		path := fmt.Sprintf("/repos/%s/%s/commits/%s/check-runs?per_page=%d&page=%d",
 			repo.Owner, repo.Name, sha, forgeCIPerPage, page)
 		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &cr)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if page == 1 {
 			out.CheckRunsTotalCount = cr.TotalCount
@@ -1808,7 +1860,7 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 			break
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // Only an Actions-owned check and its repository-qualified job path identify the
@@ -1923,34 +1975,60 @@ func (g *GitHubForge) RequiredStatusChecks(repo ForgeRepo, branch string) ([]str
 		return nil, Unverifiable("cannot read the required status checks without a branch name — "+
 			"which branch's protection applies is undetermined, and undetermined is could-not-check", nil)
 	}
-	var w ghRequiredStatusChecksWire
-	path := fmt.Sprintf("/repos/%s/%s/branches/%s/protection/required_status_checks",
-		repo.Owner, repo.Name, url.PathEscape(branch))
-	if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
+	reads := g.requiredReads(repo, branch)
+	w, err := reads.classic()
+	if err != nil {
 		if IsForgeNotFound(err) {
 			// Classic protection requires no status checks (or there is none). That settles
 			// the classic half only; the rulesets are the required set.
-			return g.withRulesetContexts(repo, branch, nil,
+			return withRulesetContexts(repo, branch, reads, nil,
 				"classic branch protection requires no status checks (the legacy endpoint answered 404)")
 		}
 		if IsForgeForbidden(err) {
 			// The token lacks `administration` for the legacy endpoint. Re-resolve the same
 			// required set through the admin-free endpoints rather than fail the whole flip.
-			return g.requiredChecksAdminFree(repo, branch, err)
+			return requiredChecksAdminFree(repo, branch, reads, err)
 		}
 		return nil, err
 	}
 	classic := dedupContexts(w.Contexts, contextsOf(w.Checks))
-	return g.withRulesetContexts(repo, branch, classic,
+	return withRulesetContexts(repo, branch, reads, classic,
 		fmt.Sprintf("classic branch protection requires %d context(s)", len(classic)))
+}
+
+// requiredReads is the reads a branch's required set is worked out from, each made at most once.
+type requiredReads struct {
+	classic  func() (ghRequiredStatusChecksWire, error)
+	branch   func() (ghBranchProtectedWire, error)
+	rulesets func() ([]string, error)
+}
+
+// requiredReads returns the reads for one branch. In turn, the branch read is made only after the
+// legacy endpoint answers 403. Together, it is made with the other two: an App token always gets
+// that 403, so waiting for it would only add a round trip. Its answer is still used only then.
+func (g *GitHubForge) requiredReads(repo ForgeRepo, branch string) requiredReads {
+	at := fmt.Sprintf("/repos/%s/%s/branches/%s", repo.Owner, repo.Name, url.PathEscape(branch))
+	r := requiredReads{
+		classic: sync.OnceValues(func() (w ghRequiredStatusChecksWire, err error) {
+			err = g.doJSON(http.MethodGet, at+"/protection/required_status_checks", nil, &w)
+			return w, err
+		}),
+		branch: sync.OnceValues(func() (bp ghBranchProtectedWire, err error) {
+			err = g.doJSON(http.MethodGet, at, nil, &bp)
+			return bp, err
+		}),
+		rulesets: sync.OnceValues(func() ([]string, error) { return g.rulesetRequiredContexts(repo, branch) }),
+	}
+	g.startTogether(func() { _, _ = r.classic() }, func() { _, _ = r.branch() }, func() { _, _ = r.rulesets() })
+	return r
 }
 
 // withRulesetContexts completes a required set whose CLASSIC half is already known (classic,
 // described by classicDesc for the refusal) with the RULESET half. A failed rules read is
 // could-not-check: the classic half alone is a lower bound, and a check a ruleset requires
 // would pass unseen.
-func (g *GitHubForge) withRulesetContexts(repo ForgeRepo, branch string, classic []string, classicDesc string) ([]string, error) {
-	rulesets, err := g.rulesetRequiredContexts(repo, branch)
+func withRulesetContexts(repo ForgeRepo, branch string, reads requiredReads, classic []string, classicDesc string) ([]string, error) {
+	rulesets, err := reads.rulesets()
 	if err != nil {
 		return nil, Unverifiable(fmt.Sprintf(
 			"cannot establish the complete required status-check set for %s@%s: %s, but the rulesets "+
@@ -2025,20 +2103,18 @@ const forgeMaxRulePages = 25
 // rules API — reading it as empty would let deskflip flip an un-green PR off an absent rollup
 // (the pre-fix behaviour failed closed here, and this must too). Every unreadable-or-unknown
 // path returns Unverifiable; legacyErr is threaded into the both-failed refusal for context.
-func (g *GitHubForge) requiredChecksAdminFree(repo ForgeRepo, branch string, legacyErr error) ([]string, error) {
-	var bp ghBranchProtectedWire
-	bpath := fmt.Sprintf("/repos/%s/%s/branches/%s", repo.Owner, repo.Name, url.PathEscape(branch))
-	brErr := g.doJSON(http.MethodGet, bpath, nil, &bp)
+func requiredChecksAdminFree(repo ForgeRepo, branch string, reads requiredReads, legacyErr error) ([]string, error) {
+	bp, brErr := reads.branch()
 	if brErr == nil && !bp.Protected {
 		// The branch is not protected: classic protection requires nothing. That settles the
 		// classic half only, as a legacy 404 does; the rulesets are still read and are the
 		// required set (empty when none applies). A failed rules read is could-not-check.
-		return g.withRulesetContexts(repo, branch, nil,
+		return withRulesetContexts(repo, branch, reads, nil,
 			"the branch read says the branch is not protected (classic protection requires nothing)")
 	}
 	// The branch is protected, or its protection flag could not be read. Read the ruleset rules
 	// for any required contexts they name.
-	ctxs, rErr := g.rulesetRequiredContexts(repo, branch)
+	ctxs, rErr := reads.rulesets()
 	if rErr != nil {
 		if brErr != nil {
 			// BOTH admin-free fallbacks failed: the required set could not be read at all.
@@ -2234,7 +2310,7 @@ func (g *GitHubForge) labelTimeline(repo ForgeRepo, number int) ([]LabelEvent, b
 			if e.Event != "labeled" && e.Event != "unlabeled" {
 				continue
 			}
-			out = append(out, LabelEvent{Name: e.Label.Name, AppliedBy: e.Actor.Login, AppliedByID: e.Actor.ID, CreatedAt: e.CreatedAt, Removed: e.Event == "unlabeled", Via: labelVia(e.App)})
+			out = append(out, LabelEvent{Name: e.Label.Name, AppliedBy: e.Actor.Login, AppliedByID: e.Actor.ID, AppliedByNode: e.Actor.NodeID, CreatedAt: e.CreatedAt, Removed: e.Event == "unlabeled", Via: labelVia(e.App)})
 		}
 		if !goesOn(hdr, len(chunk), forgeFilePerPage) {
 			return out, true, nil
@@ -2959,7 +3035,15 @@ func (g *GitHubForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 		return "", berr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &ForgeAPIError{Status: resp.StatusCode, Method: http.MethodGet, Path: path}
+		ae := &ForgeAPIError{Status: resp.StatusCode, Method: http.MethodGet, Path: path}
+		resp.Body = io.NopCloser(bytes.NewReader(raw))
+		var he *ghapi.HTTPError
+		if resp.StatusCode == http.StatusNotAcceptable && errors.As(ghapi.HandleHTTPError(resp), &he) &&
+			slices.ContainsFunc(he.Errors, func(e ghapi.HTTPErrorItem) bool { return e.Code == "too_large" }) {
+			said, _, _ := strings.Cut(he.Message, "\n")
+			ae.DiffTooLarge, ae.Body = true, StripControl(said)
+		}
+		return "", ae
 	}
 	// A body that ended early is not the change's diff: return the failure, never the part
 	// that arrived, which a caller would show as the whole diff.
@@ -3742,7 +3826,7 @@ const (
 const ghRunApprovalComment = "Approved by deskrun under the roster-bound run credential."
 
 // ghWorkflowFileRe is the shape of a workflow FILE name: one path segment ending .yml/.yaml.
-var ghWorkflowFileRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$`)
+var ghWorkflowFileRe = lazyRegexp(`^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$`)
 
 // validateGitHubWorkflow accepts a workflow file name ("release.yml") or a numeric workflow
 // id, and refuses anything else BEFORE a request exists — the workflow is interpolated into a
