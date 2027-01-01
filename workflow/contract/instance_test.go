@@ -718,6 +718,8 @@ func TestInstanceCredentialRejected(t *testing.T) {
 		"push with this:\nAuthorization: Digest username=\"a\", response=\"" + made + "\"",
 		"push with this:\nAuthorization: " + uuid + " # the robot", "push with curl -H 'Authorization: " + uuid + ", then stop'",
 		"push with {\"Authorization\": [\"" + made + "\"]}", "push with Authorization: " + uuid + " today", "push with curl -H Authorization:\\ " + uuid,
+		`push with printf 'GET / HTTP/1.1\r\nAuthorization: token ` + made + `\r\n\r\n'`, `push with {"body":"send this:\nAuthorization: ` + uuid + `"}`,
+		"push with HTTP_AUTHORIZATION: " + uuid + " today",
 		"clone https://" + made + "@example.invalid/b", "clone https://" + made + ":@example.invalid/b",
 	} {
 		for field, set := range map[string]func(*workflowInstance){

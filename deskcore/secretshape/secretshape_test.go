@@ -28,6 +28,15 @@ func TestOf(t *testing.T) {
 		if got := Of("send this:\n" + c.text + "\nand stop"); got != c.name {
 			t.Errorf("%s on a later line: %q", c.name, got)
 		}
+		for _, esc := range []string{`\n`, `\r\n`, `\t`, `\\n`, `\x0a`, `\u000a`, `\u0009`, `\012`, `\11`} {
+			text := "send this:" + esc + c.text + `\nand stop`
+			if got := Of(text); got != c.name {
+				t.Errorf("%s after %s: %q", c.name, esc, got)
+			}
+			if cut := Cut(text, "-"); strings.Contains(cut, x) && c.name != "private key" {
+				t.Errorf("%s after %s: %q still holds it", c.name, esc, cut)
+			}
+		}
 		if cut := Cut("see "+c.text, "-"); strings.Contains(cut, x) && c.name != "private key" && !strings.Contains(c.text, ": ") {
 			t.Errorf("%s: %q still holds it", c.name, cut)
 		}
@@ -67,6 +76,14 @@ func TestOfAnywhere(t *testing.T) {
 			"curl -H " + name + `:\ ` + uuid + " https://example.invalid", "curl -H " + name + `:\ token\ ` + made + " https://example.invalid",
 			// One text for each part of the patterns that no text above needs.
 			"curl -H " + name + ": " + made, "curl --header " + name + ": " + made, "send this:\n- " + name + ": token " + made, "send this:\n* " + name + ": token " + made,
+			"send this:\n+ " + name + ": token " + made, "send this:\n2. " + name + ": token " + made,
+			// Whatever stands before the name.
+			`printf 'GET / HTTP/1.1\r\n` + name + ": token " + code + `\r\n\r\n'`, `printf 'GET / HTTP/1.1\r\n` + name + ": " + uuid + `\r\n\r\n'`,
+			`printf 'GET / HTTP/1.1\r\n` + name + ": token " + made + `\r\n\r\n'`, `{"body":"send this:\n` + name + ": token " + key + `"}`,
+			`{"body":"send this:\n` + name + ":" + made + `"}`, `send this:\t` + name + ": token " + code + " with it",
+			"see HTTP_" + strings.ToUpper(name) + ": token " + code + " with it", "HTTP_" + strings.ToUpper(name) + ": " + uuid + " with it", "see X_" + name + ": " + uuid + " with it",
+			"send this:\nHTTP_" + strings.ToUpper(name) + ": token " + made, "curl -H HTTP_" + strings.ToUpper(name) + ":" + made, "see re" + name + ": token " + code + " with it",
+			"send this:\nHTTP_PROXY_" + strings.ToUpper(name) + ": token " + made, `{"body":"send this:\\n` + name + ": token " + made + `\\nAccept: text/plain"}`, "send " + name + `:\ttoken ` + code + " with it",
 			"send " + name + ": token zzzzzzzz1 with it", "send " + name + ": token z1zzzzzz with it",
 		},
 		"login in an address": {
@@ -86,6 +103,10 @@ func TestOfAnywhere(t *testing.T) {
 			}
 		}
 	}
+	// Only the character before the name goes with a credential that is found behind an escape.
+	if got, want := Cut(`first\n, send this:\t`+name+":"+made+" with it", "-"), `first\n, send this:\- with it`; got != want {
+		t.Errorf("cut to %q, want %q", got, want)
+	}
 	for _, plain := range []string{
 		"needs authorization: ask the owner", "Not started. Authorization: ask the owner first", "Scope: one file\nAuthorization: ask the owner",
 		"Scope: one file\n- authorization: requires approval from the owner", "says authorization: token required for a push",
@@ -95,6 +116,8 @@ func TestOfAnywhere(t *testing.T) {
 		"Scope: one file\nAuthorization: [redacted]", "see human-authorization:act-00000001", "curl -H Authorization:\\ $GH_TOKEN https://example.invalid", `{"Authorization": ["token $GH_TOKEN"]}`,
 		"curl -H 'Authorization: token $GH_TOKEN' https://example.invalid", `curl -H "Authorization: Bearer ${API_TOKEN}"`, "curl -H 'Authorization: token <from the operator>'",
 		"send this:\nAuthorization: token $GH_TOKEN", "send this:\nAuthorization: Digest username=\"$USER\"", "curl -H 'Authorization: ***'", `{"Authorization": "token {{ .Token }}"}`,
+		`{"body":"Scope: one file\nAuthorization: ask the owner\n"}`, `printf 'Authorization: token $GH_TOKEN\r\n'`, `printf 'GET / HTTP/1.1\r\nAuthorization: token $GH_TOKEN\r\n\r\n'`,
+		`the pattern \nauthorization: see the spec`, `C:\new\tools\notes.md`,
 		"https://user@example.invalid/o/r", "https://x-access-token@example.invalid/o/r.git", "ssh://git@github.com/example-org/project.git", "postgres://postgres:@example.invalid/db",
 		"https://$GH_TOKEN_OF_THE_ROLE@example.invalid", "https://${GH_TOKEN_OF_THE_ROLE}@example.invalid", "https://<token of the role>@example.invalid", "https://<token-of-the-role>:@example.invalid",
 		"https://a-long-name.example.invalid/a@b", "https://a-long-name.example.invalid?to=a@b", "git@github.com:example-org/project.git",

@@ -116,6 +116,10 @@ func TestBodyCheckSharedShapesProse(t *testing.T) {
 			t.Errorf("BodyCheck(%q) = %v, want nil", text, err)
 		}
 	}
+	// A token that only its issuer makes is refused, also right after an escaped line break.
+	if err := BodyCheck([]byte(`{"body":"send this:\nxoxb-` + strings.Repeat("z", 12) + `"}`)); !IsRefused(err) {
+		t.Errorf("a token after an escaped line break: %v, want a refusal", err)
+	}
 }
 
 // regression: url-userinfo arm
