@@ -53,9 +53,11 @@ type msSources struct {
 	alone         bool // nobody knows who answers for the person
 	unselected    bool // the contract reads, and nobody knows what it selects or what was there with it
 	missing       map[domain.EvidencePointer]bool
+	asked         []domain.EvidencePointer
 }
 
 func (s *msSources) ReadAt(p domain.EvidencePointer) ([]byte, error) {
+	s.asked = append(s.asked, p)
 	if s.missing[p] {
 		return nil, errors.New("unavailable")
 	}
@@ -65,8 +67,12 @@ func (s *msSources) ReadAt(p domain.EvidencePointer) ([]byte, error) {
 	}
 	return b, nil
 }
-func (s *msSources) Protected(p domain.EvidencePointer) domain.Completeness { return s.protected[p] }
+func (s *msSources) Protected(p domain.EvidencePointer) domain.Completeness {
+	s.asked = append(s.asked, p)
+	return s.protected[p]
+}
 func (s *msSources) Contract(p domain.EvidencePointer) (domain.EvidencePointer, map[string]tree.PathKind, error) {
+	s.asked = append(s.asked, p)
 	if _, ok := s.raw[p]; !ok || s.unselected {
 		return domain.EvidencePointer{}, nil, errors.New("not selected")
 	}
@@ -224,7 +230,13 @@ func (f *msFixture) run(t *testing.T) domain.MilestoneAssessment {
 		}
 	}
 	f.t.Forge.Issues[17].Comments = list
-	return ReadReceipt(f.t, f.req, f.s)
+	a := ReadReceipt(f.t, f.req, f.s)
+	for _, p := range f.s.asked {
+		if p.Validate() != nil {
+			t.Errorf("the host is asked for %+v, which names no file", p)
+		}
+	}
+	return a
 }
 func msSupported(t *testing.T, a domain.MilestoneAssessment) {
 	t.Helper()
@@ -474,6 +486,7 @@ func msCoreInputs(t *testing.T, f *msFixture) domain.MilestoneInputs {
 }
 
 // regression: #10207
+// regression: #10207
 func TestMilestoneRevocation(t *testing.T) {
 	f := msSetup(t)
 	baseline := f.run(t)
@@ -518,6 +531,7 @@ func TestMilestoneRevocation(t *testing.T) {
 		"no-contract":             {"contract-unavailable", func(f *msFixture) { f.s.missing[f.m.Contract] = true }},
 		"contract-not-selected":   {"contract-unavailable", func(f *msFixture) { delete(f.s.raw, f.m.Contract) }},
 		"contract-unselected":     {"contract-unavailable", func(f *msFixture) { f.s.unselected = true }},
+		"contract-files-unlisted": {"contract-unavailable", func(f *msFixture) { f.s.paths = nil }},
 		"no-manifest-unselected": {"contract-unavailable", func(f *msFixture) {
 			f.s.missing[f.req.Manifest], f.s.unselected = true, true
 		}},
@@ -593,6 +607,7 @@ func TestMilestoneRevocation(t *testing.T) {
 		"elsewhere-no-manifest-unselected": func(f *msFixture) {
 			f.req.Manifest.Path, f.s.unselected = "evidence/unlinked.json", true
 		},
+		"no-manifest-odd-contract":   func(f *msFixture) { noManifest(f); f.req.Current.CurrentContract.Path = "../contract.md" },
 		"prerequisite-never-had":     func(f *msFixture) { f.s.prerequisites[0].Historical = false },
 		"prerequisite-other-receipt": func(f *msFixture) { f.s.prerequisites[0].Receipt.Manifest = domain.ContentDigest([]byte("x")) },
 		"proof-of-another": func(f *msFixture) {
@@ -660,13 +675,13 @@ func TestMilestoneRevocation(t *testing.T) {
 		"source-elsewhere": {"contract-coverage", "contract", func(f *msFixture) {
 			f.rewrite("[src.go]", "[src.go, \"https://example.org/src.go\"]")
 		}},
-		"coverage": {"contract-coverage", "contract selection", func(f *msFixture) { delete(f.s.paths, "src.go") }},
+		"coverage": {"contract-coverage", "contract selection files", func(f *msFixture) { delete(f.s.paths, "src.go") }},
 		"author-is-verifier": {"principal-overlap", "authority", func(f *msFixture) {
 			f.s.briefs[0].Claims[0].Responsible = f.s.briefs[0].Claims[1].Responsible
 			f.s.briefs[0].Selector = msSelector(f.s.briefs[0].Claims)
 		}},
 	} {
-		for file, lose := range map[string]func(*msFixture){"nothing": func(*msFixture) {}, "authority": noAuthority, "contract": noContract, "selection": func(f *msFixture) { f.s.unselected = true }} {
+		for file, lose := range map[string]func(*msFixture){"nothing": func(*msFixture) {}, "authority": noAuthority, "contract": noContract, "selection": func(f *msFixture) { f.s.unselected = true }, "files": func(f *msFixture) { f.s.paths = nil }} {
 			if slices.Contains(strings.Fields(c.needs), file) {
 				continue
 			}
@@ -703,6 +718,55 @@ func TestMilestoneRevocation(t *testing.T) {
 			t.Fatalf("the criterion does not list its own proof: %+v", a)
 		}
 	})
+	// An unseen contributor explains a missing proof only if the receipt lists that proof as its own.
+	for name, c := range map[string]struct{ change, lose func(*msFixture) }{
+		"another-brief": {func(f *msFixture) {
+			f.m.Criteria[0].Provenance, f.m.Criteria[0].Evidence = f.m.Criteria[1].Provenance, f.m.Criteria[1].Evidence
+		}, func(*msFixture) {}},
+		"another-time-lost-contract": {func(f *msFixture) { f.m.Criteria[1].ObservedAt = "2026-11-09T11:59:59Z" }, noContract},
+	} {
+		for _, unseen := range []bool{false, true} {
+			t.Run("seen-proof-"+name+"-unseen-"+strconv.FormatBool(unseen), func(t *testing.T) {
+				f := msSetup(t)
+				c.change(f)
+				again(f)
+				c.lose(f)
+				if unseen {
+					f.s.briefs = f.s.briefs[1:]
+				}
+				a := f.run(t)
+				msReason(t, a, "criterion-provenance")
+				if len(a.History) != 0 || !a.AcceptanceOutstanding {
+					t.Fatalf("nobody it is listed for could have proved it: %+v", a)
+				}
+			})
+		}
+	}
+	// The policy that the receipt names stands in for the one nobody could select, and only then.
+	for _, unselected := range []bool{false, true} {
+		t.Run("stand-in-policy-"+strconv.FormatBool(unselected), func(t *testing.T) {
+			f := msSetup(t)
+			b := []byte(strings.Replace(string(f.s.raw[f.m.Authority]), "human:driver", "human:outsider", 1))
+			f.m.Authority = msPointer("evidence/other.json", b)
+			f.s.raw[f.m.Authority], f.s.protected[f.m.Authority], f.s.unselected = b, domain.Present, unselected
+			f.publish()
+			f.decision(170, "accept", nil, msOther)
+			f.decision(171, "revoke", &domain.DecisionPointer{Repository: "example-org/widgets", Issue: 17, Comment: 170, Digest: domain.ContentDigest([]byte(f.s.comments[170].Body))}, msDriver)
+			a := f.run(t)
+			if !unselected {
+				if msReason(t, a, "contract-source"); len(a.History) != 0 {
+					t.Fatalf("the contract selects another policy: %+v", a)
+				}
+				return
+			}
+			if msReason(t, a, "contract-unavailable"); len(a.History) != 1 || !a.History[0].Unchecked || a.History[0].Revoked || len(a.Quarantined) != 1 || a.State != "unknown" {
+				t.Fatalf("want an unchecked entry, and the revocation set aside: %+v", a)
+			}
+			if said, ok := Accepted(a); ok {
+				t.Fatalf("the report is told %+v", said)
+			}
+		})
+	}
 	t.Run("not-done-revoked", func(t *testing.T) {
 		f := msSetup(t)
 		f.decision(171, "revoke", &ptr, msDriver)
