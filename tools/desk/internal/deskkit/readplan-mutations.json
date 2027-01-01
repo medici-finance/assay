@@ -135,15 +135,123 @@
     },
     {
       "name": "a kept list is never deleted",
-      "file": "internal/deskkit/changehistory.go",
-      "old": "\tPruneChangeHistory(time.Now())\n",
-      "new": ""
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\tPruneKept()\n\tfile :=",
+      "new": "\tfile :="
     },
     {
       "name": "a list in use is deleted when nothing in it changed",
       "file": "internal/deskkit/changehistory.go",
-      "old": "\t_ = os.Chtimes(h.path, now, now)",
-      "new": "\t_ = now"
+      "old": "\t_ = os.Chtimes(h.path, used, used)",
+      "new": "\t_ = used"
+    },
+    {
+      "name": "a damaged file is read as far as it decodes",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\tif raw, err = io.ReadAll(z); err != nil { // to the checksum behind the last byte\n\t\treturn false\n\t}\n\tif json.Unmarshal(raw, list) != nil {",
+      "new": "\tif json.NewDecoder(z).Decode(list) != nil {"
+    },
+    {
+      "name": "a kept file is taken for another repository, address or caller",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\treturn *head == f\n",
+      "new": "\treturn head.Schema == f.Schema\n"
+    },
+    {
+      "name": "another API address has the same kept file",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "Sha256Hex([]byte(g.baseURL() + \"\\n\" + who))[:24]",
+      "new": "Sha256Hex([]byte(who))[:24]"
+    },
+    {
+      "name": "an error beside the kept list's data is passed over",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\tif len(w.Errors) > 0 {",
+      "new": "\tif len(w.Errors) > 0 && w.Data.Repository == nil {"
+    },
+    {
+      "name": "a change without a number is kept",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "n.Number <= 0 || ",
+      "new": ""
+    },
+    {
+      "name": "a change without a time is kept",
+      "file": "internal/deskkit/changehistory.go",
+      "old": " || n.UpdatedAt.IsZero()",
+      "new": ""
+    },
+    {
+      "name": "a change without a body is kept as an empty one",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\t\tif n == nil || n.Number <= 0 || n.Body == nil ||",
+      "new": "\t\tif n != nil && n.Body == nil {\n\t\t\tn.Body = new(string)\n\t\t}\n\t\tif n == nil || n.Number <= 0 ||"
+    },
+    {
+      "name": "a missing total is zero",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\tif r == nil || r.ID == \"\" || r.PullRequests == nil || r.Open.TotalCount == nil || r.Merged.TotalCount == nil || r.Closed.TotalCount == nil {",
+      "new": "\tif r != nil {\n\t\tfor _, c := range []*count{&r.Open, &r.Merged, &r.Closed} {\n\t\t\tif c.TotalCount == nil {\n\t\t\t\tc.TotalCount = new(int)\n\t\t\t}\n\t\t}\n\t}\n\tif r == nil || r.ID == \"\" || r.PullRequests == nil {"
+    },
+    {
+      "name": "an older copy of a change replaces a newer one",
+      "file": "internal/deskkit/changehistory.go",
+      "old": " || c.UpdatedAt.Before(h.Changes[i].UpdatedAt):",
+      "new": ":"
+    },
+    {
+      "name": "the kept changes are read again from where the last read ended, and no further back",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "h.Since.Add(-keptOverlap)",
+      "new": "h.Since"
+    },
+    {
+      "name": "the kept changes look back for two minutes only",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "h.Since.Add(-keptOverlap)",
+      "new": "h.Since.Add(-2 * time.Minute)"
+    },
+    {
+      "name": "the kept changes are never read again whole",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "age < 0 || age >= keptWalkAgain {",
+      "new": "age < 0 || h.Walked.IsZero() {"
+    },
+    {
+      "name": "a list from the future is used",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "age < 0 || age >= keptWalkAgain {",
+      "new": "age >= keptWalkAgain {"
+    },
+    {
+      "name": "another repository that took the name keeps the changes",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\t\tif err == nil && a.repoID != h.RepoID {",
+      "new": "\t\tif err == nil && h.RepoID == \"\" {"
+    },
+    {
+      "name": "a refusal of the repository leaves its changes",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\t\tdropKept(g, repo)\n",
+      "new": ""
+    },
+    {
+      "name": "a repository that is not there is no refusal",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\t\treturn errKeptRefused{err}\n",
+      "new": "\t\treturn err\n"
+    },
+    {
+      "name": "a list goes to rest and nothing says so",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\t\t\t_, _ = fmt.Fprintf(changeHistoryNotices, ",
+      "new": "\t\t\t_ = fmt.Sprintf("
+    },
+    {
+      "name": "a list that does not add up does not rest",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\t\t\th.Rest = now.Add(changeHistoryRest)\n",
+      "new": ""
     }
   ]
 }
