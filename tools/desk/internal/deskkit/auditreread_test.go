@@ -197,10 +197,13 @@ func TestLedgerReaderParsesOnlyWhatIsNew(t *testing.T) {
 	parsed := func(what string, want int64) {
 		t.Helper()
 		before := LedgerRowsParsed()
-		sameAsWholeRead(t, &r, what)
+		if _, err := r.Load(); err != nil {
+			t.Fatal(err)
+		}
 		if got := LedgerRowsParsed() - before; got != want {
 			t.Errorf("after %s: %d rows parsed, want %d", what, got, want)
 		}
+		sameAsWholeRead(t, &r, what)
 	}
 	parsed("the first read", 8)
 	parsed("nothing", 0)
@@ -229,7 +232,9 @@ func TestLedgerReaderDoesNotTrustAFreshSegment(t *testing.T) {
 	var r LedgerReader
 	sameAsWholeRead(t, &r, "the first read")
 	before := LedgerRowsParsed()
-	sameAsWholeRead(t, &r, "nothing")
+	if _, err := r.Load(); err != nil {
+		t.Fatal(err)
+	}
 	if got := LedgerRowsParsed() - before; got != 2 {
 		t.Fatalf("%d rows of a segment changed a moment ago were parsed again, want both", got)
 	}

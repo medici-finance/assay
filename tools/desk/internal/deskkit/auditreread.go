@@ -62,11 +62,11 @@ type ledgerFile struct {
 	sum              [sha256.Size]byte
 }
 
-// ledgerRowsParsed counts the rows LedgerReaders have parsed in this process. Like tailBytes it
+// ledgerRowsParsed counts the rows this process has parsed, by a LedgerReader or by LoadEntries. Like tailBytes it
 // is there so that a test can assert what was read; no production path reads it.
 var ledgerRowsParsed atomic.Int64
 
-// LedgerRowsParsed reports the rows parsed by every LedgerReader so far. Test instrumentation.
+// LedgerRowsParsed reports the rows parsed so far. Test instrumentation.
 func LedgerRowsParsed() int64 { return ledgerRowsParsed.Load() }
 
 // Load returns what LoadEntries would return now, rows and refusals alike.
@@ -201,7 +201,6 @@ func readLedgerFile(path string, live, seen bool, prev ledgerFile) (f ledgerFile
 	if err != nil {
 		return ledgerFile{}, nil, 0, err
 	}
-	ledgerRowsParsed.Add(int64(len(rows)))
 	if live {
 		f.wholeRows = kept + len(rows) - partial
 		hash.Sum(f.sum[:0])

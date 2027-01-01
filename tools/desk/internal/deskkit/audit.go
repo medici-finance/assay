@@ -436,6 +436,7 @@ func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc) ([]Ent
 		}
 		entries = append(entries, e)
 	}
+	ledgerRowsParsed.Add(int64(len(entries)))
 	if err := sc.Err(); err != nil {
 		return nil, Unverifiable("error scanning audit file", err)
 	}
