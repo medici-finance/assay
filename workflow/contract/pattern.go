@@ -878,6 +878,7 @@ func checkSignalPatternRules(path string, pat patternDoc) []string {
 	}
 
 	containmentNodes := 0
+	containment := map[string]bool{}
 	for _, n := range pat.Nodes {
 		label := nodeLabelOf(n)
 
@@ -901,6 +902,7 @@ func checkSignalPatternRules(path string, pat patternDoc) []string {
 			continue
 		}
 		containmentNodes++
+		containment[n.ID] = true
 		if !sameStringSet(n.Containment, patternContainmentSet) {
 			add(rulePatternContainmentSet, "node %q containment %v MUST be exactly %s, each once", label, n.Containment, strings.Join(patternContainmentSet, ", "))
 		}
@@ -913,6 +915,29 @@ func checkSignalPatternRules(path string, pat patternDoc) []string {
 	}
 	if isSignal && containmentNodes != 1 {
 		add(rulePatternContainmentSet, "the pattern has a signal input and %d containment node(s) — it MUST have exactly one", containmentNodes)
+	}
+	// Every path to an effect passes the containment decision: with that node
+	// taken out of the graph, no node with effects, or of kind effect though it
+	// lists none, may still be reached from the signal input. An edge carries no condition, so one path is enough.
+	if isSignal && containmentNodes > 0 {
+		var roots []string
+		for _, id := range signalNodes {
+			if !containment[id] {
+				roots = append(roots, id)
+			}
+		}
+		var edges []patternEdge
+		for _, e := range pat.Edges {
+			if !containment[e.From] && !containment[e.To] {
+				edges = append(edges, e)
+			}
+		}
+		uncontained := reachableFrom(roots, edges)
+		for _, n := range pat.Nodes {
+			if (len(n.Effects) > 0 || n.Kind == "effect") && uncontained[n.ID] {
+				add(rulePatternContainmentSet, "node %q has effects or is kind effect, and is reached from the signal input without passing the containment node — every path to an effect MUST pass the containment decision first", nodeLabelOf(n))
+			}
+		}
 	}
 
 	return out

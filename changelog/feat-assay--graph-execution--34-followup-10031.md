@@ -1,0 +1,2 @@
+### Fixed
+- `assay-workflow patterns --lint` now refuses a signal pattern in which an effect can come before the person's containment decision. It asked for one containment node but not for its place, so a pattern with an edge around that node, or with an effect on the node that reads the signal, was reported clean. The finding is part of the rule `pattern-containment-set`. The shipped patterns are not affected.

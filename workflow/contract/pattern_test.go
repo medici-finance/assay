@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -411,6 +412,47 @@ func TestPatternsDecisionOptions(t *testing.T) {
 
 func TestPatternsContainmentSet(t *testing.T) {
 	assertSignalRule(t, rulePatternContainmentSet, "bad-containment-open", "bad-containment-default")
+}
+
+// No path from the signal input reaches an effect without passing the
+// containment decision, whichever edge or node opens it.
+// regression: #10031
+func TestPatternsEffectAfterContain(t *testing.T) {
+	assertSignalRule(t, rulePatternContainmentSet, "bad-effect-around-containment", "bad-effect-on-signal-node")
+
+	const early = "without passing the containment node"
+	lastEdge := "  - {from: contain, to: judge}\n"
+	tests := []struct {
+		name, old, repl string
+		want            []string // the nodes named, in order
+	}{
+		{"unchanged", lastEdge, lastEdge, nil},
+		{"edge around containment", lastEdge, lastEdge + "  - {from: intake, to: propose}\n", []string{"propose"}},
+		{"longer path around containment", lastEdge, lastEdge + "  - {from: intake, to: root-cause}\n", []string{"propose"}},
+		{"cycle back from behind containment", lastEdge, lastEdge + "  - {from: review, to: contain}\n", nil},
+		{"path without an effect", lastEdge, lastEdge + "  - {from: intake, to: judge}\n", nil},
+		{"effect on the signal node", "    outputs: [signal-record]\n",
+			"    outputs: [signal-record, b]\n    effects: [{kind: push, target: b}]\n", []string{"intake"}},
+		{"kind effect that lists no effects", "  - id: intake\n    kind: check\n", "  - id: intake\n    kind: effect\n", []string{"intake"}},
+		{"containment moved behind the fix path", "  - {from: intake, to: contain}\n  - {from: contain, to: root-cause}\n",
+			"  - {from: intake, to: root-cause}\n  - {from: root-cause, to: contain}\n", []string{"propose"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, v := range signalVariant(t, tc.old, tc.repl) {
+				if strings.Contains(v, early) {
+					if !strings.Contains(v, "["+rulePatternContainmentSet+"]") {
+						t.Errorf("finding without the rule's tag: %s", v)
+					}
+					got = append(got, strings.Split(v, `"`)[1])
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("nodes reached before containment = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 // The shipped signal-triggered pattern lints clean, and each mutation of it under

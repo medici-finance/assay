@@ -281,7 +281,11 @@ also refuses the same node:
 8. `pattern-containment-set`: a node's `containment` is exactly the five values, each once;
    the node is `kind: decision`, `role: human`, with no `effects` and no `default` (no
    outcome of the containment step is pre-selected, `none-needed` included); and a pattern
-   with a signal input has exactly one such node.
+   with a signal input has exactly one such node. Every path along `edges` from the
+   signal-input node to an effect-bearing node, or to a `kind: effect` node that lists no
+   effects, passes that node first. So the signal-input node has no effect of its own, and
+   one edge around the containment node to a node before an effect is a finding even when
+   another path does pass it: edges carry no condition.
 
 **The shipped signal pattern.** `spec/workflow-patterns/signal-triggered-v1.yaml` is the
 one signal pattern this document's reference implementation ships. A signal, not an
@@ -299,7 +303,8 @@ silent source therefore never reads as a quiet one. No activating brief exists f
 pattern yet, so nothing runs it through the signal gate: the file is a reviewed
 definition, and until a brief activates it the lint and review of the file are its only
 enforcement. The lint covers
-part of it. `pattern-containment-set` holds `contain` to an effect-free human decision,
+part of it. `pattern-containment-set` holds `contain` to an effect-free human decision
+that every path to an effect passes,
 `pattern-judgement-no-default` holds the gate-red judgement exit `judge` to a human
 decision with a default, and `pattern-effect-exceeds-role` bounds every node's effects to
 §7, so no node can merge or deploy. No rule requires `file` or the outage exit `mitigate`
