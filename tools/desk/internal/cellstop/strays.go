@@ -104,6 +104,8 @@ type Left struct {
 	Why   string
 	// transient: the reason is another process that may be gone in a moment.
 	transient bool
+	// guest: it was found in a live program that is not the desk's.
+	guest bool
 	// shared: a helper other programs of this user rely on. It holds none of the desk's scratch.
 	shared bool
 }
@@ -239,6 +241,9 @@ type scene struct {
 	ownTmux, ownScreen, ownZellij string
 	// ended are the processes this stop has already signalled: a host among them was the desk's.
 	ended map[ID]bool
+	// guests are the processes this stop has found in a stranger's live program. Such a program may
+	// end in the middle of the stop, which does not make them the desk's.
+	guests map[ID]bool
 	// taskLive reports whether a nested task's own supervisor still runs. listens says, for each
 	// pid, where it accepts connections from outside the run's scratch, "" for nowhere.
 	taskLive func(facts) bool
@@ -382,7 +387,11 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 		// the desk needs no such doubt, whoever adopted it since.
 		if host, up := s.table[r.parent]; up && r.parent > 1 && !host.zombie && !proven[r.parent] && !handed[pid] &&
 			host.id() != s.adopter && s.seen[pid].Start != r.start {
-			hold(pid, Left{Why: "it runs in " + strconv.Quote(host.name) + " (pid " + strconv.Itoa(r.parent) + "), and that this desk started that is not known", transient: true})
+			hold(pid, Left{Why: "it runs in " + strconv.Quote(host.name) + " (pid " + strconv.Itoa(r.parent) + "), and that this desk started that is not known", guest: true})
+			continue
+		}
+		if s.guests[r.id()] && !handed[pid] {
+			hold(pid, Left{Why: "it ran in a program that has just ended, and that this desk started that is not known", guest: true})
 			continue
 		}
 		switch {

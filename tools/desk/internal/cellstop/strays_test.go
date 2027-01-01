@@ -517,7 +517,7 @@ func TestStrayHostedByStranger(t *testing.T) {
 		w.add(10, 5, "bash", mineEnv)
 		w.add(11, 10, "vim", mineEnv)
 		w.add(20, 1, "bash", mineEnv)
-		if l := w.want(t, []int{20}, 10, 11); !l[0].Holds() || !l[0].transient {
+		if l := w.want(t, []int{20}, 10, 11); !l[0].Holds() || !l[0].guest {
 			t.Errorf("%s: %+v", host, l)
 		}
 		// Shown to take in orphans, it is no host: what it has may be the desk's leftovers.

@@ -58,11 +58,20 @@ func (c *Cell) watchStrays(scratch *scratchLaunch, pid int) {
 	}
 	path := ""
 	if c.cadenceLease != nil {
-		// What an earlier run's file proved has been named by the preflight, or by that run's end.
-		path = c.keptStraysPath(scratch.run.Record.Task)
-		old, _ := filepath.Glob(path + ".*") // a write that was cut off
-		for _, p := range append(old, path) {
+		role := scratch.run.Record.Task
+		path = c.keptStraysPath(role)
+		cut, _ := filepath.Glob(path + ".*") // a write that was cut off
+		for _, p := range cut {
 			_ = os.Remove(p)
+		}
+		// Only what has been named goes. The rest is put aside for the next launch to read.
+		for _, p := range c.keptFiles(role) {
+			if c.keptTold[p] {
+				_ = os.Remove(p)
+			} else if p == path {
+				_ = os.Rename(p, filepath.Join(c.cadenceDir(role), fmt.Sprintf("strays-unread-%d.json", time.Now().UnixNano())))
+			}
+			delete(c.keptTold, p)
 		}
 	}
 	w, err := cellstop.StartWatch(scratch.run.Record.ID, pid, path)
@@ -89,7 +98,29 @@ func (c *Cell) stopStrays(scratch *scratchLaunch) {
 	if s.holds() {
 		scratch.ackOnClose = false
 	}
+	if s.report.Err == nil {
+		c.told(c.keptStraysPath(scratch.run.Record.Task)) // it is said below, and in the log
+	}
 	c.logStrays(scratch.run.Record.Task, s.report)
+}
+
+// keptFiles are the records of role's earlier runs: the last one's, and those no launch has been
+// able to read yet.
+func (c *Cell) keptFiles(role string) []string {
+	files, _ := filepath.Glob(filepath.Join(c.cadenceDir(role), "strays-unread-*.json"))
+	p := c.keptStraysPath(role)
+	if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+		files = append(files, p)
+	}
+	return files
+}
+
+// told notes that all a kept file can say has been said, so it may go.
+func (c *Cell) told(path string) {
+	if c.keptTold == nil {
+		c.keptTold = map[string]bool{}
+	}
+	c.keptTold[path] = true
 }
 
 func (s *strayWatch) stop(c *Cell) {
@@ -182,7 +213,7 @@ type keptReport struct {
 
 func (k keptReport) lines() []string {
 	var out []string
-	for _, line := range k.report.Lines() {
+	for _, line := range k.report.AllLines() { // it is the last time these are looked at
 		line = strings.Replace(line, "[desk]", "[reconcile] "+k.role+":", 1)
 		out = append(out, strings.Replace(line, "this desk", "an earlier desk", 1))
 	}
@@ -190,13 +221,14 @@ func (k keptReport) lines() []string {
 }
 
 // stopKept stops what killed supervisors left. What it cannot stop, or cannot prove any more, never
-// stands in a launch's way; say names what of it still runs by then and the plan has not named.
-func (c *Cell) stopKept(plan *reconcilePlan) (say func()) {
+// stands in a launch's way; say names what of it still runs by then and the plan has not named,
+// with what only the last look at the records found, when there was one.
+func (c *Cell) stopKept(plan *reconcilePlan) (say func(last *reconcilePlan)) {
 	var reports []keptReport
-	done, named := map[string]bool{}, map[string]bool{}
+	done, named := map[string]bool{}, map[cellstop.ID]bool{}
 	for _, k := range plan.Kept {
-		for _, l := range k.report.Left {
-			named[fmt.Sprint(l.PID, l.Start)] = true
+		for _, id := range k.report.Names() {
+			named[id] = true
 		}
 	}
 	for _, w := range plan.Watched {
@@ -204,50 +236,58 @@ func (c *Cell) stopKept(plan *reconcilePlan) (say func()) {
 			continue
 		}
 		done[w.Role] = true
-		k := keptReport{role: w.Role}
 		// A role that has a live owner again is that owner's business.
 		if busy, err := cellcadence.Probe(c.cadenceDir(w.Role)); err != nil || busy {
-			k.report.Err = errors.New("the role has a live owner again")
-		} else {
-			k.report = cellstop.StopKept(c.keptStraysPath(w.Role), c.lastRun(w.Role), c.liveLeaseHolders)
+			reports = append(reports, keptReport{w.Role, cellstop.Report{Err: errors.New("the role has a live owner again")}})
+			continue
 		}
-		reports = append(reports, k)
+		for _, path := range c.keptFiles(w.Role) {
+			rep := cellstop.StopKept(path, c.ranAs(w.Role), c.liveLeaseHolders)
+			if errors.Is(rep.Err, cellstop.ErrUnusable) {
+				continue // the plan has said so
+			}
+			reports = append(reports, keptReport{w.Role, rep})
+		}
 	}
-	return func() {
+	return func(last *reconcilePlan) {
+		if last != nil {
+			reports = append(reports, last.Kept...)
+		}
 		for _, k := range reports {
-			k.report = k.report.StillRunning()
-			k.report.Left = slices.DeleteFunc(k.report.Left, func(l cellstop.Left) bool { return named[fmt.Sprint(l.PID, l.Start)] })
+			k.report = k.report.Only(func(l cellstop.Left) bool { return !named[cellstop.ID{PID: l.PID, Start: l.Start}] })
 			for _, line := range k.lines() {
 				fmt.Println(line)
 			}
+			for _, id := range k.report.Names() {
+				named[id] = true
+			}
+		}
+		if last != nil {
+			last.printWatched(os.Stdout, named)
 		}
 	}
 }
 
-// lastRun is the scratch id of role's latest run, or "" when no record of one can be read.
-func (c *Cell) lastRun(role string) string {
-	paths, _ := filepath.Glob(filepath.Join(c.Dir, "run", "scratch", "task-*", "record.json"))
-	var last cellscratch.Record
-	for _, p := range paths {
+// ranAs says whether an id is that of a desk run of role, by the run's own scratch record. A task
+// nested in a desk has an id of its own, whatever it is called, so it cannot stand in for one.
+func (c *Cell) ranAs(role string) func(id string) bool {
+	return func(id string) bool {
+		if id == "" || id != filepath.Base(id) {
+			return false
+		}
+		p := filepath.Join(c.Dir, "run", "scratch", id, "record.json")
 		if st, err := os.Lstat(p); err != nil || !st.Mode().IsRegular() || st.Size() > 1<<16 {
-			continue
+			return false
 		}
 		b, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
 		var r cellscratch.Record
-		if json.Unmarshal(b, &r) == nil && r.Task == role && r.ID == filepath.Base(filepath.Dir(p)) && r.Created.After(last.Created) {
-			last = r
-		}
+		return err == nil && json.Unmarshal(b, &r) == nil && r.ID == id && r.Task == role
 	}
-	return last.ID
 }
 
 // addKeptStrays adds, for each role whose lease is free, what its killed supervisor had watched
 // and left. That is proof as strong as the marker for a process whose environment cannot be read.
-// What would be left, and a record that cannot be used, is reported: this is the last time it is
-// read. With CELL_STOP_STRAYS=off it is not read, and stays for a launch without that.
+// What would be left, and a record that cannot be used or read, is reported. With CELL_STOP_STRAYS=off it is not read, and stays for a launch without that.
 func (c *Cell) addKeptStrays(marked []cellstop.Marked, unattributed map[int][]cellstop.Unattributed, free map[string]*reconcileEntry, protect []int) ([]cellstop.Marked, map[int][]cellstop.Unattributed, []keptReport) {
 	if on, err := c.stopStraysOn(); err != nil || !on {
 		return marked, unattributed, nil
@@ -261,25 +301,27 @@ func (c *Cell) addKeptStrays(marked []cellstop.Marked, unattributed map[int][]ce
 		if role == "comms" {
 			continue
 		}
-		path := c.keptStraysPath(role)
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		strays, rep := cellstop.KeptStrays(path, c.lastRun(role), role, protect)
-		// What carries the marker is listed with the orphans, or as what keeps a record alive.
-		rep.Left = slices.DeleteFunc(rep.Left, func(l cellstop.Left) bool { _, listed := at[l.PID]; return listed })
-		if len(rep.Left) > 0 || rep.Err != nil {
-			reports = append(reports, keptReport{role, rep})
-		}
-		for _, s := range strays {
-			if i, listed := at[s.PID]; listed {
-				if !marked[i].Orphan { // the marker alone would have kept its record alive
-					marked[i] = s
-				}
-				continue
+		for _, path := range c.keptFiles(role) {
+			strays, rep := cellstop.KeptStrays(path, role, c.ranAs(role), protect)
+			if rep.Err == nil || errors.Is(rep.Err, cellstop.ErrUnusable) {
+				c.told(path) // every caller prints the plan, or asks again before a desk starts
 			}
-			at[s.PID] = len(marked)
-			marked = append(marked, s)
+			// What carries the marker is listed with the orphans, or as what keeps a record alive.
+			// What is beneath it is not, and is named for itself.
+			rep = rep.Only(func(l cellstop.Left) bool { _, listed := at[l.PID]; return !listed })
+			if len(rep.Left) > 0 || rep.Err != nil {
+				reports = append(reports, keptReport{role, rep})
+			}
+			for _, s := range strays {
+				if i, listed := at[s.PID]; listed {
+					if !marked[i].Orphan { // the marker alone would have kept its record alive
+						marked[i] = s
+					}
+					continue
+				}
+				at[s.PID] = len(marked)
+				marked = append(marked, s)
+			}
 		}
 	}
 	for group, members := range unattributed {

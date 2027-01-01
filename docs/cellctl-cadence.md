@@ -248,12 +248,15 @@ stopped with the rest. A `scratch run` outside a desk does not stop strays.
 **When the supervisor itself was killed** (`kill -9`), nothing is stopped then. While it
 lives it keeps the processes it watches in `run/cadence/<role>/strays.json` (pid, start time
 and boot), and once more just before it starts to stop them. The preflight below reads that
-file at the next launch. The file also stays when something was left running. What only that
+file at the next launch. The file also stays when something was left running, a helper known by name aside. What only that
 file proves never stands in the way of a launch: it is stopped with the rest on a `y`, and what
 cannot be stopped, or cannot be proved any more, is named. When no record has to be cleared,
 nothing is asked about it at all; it is named and left. What a stop would leave is named in both
 cases, and so is a file that cannot be used: one that is damaged, is not a plain file, or is not
-about the role's last run. The file goes when the desk starts.
+about a run of the role. The file goes when the
+desk starts, once all it proves has been named. When that could not be done, for example because
+`ps` does not run, the launch says so and the file is put aside as `strays-unread-<time>.json`
+for the next one.
 
 **macOS.** Stopping has never been run on macOS. What this relies on there was looked at on a Mac
 with a probe that only reads: start times, which programs hide their environment, and what `lsof`
@@ -267,7 +270,9 @@ running and is not named, as before. A process that serves others in a way that 
 listening socket, and is not known by name, is stopped with the rest: mark it. So is one that
 listens in another network namespace than its own, and, once a `zellij` has ended, one that was
 started in it without `zellij`'s own environment. And so is what was started in a window that
-another program opened for the desk, and has detached from that window since. On macOS the
+another program opened for the desk, and has detached from that window since, or whose program
+ended before the desk did. On Linux the same holds where the program above the desk that takes in
+orphans, such as a user's service manager, has started such a process itself: the two look alike. On macOS the
 sockets are read with the system's `lsof`; what it gives no full answer about is left. Desks of a scrubbed, container or k8s cell are not
 covered, and a Windows desk needs none of this: its job object ends everything.
 

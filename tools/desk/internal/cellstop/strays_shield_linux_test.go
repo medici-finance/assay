@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -202,7 +203,7 @@ func TestStopStraysReportsTruthfully(t *testing.T) {
 	if text := strings.Join(r.Lines(), "\n"); !strings.Contains(text, "it did not stop") {
 		t.Errorf("said %q", text)
 	}
-	if got, rep := KeptStrays(d.kept, d.w.nonce, "worker-desk", nil); rep.Err != nil || len(got) == 0 {
+	if got, rep := KeptStrays(d.kept, "worker-desk", only(d.w.nonce), nil); rep.Err != nil || len(got) == 0 {
 		t.Errorf("the next launch finds %v, %+v", got, rep)
 	}
 
@@ -237,10 +238,10 @@ func TestKeptStraysFile(t *testing.T) {
 	if err := os.WriteFile(good, []byte(`{"nonce":"task-x","boot":"`+boot+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, rep := KeptStrays(good, "task-x", "worker-desk", nil); rep.Err != nil {
+	if _, rep := KeptStrays(good, "worker-desk", only("task-x"), nil); rep.Err != nil {
 		t.Errorf("a good file was refused: %v", rep.Err)
 	}
-	if _, rep := KeptStrays(good, "task-y", "worker-desk", nil); rep.Err == nil {
+	if _, rep := KeptStrays(good, "worker-desk", only("task-y"), nil); rep.Err == nil {
 		t.Error("a file about another run was accepted")
 	}
 	link, pipe := filepath.Join(dir, "link"), filepath.Join(dir, "pipe")
@@ -251,7 +252,7 @@ func TestKeptStraysFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{link, pipe} {
-		if _, rep := KeptStrays(p, "task-x", "worker-desk", nil); rep.Err == nil {
+		if _, rep := KeptStrays(p, "worker-desk", only("task-x"), nil); rep.Err == nil {
 			t.Errorf("%s was accepted", filepath.Base(p))
 		}
 	}
@@ -273,7 +274,7 @@ func TestKeptStraysFile(t *testing.T) {
 	if err := os.WriteFile(big, []byte(`{"nonce":"task-x","boot":"`+strings.Repeat("x", keptLimit)+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, rep := KeptStrays(big, "task-x", "worker-desk", nil); rep.Err == nil {
+	if _, rep := KeptStrays(big, "worker-desk", only("task-x"), nil); rep.Err == nil {
 		t.Error("an oversized file was accepted")
 	}
 	_, _, _ = deskkit.ProcessStart(1)
@@ -297,37 +298,129 @@ func TestKeptStraysOnBusyHost(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = syscall.Kill(-churn.Process.Pid, syscall.SIGKILL); _ = churn.Wait() })
 	for i := range 150 {
-		got, rep := KeptStrays(d.kept, d.w.nonce, "worker-desk", nil)
+		got, rep := KeptStrays(d.kept, "worker-desk", only(d.w.nonce), nil)
 		if rep.Err != nil || !slices.ContainsFunc(got, func(m Marked) bool { return m.PID == pid }) {
 			t.Fatalf("reading %d: %v, %+v", i, got, rep)
 		}
 	}
 }
 
-// A tmux command that is just ending, or just starting, has no arguments to read for a moment.
-// That says nothing about who uses the desk's own server, and must not keep it running.
-func TestEndingTmuxCommandIsNoUser(t *testing.T) {
-	tmux := tmuxFixture(t)
-	dir := shortDir(t)
-	churn := exec.Command("/bin/bash", "-c", `for i in 1 2 3 4; do (while :; do "$T" -S "$D/other" list-sessions; done) & done; wait`)
-	churn.Env = []string{"PATH=" + os.Getenv("PATH"), "D=" + dir, "T=" + tmux}
-	churn.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := churn.Start(); err != nil {
+func only(run string) func(string) bool { return func(id string) bool { return id == run } }
+
+// A process that is just starting, or just ending, has no arguments and no environment to read for
+// a moment. It is read again, so that an outside command that was ending is no unknown user of
+// every tmux server.
+func TestSettledFacts(t *testing.T) {
+	c := exec.Command("/bin/sleep", "60")
+	if err := c.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = syscall.Kill(-churn.Process.Pid, syscall.SIGKILL); _ = churn.Wait() })
-	w := newWatch("task-x", newTrace(1<<30, "no such process"))
-	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); {
-		if _, err := w.look(); err != nil {
-			continue
+	t.Cleanup(func() { _ = c.Process.Kill(); _ = c.Wait() })
+	start, _, err := deskkit.ProcessStart(c.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { readFacts = processFacts })
+	asked := 0
+	whole := facts{envRead: true, args: []string{"tmux"}}
+	readFacts = func(int) facts {
+		if asked++; asked < 4 {
+			return facts{}
 		}
-		if w.used[""] {
-			t.Fatal("a command that was ending counts as an unknown user of every tmux server")
+		return whole
+	}
+	if f, gone := settledFacts(c.Process.Pid, start); gone || !f.envRead || asked != 4 {
+		t.Errorf("starting: %+v, gone %v, asked %d times", f, gone, asked)
+	}
+	asked = 0
+	readFacts = func(int) facts {
+		if asked++; asked == 3 {
+			_ = c.Process.Kill()
+			_ = c.Wait()
+		}
+		return facts{}
+	}
+	if f, gone := settledFacts(c.Process.Pid, start); !gone {
+		t.Errorf("ending: %+v, asked %d times", f, asked)
+	}
+}
+
+// The question who takes in orphans ends by itself and signals nothing.
+func TestFindAdopter(t *testing.T) {
+	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { _ = unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0) })
+	start, _, err := deskkit.ProcessStart(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	children := func() map[ID]bool {
+		table, err := processTable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		mine := map[ID]bool{}
+		for _, r := range table {
+			if r.parent == os.Getpid() {
+				mine[r.id()] = true
+			}
+		}
+		return mine
+	}
+	before := children()
+	if got := findAdopter(); got != (ID{os.Getpid(), start}) {
+		t.Errorf("adopter %+v, want this process, %d %s", got, os.Getpid(), start)
+	}
+	// It came to this process, which can therefore see how it ended.
+	orphan := 0
+	for id := range children() {
+		if !before[id] {
+			orphan = id.PID
 		}
 	}
-	if !w.used[filepath.Join(dir, "other")] {
-		t.Error("the commands were never seen")
+	var status syscall.WaitStatus
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if pid, err := syscall.Wait4(orphan, &status, syscall.WNOHANG, nil); orphan == 0 || err != nil || time.Now().After(deadline) {
+			t.Fatalf("the orphan %d did not end: %v", orphan, err)
+		} else if pid == orphan {
+			break
+		}
 	}
+	if !status.Exited() {
+		t.Errorf("the orphan was ended by %v, not by itself", status.Signal())
+	}
+}
+
+// Its host ends while the desk is stopping what it left: what was the stranger's stays so.
+func TestStrayWhoseHostEndsMeanwhileLeft(t *testing.T) {
+	w := newWorld()
+	w.guests = map[ID]bool{}
+	w.add(5, 1, "editor")
+	w.add(10, 5, "bash", mineEnv)
+	w.guests[w.table[10].id()] = w.want(t, nil, 10)[0].guest
+	delete(w.table, 5)
+	r := w.table[10]
+	r.parent = 1
+	w.table[10] = r
+	w.want(t, nil, 10)
+
+	d := startStrayDesk(t, `cp /bin/bash "$D/some-editor"; note copied
+echo "$ASSAY_SCRATCH_ID" > "$D/ask.tmp"; mv "$D/ask.tmp" "$D/ask"
+N=stubborn setsid bash -c "trap '' TERM; $loop" &`)
+	d.pid("copied")
+	host := exec.Command(filepath.Join(d.dir, "some-editor"), "-c", strayPrelude+`while [ ! -e "$D/ask" ]; do sleep 0.05; done
+ASSAY_SCRATCH_ID="$(cat "$D/ask")" N=window setsid bash -c "$loop"; :`)
+	host.Env = []string{"PATH=" + os.Getenv("PATH"), "D=" + d.dir}
+	if err := host.Start(); err != nil {
+		t.Fatal(err)
+	}
+	d.pid("window")
+	d.pid("stubborn") // keeps the stop going while the host ends
+	go func() { time.Sleep(600 * time.Millisecond); _ = host.Process.Kill(); _ = host.Wait() }()
+	d.end()
+	d.wantAlive("window")
+	d.wantGone("stubborn")
 }
 
 // A program that was there before the desk starts a shell with the environment the desk handed it,
@@ -364,6 +457,9 @@ func TestAdoptedStrayStopped(t *testing.T) {
 		t.Skip(err)
 	}
 	t.Cleanup(func() { _ = unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0) })
+	asked := knownAdopter
+	knownAdopter = sync.OnceValue(findAdopter) // another than before
+	t.Cleanup(func() { knownAdopter = asked })
 	d := startStrayDesk(t, `( N=plain setsid bash -c "$loop" </dev/null >/dev/null 2>&1 & )`)
 	pid := d.pid("plain")
 	table, err := processTable()
@@ -398,7 +494,7 @@ func TestKeptStraysUnknownSocketsReported(t *testing.T) {
 		return out
 	}
 	t.Cleanup(func() { readSockets = listeners })
-	got, rep := KeptStrays(d.kept, d.w.nonce, "worker-desk", nil)
+	got, rep := KeptStrays(d.kept, "worker-desk", only(d.w.nonce), nil)
 	if len(got) != 0 || len(rep.Left) != 1 || rep.Left[0].PID != pid || !strings.Contains(rep.Left[0].Why, socketsUnknown) {
 		t.Errorf("listed %v, report %+v", got, rep)
 	}
@@ -426,7 +522,7 @@ func TestUnreadableStartIsNotGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, gone, readErr := deskkit.ProcessStart(c.Process.Pid)
-	still := r.StillRunning()
+	still := r.Only(nil)
 	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &old); err != nil {
 		t.Fatal(err)
 	}

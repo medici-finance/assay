@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestEndingTmux|TestUnreadable)'",
+  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable)'",
   "control": {
     "name": "CONTROL - nothing is ever proven",
     "file": "internal/cellstop/strays.go",
@@ -184,8 +184,8 @@
     {
       "name": "drop the file while something is left",
       "file": "internal/cellstop/watch.go",
-      "old": "len(rep.Left) == 0 && rep.Err == nil",
-      "new": "rep.Err == nil"
+      "old": "if w.path != \"\" && !rep.Holds() {",
+      "new": "if w.path != \"\" {"
     },
     {
       "name": "leave part of a file behind",
@@ -244,20 +244,20 @@
     {
       "name": "not find out who adopts orphans",
       "file": "internal/cellstop/watch.go",
-      "old": "\tw.adopter = findAdopter()\n",
-      "new": "\tw.adopter = ID{}\n"
+      "old": "\t\tid := knownAdopter()\n",
+      "new": "\t\tid := ID{}\n"
     },
     {
       "name": "drop what a stop of the kept would leave",
       "file": "internal/cellstop/watch.go",
-      "old": "rep := Report{Left: w.topmost(left)}",
-      "new": "rep := Report{Left: w.topmost(left[:0])}"
+      "old": "return out, Report{Left: topmost(left), all: left}",
+      "new": "return out, Report{}"
     },
     {
       "name": "take an unreadable start time for gone",
       "file": "internal/cellstop/watch.go",
-      "old": "return departed(l.PID, l.Start) })",
-      "new": "return !stillStarted(l.PID, l.Start) })"
+      "old": "return departed(l.PID, l.Start) || keep",
+      "new": "return !stillStarted(l.PID, l.Start) || keep"
     },
     {
       "name": "read an ending process once",
@@ -268,7 +268,7 @@
     {
       "name": "use the file of another run",
       "file": "internal/cellstop/watch.go",
-      "old": "if k.Nonce != run {",
+      "old": "if !ours(k.Nonce) {",
       "new": "if false {"
     },
     {
@@ -288,6 +288,24 @@
       "file": "internal/cellstop/watch.go",
       "old": "if broke := recover(); broke != nil {",
       "new": "if broke := any(nil); broke != nil {"
+    },
+    {
+      "name": "forget whose a process was when its host ends",
+      "file": "internal/cellstop/strays.go",
+      "old": "if s.guests[r.id()] && !handed[pid] {",
+      "new": "if false {"
+    },
+    {
+      "name": "not note what was found in a stranger's program",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\tw.guests[ID{l.PID, l.Start}] = true\n",
+      "new": "\t\t\t_ = l\n"
+    },
+    {
+      "name": "take a pid that is not the orphan's",
+      "file": "internal/cellstop/watch.go",
+      "old": "|| r.group != cmd.Process.Pid {",
+      "new": "{"
     }
   ]
 }

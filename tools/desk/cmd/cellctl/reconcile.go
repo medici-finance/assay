@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -151,9 +152,7 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 	if !plan.actionable() {
 		// A record is not needed to launch, so nothing is asked about these alone.
 		plan.printKept(rio.Out)
-		for _, o := range plan.Watched {
-			_, _ = fmt.Fprintf(rio.Out, "[reconcile] left running: pid %d (%q), started by an earlier %s; stop it by hand if it is not wanted\n", o.PID, o.Identity, o.Role)
-		}
+		plan.printWatched(rio.Out, nil)
 		return nil
 	}
 	plan.print(rio.Out, c)
@@ -307,6 +306,19 @@ func (c *Cell) inventory(roles []string, comms *deskCommsConfig, kept bool) *rec
 			if e.Class != reconcileOwned {
 				plan.ScanErr = err
 				break
+			}
+		}
+		if kept {
+			// What is kept does not need that listing to be named. The file stays for a launch that
+			// has it, since without it nothing can be offered.
+			plan.Watched, _, plan.Kept = c.addKeptStrays(nil, nil, eligible, plan.protected)
+			for _, role := range slices.Sorted(maps.Keys(eligible)) {
+				for _, path := range c.keptFiles(role) {
+					if c.keptTold[path] {
+						delete(c.keptTold, path)
+						plan.Kept = append(plan.Kept, keptReport{role, cellstop.Report{Err: err}})
+					}
+				}
 			}
 		}
 		return plan
@@ -497,10 +509,11 @@ func (c *Cell) liveLeaseHolders() []int {
 
 func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig) error {
 	m := c.cellMarker()
+	var last *reconcilePlan
 	if len(plan.Watched) > 0 {
 		// Said at the end: the steps below may still stop some of it.
 		say := c.stopKept(plan)
-		defer say()
+		defer func() { say(last) }()
 		plan = c.reconcileInventory(roles, comms)
 		if why := plan.blocked(); why != "" {
 			return fmt.Errorf("after stopping what was left running: %s", why)
@@ -578,7 +591,7 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 		}
 		fmt.Printf("[reconcile] %s: recovery recorded\n", e.Role)
 	}
-	if after := c.reconcileInventory(roles, comms); after.actionable() {
+	if last = c.reconcileInventory(roles, comms); last.actionable() {
 		return fmt.Errorf("stale state remains after recovery")
 	}
 	return nil
@@ -633,6 +646,15 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 		sh := operatorShell()
 		fmt.Fprintf(w, "[reconcile] Go cache consumer records are never cleared here: if `cellctl --cells-root %s cache %s status` names a process this run proved dead, recover it with `cache %s recover --confirm-stopped`\n",
 			sh.quote(root), sh.quote(name), sh.quote(name))
+	}
+}
+
+// printWatched names what a yes would have stopped, where nothing is asked, except for those named.
+func (p *reconcilePlan) printWatched(w io.Writer, named map[cellstop.ID]bool) {
+	for _, o := range p.Watched {
+		if !named[cellstop.ID{PID: o.PID, Start: o.Start}] {
+			_, _ = fmt.Fprintf(w, "[reconcile] left running: pid %d (%q), started by an earlier %s; stop it by hand if it is not wanted\n", o.PID, o.Identity, o.Role)
+		}
 	}
 }
 

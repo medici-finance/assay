@@ -554,8 +554,157 @@ time.sleep(300)' </dev/null >/dev/null 2>&1 &
 		t.Errorf("with a damaged file:\n%s", said)
 	}
 	must(t, os.WriteFile(kept, []byte(strings.Replace(string(good), `"nonce":"`, `"nonce":"x`, 1)), 0o600))
-	if said := launch("another run's file"); !strings.Contains(said, "not about the last run of this role") {
+	if said := launch("another run's file"); !strings.Contains(said, "not about a run of this role") {
 		t.Errorf("with another run's file:\n%s", said)
+	}
+}
+
+// endOthers ends what the kept record does not prove alone, and clears the record when told to.
+func (f *strayFixture) endOthers(c *Cell, pids map[string]int, clearRecord bool) {
+	f.t.Helper()
+	_ = exec.Command("tmux", "-S", filepath.Join(f.dir, "s"), "kill-server").Run()
+	for _, n := range strayNames {
+		if n != "cleared" {
+			_ = syscall.Kill(pids[n], syscall.SIGKILL)
+		}
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(c.reconcileInventory([]string{"worker-desk"}, nil).Orphans) > 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			f.t.Fatal("the others did not end")
+		}
+	}
+	c.keptTold = nil // that was this test's look, not a launch's
+	if clearRecord {
+		must(f.t, c.clearCadence("worker-desk", true))
+	}
+}
+
+func launchSays(t *testing.T, c *Cell) string {
+	t.Helper()
+	var out bytes.Buffer
+	return captureStdout(t, func() {
+		if err := c.reconcile([]string{"worker-desk"}, nil, reconcileIO{TTY: true, In: strings.NewReader("y\n"), Out: &out}); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+	}) + out.String()
+}
+
+// A listener whose environment is empty runs beneath a shell that carries the marker. The shell is
+// stopped as an orphan; the listener runs on and is named for itself.
+func TestKeptStrayBeneathMarkedIsNamed(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not installed")
+	}
+	f := newStrayFixture(t, `cat > "$D/listen.py" <<X
+import os,socket,time
+s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(1)
+p="$D/listener"
+open(p+".tmp","w").write(str(os.getpid())); os.rename(p+".tmp",p)
+time.sleep(300)
+X
+setsid bash -c 'echo $$ > "$D/top.tmp"; mv "$D/top.tmp" "$D/top"; env -i `+python+` "$D/listen.py"; :' </dev/null >/dev/null 2>&1 &
+`, `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk("listener", "top")
+	said := launchSays(t, c)
+	if strayRunning(pids["top"]) || !strayRunning(pids["listener"]) {
+		t.Fatalf("top runs %v, listener runs %v\n%s", strayRunning(pids["top"]), strayRunning(pids["listener"]), said)
+	}
+	if !strings.Contains(said, "left running: ") || !strings.Contains(said, "(pid "+strconv.Itoa(pids["listener"])+")") {
+		t.Errorf("the listener is not named:\n%s", said)
+	}
+}
+
+// ps cannot be run. What is kept is named all the same, and the record outlives the launch.
+func TestKeptStraysWithoutProcessListing(t *testing.T) {
+	f := newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk()
+	f.endOthers(c, pids, true)
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", "/nonexistent")
+	said := launchSays(t, c)
+	if !strings.Contains(said, "worker-desk: could not check what an earlier desk left running") || !strings.Contains(said, "pid "+strconv.Itoa(pids["cleared"])+" ") {
+		t.Errorf("without a process listing:\n%s", said)
+	}
+	t.Setenv("PATH", path)
+	watchOnce(t, c)
+	c.keptTold = nil
+	if said := launchSays(t, c); !strings.Contains(said, "pid "+strconv.Itoa(pids["cleared"])+" ") {
+		t.Errorf("the next launch does not find it any more:\n%s", said)
+	}
+	watchOnce(t, c)
+	if files := c.keptFiles("worker-desk"); len(files) > 1 {
+		t.Errorf("records that were read stay: %v", files)
+	}
+}
+
+// watchOnce starts the watch of a desk of worker-desk, which is what takes the old record's place.
+func watchOnce(t *testing.T, c *Cell) {
+	t.Helper()
+	lease, err := c.admitRole("worker-desk", false)
+	must(t, err)
+	c.cadenceLease = lease
+	defer func() { _ = lease.Close(); c.cadenceLease = nil }()
+	scratch, _, err := c.beginScratch("worker-desk", []string{"ASSAY_SOURCE_REVISION=r"})
+	must(t, err)
+	child := exec.Command("/bin/sleep", "60")
+	must(t, child.Start())
+	c.watchStrays(scratch, child.Process.Pid)
+	_ = child.Process.Kill()
+	_ = child.Wait()
+	c.stopStrays(scratch)
+	must(t, scratch.run.Close())
+	must(t, scratch.store.Close())
+}
+
+// A process may give itself a blank name, and ps then does not list it.
+func TestKeptStrayWithBlankNameIsListed(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	f := newStrayFixture(t, `cat > "$D/blank.py" <<X
+import os,ctypes,time
+ctypes.CDLL(None).prctl(15,b" ",0,0,0)
+p="$D/blank"
+open(p+".tmp","w").write(str(os.getpid())); os.rename(p+".tmp",p)
+time.sleep(300)
+X
+env -i PATH="$PATH" setsid python3 "$D/blank.py" </dev/null >/dev/null 2>&1 &
+`, `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk("blank")
+	said := launchSays(t, c)
+	if !strings.Contains(said, "orphan pid="+strconv.Itoa(pids["blank"])+" ") || strayRunning(pids["blank"]) {
+		t.Errorf("runs %v\n%s", strayRunning(pids["blank"]), said)
+	}
+}
+
+// A task nested in the desk may carry the role's name, and is younger than the desk's own run.
+func TestKeptStraysBesideTaskNamedAsRole(t *testing.T) {
+	f := newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk()
+	out, err := exec.Command(cellctlBinary(t), "--cells-root", f.cellsRoot, "scratch", "example", "run", "--session", "s", "--task", "worker-desk",
+		"--source", f.repoDir, "--revision", "HEAD", "--", "true").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if said := launchSays(t, c); strayRunning(pids["cleared"]) {
+		t.Errorf("not stopped:\n%s", said)
+	}
+}
+
+// Switched off, a desk runs, switched on again: the record has waited.
+func TestKeptStraysWaitWhileOff(t *testing.T) {
+	f := newStrayFixture(t, "", `while :; do sleep 0.1; done`, "")
+	c, pids := f.killedDesk()
+	f.endOthers(c, pids, true)
+	c.Env = &Env{vals: map[string]string{"CELL_STOP_STRAYS": "off"}}
+	if said := launchSays(t, c); strings.Contains(said, "left running") {
+		t.Errorf("looked at with the switch off:\n%s", said)
+	}
+	watchOnce(t, c)
+	c.Env = nil
+	if said := launchSays(t, c); !strings.Contains(said, "pid "+strconv.Itoa(pids["cleared"])+" ") {
+		t.Errorf("not found once it is on again:\n%s", said)
 	}
 }
 
