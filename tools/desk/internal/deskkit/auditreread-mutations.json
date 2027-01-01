@@ -1,0 +1,41 @@
+{
+  "test": "go test ./internal/deskkit/ -count=1 -run 'TestLedgerReader'",
+  "control": {
+    "name": "CONTROL — the second read returns the first one's rows unasked",
+    "file": "internal/deskkit/auditreread.go",
+    "old": "\told := *r\n",
+    "new": "\tif r.files != nil {\n\t\treturn r.rows, nil\n\t}\n\told := *r\n"
+  },
+  "mutations": [
+    {
+      "name": "keep the live file's earlier rows without comparing their bytes (an edited or recovered ledger is read as it was)",
+      "file": "internal/deskkit/auditreread.go",
+      "old": "cerr == nil && n == prev.whole && bytes.Equal(hash.Sum(nil), prev.sum[:])",
+      "new": "cerr == nil && n == prev.whole"
+    },
+    {
+      "name": "keep a closed segment although it changed a moment before it was read (an edit in the same clock tick goes unseen)",
+      "file": "internal/deskkit/auditreread.go",
+      "old": "\tif seen && f.settled && prev.settled && sameLedgerFile",
+      "new": "\tif seen && sameLedgerFile"
+    },
+    {
+      "name": "leave the change time out of a segment's identity (an edit that puts the modification time back goes unseen)",
+      "file": "internal/deskkit/auditreread.go",
+      "old": "okA && okB && ca.Equal(cb) && a.ModTime()",
+      "new": "okA && okB && (true || ca.Equal(cb)) && a.ModTime()"
+    },
+    {
+      "name": "keep a last line that had no newline yet (what was written behind it is lost)",
+      "file": "internal/deskkit/auditreread.go",
+      "old": "f.wholeRows = kept + len(rows) - partial",
+      "new": "f.wholeRows = kept + len(rows)"
+    },
+    {
+      "name": "write the new rows over the ones an earlier read handed out",
+      "file": "internal/deskkit/auditreread.go",
+      "old": "\t\tif shared && len(next.rows) < len(old.rows) {",
+      "new": "\t\tif false && shared && len(next.rows) < len(old.rows) {"
+    }
+  ]
+}

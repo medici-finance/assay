@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -401,14 +402,23 @@ func loadEntriesFrom(path string) ([]Entry, error) {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, Unverifiable("cannot read audit file — run `deskaudit recover` (quarantines the bad content and carries good entries forward; a plain move resets the budget + idempotency)", err)
+		return nil, auditUnreadable(err)
 	}
 	defer f.Close()
+	return parseEntries(f, path, 0, bufio.ScanLines)
+}
 
+func auditUnreadable(err error) error {
+	return Unverifiable("cannot read audit file — run `deskaudit recover` (quarantines the bad content and carries good entries forward; a plain move resets the budget + idempotency)", err)
+}
+
+// parseEntries parses the lines r still has to give. n is how many lines of path came before them,
+// so that a refusal names the line's number in the file.
+func parseEntries(r io.Reader, path string, n int, split bufio.SplitFunc) ([]Entry, error) {
 	var entries []Entry
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(r)
+	sc.Split(split)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	n := 0
 	for sc.Scan() {
 		n++
 		raw := strings.TrimSpace(sc.Text())
