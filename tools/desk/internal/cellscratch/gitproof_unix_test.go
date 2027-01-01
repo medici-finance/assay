@@ -216,7 +216,7 @@ func TestScratchDeadDeskGit(t *testing.T) {
 		{"local origin fetched, then its address changed, with an old configuration file", func(d string) {
 			src := filepath.Join(t.TempDir(), "src")
 			forge.clone(src)
-			forge.git("", "clone", "-q", "--no-tags", src, d) // no tag to hide behind
+			forge.git("", "clone", "-q", "--no-tags", "file://"+src, d) // no tag to hide behind, in no ref and no object
 			forge.commit(src, "mine")
 			forge.git(d, "fetch", "-q", "origin")
 			forge.git(d, "remote", "set-url", "origin", forgeURL+"repo.git")

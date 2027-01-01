@@ -105,7 +105,19 @@ func TestScratchGitLookedAt(t *testing.T) {
 		{"notes put into .git", put(".git/notes.txt", "mine"), "could not be judged: notes.txt"},
 		{"file among the objects", put(".git/objects/mine.txt", "mine"), "could not be judged: objects/mine.txt"},
 		{"file among the refs", put(".git/refs/heads/todo", "call them back"), "could not be judged: refs/heads/todo"},
-		{"link in .git", func(d string) { forge.clone(d); must(t, os.Symlink("/", filepath.Join(d, ".git/link"))) }, "could not be judged: link"},
+		{"link in .git", func(d string) {
+			forge.clone(d)
+			must(t, os.Remove(filepath.Join(d, ".git/description")))
+			must(t, os.Symlink("/", filepath.Join(d, ".git/description")))
+		}, "could not be judged: description"},
+		{"commit left behind in a worktree of an outside checkout", func(d string) {
+			src := filepath.Join(t.TempDir(), "src")
+			forge.clone(src)
+			forge.git(src, "worktree", "add", "-q", "--detach", d)
+			forge.commit(d, "mine")
+			forge.git(d, "checkout", "-q", "origin/main")
+			must(t, os.RemoveAll(filepath.Join(d, "mine")))
+		}, "not known to have come from a server"},
 		{"file in a bare repository", func(d string) {
 			forge.git("", "clone", "-q", "--bare", forgeURL+"repo.git", d)
 			must(t, os.WriteFile(filepath.Join(d, "notes.txt"), []byte("mine"), 0600))
@@ -268,6 +280,14 @@ func TestScratchWorktreeBeyondBatch(t *testing.T) {
 	if keep, _ = s.judgeGit(r.Record, []string{r.Record.ID + "/work/main", r.Record.ID + "/work/wt"}, nil); len(keep) != 0 {
 		t.Fatal(keep)
 	}
+	// A borrower kept for a mount needs its lender, which knows nothing of it.
+	user := filepath.Join(r.Work(), "user")
+	forge.git("", "clone", "-q", "--reference", main, forgeURL+"repo.git", user)
+	entries, held := []string{r.Record.ID + "/work/main", r.Record.ID + "/work/wt"}, map[string]string{r.Record.ID + "/work/user": "mounted"}
+	if keep, _ = s.judgeGit(r.Record, entries, held); keep[r.Record.ID+"/work/main"] == "" {
+		t.Fatal(keep)
+	}
+	must(t, os.RemoveAll(user))
 	// So does a worktree too broken to be judged.
 	must(t, os.Rename(filepath.Join(main, ".git/worktrees/wt/HEAD"), filepath.Join(main, ".git/worktrees/wt/index.old")))
 	if keep, _ = s.judgeGit(r.Record, []string{r.Record.ID + "/work/main", r.Record.ID + "/work/wt"}, nil); len(keep) != 2 {
@@ -392,6 +412,28 @@ func TestScratchRedirected(t *testing.T) {
 		writeProcesses(t, s, *p)
 		if !s.redirected(t.Context(), r.Record) {
 			t.Fatal("a configuration file that is gone was taken for harmless")
+		}
+	})
+	t.Run("rule written into the desk's file later", func(t *testing.T) {
+		for _, kv := range base {
+			k, v, _ := strings.Cut(kv, "=")
+			t.Setenv(k, v)
+		}
+		later := write("later", "")
+		s := scratchStore(t)
+		quietSystem(s)
+		r := expiredDesk(t, s)
+		p, err := s.readProcesses(r.Record.ID)
+		must(t, err)
+		p.Git = gitSettingsOf(slices.Concat(base, []string{"GIT_CONFIG_GLOBAL=" + later}))
+		writeProcesses(t, s, *p)
+		if s.redirected(t.Context(), r.Record) {
+			t.Fatal("an empty file redirects nothing")
+		}
+		write("later", rule)
+		s.redirects = nil
+		if !s.redirected(t.Context(), r.Record) {
+			t.Fatal("a rule in the desk's own file was not seen")
 		}
 	})
 	t.Run("no value is recorded", func(t *testing.T) {

@@ -595,9 +595,6 @@ func cleanTree(ctx context.Context, top, gitDir, common string) (ignored int, er
 			return 0, err
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(common, "modules")); !errors.Is(err, os.ErrNotExist) {
-		return 0, keepf("it has submodules")
-	}
 	index, err := proofGit(ctx, top, nil, "ls-files", "-v", "--stage", "-z")
 	if err != nil {
 		return 0, err

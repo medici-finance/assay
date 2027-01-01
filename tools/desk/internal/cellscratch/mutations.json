@@ -377,7 +377,7 @@
       "name": "remove a renamed last name",
       "file": "internal/cellscratch/store.go",
       "old": "if pinned == nil || !os.SameFile(pinned, st) {",
-      "new": "if false {"
+      "new": "if pinned == nil {"
     },
     {
       "name": "pin accepts a changed identity",
@@ -929,7 +929,7 @@
       "name": "forget a rule given in the environment",
       "file": "internal/cellscratch/gitconfig.go",
       "old": "g.Redirects = g.Redirects || redirects(ctx, configEnv(env))\n",
-      "new": ""
+      "new": "_, _ = ctx, redirects\n"
     },
     {
       "name": "pass over conditional includes",
@@ -953,7 +953,7 @@
       "name": "trust a configuration that cannot be read",
       "file": "internal/cellscratch/gitconfig.go",
       "old": "return yes || err != nil",
-      "new": "return yes"
+      "new": "return yes && err == nil"
     },
     {
       "name": "do not use the redirection in the judgement",
@@ -983,7 +983,7 @@
       "name": "admit any text in a ref",
       "file": "internal/cellscratch/gitcontents.go",
       "old": "} else if !refFile.Match(b) {",
-      "new": "} else if false {"
+      "new": "} else if false && !refFile.Match(b) {"
     },
     {
       "name": "ignore an operation that was cut short",
@@ -1025,7 +1025,7 @@
       "name": "ignore files a lost worktree staged",
       "file": "internal/cellscratch/gitproof.go",
       "old": "if len(staged) > 0 {",
-      "new": "if false {"
+      "new": "if false && len(staged) > 0 {"
     },
     {
       "name": "take a repository whose worktree was not judged",
@@ -1043,7 +1043,7 @@
       "name": "take unnamed work its source no longer has",
       "file": "internal/cellscratch/gitproof.go",
       "old": "types[sha] != \"\" && types[sha] != \"missing\"",
-      "new": "true"
+      "new": "len(types) > 0"
     },
     {
       "name": "refuse a clone that crossed a second",
@@ -1055,7 +1055,7 @@
       "name": "trust the order of whole seconds",
       "file": "internal/cellscratch/gitproof.go",
       "old": "|| whole && st",
-      "new": "|| false && st"
+      "new": "|| false && whole && st"
     },
     {
       "name": "let the file monitor run",
@@ -1115,25 +1115,25 @@
       "name": "trust the name of a removal alone",
       "file": "internal/cellscratch/removing.go",
       "old": "!ok || !noted || was != number",
-      "new": "!ok"
+      "new": "!ok || false && (!noted || was != number)"
     },
     {
       "name": "trust another directory under a recorded name",
       "file": "internal/cellscratch/removing.go",
       "old": "|| was != number",
-      "new": "|| was == 0"
+      "new": "|| false && was != number"
     },
     {
       "name": "trust files that changed after the proof",
       "file": "internal/cellscratch/removing.go",
       "old": "!ok || changed.After(at)",
-      "new": "!ok"
+      "new": "!ok || false && changed.After(at)"
     },
     {
       "name": "admit a pack Git cannot read",
       "file": "internal/cellscratch/gitcontents.go",
       "old": "if err == nil && !seen {",
-      "new": "if false {"
+      "new": "if false && err == nil && !seen {"
     },
     {
       "name": "admit an object Git cannot read",
