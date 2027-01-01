@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """go-test-shard.py — split one Go module's packages across N CI shards.
 
-Used by ci.yml's build-test-shard matrix: each desk-K leg pipes the output of
+Used by ci.yml's build-test-shard matrix and by the desk-tools legs of
+release.yml's test matrix: each leg pipes the output of
 `go list ./...` (run in tools/desk) into this script and runs `go test` on
 exactly the packages it prints.
 
@@ -39,60 +40,56 @@ import argparse
 import sys
 
 # Measured `go test` seconds per package (import-path suffix under the module),
-# for packages above ~3s: the mean of the desk legs of three main runs in
-# December 2026 (#9132). Everything else is DEFAULT_WEIGHT. Refresh these when
+# for packages above ~3s: the mean of the desk legs of three pull request runs on
+# 1 January 2027. Everything else is DEFAULT_WEIGHT. Refresh these when
 # a leg runs much longer than the others: a stale weight can put the three
-# slowest packages on one leg, and they then crowd each other toward go test's
-# 10-minute per-package deadline.
+# slowest packages on one leg, and they then crowd each other toward the
+# deadline that go test has for each package.
 WEIGHTS = {
-    "cmd/muhar": 527.3,
-    "internal/reviewtest": 523.5,
-    "internal/regression": 482.4,
-    "internal/deskkit": 295.8,
-    "cmd/cellctl": 282.7,
-    "cmd/deskwt": 238.1,
-    "internal/clicontract": 220.0,
-    "cmd/deskdispatch": 201.5,
-    "cmd/deskevidence": 161.9,
-    "cmd/deskpushguard": 135.3,
-    "cmd/deskboard": 89.4,
-    "cmd/issueboard": 89.2,
-    "internal/cellcache": 82.0,
-    "cmd/writeguard": 81.2,
-    "cmd/deskrelease": 65.7,
-    "cmd/deskpr": 29.5,
-    "cmd/deskmerge": 28.0,
-    "cmd/deskinbox": 25.3,
-    "cmd/deskgit": 22.3,
-    "cmd/deskmonitor": 20.3,
-    "internal/gitmaintenance": 15.3,
-    "cmd/verifyloop": 13.4,
-    "internal/hotspot": 12.4,
-    "cmd/desktoken": 9.4,
-    "cmd/deskread": 8.9,
-    "internal/gremlintriage": 8.8,
-    "cmd/deskfleet": 7.9,
-    "internal/avatar": 7.4,
-    "cmd/deskpost": 7.3,
-    "cmd/deskpreflight": 6.0,
+    "cmd/cellctl": 676.5,
+    "cmd/muhar": 504.0,
+    "internal/reviewtest": 354.3,
+    "internal/deskkit": 318.4,
+    "cmd/deskpushguard": 282.4,
+    "internal/regression": 276.2,
+    "cmd/deskwt": 214.3,
+    "cmd/deskevidence": 157.6,
+    "internal/clicontract": 124.4,
+    "cmd/deskdispatch": 107.3,
+    "cmd/deskboard": 106.9,
+    "cmd/writeguard": 94.7,
+    "internal/cellcache": 78.0,
+    "cmd/deskread": 68.7,
+    "cmd/deskinstall": 65.0,
+    "cmd/deskrelease": 57.4,
+    "cmd/issueboard": 54.8,
+    "cmd/deskinbox": 36.3,
+    "cmd/deskpr": 22.0,
+    "cmd/deskmerge": 16.2,
+    "cmd/deskgit": 15.0,
+    "internal/gitmaintenance": 13.8,
+    "internal/train": 12.2,
+    "cmd/verifyloop": 11.9,
+    "cmd/deskmonitor": 11.0,
+    "internal/hotspot": 9.0,
+    "internal/cellscratch": 8.5,
+    "forgechange": 8.3,
+    "internal/gremlintriage": 6.6,
+    "internal/orders": 6.6,
+    "cmd/desktoken": 6.3,
+    "cmd/deskflip": 6.1,
     "cmd/deskcomms": 6.0,
     "internal/cellstop": 5.8,
-    "internal/fleetharness": 5.1,
-    "cmd/scanloop": 4.8,
-    "cmd/opmetrics": 4.8,
-    "internal/testledger": 4.7,
-    "internal/cellscratch": 4.6,
-    "internal/cellrunner": 4.6,
-    "cmd/deskdisable": 4.4,
-    "cmd/deskrebaseline": 4.0,
-    "cmd/deskaudit": 3.9,
-    "internal/forgeservice/auth": 3.5,
-    "internal/gitquiet": 3.4,
-    "cmd/deskversion": 3.4,
+    "internal/avatar": 5.7,
+    "internal/repin": 5.2,
+    "cmd/deskfleet": 5.0,
+    "internal/cellrunner": 4.4,
+    "cmd/deskrebaseline": 4.3,
+    "cmd/deskreply": 3.5,
+    "cmd/deskpost": 3.4,
+    "cmd/deskpreflight": 3.3,
     "internal/credential": 3.3,
-    "cmd/deskreply": 3.3,
-    "cmd/deskpathguard": 3.3,
-    "cmd/deskgitlab": 3.2,
+    "cmd/scanloop": 3.2,
 }
 DEFAULT_WEIGHT = 1.0
 
