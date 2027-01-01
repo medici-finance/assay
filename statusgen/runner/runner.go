@@ -930,9 +930,12 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 		out.Exit, out.Blocked = -1, environment("it asks who is trusted, and there is no roster here that reads")
 	}
 	notes, _ := fileIn(filepath.Join(dir, "go"), gowatch.Notes)
-	// Without the delivery a pass is an answer: the check proves nothing.
-	hollow := without == nil && gowatch.Hollow(notes)
-	a = decide(c, evidence{out, filepath.Join(src, start), hollow, secrets}, box.Traits().Offline, gaps, without != nil && without.brought)
+	e := evidence{Outcome: out, tree: filepath.Join(src, start), hollow: gowatch.Empty(notes), hide: secrets}
+	if without == nil {
+		a = decide(c, e, box.Traits().Offline, gaps, false)
+	} else {
+		a = decideBase(c, e, box.Traits().Offline, gaps, without.brought)
+	}
 	a.out, a.secrets, a.ran, a.inputs = out, secrets, out.Blocked == nil, append(given.named, origins(declared, fresh)...)
 	if a.why = mask(a.why, secrets); a.blocker != nil {
 		a.blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: mask(a.blocker.Ref, secrets), Lacks: a.blocker.Lacks}
@@ -1010,7 +1013,7 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		lost = gone(c.Run, e)
 	}
 	switch {
-	case result == fact.Pass && (e.hollow || RanNoTests(c.Run, e.Outcome)):
+	case result == fact.Pass && (len(e.hollow) > 0 || RanNoTests(c.Run, e.Outcome)):
 		return unknown(BlockDefinition, "a go test found no tests to run, or does not show that it ran any (-v names them)")
 	case result == fact.Fail && len(gaps) > 0 && goResolveRe.Match(e.both()):
 		return unknown(BlockEnvironment, "Go modules could not be downloaded: "+strings.Join(gaps, "; "))
