@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "measured-status/06",
+  "at": "2026-12-30T23:09:44.584401Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "3f31859c0848dc495d62c080da4e0e9f2f4bea49",
+    "new": "f89b6ad29556609f64604934dd2c868f75b656a3",
+    "why": "It expected no output, but its script prints one examined line for each repository, so it failed also when no PR carried such a stamp. It also declared neither the repository set nor the forge access that it needs, so no run could give it them. It now asks for both, says how to supply them, accepts only examined lines, and records exit 2 as unknown."
+  }
+}
