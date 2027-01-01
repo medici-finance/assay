@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -87,7 +86,7 @@ const (
 	landingTitleMax = 255
 )
 
-var landingSegment = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+var landingSegment = lazyRegexp(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 // landingRoot reads the address of an installation. Its path may only have plain segments.
 func landingRoot(raw string, allowHTTP bool) (*url.URL, error) {
@@ -348,7 +347,7 @@ func (g *GitLabForge) landingRequest(method, path string, q url.Values, in, out 
 	return g.mapErr(method, path, err)
 }
 
-var landingLimitText = regexp.MustCompile(`(?i)rate limit|abuse detection`)
+var landingLimitText = lazyRegexp(`(?i)rate limit|abuse detection`)
 
 func (c *StandaloneLanding) outcome(method, path string, a landingAnswer, hide landingSecret, err error) error {
 	if err == nil {

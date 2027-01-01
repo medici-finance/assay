@@ -298,8 +298,8 @@
     {
       "name": "decision-gate judged against some other revision than the synthetic base built from the content the write replaces (the uncommitted write is no longer exactly what is judged)",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "auditDecision, root, options, \"--decision-gate-base\", base)",
-      "new": "auditDecision, root, options, \"--decision-gate-base\", \"HEAD~0x\")"
+      "old": "args := []string{\"--decision-gate-base\", base}",
+      "new": "args := []string{\"--decision-gate-base\", \"HEAD~0x\"}\n\t_ = base"
     },
     {
       "name": "decision-gate judged against the worktree's own HEAD, not the content the write replaces (a landing committed locally in place cancels itself and the unruled move lands)",
@@ -628,14 +628,14 @@
     {
       "name": "the decision-gate deadline check is dropped (a killed child's partial output is parsed as the gate's answer, never refused as did-not-finish)",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "\tif ctx.Err() != nil {\n\t\t// Checked BEFORE the output is read",
-      "new": "\tif false && ctx.Err() != nil {\n\t\t// Checked BEFORE the output is read"
+      "old": "\tif ctx.Err() != nil {",
+      "new": "\tif false && ctx.Err() != nil {"
     },
     {
-      "name": "the decision-gate drain sits outside the halved deadline (each child can run lockWait/2 plus the drain, so the before/after pair holds the preparation lock past lockWait)",
-      "file": "cmd/deskevidence/decisiongate.go",
-      "old": "func decisionGateDeadline() time.Duration { return lockWait/2 - decisionGateWaitDelay() }",
-      "new": "func decisionGateDeadline() time.Duration { return lockWait / 2 }"
+      "name": "the drain after the kill is on top of the write window's half (the child holds the audit lock for longer than half of lockWait)",
+      "file": "cmd/deskevidence/gateinputs.go",
+      "old": "func decisionGateWindowLimit() time.Duration { return lockWait/2 - decisionGateWaitDelay() }",
+      "new": "func decisionGateWindowLimit() time.Duration { return lockWait / 2 }"
     },
     {
       "name": "#6738: every lock acquisition is granted a full lockWait (the waits are per attempt, not one budget per run)",
@@ -816,6 +816,60 @@
       "file": "../../statusgen/tree/scripts.go",
       "old": "return out, c.unlisted(commit, gone)",
       "new": "_ = c.unlisted\n\t\treturn out, nil"
+    },
+    {
+      "name": "#10475: the decision gate has no more time in preparation than the write window has",
+      "file": "cmd/deskevidence/decisiongate.go",
+      "old": "runGate(decisionGateLimit, auditDecision",
+      "new": "runGate(decisionGateWindowLimit(), auditDecision"
+    },
+    {
+      "name": "#10475: a landing with no word on what the gate was judged on is taken as unchanged",
+      "file": "cmd/deskevidence/gateinputs.go",
+      "old": "\tif was == nil || was.pin == \"\" || len(was.receipt) == 0 {\n\t\treturn ",
+      "new": "\tif was == nil || was.pin == \"\" || len(was.receipt) == 0 {\n\t\treturn nil\n\t\treturn "
+    },
+    {
+      "name": "#10475: another write or another home commit than the judged one is taken as unchanged",
+      "file": "cmd/deskevidence/gateinputs.go",
+      "old": "\tif pin != was.pin {",
+      "new": "\tif false && pin != was.pin {"
+    },
+    {
+      "name": "#10475: a changed answer of the forge is taken as unchanged",
+      "file": "cmd/deskevidence/gateinputs.go",
+      "old": "\tcase err == nil && says(\"unchanged: \"):",
+      "new": "\tcase says(\"unchanged: \") || says(\"CHANGED — \"):"
+    },
+    {
+      "name": "#10475: a comparison that says nothing is taken as unchanged",
+      "file": "cmd/deskevidence/gateinputs.go",
+      "old": "\tcase err == nil && says(\"unchanged: \"):",
+      "new": "\tcase err == nil:"
+    },
+    {
+      "name": "#10475: a judgement that left no word on what it rests on is taken as whole",
+      "file": "cmd/deskevidence/decisiongate.go",
+      "old": "\t\tif err != nil {\n\t\t\treturn nil, deskkit.Unverifiable(\"statusgen did not say",
+      "new": "\t\tif false && err != nil {\n\t\t\treturn nil, deskkit.Unverifiable(\"statusgen did not say"
+    },
+    {
+      "name": "#10475: the evidence file landing does not compare in the write window",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "judgedBoard, ac.options); err != nil {",
+      "new": "judgedBoard, ac.options); false && err != nil {"
+    },
+    {
+      "name": "#10475: the run record landing does not compare in the write window",
+      "file": "cmd/deskevidence/runrecord.go",
+      "old": "if err := decisionGateSameFn(l.root, l.target, nil, false, l.raw, l.board, l.ac.options); err != nil {",
+      "new": "if err := decisionGateSameFn(l.root, l.target, nil, false, l.raw, l.board, l.ac.options); false && err != nil {"
+    },
+    {
+      "name": "#10475: another check of the write window judges the whole board again, under the audit lock",
+      "file": "cmd/deskevidence/runrecord.go",
+      "old": "\t\tif now, err := decisionGateBranchBoardFn(l.ac.freshForge, l.fr, l.root, l.base, l.target); err != nil || !sameBoard(now, l.board) {",
+      "new": "\t\t_, _ = decisionGateDiffFn(l.root, l.target, nil, false, l.raw, l.board, l.ac.options)\n\t\tif now, err := decisionGateBranchBoardFn(l.ac.freshForge, l.fr, l.root, l.base, l.target); err != nil || !sameBoard(now, l.board) {"
     }
   ]
 }

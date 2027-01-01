@@ -135,9 +135,9 @@ func cmdRun(args []string, stdout io.Writer) error {
 		source = retainingMonitor(pollDir, scope, source)
 	}
 
-	probe := TrustProbe(nil)
+	var probeFor func([]Inbound) TrustProbe
 	if !o.offline {
-		probe = forgeTrustProbe(nil)
+		probeFor = func(items []Inbound) TrustProbe { return forgeTrustProbeFor(nil, items) }
 	}
 
 	// The default is the sanctioned worktree prefix `deskwt add` targets, so a scan worktree the lane
@@ -206,7 +206,7 @@ func cmdRun(args []string, stdout io.Writer) error {
 		Policy:       CoalescePolicy{Window: o.window},
 		Scope:        scope,
 		Monitor:      source,
-		Probe:        probe,
+		ProbeFor:     probeFor,
 		OpenPR:       openPR,
 		Carriers:     carriers,
 		CarrierFiles: carrierFiles,

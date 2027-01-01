@@ -43,7 +43,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -82,14 +81,14 @@ const dispatchRefTimeLayout = "20060102T150405Z"
 // claimKeyRe bounds a claim key to the prefix grammar every dispatch_ref consumer parses: 1-226
 // printable ASCII bytes with no `@`, no space and no control byte. 226 = 256 - len("@" + 16-byte
 // timestamp + "." + 12-char nonce), so a ref built from any accepted key fits the 256-byte cap.
-var claimKeyRe = regexp.MustCompile(`^[\x21-\x3F\x41-\x7E]{1,226}$`)
+var claimKeyRe = lazyRegexp(`^[\x21-\x3F\x41-\x7E]{1,226}$`)
 
 // dispatchRefSuffixRe is everything after the claim key: "@" timestamp "." nonce.
-var dispatchRefSuffixRe = regexp.MustCompile(`^@[0-9]{8}T[0-9]{6}Z\.[0-9a-f]{12}$`)
+var dispatchRefSuffixRe = lazyRegexp(`^@[0-9]{8}T[0-9]{6}Z\.[0-9a-f]{12}$`)
 
 // consumerReceiptDigestRe is consumer_receipt_digest: one or more consumer-receipt-v1 digests,
 // comma-joined.
-var consumerReceiptDigestRe = regexp.MustCompile(`^cr1-[0-9a-f]{24}(,cr1-[0-9a-f]{24})*$`)
+var consumerReceiptDigestRe = lazyRegexp(`^cr1-[0-9a-f]{24}(,cr1-[0-9a-f]{24})*$`)
 
 // The identifier grammars of the remaining string fields. repo is the forge-name alphabet
 // (letters, digits, `.`, `_`, `-`) on each side of the one slash, with no first-character rule:
@@ -104,12 +103,12 @@ var consumerReceiptDigestRe = regexp.MustCompile(`^cr1-[0-9a-f]{24}(,cr1-[0-9a-f
 // does not choose, each grammar is the shape the real values take: a brief id is `<stream>/<NN>`
 // (v1) or `<cell>:<alias>:<stream>:<NN>` (v2), and a session tag is a token such as a session UUID.
 var (
-	recordRepoRe    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,254}/[A-Za-z0-9._-]{1,254}$`)
-	recordItemRe    = regexp.MustCompile(`^(?:[a-z][a-z0-9_-]{0,31}:)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
-	recordBranchRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$`)
-	recordBriefV1Re = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-	recordBriefV2Re = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63}){3}$`)
-	recordSessionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	recordRepoRe    = lazyRegexp(`^[A-Za-z0-9._-]{1,254}/[A-Za-z0-9._-]{1,254}$`)
+	recordItemRe    = lazyRegexp(`^(?:[a-z][a-z0-9_-]{0,31}:)?[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
+	recordBranchRe  = lazyRegexp(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$`)
+	recordBriefV1Re = lazyRegexp(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	recordBriefV2Re = lazyRegexp(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63}){3}$`)
+	recordSessionRe = lazyRegexp(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 )
 
 // dispatchKits is the closed kit vocabulary, the kits deskdispatch carries, sorted.

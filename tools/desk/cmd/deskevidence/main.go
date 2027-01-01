@@ -198,6 +198,10 @@ type childOptions struct {
 	roots string
 	// with is what lands in the same commit as the file under judgement: its read sets.
 	with []boardEdit
+	// judged takes what a clean decision gate was judged on, for the write window.
+	judged *judgement
+	// inputs is the file that one run of the decision gate writes that to.
+	inputs string
 }
 
 func (o childOptions) args(args ...string) []string {

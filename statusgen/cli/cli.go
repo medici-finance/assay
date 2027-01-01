@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/child"
+	"github.com/medici-finance/assay/statusgen/forge"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -59,6 +60,8 @@ type Call struct {
 
 	told  map[string]bool // problems of other briefs that were shown
 	trees []*tree.Tree    // what this call read
+
+	receipt *forge.Receipt // of its reads of the forge, when --inputs asks
 }
 
 // Main runs the process's own command line. After a Ctrl-C it ends by that signal, so that no caller

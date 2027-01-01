@@ -33,7 +33,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -439,7 +438,7 @@ type DiffLineRef struct {
 // follows on the line is git's funcname. Written to be strict: if a line does not match,
 // it is kept WHOLE and scanned, so a malformed or unfamiliar header can only ever cause
 // MORE scanning, never less.
-var reHunkHeader = regexp.MustCompile(`^(@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@)`)
+var reHunkHeader = lazyRegexp(`^(@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@)`)
 
 // DiffLineIndex strips git-GENERATED text from a unified diff and, in the same pass, records
 // where every kept line came from. refs[i] describes line i+1 of stripped, so a scan finding

@@ -34,7 +34,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -491,7 +490,7 @@ func ciLock(dir string) (unlock func(), err error) {
 
 // ciSegmentPattern matches a rotated segment name EXACTLY. It cannot match audit.jsonl
 // segments, and the audit log's segmentPattern cannot match these.
-var ciSegmentPattern = regexp.MustCompile(`^ci-checks\.jsonl\.\d{4}-\d{2}-\d{2}(\.\d+)?$`)
+var ciSegmentPattern = lazyRegexp(`^ci-checks\.jsonl\.\d{4}-\d{2}-\d{2}(\.\d+)?$`)
 
 // ciRotateIfDue renames the live file to ci-checks.jsonl.<its last day> when its last append
 // fell on an earlier UTC day — rotateIfNeeded's rule and naming. Best-effort: every failure

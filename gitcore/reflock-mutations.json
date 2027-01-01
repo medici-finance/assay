@@ -1,0 +1,227 @@
+{
+  "test": "GOWORK=off go test . -run 'NamedLike|KeepsFiles|LockLimit|WarnsOf|SpellingStored|DirectoriesOnce|OtherSpelling|UnusualNames|LockOfLongName|TheOthersBeside|UnderTheLock|FailedFetch|BeforeDirectory|CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|ReadOnly' -count=1 -timeout 300s",
+  "control": {
+    "name": "CONTROL: packed-refs is rewritten without taking packed-refs.lock (#10457)",
+    "file": "reflock.go",
+    "old": "\tpacked, err := tryLock(path)\n\tif err != nil {\n\t\treturn err\n\t}\n",
+    "new": "\tvar packed *lockFile\n\tvar err error\n"
+  },
+  "mutations": [
+    {
+      "name": "a held lock is taken over instead of waited for",
+      "file": "reflock.go",
+      "old": "f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)",
+      "new": "f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o666)"
+    },
+    {
+      "name": "a held lock is not waited for",
+      "file": "reflock.go",
+      "old": "\tif *left <= 0 {",
+      "new": "\tif *left < 1<<60 {"
+    },
+    {
+      "name": "release removes the lock file of somebody else",
+      "file": "reflock.go",
+      "old": "err == nil && os.SameFile(now, l.info)",
+      "new": "err == nil && now != nil"
+    },
+    {
+      "name": "packed-refs.lock is left behind",
+      "file": "reflock.go",
+      "old": "\tdefer packed.release()\n",
+      "new": ""
+    },
+    {
+      "name": "a loose ref with another value is removed",
+      "file": "reflock.go",
+      "old": "(h.value.symbolic || h.value.hash != *h.old)",
+      "new": "h.value.symbolic"
+    },
+    {
+      "name": "a ref that became symbolic is removed",
+      "file": "reflock.go",
+      "old": "(h.value.symbolic || h.value.hash != *h.old)",
+      "new": "!h.value.symbolic && h.value.hash != *h.old"
+    },
+    {
+      "name": "a packed ref with another value is removed",
+      "file": "reflock.go",
+      "old": "&& h.old != nil && rec.hash != *h.old {",
+      "new": "&& h.old != nil && rec.hash.IsZero() {"
+    },
+    {
+      "name": "the peeled value of a removed tag stays",
+      "file": "reflock.go",
+      "old": "\t\t\trecords[len(records)-1].end = end\n",
+      "new": ""
+    },
+    {
+      "name": "a packed-refs cut in the middle of a line is rewritten",
+      "file": "reflock.go",
+      "old": "\t\t\treturn nil, errors.New(\"packed-refs ends in the middle of a line\")",
+      "new": "\t\t\treturn records, nil"
+    },
+    {
+      "name": "the mode of packed-refs is lost",
+      "file": "reflock.go",
+      "old": "os.Chmod(draft.path, fi.Mode().Perm())",
+      "new": "os.Chmod(draft.path, fi.Mode().Perm()&0o600)"
+    },
+    {
+      "name": "a symbolic link packed-refs is replaced by a file",
+      "file": "reflock.go",
+      "old": "\tfor range 5 {",
+      "new": "\tfor range 0 {"
+    },
+    {
+      "name": "packed-refs is written with nothing to remove",
+      "file": "reflock.go",
+      "old": "\tif len(gone) == 0 {\n\t\treturn nil\n\t}\n\tkept",
+      "new": "\tkept"
+    },
+    {
+      "name": "packed staged refs need a second rewrite",
+      "file": "reflock.go",
+      "old": "|| drop != \"\" && strings.HasPrefix(rec.name, drop) {",
+      "new": "|| drop != \"\" && held == nil && strings.HasPrefix(rec.name, drop) {"
+    },
+    {
+      "name": "a listing reads the lock files under refs/ as refs",
+      "file": "reflock.go",
+      "old": "return strings.HasSuffix(e.Name(), lockSuffix) })\n\t}",
+      "new": "return e == nil })\n\t}"
+    },
+    {
+      "name": "a ref kept for each worktree is looked up in the main one",
+      "file": "reflock.go",
+      "old": "\"refs/bisect/\", \"refs/rewritten/\", \"refs/worktree/\"",
+      "new": "\"refs/bisect/\", \"refs/rewritten/\""
+    },
+    {
+      "name": "the staging namespace ignores a pack in progress",
+      "file": "fetchstage.go",
+      "old": "readErr == nil && !packed && errors.Is(lockErr, os.ErrNotExist)",
+      "new": "readErr == nil && !packed && (lockErr == nil || lockErr != nil)"
+    },
+    {
+      "name": "a write does not check the current value",
+      "file": "reflock.go",
+      "old": "if now.symbolic || now.hash != *old {",
+      "new": "if now.symbolic && now.hash != *old {"
+    },
+    {
+      "name": "a commit writes the branch without a lock again",
+      "file": "write.go",
+      "old": "git.Open(lockedMove{r.repo.Storer, move}, osfs",
+      "new": "git.Open(lockedMove{r.repo.Storer, move}.Storer, osfs"
+    },
+    {
+      "name": "a commit does not compare the branch with the first parent",
+      "file": "write.go",
+      "old": "\t\tmove.old = parents[0]\n",
+      "new": "\t\t_ = parents[0]\n"
+    },
+    {
+      "name": "a commit ignores HEAD.lock",
+      "file": "write.go",
+      "old": "lock, err := acquireLock(head, &left)",
+      "new": "lock, err := acquireLock(head+\"-x\", &left)"
+    },
+    {
+      "name": "the new packed-refs is written under the lock",
+      "file": "reflock.go",
+      "old": "\tif draft == nil || !bytes.Equal(draft.data, kept) {",
+      "new": "\tif draft == nil || len(kept) > 0 {"
+    },
+    {
+      "name": "a copy written from an older packed-refs is used",
+      "file": "reflock.go",
+      "old": "\tif draft == nil || !bytes.Equal(draft.data, kept) {",
+      "new": "\tif draft == nil {"
+    },
+    {
+      "name": "an unused copy stays",
+      "file": "reflock.go",
+      "old": "\t\t_ = os.Remove(d.path)\n",
+      "new": ""
+    },
+    {
+      "name": "cleaning up an empty directory can delete a ref file",
+      "file": "fetchstage.go",
+      "old": "return syscall.Rmdir(dir)",
+      "new": "_ = syscall.Rmdir; return os.Remove(dir)"
+    },
+    {
+      "name": "each ref to write has its own limit for a held lock",
+      "file": "fetchstage.go",
+      "old": "\t\texpected := plumbing.ZeroHash // it must not exist\n",
+      "new": "\t\tleft = lockWait(refLockWait)\n\t\texpected := plumbing.ZeroHash // it must not exist\n"
+    },
+    {
+      "name": "the wait for packed-refs.lock uses up the limit of the ref locks",
+      "file": "reflock.go",
+      "old": "!packedLeft.backOff(n)",
+      "new": "!packedLeft.backOff(n) || refsLeft.backOff(20) && refsLeft < 0"
+    },
+    {
+      "name": "a directory is listed again for each ref",
+      "file": "reflock.go",
+      "old": "\t\tif !listed {",
+      "new": "\t\tif !listed || len(names) > 0 {"
+    },
+    {
+      "name": "a file stored under another spelling counts as the ref",
+      "file": "reflock.go",
+      "old": "\t\tif !names[part] {",
+      "new": "\t\tif !names[part] && !names[strings.ToLower(part)] {"
+    },
+    {
+      "name": "a fetch that waited in vain for packed-refs.lock says nothing",
+      "file": "fetchstage.go",
+      "old": "\t\t\tif looseErr == nil {\n",
+      "new": "\t\t\tif looseErr != nil {\n"
+    },
+    {
+      "name": "a failed fetch is called complete",
+      "file": "gitcore.go",
+      "old": "\t\t\twarn = func(string) {}",
+      "new": "\t\t\t_ = func(string) {}"
+    },
+    {
+      "name": "a ref with a component that ends in a dot is refused",
+      "file": "reflock.go",
+      "old": "windowsNames && strings.HasSuffix(part, \".\")",
+      "new": "strings.HasSuffix(part, \".\")"
+    },
+    {
+      "name": "a ref whose lock file name is too long is refused",
+      "file": "reflock.go",
+      "old": "\tif errors.Is(err, syscall.ENAMETOOLONG) {",
+      "new": "\tif errors.Is(err, syscall.ENAMETOOLONG) && path == \"\" {"
+    },
+    {
+      "name": "the lock of a long name starts with a dot, which git fsck refuses",
+      "file": "reflock.go",
+      "old": "filepath.Dir(path), hex.EncodeToString",
+      "new": "filepath.Dir(path), \".\"+hex.EncodeToString"
+    },
+    {
+      "name": "two spellings of a long name take different locks where case is ignored",
+      "file": "reflock.go",
+      "old": "base = strings.ToLower(base)",
+      "new": "base = strings.Clone(base)"
+    },
+    {
+      "name": "a delete that found only another spelling reports success",
+      "file": "reflock.go",
+      "old": "&& !h.packed && h.old == nil {",
+      "new": "&& !h.packed && h.old == nil && h.name == \"\" {"
+    },
+    {
+      "name": "a prune fails when only another spelling is left",
+      "file": "reflock.go",
+      "old": "&& !h.packed && h.old == nil {",
+      "new": "&& !h.packed {"
+    }
+  ]
+}

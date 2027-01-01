@@ -1024,6 +1024,7 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		}
 		boardEdits = edits
 	}
+	ac.options.judged = &judgement{}
 	gateRefused, gerr := decisionGateDiffFn(lintRoot, targetRepoPath, remoteContent, remoteExists, commitContent, boardEdits, ac.options)
 	if gerr != nil {
 		return gerr
@@ -1040,11 +1041,11 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	}
 	// The board the gates judged was read from the forge at branch, and the decision-gate
 	// judge reads who wrote each ruling from the forge: neither is pinned by the conditional
-	// write. Both are re-read in the write window — the board must be the one judged, and the
-	// judge (cheap next to the lint pair) re-runs on it and must still refuse nothing. The
-	// lint pair and the verdict gate stay in preparation: their inputs are the
-	// staged root (re-validated by the admission re-check), the commit bytes (the local digest
-	// and the destination's conditional write) and this board.
+	// write. Both are re-read in the write window: the board must be the one judged, and every
+	// answer of the forge the one the judge had (gateinputs.go). The judge itself, which is as slow
+	// as the lint, stays in preparation with the lint pair and the verdict gate: their
+	// inputs are the staged root (re-validated by the admission re-check), the commit bytes (the
+	// local digest and the destination's conditional write) and this board.
 	judgedBoard := boardEdits
 	ac.addRecheck(func() error {
 		edits, herr := decisionGateBranchBoardFn(ac.freshForge, fr, lintRoot, branch, targetRepoPath)
@@ -1054,12 +1055,8 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		if !sameBoard(edits, judgedBoard) {
 			return changedSincePrep("the target branch's board", nil)
 		}
-		again, gerr := decisionGateDiffFn(lintRoot, targetRepoPath, remoteContent, remoteExists, commitContent, edits, ac.options)
-		if gerr != nil {
-			return changedSincePrep("the decision-gate verdict", gerr)
-		}
-		if len(again) > 0 {
-			return changedSincePrep("the decision-gate verdict", deskkit.Refused(strings.Join(again, "\n")))
+		if err := decisionGateSameFn(lintRoot, targetRepoPath, remoteContent, remoteExists, commitContent, judgedBoard, ac.options); err != nil {
+			return changedSincePrep(gateBasis, err)
 		}
 		if err := rulingSubjectGateFn(ac.freshForge, fr, lintRoot, targetRepoPath, remoteContent, commitContent); err != nil {
 			return changedSincePrep("the ruling-subject verdict", err)
