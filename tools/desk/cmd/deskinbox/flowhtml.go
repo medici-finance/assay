@@ -170,8 +170,12 @@ func arrowLines(a flowArrow, k, top int) []string {
 			" L " + strconv.Itoa(x2-9) + " " + jqNum(float64(y)+4.5) + " z\"/>",
 	}
 	if a.Weight != nil {
+		partial := ""
+		if a.WeightPartial {
+			partial = "+"
+		}
 		lines = append(lines, "<text class=\"wt\" x=\""+jqNum(float64(x1+x2)/2)+"\" y=\""+strconv.Itoa(y-6)+"\">"+
-			htmlEscInt(*a.Weight)+"</text>")
+			htmlEscInt(*a.Weight)+partial+"</text>")
 	}
 	return lines
 }
@@ -215,6 +219,9 @@ func flowSVGLines(m flowModel) []string {
 	return lines
 }
 
+// atLeastMark follows a sum that leaves out a cell that could not be read.
+const atLeastMark = " <abbr title=\"at least: one or more cells were unread\">+</abbr>"
+
 // flowTableLines is the oracle's flowtable($f) (assay-inbox.sh:685-724): the equivalent
 // <table> that follows the SVG with the same numbers.
 func flowTableLines(m flowModel) []string {
@@ -256,7 +263,7 @@ func flowTableLines(m flowModel) []string {
 			default:
 				countCell = htmlEscInt(*s.Count)
 				if s.CountPartial {
-					countCell += " <abbr title=\"at least: one or more cells were unread\">+</abbr>"
+					countCell += atLeastMark
 				}
 			}
 			var queueCell string
@@ -304,8 +311,12 @@ func flowTableLines(m flowModel) []string {
 				break
 			}
 		}
-		lines = append(lines, "<p class=\"flowmeta\">Flow in the window: arrivals <b>"+htmlEsc(numOrNA(row.Arrivals))+
-			"</b> into the pipeline, completions <b>"+htmlEsc(numOrNA(row.Completions))+"</b> out of it"+
+		partial := ""
+		if row.FlowPartial {
+			partial = atLeastMark
+		}
+		lines = append(lines, "<p class=\"flowmeta\">Flow in the window: arrivals <b>"+htmlEsc(numOrNA(row.Arrivals))+partial+
+			"</b> into the pipeline, completions <b>"+htmlEsc(numOrNA(row.Completions))+partial+"</b> out of it"+
 			flowSuffix+". Interior steps: <span class=\"cncx\">"+htmlEsc(interior)+"</span></p>")
 		constraint := row.Constraint
 		if constraint == "" {

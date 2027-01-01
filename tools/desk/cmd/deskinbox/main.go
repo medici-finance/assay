@@ -17,9 +17,11 @@
 //
 // No shell-outs to a forge: every issue/detail read reaches it through deskkit.ForgeFor
 // (forge.go) or a small package-local GitHub REST reader for comment bodies (detail.go).
-// `flow`'s readers are the ONE exception (flow.go's file header): they run OTHER DESK
-// BINARIES (statusgen, deskboard), not a forge, so every exec.Command site in this package
-// names one of those two (Verify row 5) — everything else forks no subprocess.
+// `flow`'s readers run OTHER DESK BINARIES (statusgen, deskboard), not a forge (flow.go's file
+// header). `merge` runs two fixed commands to admit the driver and nobody else: one lists the
+// processes that started it, one reads his own stored login (merge.go, driverLogin and
+// processes). Verify row 5 names these three exec.Command sites and fails on any other;
+// everything else forks no subprocess.
 package main
 
 import (

@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate|TestMergeWithAnEmptyRepository|TestHTMLReads|TestAnIssueIsListed|TestTheQueueIsListed'",
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate|TestMergeWithAnEmptyRepository|TestHTMLReads|TestAnIssueIsListed|TestTheQueueIsListed|TestFlowSumsAtLeast'",
   "control": {
     "name": "CONTROL — stop normalising a REST App login (comment authors keep the [bot] suffix)",
     "file": "cmd/deskinbox/detail.go",
@@ -168,6 +168,30 @@
       "file": "cmd/deskinbox/issuereads.go",
       "old": " || read.Failed[deskkit.ItemIssueComments] != nil || read.Issue == nil {",
       "new": " || read.Issue == nil {"
+    },
+    {
+      "name": "#10207 sums that leave out an unread cell pass as totals (the reported defect)",
+      "file": "cmd/deskinbox/flow.go",
+      "old": "flowPartial := len(arrs) > 0 && len(arrs) < len(cellRows)",
+      "new": "flowPartial := len(arrs) > 0 && len(arrs) < 0"
+    },
+    {
+      "name": "#10207 no cell read counts as a partial sum",
+      "file": "cmd/deskinbox/flow.go",
+      "old": "flowPartial := len(arrs) > 0 && len(arrs) < len(cellRows)",
+      "new": "flowPartial := len(arrs) < len(cellRows)"
+    },
+    {
+      "name": "#10207 the completions arrow shows a partial sum as the total",
+      "file": "cmd/deskinbox/flow.go",
+      "old": "Weight: comp, WeightPartial: partial,",
+      "new": "Weight: comp, WeightPartial: false,"
+    },
+    {
+      "name": "#10207 the diagram drops the mark",
+      "file": "cmd/deskinbox/flowhtml.go",
+      "old": "if a.WeightPartial {",
+      "new": "if false && a.WeightPartial {"
     }
   ]
 }

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/15",
+  "at": "2026-12-30T18:23:16.242822Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "0ab098b0f1fe8987361eaa0b54fc274d029c0a41",
+    "new": "e17155cf3e8bc4cfae28d553995f740d1c6b87c6",
+    "why": "It allowed one place in deskinbox that starts a program. The command deskinbox merge came later and has two more, both fixed: one lists the processes above it, so that an agent is refused, and one reads the login of the driver, which has a permit of its own in the forge ledger. The check now names all three places with their arguments, fails on any other, and also runs the test that only the driver is admitted."
+  }
+}

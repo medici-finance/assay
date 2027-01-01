@@ -172,9 +172,9 @@ flags. No flag is silently accepted and no-op'd.
    convention, because the contract being ported is the oracle's documented environment,
    not deskboard's.
 6. **The board sha (`git rev-parse --short HEAD`) is read via `gitcore.Open` +
-   `Repo.Resolve("HEAD")`, never a `git` subprocess.** Verify row 5 scopes every
-   `exec.Command` in this package to `statusgen`/`deskboard` — a `git` shell-out for the
-   sha line would be the one unscoped site. `gitcore` is the same pure-Go path
+   `Repo.Resolve("HEAD")`, never a `git` subprocess.** Verify row 5 names every
+   `exec.Command` that this package may have (the readers here, and the two in `merge.go` that
+   admit the driver) — a `git` shell-out for the sha line would be one it does not name. `gitcore` is the same pure-Go path
    `deskkit.RepoSlugForDir` (repos.go, the table+walk port) already uses for the origin-remote
    read; this is that same discipline applied to a HEAD lookup. A directory that is not a
    git checkout (or has no commits yet) reads `could-not-check` for its sha, exactly as the
@@ -223,6 +223,13 @@ flags. No flag is silently accepted and no-op'd.
    `deskboard` respectively: the override picks WHICH build runs, never WHAT runs. That bound
    is what the forge-surface ledger row for `runReaderFn`
    (`internal/forgeban/allowlist.go`) states.
+14. **Sums of arrivals and completions say AT LEAST when a cell was not read.** The oracle's
+   fleet row prints the sum over the cells it could read as if it were the total, and the
+   diagram's two measured arrows show the same number. Here the row carries `flowPartial` and
+   those arrows `weightPartial`: the terminal prints `arrivals AT LEAST N`, the diagram `N+`,
+   and the page's sentence the same `+` as a stage count. With no cell read there is no sum
+   (`n/a`), never a zero. The parity tests take these two marks off and compare everything else
+   with the oracle; `TestFlowSumsAtLeast` holds the marks. The oracle is not changed.
 
 ## Parity-testing approach
 
@@ -311,8 +318,8 @@ Fleet-wide `deskboard throughput --json` bottleneck names translate through ONE 
 (`tp2flow`, flow.go): `dispatch→todo`, `review→review`, `verify→implemented`,
 `intake→intake`; anything else (including throughput unread) names no bottleneck.
 
-**Reader invocations** (flow.go's `collectFlow`, the ONE place this package shells a
-subprocess — Verify row 5): per cell, `<statusgen> --root <path> --bottleneck --json`,
+**Reader invocations** (flow.go's `collectFlow`, the ONE place the inbox and flow
+modes shell a subprocess — Verify row 5): per cell, `<statusgen> --root <path> --bottleneck --json`,
 `<statusgen> --root <path> --intake-debt --json`, `<statusgen> --root <path> --net-flow
 --json [--since <date>]`; ONE fleet-wide `<deskboard> throughput --json` (never per cell —
 its depths/slots are already resolved across the whole configured root set, so a per-cell
@@ -332,4 +339,5 @@ call would report the same fleet numbers under N different cell names). `<status
   never printed as a bare total.** `review`'s fleet count is EXEMPT from this flag (it comes
   from ONE fleet-wide reader, never a per-cell sum), matching the oracle's own
   `$sd.stage != "review"` guard in both the count-partial computation and the terminal
-  render's note line.
+  render's note line. The sums of arrivals and completions follow the same rule here, which
+  the oracle does not do (divergence 14 above).
