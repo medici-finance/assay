@@ -48,7 +48,7 @@ func (w *worker) leftOut(ctx context.Context, from, to string, changed []string)
 	if err := w.gitAll(ctx, []string{"checkout", "-q", "--detach", from}); err != nil {
 		return "", err
 	}
-	out, err := w.git(ctx, nil, "ls-files", "-z", "--", ":(glob)**/go.mod", ":(glob)**/go.work")
+	out, err := w.rawGit(ctx, nil, "ls-files", "-z", "--", ":(glob)**/go.mod", ":(glob)**/go.work")
 	if err != nil {
 		return "", err
 	}

@@ -65,7 +65,9 @@ The **cells root** defaults to `${CELLS_ROOT:-${XDG_DATA_HOME:-$HOME/.local/shar
 The **desk-tools bindir** the shims wrap defaults to `${DESK_TOOLS_BIN:-/opt/desk-tools/bin}` — the
 path the pinned desk-tools tarball installs to (`docs/adopting-assay.md`, PRIMITIVE:
 `install-desk-tools`). The **operator's real config home**, which the App-key symlinks point into, is
-`${ASSAY_CONFIG_HOME:-$HOME/.config/assay}`. Override any of the three in the environment.
+`${ASSAY_CONFIG_HOME:-$HOME/.config/assay}`. Override any of the three in the environment, with one
+exception: a scrubbed cell takes `DESK_TOOLS_BIN` from its `cell.env` or the machine-wide
+`defaults.env` only (see [The composed environment](#the-composed-environment)).
 
 Running two cells on one laptop is two directories under the cells root, each with its own roster,
 its own Apps, its own `deskd` port, and its own tmux session. They share nothing but the binaries.
@@ -713,12 +715,20 @@ cell.env does not name it; arbitrary parent keys do not pass through. The
 Go-only additions,
 present only when the cell declares them; parity fixtures do not configure them.
 
+Five of the cell's keys feed these values, and for each of them the launching
+shell is not a source: `CELL_PATH`, `DESK_TOOLS_BIN`, `CELL_ROOTS`, `CELL_DB_DSN`
+and `CELL_DB_PASSFILE`. An exported value is ignored. Set the key in `cell.env`;
+the first two may be set in `defaults.env` as well.
+
+The table lists every variable except the managed Go cache's.
+`TestScrubbedEnvTableMatchesCode` compares it with the code in both directions.
+
 | Variable | Value |
 |---|---|
 | HOME | `<cell>/home` |
 | ZDOTDIR | `<cell>/home` |
 | SHELL | the first `bash` on `PATH`, resolved by `cellctl` itself (never the operator's login shell) |
-| PATH | `<cell>/shim:<desk-tools bindir>:<dir of the resolved harness binary>:/usr/bin:/bin:/usr/sbin:/sbin` — exactly seven elements; `cell.env`'s `CELL_PATH` overrides only the trailing system part, never the shim prefix or the harness dir |
+| PATH | `<cell>/shim:<desk-tools bindir>:<dir of the resolved harness binary>:/usr/bin:/bin:/usr/sbin:/sbin` — exactly seven elements; the harness directory is the only one looked up on the launching shell's own `PATH`; `CELL_PATH` overrides only the trailing system part, never the shim prefix or the harness dir |
 | TMPDIR | `<cell>/tmp` (created 0700 if absent) |
 | KUBECONFIG | `/dev/null` |
 | ASSAY_CONFIG_HOME | `<cell>/home/.config/assay` |
@@ -798,6 +808,28 @@ cellctl status <cell>
 Prints exactly one of `running <session>`, `stopped`, or `stale-lock <pid>` (a lock directory
 naming a pid that is no longer alive — reported here, cleared only by `down`), exit 0 in every
 case that is not a load error.
+
+That line is for a scrubbed cell. A house or a peer cell prints a `[cadence]` line for each role
+instead, and below it, for a role whose harness process runs now, one `[bundle]` line. A harness
+keeps the skills that it loaded at its start, so the line compares the version of the Assay plugin
+recorded at that start with the pin in the role's project settings:
+
+| line | meaning |
+|---|---|
+| `[bundle] role=<role> current <version>` | the process started on the version that is pinned now |
+| `[bundle] role=<role> stale launched=<version> pin=<tag> — relaunch: cellctl cycle <cell> <role>` | the pin moved to a later version after the start; the command that the line names moves the role onto it |
+| `[bundle] role=<role> ahead launched=<version> pin=<tag>` | the process started on a later version than the pin; a relaunch would move it back, so the line names none |
+| `[bundle] role=<role> could-not-check: <code>` | the two versions could not be compared |
+
+The codes are `no-record` (nothing was recorded for this process: an older `cellctl` started it, or
+its harness is Codex), `record-unreadable`, `record-other-cell`, `record-other-role`,
+`pin-unreadable`, and `version-empty/<reason>` when the start could not read the version. The
+reason is `plugin-cli-failed` or `plugin-not-listed` for Claude, `managed-file-missing` or
+`managed-file-unreadable` for Cursor, and `version-malformed` for both. A role that is stopped, or
+that waits between two cadenced runs, has no `[bundle]` line.
+
+The record is `bundle.json`, beside the role's cadence checkpoint. Each start of a harness writes it
+again, and a record that cannot be written does not stop the start. `status` only reads it.
 
 ### The session lock — two independent layers
 
@@ -1048,9 +1080,13 @@ lease (`run/cadence/<role>/owner.lock`):
 | stale | a running checkpoint with no live holder | row `failed`, naming the verb that clears its class (below); plain `up` never reconciles it |
 | absent | no lease holder, no checkpoint | its window is opened |
 
+A `k8s` cell has no cadence leases. There a role is up when a process of the same user runs that this
+cell started as that role's desk, and absent otherwise; it is never stale.
+
 Windows are opened **one at a time**: role N+1 opens only after role N has taken its lease and
-passed the scratch sweep, or has failed. `--lease-wait` (default 2m) bounds how long `up` waits
-for one role; a window that never takes its lease is a `failed` row. On an existing cockpit
+passed the scratch sweep, or has failed. On a `k8s` cell it waits for role N's desk process instead.
+`--lease-wait` (default 2m) bounds how long `up` waits for one role; a window that never takes its
+lease, or whose desk process never starts, is a `failed` row. On an existing cockpit
 session `up` adds only the missing windows. A cell with a `deskd` window or a configured comms
 window starts those first, as before.
 
@@ -2022,7 +2058,7 @@ is refused rather than launching codex against Anthropic with a provider the ope
 | `CELL_ROOTS` | the stream-root map, `<owner>/<repo>=<abs path>,...`, exported to every role window as `DESK_ROOTS`; **required** on a house cell, optional on k8s/scrubbed (unset = the verbs' compiled placeholder topology, and `desk` says so) |
 | `CELL_REPO_SLUG` | **scrubbed only** — `<owner>/<repo>`; the ONE repo this cell is scoped to (checked against the roster's `ASSAY_ALLOWED_REPOS`) |
 | `CELL_LABELS_TOKEN_FILE` | **house** — a file (owner-only) holding an operator credential that can read labels; `check` reads each `CELL_ROOTS` repo's forge label set with it. Unset: the labels rows are could-not-check. Never a desk role's App token |
-| `CELL_PATH` | **scrubbed only** — overrides the trailing system part of the composed `PATH` (never the shim prefix or the resolved harness dir) |
+| `CELL_PATH` | **scrubbed only** — overrides the trailing system part of the composed `PATH` (never the shim prefix or the resolved harness dir); a value exported in the launching shell is ignored |
 | `CELL_COCKPIT` | the surface `up` opens the role windows in: `auto` (default — herdr if on PATH, else orca if on PATH and its desktop app answers, else tmux), `tmux`, `herdr` or `orca`; `--cockpit` overrides it per run (see *Cockpits*) |
 | `DESKD` | **house** — `1` to require and stand a `deskd` as a k8s cell does (default `0`: no deskd, and `check` reports it `n/a`) |
 | `CELL_FORGE` | the cell's forge, `github` or `gitlab` (default `github` — a cell scaffolded before forge support carries none and is a GitHub cell by construction) |
@@ -2133,7 +2169,8 @@ still overrides all four for that run, as before.
   command's environment*, still needs `--force` or a hand edit of that `cell.env`.
 - **It applies to every cell kind.** A scrubbed or container launch still composes its child
   environment from its own fixed list of variables, so a key in this file reaches such a child
-  only where the same key in the shell already did; and host model policy
+  only through a variable on that list (a scrubbed cell's `PATH` takes `DESK_TOOLS_BIN` and
+  `CELL_PATH` from here, and not from the shell); and host model policy
   (`CELL_PROVIDER_DEFAULTS`, `CELL_MODEL_POLICY`, `CELL_ROLE_CONTEXT`) stays refused on those
   kinds whichever layer names it.
 - **The file is as trusted as the cells root is.** It configures every cell under the root, so

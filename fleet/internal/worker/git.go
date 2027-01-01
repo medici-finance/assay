@@ -19,10 +19,16 @@ const (
 	mainRef   = "refs/remotes/origin/main"
 )
 
-// git runs one git command in the checkout and returns its trimmed output, or an error with the end of it. Hooks and other programs an
+// git runs one git command in the checkout and returns its trimmed output.
+func (w *worker) git(ctx context.Context, env []string, args ...string) (string, error) {
+	out, err := w.rawGit(ctx, env, args...)
+	return strings.TrimSpace(out), err
+}
+
+// rawGit gives the output as it is, since a list of names can begin with a space, or an error with the end of it. Hooks and other programs an
 // agent may have put in the repository's configuration are switched off.
 // Without a limit git starts a thread for each processor of the node, and each needs memory of its own.
-func (w *worker) git(ctx context.Context, env []string, args ...string) (string, error) {
+func (w *worker) rawGit(ctx context.Context, env []string, args ...string) (string, error) {
 	argv := append([]string{"git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
 		"-c", "commit.gpgsign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
 		"-c", "fetch.unpackLimit=1",
@@ -31,9 +37,9 @@ func (w *worker) git(ctx context.Context, env []string, args ...string) (string,
 	if err != nil {
 		return "", err
 	}
-	out := strings.TrimSpace(string(res.output))
+	out := string(res.output)
 	if res.timedOut || res.exit != 0 {
-		return "", fmt.Errorf("git %s: exit %d: %s", args[0], res.exit, tail(out, 500))
+		return "", fmt.Errorf("git %s: exit %d: %s", args[0], res.exit, tail(strings.TrimSpace(out), 500))
 	}
 	return out, nil
 }
