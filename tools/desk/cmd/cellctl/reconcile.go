@@ -668,7 +668,7 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 		}
 	}
 	for _, o := range p.stoppable() {
-		fmt.Fprintf(w, "[reconcile] orphan pid=%d role=%s parent=%d started=%q\n", o.PID, o.Role, o.Parent, o.Identity)
+		_, _ = fmt.Fprintf(w, "[reconcile] orphan pid=%d role=%s parent=%d started=%q\n", o.PID, o.Role, o.Parent, o.Identity)
 	}
 	p.printKept(w)
 	if p.ScanErr != nil {
@@ -723,7 +723,7 @@ func (p *reconcilePlan) printCommands(w io.Writer, c *Cell) {
 	prefix := "cellctl --cells-root " + sh.quote(root)
 	fmt.Fprintln(w, "[reconcile] to recover by hand, first confirm every process named above has stopped, then run:")
 	for _, o := range p.stoppable() {
-		fmt.Fprintf(w, "  kill -TERM %d    # orphan role=%s started %q — check it is still that process first\n", o.PID, o.Role, o.Identity)
+		_, _ = fmt.Fprintf(w, "  kill -TERM %d    # orphan role=%s started %q — check it is still that process first\n", o.PID, o.Role, o.Identity)
 	}
 	for _, e := range p.Entries {
 		if e.Class == reconcileOwned {
