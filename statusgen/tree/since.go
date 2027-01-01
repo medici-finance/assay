@@ -1,7 +1,6 @@
 package tree
 
 import (
-	"cmp"
 	"errors"
 	"maps"
 	"regexp"
@@ -140,30 +139,63 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 	if len(paths) == 0 {
 		return out, errors.New("the landing changes no file here")
 	}
-	slices.SortStableFunc(after, func(a, b *Commit) int { return cmp.Compare(len(a.Parents)/2, len(b.Parents)/2) }) // the commit that did it before the merge that brought it
+	var backs []*Commit // newest first
 	for _, c := range after {
-		back, all := t.takesBack(c, landing), slices.Concat(c.Files, c.Net)
-		if !back && len(c.Parents) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return !slices.Contains(all, p) }) {
-			change, err := changes(cat, c.Parents[0], c.Hash, paths)
-			if err != nil {
-				return out, err
-			}
-			back = !slices.ContainsFunc(paths, func(p string) bool { return change[p] != around{made[p].is, made[p].was} })
+		back, err := t.undoes(cat, c, landing, made, paths)
+		if err != nil {
+			return out, err
+		} else if back {
+			backs = append(backs, c)
 		}
-		if back {
+	}
+	for _, c := range backs {
+		brought := slices.ContainsFunc(backs, func(o *Commit) bool { return o != c && g.Landing[o] == c })
+		if !brought && !t.undone(g, c, after) { // the commit that did it, not the merge that brought it
 			out.Undone = c.Hash
 			return out, nil
 		}
 	}
 	left, err := changes(cat, landing.Parents[0], g.Head, paths)
 	for _, p := range paths {
-		now, changed := left[p]
-		if changed && (now.is == made[p].is || now.is != "" && made[p].holds(now.is)) { // a file that went holds nothing, unless that was the change
+		if made[p].stands(left, p) {
 			return out, err
 		}
 	}
 	out.Undone = "the present state"
 	return out, err
+}
+
+// undoes: the commit takes the landing back. Either it puts every compared path back as it was, or its
+// message says so. A message counts only where the commit leaves none of the work in a path that it did
+// not touch: to take a part back leaves the delivery standing.
+func (t *Tree) undoes(cat *catFile, c, landing *Commit, made map[string]around, paths []string) (bool, error) {
+	says, all := t.takesBack(c, landing), slices.Concat(c.Files, c.Net)
+	if len(c.Parents) == 0 {
+		return says, nil
+	} else if !says && slices.ContainsFunc(paths, func(p string) bool { return !slices.Contains(all, p) }) {
+		return false, nil
+	}
+	change, err := changes(cat, c.Parents[0], c.Hash, paths)
+	if err != nil || !slices.ContainsFunc(paths, func(p string) bool { return change[p] != around{made[p].is, made[p].was} }) {
+		return err == nil, err
+	} else if !says {
+		return false, nil
+	}
+	left, err := changes(cat, landing.Parents[0], c.Hash, paths)
+	return err == nil && !slices.ContainsFunc(paths, func(p string) bool {
+		_, touched := change[p]
+		return !touched && made[p].stands(left, p)
+	}), err
+}
+
+// undone: a later commit, which still counts itself, says that it takes this one back, or the merge that
+// brought it. after is newest first, so each step looks at fewer commits.
+func (t *Tree) undone(g *Git, c *Commit, after []*Commit) bool {
+	later := after[:max(slices.Index(after, c), 0)]
+	return slices.ContainsFunc(later, func(r *Commit) bool {
+		by := g.Landing[c]
+		return (t.takesBack(r, c) || by != nil && t.takesBack(r, by)) && !t.undone(g, r, later)
+	})
 }
 
 // takesBack: git's own message names the landing or its pull request.
@@ -188,6 +220,12 @@ func (c *Commit) takes(message []byte) {
 		n, _ := strconv.Atoi(string(m[2]))
 		c.reverts = append(c.reverts, reverted{repo: string(m[1]), pr: n})
 	}
+}
+
+// stands: what a landing did to a file is there, all or some of it. left is what differs from before it.
+func (made around) stands(left map[string]around, file string) bool {
+	now, changed := left[file]
+	return changed && (now.is == made.is || now.is != "" && made.holds(now.is)) // a file that went holds nothing, unless that was the change
 }
 
 // holds: something of what a landing did to a file is still so in the text of today.

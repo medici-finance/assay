@@ -103,6 +103,55 @@ func TestFoldWiresAllInputs(t *testing.T) {
 	}
 }
 
+// On a real history: which merge moves the brief, and is named for it, after one of them was taken back.
+// regression: #10040 — reconcile held work that is back on main, and named a merge that is gone.
+func TestTheWitnessStands(t *testing.T) {
+	for name, c := range map[string]struct {
+		small bool // a follow-up lands first
+		after func(r repo, at string)
+		want  string // the witness; empty: it is held
+	}{
+		"reverted":                      {false, func(r repo, at string) { r.git("revert", "--no-edit", at) }, ""},
+		"the revert reverted":           {false, func(r repo, at string) { r.git("revert", "--no-edit", at); r.git("revert", "--no-edit", "HEAD") }, "#7 @ "},
+		"after another one, and gone":   {true, func(r repo, at string) { r.git("revert", "--no-edit", at) }, ""},
+		"after another one, both stand": {true, func(repo, string) {}, "#7 @ "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			jobRoster(t)
+			r.write(one, brief("01", "depends: []\n"))
+			r.commit(worker, "the brief")
+			var first string
+			if c.small {
+				r.write("src/02.txt", "small\n")
+				first = r.commit(worker, "more (#8)\n\nBrief: alpha/01")
+			}
+			r.write("src/01.txt", "done\n")
+			at := r.commit(worker, "add it (#7)\n\nBrief: alpha/01")
+			r.identity(worker)
+			c.after(r, at)
+			f := r.merged(at)
+			if c.small {
+				pr := *f.PRs[7]
+				pr.Number, pr.Merge = 8, r.git("rev-parse", first)
+				f.PRs[8] = &pr
+			}
+			var got struct {
+				Would []struct{ To, Witness string } `json:"wouldApply"`
+				Held  []struct{ ID string }          `json:"held"`
+			}
+			_, out, errs := r.run("reconcile", "--json", "--forge-snapshot", r.snapshot(f))
+			if err := json.Unmarshal([]byte(out), &got); err != nil {
+				t.Fatalf("%v\n%s%s", err, out, errs)
+			}
+			if c.want == "" && (len(got.Would) != 0 || len(got.Held) != 1 || !strings.Contains(out, "receipt-stale")) ||
+				c.want != "" && (len(got.Would) != 1 || got.Would[0].To != "implemented" || got.Would[0].Witness != c.want+r.git("rev-parse", at)) {
+				t.Errorf("want %q:\n%s%s", c.want, out, errs)
+			}
+		})
+	}
+}
+
 // ended makes the one recorded run a strong model's, with the result it ended with.
 func (r repo) ended(with fact.Result) {
 	r.Helper()

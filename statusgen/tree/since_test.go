@@ -6,9 +6,25 @@ import (
 )
 
 // What a delivery brought can go again in many ways, and stay in many.
+// regression: #10040 — a revert that was reverted, or that left a part, counted for good.
 func TestSinceLanding(t *testing.T) {
 	const page = "docs/streams/a/brief-01.md"
 	old, work := "one\ntwo\nthree\n", "one\nTWO\nthree\nfour\n"
+	back := func(r repo, says string) string { // other lines change too, so only the message tells
+		r.write("x", old+"other\n")
+		r.git("rm", "-q", "new")
+		return r.commit(says)
+	}
+	again := func(r repo, says string) string {
+		r.write("x", work)
+		r.write("new", "new\n")
+		return r.commit(says)
+	}
+	pull := func(r repo, n int, commit string, more ...string) string { // a pull request that reverts
+		r.git("checkout", "-q", "-b", "side")
+		r.git(append(append([]string{"revert", "--no-edit"}, more...), commit)...)
+		return r.press(n, func() {})
+	}
 	for name, c := range map[string]struct {
 		after func(r repo, landing string)
 		gone  bool
@@ -19,15 +35,61 @@ func TestSinceLanding(t *testing.T) {
 		"work on top of it": {func(r repo, _ string) { r.write("x", work+"five\n"); r.commit("more") }, false, 1},
 		"reverted":          {func(r repo, h string) { r.git("revert", "--no-edit", h) }, true, 1},
 		"reverted, and other lines changed": {func(r repo, h string) {
-			r.write("x", old+"other\n")
+			back(r, "back again\n\nThis reverts commit "+h+".")
+			again(r, "anew")
+		}, true, 1},
+		"said to be reverted, and a file is left": {func(r repo, h string) {
+			r.write("x", old)
 			r.commit("back again\n\nThis reverts commit " + h + ".")
+		}, false, 1},
+		"reverted in two parts": {func(r repo, h string) {
+			r.write("x", old+"other\n")
+			r.commit("one\n\nThis reverts commit " + h + ".")
+			r.git("rm", "-q", "new")
+			r.commit("two\n\nThis reverts commit " + h + ".")
+			again(r, "anew")
+		}, true, 1},
+		"the revert reverted": {func(r repo, h string) {
+			r.git("revert", "--no-edit", h)
+			r.git("revert", "--no-edit", "HEAD")
+		}, false, 1},
+		"that reverted again": {func(r repo, h string) {
+			for range 3 {
+				r.git("revert", "--no-edit", h)
+				h = "HEAD"
+			}
+		}, true, 1},
+		"the merge of a revert reverted": {func(r repo, h string) {
+			pull(r, 9, pull(r, 8, h), "-m", "1")
+		}, false, 1},
+		"the commit of a merged revert reverted": {func(r repo, h string) {
+			pull(r, 8, h)
+			r.git("revert", "--no-edit", "HEAD^2")
+		}, false, 1},
+		"the revert reverted, in the forge's words": {func(r repo, _ string) {
+			back(r, "Revert \"work\" (#8)\n\nReverts o/n#5")
+			again(r, "Revert \"Revert \"work\"\" (#9)\n\nReverts o/n#8")
+		}, false, 1},
+		"each says that it reverts the other": {func(r repo, _ string) {
+			back(r, "Revert \"work\" (#8)\n\nReverts o/n#5\nReverts o/n#9")
+			again(r, "Revert \"Revert \"work\"\" (#9)\n\nReverts o/n#8")
+		}, false, 1},
+		"another revert reverted": {func(r repo, _ string) {
+			back(r, "Revert \"work\" (#8)\n\nReverts o/n#5")
+			again(r, "Revert \"Revert \"more\"\" (#9)\n\nReverts o/n#7")
+		}, true, 1},
+		"said to be back, and it is not": {func(r repo, h string) {
+			r.git("revert", "--no-edit", h)
+			r.write("z", "z")
+			r.commit("Revert the revert\n\nThis reverts commit " + r.git("rev-parse", "HEAD") + ".")
 		}, true, 1},
 		"another change reverted": {func(r repo, h string) {
 			r.write("z", "z")
 			r.commit("back\n\nThis reverts commit " + strings.Repeat("a", 40) + ".")
 		}, false, 1},
-		"the forge's own words":             {func(r repo, _ string) { r.write("z", "z"); r.commit("Revert \"work\" (#9)\n\nReverts o/n#5") }, true, 1},
-		"another repository's pull request": {func(r repo, _ string) { r.write("z", "z"); r.commit("Revert \"work\" (#9)\n\nReverts o/other#5") }, false, 1},
+		"the forge's own words":             {func(r repo, _ string) { back(r, "Revert \"work\" (#9)\n\nReverts o/n#5"); again(r, "anew") }, true, 1},
+		"its words alone":                   {func(r repo, _ string) { r.write("z", "z"); r.commit("Revert \"work\" (#9)\n\nReverts o/n#5") }, false, 1},
+		"another repository's pull request": {func(r repo, _ string) { back(r, "Revert \"work\" (#9)\n\nReverts o/other#5"); again(r, "anew") }, false, 1},
 		"taken back without a word":         {func(r repo, _ string) { r.write("x", old); r.git("rm", "-q", "new"); r.commit("tidy") }, true, 1},
 		"taken back, and done anew": {func(r repo, _ string) {
 			r.write("x", old)

@@ -2,6 +2,7 @@ package gate
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -37,7 +38,8 @@ func (w *world) undo(gone ...*tree.Commit) {
 }
 
 // A merged pull request is taken back and the work is opened again: the old merge moves nothing, an
-// open pull request moves nothing, and the merge of the new one does.
+// open pull request moves nothing, and the merge of the new one does. Reconcile lowers no state by itself, so
+// for what was on record already the test opens the work again, as a person would.
 // regression: #10040 — a merge that was taken back before it was recorded still moved its brief.
 func TestReopenedAfterARevert(t *testing.T) {
 	for name, recorded := range map[string]bool{"before it was recorded": false, "after it was recorded": true} {
@@ -84,6 +86,118 @@ func TestReopenedAfterARevert(t *testing.T) {
 	})
 	if to, held := moves(b, Reconcile, w); len(to) != 0 || !has(held, "delivery-unknown") {
 		t.Errorf("nobody can tell whether it stands: moved to %v, held for %s", to, codes(held))
+	}
+}
+
+// Of several deliveries the newest one decides, for reconcile and for who builds on the brief alike, and it
+// is the witness of the move.
+// regression: #10040 — an older delivery that stood let a newer one that was taken back be the witness.
+func TestTheNewestDeliveryDecides(t *testing.T) {
+	for name, c := range map[string]struct {
+		onRecord int // of the merges, how many were recorded before
+		gone     []int
+		want     int // the witness; -1: it is held
+	}{
+		"both stand":                      {0, nil, 1},
+		"the first was taken back":        {0, []int{0}, 1},
+		"the last was taken back":         {0, []int{1}, -1},
+		"both were":                       {0, []int{0, 1}, -1},
+		"the first on record, and stands": {1, []int{1}, -1},
+		"the first on record, and gone":   {1, []int{0}, 1},
+		"both on record":                  {2, nil, 1},
+		"both on record, the last gone":   {2, []int{1}, -1},
+	} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		var ms, gone []*tree.Commit
+		for i := range 2 {
+			if i < c.onRecord {
+				ms = append(ms, w.deliver(b, builder))
+			} else {
+				ms = append(ms, w.merge(b, builder))
+			}
+		}
+		for _, i := range c.gone {
+			gone = append(gone, ms[i])
+		}
+		w.undo(gone...)
+		found, _ := Reconcile(w.Tree, writer)
+		to, held := moves(b, Reconcile, w)
+		if c.want < 0 {
+			if len(to) != 0 || !has(held, "receipt-stale") {
+				t.Errorf("%s: moved to %v, held for %s", name, to, codes(held))
+			}
+		} else if by := Witness(w.Tree, b, found); len(to) != 1 || by != "#"+fmtInt(int64(ms[c.want].PR))+" @ "+ms[c.want].Hash {
+			t.Errorf("%s: moved to %v, held for %s, witness %s", name, to, codes(held), by)
+		}
+		for _, e := range found { // what reconcile writes is what Handed reads
+			if e.Kind == fact.KDelivery {
+				w.add(b, e, writer)
+			}
+		}
+		for range 2 { // in any order of the records
+			if got, _, why := New(w.Tree).Handed(b); (got == fact.Pass) != (c.want >= 0) || c.want < 0 && why != "receipt-stale" {
+				t.Errorf("%s: who builds on it hears %s %s", name, got, why)
+			}
+			slices.Reverse(b.Events)
+		}
+	}
+}
+
+// What the spec says of a part of the work: a merge that calls itself one goes on record, one that the brief
+// lists does not, and neither moves the brief. Another merge with code can be the whole work, whatever became
+// of the parts. One with only pages needs them.
+func TestAPartIsNotTheWhole(t *testing.T) {
+	const part, code, pages = "src/a.go", "src/b.go", "docs/a.md"
+	for name, c := range map[string]struct {
+		lands    []string // the first path is the part, where it is there
+		titled   bool     // the part says so itself, and the brief does not list it
+		gone     bool     // the part was taken back
+		moved    bool
+		recorded int
+	}{
+		"a listed part alone":                {lands: []string{part}},
+		"a titled part alone":                {lands: []string{part}, titled: true, recorded: 1},
+		"code, and the part never landed":    {lands: []string{code}, moved: true, recorded: 1},
+		"code after a part taken back":       {lands: []string{part, code}, gone: true, moved: true, recorded: 1},
+		"code before the part":               {lands: []string{code, part}, moved: true, recorded: 1},
+		"pages after the part":               {lands: []string{part, pages}, moved: true, recorded: 1},
+		"pages, and the part never landed":   {lands: []string{pages}},
+		"pages after a part taken back":      {lands: []string{part, pages}, gone: true},
+		"pages before the part":              {lands: []string{pages, part}},
+		"pages after a part that is titled":  {lands: []string{part, pages}, titled: true, moved: true, recorded: 2},
+		"code after a part that is titled":   {lands: []string{part, code}, titled: true, moved: true, recorded: 2},
+		"pages after a titled one, and gone": {lands: []string{part, pages}, titled: true, gone: true, recorded: 1},
+	} {
+		w := newWorld()
+		b := w.brief("1", func(b *tree.Brief) { b.Files = []string{part, code, pages} })
+		listed := repo + "#9999"
+		for _, f := range c.lands {
+			m := w.merge(b, builder)
+			m.Files, m.Code = []string{f}, f != pages
+			if f != part {
+				continue
+			}
+			if listed = repo + "#" + fmtInt(int64(m.PR)); c.titled {
+				w.Forge.PRs[m.PR].Title = "half (partial)"
+			}
+			if c.gone {
+				w.undo(m)
+			}
+		}
+		if !c.titled {
+			b.Meta = map[string]any{"delivery": []any{map[string]any{"in": listed, "covers": "partial"}}}
+		}
+		found, _ := Reconcile(w.Tree, writer)
+		recorded := 0
+		for _, e := range found {
+			if e.Kind == fact.KDelivery {
+				recorded++
+			}
+		}
+		if to, held := moves(b, Reconcile, w); (len(to) == 1) != c.moved || recorded != c.recorded {
+			t.Errorf("%s: moved to %v, held for %s, %d on record", name, to, codes(held), recorded)
+		}
 	}
 }
 

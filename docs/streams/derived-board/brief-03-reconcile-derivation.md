@@ -89,6 +89,12 @@ checks:
       "$d/statusgen" reconcile --root "$PWD" --repo medici-finance/assay --json > "$d/board" 2> /dev/null
       "$d/statusgen" brief derived-board/02 --root "$PWD" --json > "$d/brief" 2> /dev/null || exit 1
       "$d/deskread" change --change medici-finance/assay#80 > "$d/change" 2> /dev/null
+      merge=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["items"][0]["change"]["mergeCommitSha"])' < "$d/change" 2> /dev/null) || exit 6
+      git cat-file -e "$merge^{commit}" 2> /dev/null || exit 6
+      (git clone -q --shared --no-checkout . "$d/copy" && cd "$d/copy" && git checkout -q --detach HEAD &&
+        git rm -rq docs/streams/derived-board/records/02 && git reset -q --soft "$merge" &&
+        git -c commit.gpgsign=false -c user.name=check -c user.email=check@example.com commit -qm "the files of today") > /dev/null 2>&1 || exit 1
+      "$d/statusgen" reconcile --root "$d/copy" --repo medici-finance/assay --json > "$d/again" 2> /dev/null
       cat > "$d/check.py" <<'PY'
       import json, sys
       d = sys.argv[1]
@@ -97,8 +103,8 @@ checks:
               return json.load(open(d + "/" + name))
           except ValueError:
               sys.exit(6)
-      board, change = read("board"), read("change")
-      if not board.get("lookedAt") or change["partial"] or not change["items"]:
+      board, change, again = read("board"), read("change"), read("again")
+      if not board.get("lookedAt") or not again.get("lookedAt") or change["partial"] or not change["items"]:
           sys.exit(6)
       pr = change["items"][0]["change"]
       assert pr["merged"] and "Brief: derived-board/02" in pr["body"].splitlines(), "the pull request does not deliver the brief"
@@ -106,6 +112,8 @@ checks:
       at = [(e["delivery"]["repo"], e["delivery"]["pr"], e["delivery"]["merge"]) for e in events if e["kind"] == "delivery"]
       assert at == [("medici-finance/assay", 80, pr["mergeCommitSha"])], "recorded: %s" % at
       assert not [h for h in board.get("held", []) if h["id"] == "derived-board/02"], "the board doubts it"
+      found = [(w["from"], w["to"], w["witness"]) for w in again.get("wouldApply", []) if w["id"] == "derived-board/02"]
+      assert found == [("todo", "implemented", "#80 @ " + pr["mergeCommitSha"])], "derived: %s" % found
       status = json.load(open(d + "/brief"))["row"]["status"]
       assert status in ("implemented", "verified", "done"), status
       print(status)
@@ -115,7 +123,7 @@ checks:
       - {kind: exit, op: ==, value: "0"}
       - {kind: stdout, op: regex, value: '\A(implemented|verified|done)\n?\z'}
       - {kind: exit, op: unknown, value: "6"}
-    text: 'Prints the state of derived-board/02. The board was read with the forge, and the one delivery on record for that brief is the merge that the forge gives today for pull request 80 of this repository, whose text carries the line `Brief: derived-board/02`. The number and the merge commit are compared as they are, so no other pull request fits. It needs a login that may read; without one it ends with 6, which means could-not-check.'
+    text: 'Prints the state of derived-board/02. The board was read with the forge, and the one delivery on record for that brief is the merge that the forge gives today for pull request 80 of this repository, whose text carries the line `Brief: derived-board/02`. Then reconcile has to find that by itself: in a copy with the files of today on top of that merge, and nothing on record for the brief, it moves the brief from todo to implemented, with the same pull request and merge as witness. The number and the merge commit are compared as they are, so no other pull request fits. It needs a login that may read; without one it ends with 6, which means could-not-check.'
     unmatched:
       - It asks the live forge and needs a read token; without one it could not check.
   - id: "5"
@@ -141,7 +149,8 @@ checks:
       - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestADismissedApprovalEndsIt \('}
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReopenedAfterARevert/before_it_was_recorded \('}
       - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReopenedAfterARevert/after_it_was_recorded \('}
-    text: 'Exit 0, and each named test passes. A merged pull request is taken back and the work is opened again: the old merge moves the brief no more, whether or not it was on record, the open pull request moves nothing, and the next merge does. A red run promotes nothing, and takes away what a green one before it had shown. A dismissed approval does not make a brief done.'
+    waits: "The tests are there and pass, but they do not show all that section 2 of the spec asks. It says that demotion is automatic. When a merge that is on record is taken back, statusgen leaves the recorded state as it was, and the test opens the work again by hand. That has to be built, or a person has to change the spec."
+    text: 'Exit 0, and each named test passes. A merged pull request is taken back and the work is opened again: the old merge moves the brief no more, whether or not it was on record (where it was, the test first sets the recorded state back by hand, because reconcile does not lower it), the open pull request moves nothing, and the next merge does. A red run promotes nothing, and takes away what a green one before it had shown. A dismissed approval does not make a brief done.'
   - id: "7"
     class: host
     run: |-

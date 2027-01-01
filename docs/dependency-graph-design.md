@@ -251,8 +251,11 @@ contract row ran against an earlier delivery, or when main undoes the delivery a
 The undo check reads every commit from the landing to main's head, side branches included, and
 counts a commit as a revert when its message is git's own revert of the landing commit or of
 the delivering pull request's merge, or when its change inverts the delivery on every compared
-path. Main's head also reads as a revert when it holds none of the delivery's changes on those
-paths. The compared paths are the delivery's own changes outside `docs/streams/` and other
+path. A message counts only where the commit leaves none of the work in a path that it did not
+touch, and a revert stops counting once a later commit, which itself still counts, says that it
+reverts it or the merge that brought it. Main's head also reads as a revert when it holds none of
+the delivery's changes on those paths. Where several merges each finish the work, the newest one is
+asked, here and in `statusgen reconcile`. The compared paths are the delivery's own changes outside `docs/streams/` and other
 than its changelog fragments (a top-level `changelog/<slug>.md` other than the README). A revert
 pull request routinely keeps the stream README row and sibling-brief edits, and every release
 cut deletes the fragments, so neither says whether the delivery was undone. A delivery with no
@@ -260,7 +263,10 @@ other path is compared on its stream documents without the producer brief, then 
 producer brief, then on its changelog fragments. Known limits:
 
 - **Partial revert.** A change that reverts some delivered paths and keeps the rest leaves the
-  receipt valid. The producer's own verification catches the gap later.
+  receipt valid, whatever its message says. The producer's own verification catches the gap later.
+- **Partial revert inside a file.** Git's own revert that changes a delivered file, and leaves some
+  of the delivery's lines in it, counts as a whole revert. Nobody can tell those lines from ones
+  that later work needs too. This fails closed.
 - **Move reads as a revert.** A later change that renames or deletes every compared path, without
   reverting it, leaves main's head holding none of the delivery's changes, so it holds
   `receipt-stale`. This fails closed.
