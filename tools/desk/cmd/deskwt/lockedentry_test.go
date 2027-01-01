@@ -170,6 +170,7 @@ func TestReclaimClearsEntryThatHoldsOnlySafeHEAD(t *testing.T) {
 			for _, name := range []string{"FETCH_HEAD", "COMMIT_EDITMSG", "config.worktree", "ORIG_HEAD"} {
 				assertExists(t, filepath.Join(entries, "tracker-plain", name))
 			}
+			mustGit(t, work, "worktree", "lock", target) // before the second entry: git takes the first one it finds
 			want := "pruned 1 bookkeeping"
 			if shape == "second entry" {
 				want = "more than one entry names this path"
@@ -178,7 +179,6 @@ func TestReclaimClearsEntryThatHoldsOnlySafeHEAD(t *testing.T) {
 				writeFile(t, filepath.Join(entries, "tracker-other", "gitdir"), filepath.Join(target, ".git")+"\n")
 				writeFile(t, filepath.Join(entries, "tracker-other", "locked"), "")
 			}
-			mustGit(t, work, "worktree", "lock", target)
 			unlink(t, target, shape == "folder gone")
 			if shape == ".git file gone" {
 				want = "stale-registrations-cleared 1"
