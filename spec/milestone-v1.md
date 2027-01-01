@@ -550,7 +550,26 @@ receipt; conflicting authorized successors make present applicability unknown al
 known holds. Complete decision-thread coverage is mandatory; missing pages cannot prove
 no revocation. The host lists the comments that it knows were posted on the issue; one that is gone
 is an unknown hold, because the forge does not say that a comment was deleted. Accepted history remains addressable after revocation, evidence loss,
-expiry or subject change. Current applicability additionally checks every selected
+expiry or subject change. It also remains when a contributor or a prerequisite cannot be observed, when a
+contributor is no longer `done` or has lost its support, when the manifest, the contract or the policy
+cannot be read, and when nobody can say whether a source is merged. Such an entry is `Unchecked`: the
+acceptance is on record, it was not judged again in full, and it never supports the milestone or serves as
+another milestone's historical prerequisite: for such a prerequisite the host reports an error, not
+"never accepted". A file that cannot be read hides what it says itself and no more. Without the contract the
+receipt is held to its own contributors, criteria and prerequisites. A contract that can be read is always
+judged by its text, also where the host cannot say which policy it selects or which files were there with it:
+then only those two are unknown. Where the host cannot say which policy the contract selects, the policy that
+the receipt names stands in for it: its people are heard, and what anybody else says, a revocation included,
+is set aside as from a person without that authority. The entry is then no more than the word of a person
+whom the receipt's own policy names. Without the policy the duties are not
+judged, but the claims must still belong to the record. Nor can anybody say then who may decide, so the
+entry is the word of a person of the human map and no more, a revocation is an unknown, and the report
+repeats none of it. What was observed and speaks against the receipt or the person still leaves no history.
+An unseen contributor explains a criterion without proof only if the receipt lists that proof as this
+contributor's own evidence. A contributor that was observed with claims that no selector vouches for leaves no
+history either: the acceptance then rests on provenance that was shown and not corroborated, which is more
+than a contributor nobody could look at. An unreadable manifest is
+looked for under the milestone and contract that are asked about. Current applicability additionally checks every selected
 Evidence pointer, exact source/subject, explicit evaluator and time bounds, prerequisite
 availability and shared `readercaps.Assess`; no freshness duration is defaulted.
 

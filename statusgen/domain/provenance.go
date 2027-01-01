@@ -236,6 +236,28 @@ func Corroborate(claim Provenance, sel Selector) (Provenance, error) {
 	return trusted, nil
 }
 
+// claimsByDuty holds the claims to the record. No policy has a say in it.
+func claimsByDuty(r Record, sel Selector, claims []Provenance) (map[string]Provenance, error) {
+	byDuty := map[string]Provenance{}
+	for _, claim := range claims {
+		p, err := Corroborate(claim, sel)
+		if err != nil {
+			return nil, err
+		}
+		// Each duty acts at its own node, so node and attempt may differ; the
+		// work, instance, exact candidate and accepted definition may not.
+		if p.Work.Brief != r.Work.Brief || p.Work.Instance != r.Work.Instance || p.Candidate != r.Candidate ||
+			p.Contract.Version != r.Acceptance.Version || p.Contract.Digest != r.Acceptance.Digest {
+			return nil, refuse("provenance-subject")
+		}
+		if _, dup := byDuty[p.Duty]; dup {
+			return nil, refuse("duty-ambiguous")
+		}
+		byDuty[p.Duty] = p
+	}
+	return byDuty, nil
+}
+
 // DutyPolicy is the caller's selected existing duty policy, normalized. This
 // package defines no policy of its own and has no exception or waiver input.
 type DutyPolicy struct {
@@ -287,22 +309,9 @@ func EvaluateDuty(r Record, a Assessment, policy DutyPolicy, sel Selector, claim
 			return DutyResult{}, refuse("duty-policy")
 		}
 	}
-	byDuty := map[string]Provenance{}
-	for _, claim := range claims {
-		p, err := Corroborate(claim, sel)
-		if err != nil {
-			return DutyResult{}, err
-		}
-		// Each duty acts at its own node, so node and attempt may differ; the
-		// work, instance, exact candidate and accepted definition may not.
-		if p.Work.Brief != r.Work.Brief || p.Work.Instance != r.Work.Instance || p.Candidate != r.Candidate ||
-			p.Contract.Version != r.Acceptance.Version || p.Contract.Digest != r.Acceptance.Digest {
-			return DutyResult{}, refuse("provenance-subject")
-		}
-		if _, dup := byDuty[p.Duty]; dup {
-			return DutyResult{}, refuse("duty-ambiguous")
-		}
-		byDuty[p.Duty] = p
+	byDuty, err := claimsByDuty(r, sel, claims)
+	if err != nil {
+		return DutyResult{}, err
 	}
 	out := DutyResult{Duty: policy.Duty, State: "satisfied", Proof: proofClasses[0], Reasons: []string{}}
 	p, ok := byDuty[policy.Duty]
