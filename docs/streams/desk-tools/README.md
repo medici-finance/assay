@@ -252,6 +252,8 @@ signed verdict issue yet, and the lane's enactment gate cannot arm on this repo 
 | 71 | [upgrade-assay --to-installed: catch-up re-pin to the installed release](brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md) | 2 | L | todo | — | — |
 | 72 | [upgrade-assay --check-catchup: mechanical check of a pin-only catch-up PR](brief-72-upgrade-assay-check-catchup-mechanical-check-of-a-pin-only-catch-up-pr.md) | 3 | M | todo | — | — |
 | 73 | [cellctl status reports desk sessions holding an older plugin bundle](brief-73-cellctl-status-reports-desk-sessions-holding-an-older-plugin-bundle.md) | 1 | M | implemented | — | — |
+| 74 | [Finding and reading a repository that is not a stream root](./brief-74-finding-and-reading-a-repository-that-is-not-a-stream-root.md) | 2 | M | todo | — | — |
+| 75 | [Read an issue item in the repository that its key names](./brief-75-read-an-issue-item-in-the-repository-that-its-key-names.md) | 2 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
