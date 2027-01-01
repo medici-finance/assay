@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/33",
+  "at": "2027-01-01T02:36:33.113148Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "9b54d82671f15fe44e6dec2105ed259f5dd04c06",
+    "new": "bb2af534513080275a5fa231557d74f74d9f8889",
+    "why": "Its test went with the old statusgen. The lint now clips a long value in its message as the old one did, so the check no longer waits. It names the tests that cover each part of its text, and one more that checks the clipping."
+  }
+}

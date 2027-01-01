@@ -79,11 +79,15 @@ checks:
   - id: "3"
     class: ci
     tags: [mutation, neighbour]
-    run: 'cd statusgen && go test . -run ''^TestIntakeExits_MappingAndStamp$'' -v > "${TMPDIR:-/tmp}/b33-map.out" 2>&1 && grep -F -e ''--- PASS: TestIntakeExits_MappingAndStamp'' "${TMPDIR:-/tmp}/b33-map.out"'
+    run: cd statusgen && go test ./cli ./report -run '^(TestLintNamesAWrongTriager|TestLintClipsALongTriageStamp|TestIntakeDebtIgnoresTheStamp|TestIntakeExitsPrintsLines|TestIntakeExits)$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: The lint's message about a wrong value doesn't do everything yet that the old one did.
-    text: 'subtests: each disposition form maps to its exit; an unmappable value counts in `unmapped`; a bad `triager-tier` is a lint PROBLEM; a login-shaped `triaged-by` (`alice-dev`) is a lint PROBLEM, while each closed-set member lints clean and so does an absent key; an entry with none of the new keys lints clean and still counts as untriaged/triaged exactly as before (intake-debt neighbour)'
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLintNamesAWrongTriager \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLintClipsALongTriageStamp \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestIntakeDebtIgnoresTheStamp \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestIntakeExitsPrintsLines \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestIntakeExits \('}
+    text: 'named PASS of each test: each disposition form maps to its exit; an unmappable value counts in `unmapped`; a bad `triager-tier` is a lint PROBLEM; a login-shaped `triaged-by` (`alice-dev`) is a lint PROBLEM, and a message about a wrong stamp quotes at most 14 letters of a long value, while each closed-set member lints clean and so does an absent key; an entry with none of the new keys lints clean and still counts as untriaged/triaged exactly as before (intake-debt neighbour)'
   - id: "4"
     class: ci
     tags: [mutation]
