@@ -21,10 +21,12 @@ func TestOwnersActionsAreDoneAndRecorded(t *testing.T) {
 	f.exec(`UPDATE jobs SET state='ready', head_sha=$1 WHERE id=1`, sha)
 	f.exec(`UPDATE jobs SET repo=''`) // the one that this controller works on
 	f.exec(`UPDATE jobs SET state='held', tries=2 WHERE id IN (2,4)`)
+	f.exec(`UPDATE jobs SET head_sha=$1 WHERE id=4`, sha)
 	jobs := `[{"key":"k1","title":"t","brief":"b"},{"key":"new","title":"t","brief":"b"},{"key":"newer","title":"t","brief":"b"}]`
 	for _, c := range []struct{ path, body, answer, event string }{
 		{"/api/jobs/1/approve", `{"head":"` + sha + `"}`, `{"ok":true}`, "1 approved"},
 		{"/api/jobs/2/release", "", `{"ok":true}`, "2 released"},
+		{"/api/jobs/4/sendback", `{"head":"` + sha + `","text":"no"}`, `{"ok":true}`, "4 sent-back,4 state"},
 		{"/api/jobs/3/cancel", "", `{"ok":true}`, "3 state"},
 		{"/api/jobs", jobs, `{"added":2,"already_there":1}`, ""},
 		{"/api/stop", "", `{"stopped":true}`, "0 stop"},
@@ -50,7 +52,7 @@ func TestOwnersActionsAreDoneAndRecorded(t *testing.T) {
 			t.Errorf("%s left %q in the history", c.path, got)
 		}
 	}
-	if got := f.text(`SELECT string_agg(id||state||tries||(approved_sha<>'')||approved_by,' ' ORDER BY id) FROM jobs WHERE id<5`); got != "1ready0trueowner 2queued0false 3cancelled0false 4held2false" {
+	if got := f.text(`SELECT string_agg(id||state||tries||(approved_sha<>'')||approved_by,' ' ORDER BY id) FROM jobs WHERE id<5`); got != "1ready0trueowner 2queued0false 3cancelled0false 4queued0false" {
 		t.Error("the jobs are now", got)
 	}
 	if got := f.text(`SELECT count(*)||' '||(SELECT max_workers||' '||stopped FROM control) FROM jobs`); got != "6 7 false" {
@@ -69,7 +71,7 @@ func TestOwnersActionsThatFail(t *testing.T) {
 	f.exec(`UPDATE jobs SET state='cancelled'`)
 	try := func(want int) {
 		t.Helper()
-		for path, body := range map[string]string{"/api/jobs/1/approve": `{"head":"x"}`, "/api/jobs/1/release": "", "/api/jobs/1/cancel": "", "/api/jobs": `[{"key":""}]`} {
+		for path, body := range map[string]string{"/api/jobs/1/approve": `{"head":"x"}`, "/api/jobs/1/sendback": `{"head":"x","text":"y"}`, "/api/jobs/1/release": "", "/api/jobs/1/cancel": "", "/api/jobs": `[{"key":""}]`} {
 			if code, b := f.do(context.Background(), "POST", path, "op", strings.NewReader(body)); code != want {
 				t.Errorf("%s: %d %s, want %d", path, code, b, want)
 			}

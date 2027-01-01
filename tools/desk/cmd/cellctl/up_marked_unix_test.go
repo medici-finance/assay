@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"slices"
@@ -63,6 +64,7 @@ func TestK8sUpReportsADeskThatDidNotStart(t *testing.T) {
 	open := func(role string) error {
 		if role == "worker-desk" {
 			startDesk(t, c, role)
+			c.noteSurface(role, surfaceReceipt{Cockpit: "herdr", Surface: "tab7"})
 		}
 		return nil
 	}
@@ -75,12 +77,50 @@ func TestK8sUpReportsADeskThatDidNotStart(t *testing.T) {
 	if rows[1].State != upStateUp {
 		t.Errorf("a desk that started is not up: %+v", rows[1])
 	}
+	if rec, err := readSurfaceReceipt(c.cadenceDir("worker-desk")); err != nil || rec == nil || rec.Surface != "tab7" || rec.HarnessPID <= 0 {
+		t.Errorf("its window is not recorded, so it cannot be closed alone: %+v %v", rec, err)
+	}
+}
+
+// `up` learns from the launch itself why the desk of a k8s cell did not start.
+func TestK8sDeskSaysWhyItDidNotStart(t *testing.T) {
+	c := k8sCell(t)
+	c.Env = newEnvFromProcess()
+	func() {
+		defer func() { _ = recover() }()
+		cmdDesk(c, "the-desk", deskInputs{Cockpit: "nowhere"})
+	}()
+	if line := c.launchDied("the-desk", time.Time{}); !strings.Contains(line, "'nowhere'") {
+		t.Errorf("record %q", line)
+	}
+}
+
+// A launch that ended is a failed row at once; five of them do not take ten minutes.
+func TestK8sUpDoesNotWaitForADeskThatEnded(t *testing.T) {
+	for want, end := range map[string]func(){
+		"exit code 3":   func() { exitWith(3) },
+		"exit code 0":   func() { exitWith(0) },
+		"no such model": func() { exitBecause(2, errors.New("no such model")) },
+	} {
+		c := k8sCell(t)
+		open := func(role string) error {
+			defer func() { _ = recover() }()
+			defer c.noteLaunchDeath(role)
+			end()
+			return nil
+		}
+		began := time.Now()
+		rows := c.convergeRoles([]upProbe{{Role: "the-desk", Kind: probeAbsent}}, nil, c.roleGate(time.Minute), open)
+		if rows[0].State != upStateFailed || !strings.Contains(rows[0].Detail, want) || time.Since(began) > 30*time.Second {
+			t.Errorf("after %s, no %q in %+v", time.Since(began), want, rows[0])
+		}
+	}
 }
 
 func TestADeskIsNotUpWhenProcessesCannotBeRead(t *testing.T) {
 	c := k8sCell(t)
 	c.Dir = "not/absolute" // the process list refuses such a cell
-	if err := c.awaitMarkedRole("the-desk", time.Second); err == nil || !strings.Contains(err.Error(), "could not check") {
+	if err := c.awaitMarkedRole("the-desk", time.Second, time.Now()); err == nil || !strings.Contains(err.Error(), "could not check") {
 		t.Fatalf("an unreadable process table reads as a started desk: %v", err)
 	}
 }

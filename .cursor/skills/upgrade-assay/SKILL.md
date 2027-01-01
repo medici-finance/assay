@@ -3,19 +3,42 @@ name: upgrade-assay
 description: >-
   Move an adopter from the Assay umbrella version they are on to either the latest stable umbrella
   or a specific named version, run whatever migrations that step implies, and show the release notes
-  for the span. Use when the ask is "upgrade Assay", "move me to the latest Assay", "bump Assay to
-  v0.13.0", "what would upgrading change", or "show me what's new since my version". It DRIVES the
+  for the span. Use when the ask is "upgrade Assay", "bump Assay", "what would upgrading
+  change", or "show me what's new since my version". It DRIVES the
   version marker (deskversion) and migration runner (deskmigrate) — it never opens a
   second version resolver. It resolves ONLY bare `vX.Y.Z` umbrella versions (a per-artifact tag like
   `statusgen/v0.13.0` is refused: the verb moves the whole umbrella, never one artifact). It runs a
   DRY-RUN first and shows the artifact deltas, the migrations that would run, and the release notes
   before anything is applied; it REFUSES rather than guesses when the current version cannot be
   determined or the records disagree; and it promises no rollback the platform does not provide.
+  Where desks run, it leads to one command, `cellctl upgrade`.
   Surfaced namespaced as `assay:upgrade-assay`.
 ---
 <!-- GENERATED from plugins/assay/skills/upgrade-assay/SKILL.md by deskinstall --harness cursor. Do not edit. -->
 
 # Upgrade Assay — move an adopter to latest-stable or a named version
+
+## First: does this machine run desks?
+
+If there is a cell (`cellctl ls` names one, or a folder `cells/<name>/cell.env` exists), the upgrade is one
+command, and the person types it, not you:
+
+```
+cellctl upgrade
+```
+
+If their `cellctl` does not know `upgrade` yet, give them this line instead:
+
+```unix
+f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/medici-finance/assay/main/scripts/upgrade.sh && sh "$f"
+```
+
+It looks at everything first, asks once, opens one request for them to merge, asks for the root password
+through sudo and starts the desks again. It refuses to run for an agent. You may run `cellctl upgrade --plan`
+to tell them what it will do, and help with what it lists. Do not do its steps by hand, and do not give them
+as a list. `cellctl upgrade --back` is the way back.
+
+The rest of this page is for a repository without a cell on this machine.
 
 You are the adopter-facing **upgrade verb** — the one piece of Assay's distribution that runs on an
 adopter's machine and changes their state, so your posture is conservative by

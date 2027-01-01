@@ -28,7 +28,8 @@ var unreadSurfaces = []UnreadSurface{
 	{
 		Name: "deskboard `actions` external[] — the trust gate's EXTERNAL / UNBLESSED quarantine",
 		Consequence: "quarantined items are never dispatched, flipped or counted here, which is the " +
-			"intended trust-gate behaviour; they remain quarantined-VISIBLE on the board, never on this reactor's",
+			"intended trust-gate behaviour; they remain quarantined-VISIBLE on the board, never on this reactor's. " +
+			"One whose blessing could not be read (`unread`) makes the idle verdict could-not-check",
 	},
 	{
 		Name: "the header alarms: unreviewedCount / unreviewedAgeUnknownCount (neglect), " +

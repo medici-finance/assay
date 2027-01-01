@@ -421,8 +421,7 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 			detailSuffix = " delta=unavailable"
 		}
 		printBanners(stderr, hdr)
-		logRun(sub, deskkit.ResultOK, rep.detail+detailSuffix)
-		return deskkit.ExitOK
+		return finishReport(stderr, sub, rep, detailSuffix)
 	}
 
 	// Output mode. `stalled` inverts the deskboard default: its default is the human
@@ -495,12 +494,18 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 		}
 	}
 
+	return finishReport(stderr, sub, rep, "")
+}
+
+// finishReport logs a report that was written and returns its exit code: could-not-check when a
+// source was not read, whichever output was asked for.
+func finishReport(stderr io.Writer, sub string, rep *Report, detailSuffix string) int {
 	if rep.unread {
-		logRun(sub, deskkit.ResultUnverifiable, "the forge could not be read")
-		_, _ = fmt.Fprintf(stderr, "deskboard %s: could not read the forge for at least one root; the report names it\n", sub)
+		logRun(sub, deskkit.ResultUnverifiable, "the forge could not be read"+detailSuffix)
+		_, _ = fmt.Fprintf(stderr, "deskboard %s: could not read the forge for at least one root or row; the report names it\n", sub)
 		return deskkit.ExitUnverifiable
 	}
-	logRun(sub, deskkit.ResultOK, rep.detail)
+	logRun(sub, deskkit.ResultOK, rep.detail+detailSuffix)
 	return deskkit.ExitOK
 }
 

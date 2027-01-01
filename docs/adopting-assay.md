@@ -2577,6 +2577,11 @@ path is the **`assay:upgrade-assay`** skill (surfaced once the plugin is install
 hand-edit pins against a release page — that is precisely the drift the pin/umbrella model removes.
 The distribution model this section implements is [`distribution.md`](distribution.md).
 
+**If you run desks, type `cellctl upgrade`.** It does everything below and also the conversion, the tools, the
+plugin and the restart, with one question and one request to merge
+([`cellctl.md`](cellctl.md#cellctl-upgrade--a-cell-on-the-newest-release)). The rest of this section is for a repository without
+a cell, and says how the pins move.
+
 **What it does.** `assay:upgrade-assay` moves an adopter to the **latest stable** umbrella (the
 highest published bare `vX.Y.Z` release) or to a **named** umbrella version, dry-run-first:
 

@@ -115,6 +115,8 @@ type idleReading struct {
 	Mode   string // cadence | interactive | down (no role process holds the lease)
 	Busy   []string
 	Claims []roleClaim
+	// Programs are the processes under the desk that count as its work.
+	Programs []int
 	// HarnessUnmeasured is true for an interactive role: whether the harness itself has a tool
 	// call in flight cannot be measured from outside it today. It is could-not-check, never idle.
 	HarnessUnmeasured bool
@@ -351,7 +353,11 @@ func (l *interimLifecycle) PauseAs(roles []string, by string) ([]string, error) 
 		if err != nil {
 			return created, err
 		}
-		_, werr := fmt.Fprintf(f, "cellctl pause %s at %s\n", l.c.Name, cellop.Stamp(l.now()))
+		why := fmt.Sprintf("cellctl pause %s at %s", l.c.Name, cellop.Stamp(l.now()))
+		if by == upgradeOwner { // the desks print this line when they stop
+			why = again(unfinished(l.c.Name))
+		}
+		_, werr := fmt.Fprintln(f, why)
 		cerr := f.Close()
 		if werr != nil || cerr != nil {
 			return created, errors.Join(werr, cerr)
@@ -520,6 +526,7 @@ func (l *interimLifecycle) Idle(role string) idleReading {
 			r.Err = fmt.Errorf("harness children: %w", err)
 			return r
 		}
+		r.Programs = extra
 		for _, pid := range extra {
 			r.Busy = append(r.Busy, fmt.Sprintf("harness child pid %d is running", pid))
 		}
@@ -533,6 +540,9 @@ func (l *interimLifecycle) Idle(role string) idleReading {
 // own tool calls are included) other than the harness child itself and the long-lived helpers
 // its receipt recorded at launch. A helper started after launch reads as busy: the safe side.
 func (l *interimLifecycle) extraChildren(role string, child int) ([]int, error) {
+	if l.c.Kind == "k8s" { // no lease from which a receipt could take the helpers
+		return l.c.markedWork(role)
+	}
 	rec, err := readSurfaceReceipt(l.c.cadenceDir(role))
 	if err != nil {
 		return nil, fmt.Errorf("surface receipt: %w", err)
@@ -566,10 +576,10 @@ func (l *interimLifecycle) extraChildren(role string, child int) ([]int, error) 
 }
 
 // claimRole is the role a claim holder session belongs to in cell: sessions are named
-// <cell>-<role>-<stamp> (desk.go).
+// <cell>-<role>-<stamp>, and on a k8s cell <cell>-<short role>, with -codex on that harness (desk.go).
 func claimRole(cell, holder string) string {
 	for _, r := range knownRoles {
-		if strings.HasPrefix(holder, cell+"-"+r+"-") {
+		if strings.HasPrefix(holder, cell+"-"+r+"-") || strings.TrimSuffix(holder, "-codex") == cell+"-"+shortRole(r) {
 			return r
 		}
 	}
@@ -811,6 +821,9 @@ func executeRecorded(lc lifecycle, raw []byte, drain func(roles []string, timeou
 // --- live probes -----------------------------------------------------------------------------
 
 func (c *Cell) liveCadence(role string) (cadenceReading, error) {
+	if c.Kind == "k8s" {
+		return c.markedCadence(role)
+	}
 	dir := c.cadenceDir(role)
 	var r cadenceReading
 	busy, err := cellcadence.Probe(dir)
@@ -860,6 +873,8 @@ func (c *Cell) liveClaims() ([]roleClaim, error) {
 		}
 		cmd := exec.Command(bin, args...)
 		cmd.Stderr = nil
+		// It lists as a role of this cell. A person's shell names none, and then it lists nothing.
+		cmd.Env = c.deskHelperEnv(os.Environ(), "the-desk", c.Name+"-claims")
 		raw, err := cmd.Output()
 		var exit *exec.ExitError
 		if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 6) {
@@ -872,7 +887,7 @@ func (c *Cell) liveClaims() ([]roleClaim, error) {
 			} `json:"claims"`
 		}
 		if jerr := json.Unmarshal(raw, &snap); jerr != nil || snap.Schema == "" {
-			return nil, fmt.Errorf("desksupervise status --repo %s: unreadable snapshot", e[0])
+			return nil, fmt.Errorf("desksupervise status --repo %s: unreadable snapshot (run it by hand to see why)", e[0])
 		}
 		for _, cl := range snap.Claims {
 			if claimRole(c.Name, cl.Holder) != "" {
@@ -1046,6 +1061,16 @@ func (l *interimLifecycle) Restart(role string) error {
 // Heartbeat is the heartbeat role's own cadence checkpoint records.
 func (l *interimLifecycle) Heartbeat(role string) (time.Time, error) {
 	c := l.c
+	if c.Kind == "k8s" { // no checkpoint: a live desk process is the sign of life
+		live, err := c.markedRoles()
+		if err == nil && live[role] == 0 {
+			err = errors.New("no desk process runs")
+		}
+		if err != nil {
+			return time.Time{}, err
+		}
+		return time.Now(), nil
+	}
 	st, err := cellcadence.Read(c.cadenceDir(role))
 	if err != nil {
 		return time.Time{}, err

@@ -17,6 +17,15 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
+// quarantineMark tells a row with no blessing from one whose blessing could not be read, so that a
+// change between the two is a delta. The reason stays out: its text can differ on every read.
+func quarantineMark(e externalRow) string {
+	if e.Unread != "" {
+		return "quarantined, blessing unread"
+	}
+	return "quarantined"
+}
+
 // prsDeltaSet normalizes a prsReport. ID = repo#number; signature captures title,
 // draft, head, merge-state, and CI counts — the fields a sweep quotes.
 func prsDeltaSet(v any) (deltaSet, bool) {
@@ -37,8 +46,8 @@ func prsDeltaSet(v any) (deltaSet, bool) {
 	for _, e := range rep.External {
 		items = append(items, deltaItem{
 			ID:        fmt.Sprintf("%s#%d", e.Repo, e.Number),
-			Signature: "quarantined|" + e.Author + "|" + e.Title,
-			Display:   fmt.Sprintf("%s #%-4d (quarantined) %s", shortRepo(e.Repo), e.Number, title(e.Title, 46)),
+			Signature: quarantineMark(e) + "|" + e.Author + "|" + e.Title,
+			Display:   fmt.Sprintf("%s #%-4d (%s) %s", shortRepo(e.Repo), e.Number, quarantineMark(e), title(e.Title, 46)),
 		})
 	}
 	draft, attention := 0, 0
@@ -137,8 +146,8 @@ func actionsDeltaSet(v any) (deltaSet, bool) {
 	for _, e := range rep.External {
 		items = append(items, deltaItem{
 			ID:        fmt.Sprintf("%s#%d", e.Repo, e.Number),
-			Signature: "quarantined|" + e.Author + "|" + e.Title,
-			Display:   fmt.Sprintf("%s #%-4d (quarantined) %s", shortRepo(e.Repo), e.Number, title(e.Title, 46)),
+			Signature: quarantineMark(e) + "|" + e.Author + "|" + e.Title,
+			Display:   fmt.Sprintf("%s #%-4d (%s) %s", shortRepo(e.Repo), e.Number, quarantineMark(e), title(e.Title, 46)),
 		})
 	}
 	dispatch := byAction[actNeedsReview] + byAction[actReReview]
@@ -202,8 +211,8 @@ func queueDeltaSet(v any) (deltaSet, bool) {
 	for _, e := range rep.External {
 		items = append(items, deltaItem{
 			ID:        fmt.Sprintf("%s#%d", e.Repo, e.Number),
-			Signature: "quarantined|" + e.Author + "|" + e.Title,
-			Display:   fmt.Sprintf("%s #%-5d (quarantined) %s", shortRepo(e.Repo), e.Number, title(e.Title, 60)),
+			Signature: quarantineMark(e) + "|" + e.Author + "|" + e.Title,
+			Display:   fmt.Sprintf("%s #%-5d (%s) %s", shortRepo(e.Repo), e.Number, quarantineMark(e), title(e.Title, 60)),
 		})
 	}
 	summary := fmt.Sprintf("%d verify-gate", len(rep.Issues))

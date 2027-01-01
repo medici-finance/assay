@@ -46,7 +46,7 @@
     {
       "name": "`set` resolves a cell without the defaults file (TestCellDefaultsSetWritesOnlyCellEnv)",
       "file": "cmd/cellctl/set.go",
-      "old": "\tif _, _, err := overlayCellDefaults(boot, cellDefaultsFor(envfile)); err != nil {\n\t\tdie(\"set: %v; nothing written\", err)\n\t}\n",
+      "old": "\tif _, _, err := overlayCellDefaults(boot, cellDefaultsFor(envfile)); err != nil {\n\t\treturn nil, fmt.Errorf(\"%w; nothing written\", err)\n\t}\n",
       "new": "\t_ = cellDefaultsFor\n"
     },
     {

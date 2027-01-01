@@ -137,13 +137,12 @@ on `os.Args[1]` (`newbrief`, `context`, `verifyrun` and others), that no `checks
 and that no tracked file names `assay.dev/check`. There is no schema or validator to build on,
 and /55 counts a spec as convertible only when /54's validator accepts it, so 54 leads 55.
 Both are human-gated; /54 carries the decision on which brief owns the linter.
-statusgen/56 begins with a maintainer decision on what proves a failed assertion.
-Its recommended option would widen R-original-table-closure and give ordinary tables a
-planted-fault route, so that choice also sets an approval bar for every table that uses it. Its first acceptance case is desk-containers/26. It does not depend on the check
-schema in /54 and /55, and it reuses the fault comparison /53 delivered. It shares files with
-/37's I-2 slice. /37 decides which delivery is judged and owns the common evaluator; /56 decides
-what a base observation proves. Neither waits for the other, and the second to land merges the
-first and reruns both sets of tests.
+The [statusgen/56 ruling](../decisions/DR-fail-first-proof.md) selects option 1b.
+An unavailable check earns no credit. A controlled comparison still needs
+separate approval for each check and two independent runs. The first acceptance
+case remains desk-containers/26. The records conversion moved the decision on
+credit to the gate. Keep the existing evidence unchanged.
+
 Every other brief is independent and self-contained.
 
 ## Dependency waves

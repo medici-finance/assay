@@ -76,7 +76,7 @@
 //
 //	upgrade-assay --root <adopter-repo> [--to vX.Y.Z] [--dry-run] [--releases <dir>]
 //	              [--fetch] [--release-home <owner/repo>]
-//	              [--adopt-umbrella-from-pins]
+//	              [--adopt-umbrella-from-pins] [--install-platform <os-arch>]
 //	upgrade-assay --version
 //
 // EXIT CODES — each refusal is a first-class outcome with a distinct code, never
@@ -154,7 +154,7 @@ usage:
   upgrade-assay --root <adopter-repo> [--to vX.Y.Z] [--dry-run] [--releases <dir>]
                 [--fetch] [--release-home <owner/repo>]
                 [--harness cursor] [--forge github|gitlab] [--check]
-                [--adopt-umbrella-from-pins]
+                [--adopt-umbrella-from-pins] [--install-platform <os-arch>]
   upgrade-assay --version
 
 verbs:
@@ -187,6 +187,13 @@ no umbrella line: .assay-versions with per-artifact lines but no "assay vX.Y.Z"
                    line: <artifact>-linux-amd64). The evidence is printed; the
                    re-pin writes the missing "assay <target>" line. A digest
                    mismatch refuses (5); any other gap refuses (6). Never a guess.
+
+This is the part of ` + "`cellctl upgrade`" + ` that writes the pins. To upgrade a cell, type
+that: it does this, the conversion, the tools, the plugin and the restart.
+
+--install-platform  also adds a line for each of desk-tools, statusgen and qualgen
+                   on that platform where the file has none, from the same verified
+                   checksums.txt: "deskinstall --pinned" needs all three.
 
 Cursor:           --harness cursor verifies the selected release's bundle digest,
                    internal version and closed manifest, then previews/applies
@@ -247,6 +254,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 		forge    = fs.String("forge", "github", "Cursor bindings transport: github or gitlab")
 		check    = fs.Bool("check", false, "read-only selected-version Cursor placement check; requires --harness cursor")
 		adopt    = fs.Bool("adopt-umbrella-from-pins", false, "when .assay-versions has no `assay` umbrella line, infer it from the per-artifact pins after verifying every digest against that release's checksums.txt")
+		platform = fs.String("install-platform", "", "also pin desk-tools, statusgen and qualgen for this <os>-<arch> where no line does, so that `deskinstall --pinned` can install the release there")
 	)
 	fs.Usage = func() { _, _ = fmt.Fprintln(stderr, usage) }
 	if err := fs.Parse(args); err != nil {
@@ -396,8 +404,14 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 
 	// ── 5. Idempotent no-op: already at the target. An adopted umbrella is never a
-	// no-op: the umbrella line is still missing, and the re-pin writes it.
-	if from == target && *harness != "cursor" && !adopted {
+	// no-op: the umbrella line is still missing, and the re-pin writes it. Nor is a
+	// missing line of --install-platform.
+	unpinned, err := unpinnedAssets(*root, *platform)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — %v\n", err)
+		return exitUndetermined
+	}
+	if from == target && *harness != "cursor" && !adopted && len(unpinned) == 0 {
 		_, _ = fmt.Fprintf(stdout, "upgrade-assay: already at %s — nothing to do (no migrations re-run, nothing re-pinned).\n", target)
 		return exitOK
 	}
@@ -476,6 +490,13 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 		cursorbundle.CheckAttribution().Write(stdout, stderr)
 	}
 
+	for _, name := range unpinned {
+		if toComp.AssetSHA256[name] == "" {
+			_, _ = fmt.Fprintf(stderr, "upgrade-assay: refusing — %s has no %s, so it cannot be installed on %s\n", target, name, *platform)
+			return exitArtifactsGone
+		}
+	}
+
 	// Direction: forward (from < target) runs migrations; a move to an OLDER umbrella
 	// is a re-point + re-resolve, honestly NOT a rollback — no forward migration is
 	// reversed.
@@ -512,12 +533,36 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 			cursorPlan.Report(stdout)
 		}
 		code := dryRunReport(stdout, *root, from, target, forward, deltas, selected, cursorPlan != nil)
+		for _, name := range unpinned {
+			_, _ = fmt.Fprintf(stdout, "would add a line for %s to %s\n", name, deskkit.AssayVersionsFile)
+		}
 		if adopted && code == exitOK {
 			_, _ = fmt.Fprintf(stdout, "would add the umbrella line `%s %s` to %s (it has none today).\n", deskkit.UmbrellaArtifact, target, deskkit.AssayVersionsFile)
 		}
 		return code
 	}
-	return apply(stdout, stderr, *root, relDir, from, target, forward, deltas, selected, toComp, cursorPlan)
+	return apply(stdout, stderr, *root, relDir, from, target, forward, deltas, selected, toComp, cursorPlan, unpinned)
+}
+
+// unpinnedAssets are the assets of an install on platform that .assay-versions has no line for.
+func unpinnedAssets(root, platform string) (out []string, err error) {
+	if platform == "" {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(root, deskkit.AssayVersionsFile))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range [][2]string{{"statusgen", ""}, {"desk-tools", ".tar.gz"}, {"qualgen", ""}} {
+		_, _, found, err := deskkit.ReleaseAssetPin(raw, deskkit.AssayVersionsFile, c[0], platform)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			out = append(out, c[0]+"-"+platform+c[1])
+		}
+	}
+	return out, nil
 }
 
 // dryRunReport prints exactly what an apply would do and writes NOTHING. The literal
@@ -562,7 +607,7 @@ func dryRunReport(stdout io.Writer, root, from, target string, forward bool, del
 // read `from == target` and take the "already at … nothing to do" no-op, stranding
 // the half-done migration permanently. That is the "corrupts state rather than
 // failing" outcome this command exists to avoid.
-func apply(stdout, stderr io.Writer, root, relDir, from, target string, forward bool, deltas []delta, selected []deskkit.Migration, toComp deskkit.Composition, cursorPlan *cursorbundle.Plan) int {
+func apply(stdout, stderr io.Writer, root, relDir, from, target string, forward bool, deltas []delta, selected []deskkit.Migration, toComp deskkit.Composition, cursorPlan *cursorbundle.Plan, unpinned []string) int {
 	fmt.Fprintf(stdout, "upgrade-assay: moving umbrella %s -> %s.\n", from, target)
 	if !forward && from != target {
 		fmt.Fprintf(stdout, "note: %s is BELOW the current %s — re-pointing and re-resolving, which is NOT a rollback; forward migrations are not reversed.\n", target, from)
@@ -595,7 +640,7 @@ func apply(stdout, stderr io.Writer, root, relDir, from, target string, forward 
 
 	// ── Re-pin LAST — advance the version marker only now that the migrations have
 	// all committed.
-	if err := repin(root, relDir, target, toComp, stderr); err != nil {
+	if err := repin(root, relDir, target, toComp, stderr, unpinned...); err != nil {
 		fmt.Fprintf(stderr, "upgrade-assay: refusing — the migrations applied but the local write to %s failed: %v\n", deskkit.AssayVersionsFile, err)
 		return exitLocalWriteFailed
 	}
@@ -784,10 +829,16 @@ var errBarePinAssetMissing = errors.New("checksums.txt lists no linux-amd64 asse
 // rewritten line keeps its trailing `# …` comment. A file with no umbrella line (an
 // adopted umbrella, --adopt-umbrella-from-pins) gains `assay <target>` before its
 // first data line.
-func repin(root, relDir, target string, toComp deskkit.Composition, warn io.Writer) error {
+func repin(root, relDir, target string, toComp deskkit.Composition, warn io.Writer, add ...string) error {
 	path, out, err := repinContent(root, relDir, target, toComp, warn)
 	if err != nil {
 		return err
+	}
+	if len(add) > 0 && len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	for _, name := range add {
+		out = fmt.Appendf(out, "%s %s %s\n", name, target, toComp.AssetSHA256[name])
 	}
 	return os.WriteFile(path, out, 0o644)
 }

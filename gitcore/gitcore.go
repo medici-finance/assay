@@ -451,8 +451,9 @@ func (r *Repo) DiffNames(from, to string) ([]string, error) {
 	return out, nil
 }
 
-// Log returns the commit hashes reachable from rev, newest first, matching
-// `git rev-list <rev>` / `git log --format=%H <rev>`.
+// Log returns the commit hashes reachable from rev, the set that `git rev-list <rev>` names. It walks
+// from each commit to its parents and takes the first parent's side whole before the others. So only
+// a history without merges is newest first; use the commits' dates where that matters.
 func (r *Repo) Log(rev string) ([]string, error) {
 	hash, err := r.Resolve(rev)
 	if err != nil {

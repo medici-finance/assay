@@ -28,11 +28,17 @@ of the operation. With neither file present, every hook is a no-op.
 | `after_create` | a **new** worktree was created | `deskwt add` | **fatal** — aborts creation; the worktree is rolled back |
 | `before_run` | after the worktree is prepared, before the agent prompt is emitted | `deskdispatch` | **fatal** — aborts the attempt (exit 6), emits no prompt, **releases the claim** |
 | `after_run` | an attempt ended (claim released or landed) | `desksupervise` | **logged** — the run's result stands |
-| `before_remove` | before a worktree is deleted | `deskwt remove` / `prune` | **logged** — the deletion proceeds |
+| `before_remove` | before a worktree is deleted | `deskwt remove` / `prune` | **logged** — a failure does not stop the deletion |
 
 `before_run` releases the claim on failure because it is the one lifecycle point *after* the
 durable claim: a failed hook that left the claim held would wedge the item behind a
 dispatcher that never dispatched.
+
+`before_remove` runs only for a worktree that has already passed every check, the one for
+[loose files](../../tools/desk/README.md#loose-files-hold-a-worktree) included. A hook meant to
+delete a `.env` first therefore never runs for a worktree that holds one. The loose-file check is
+repeated after the hook, so an untracked or ignored file the hook leaves in the worktree stops
+the deletion and is named. Write the hook's output outside the worktree.
 
 ## Schema
 

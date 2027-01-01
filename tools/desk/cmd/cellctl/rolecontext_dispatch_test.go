@@ -21,6 +21,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 const workerSentinel = "Example sentinel W-30: quote this line when asked for your role instructions.\nCite the brief row you ran.\n"
@@ -260,7 +261,11 @@ func deskdispatchBinary(t *testing.T) string {
 	if deskdispatchBuilt != "" {
 		return deskdispatchBuilt
 	}
-	out := filepath.Join(os.TempDir(), "deskdispatch-rules-"+strings.ReplaceAll(t.Name(), "/", "_"))
+	dir, err := testbin.Dir("cellctl-dispatch-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "deskdispatch")
 	cmd := exec.Command("go", "build", "-o", out, "../deskdispatch")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building deskdispatch: %v\n%s", err, b)

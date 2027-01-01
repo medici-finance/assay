@@ -68,6 +68,7 @@ type reapVerdict struct {
 	reason  string
 	branch  string // local branch deleted with the tree; "" when none was
 	role    string // the desk loop whose role-init leaf the path carries; "" when none
+	loose   string // set when only the tree's own files hold it: a live sweep prints this reason
 }
 
 // owner renders the session field for the plan, naming the unowned case explicitly rather
@@ -156,7 +157,14 @@ func judgeReap(sc *sweepCtx, rt, lockReason string, isLocked bool, mt time.Time,
 		return v
 	}
 	if dirty != "" {
-		v.reason += "; dirty (uncommitted or untracked files present)"
+		const what = "dirty (uncommitted or untracked files present): "
+		v.reason += "; " + what + porcelainNames(dirty)
+		// This status does not know the user's own excludes file, so it can call rebuildable
+		// output untracked. Only the check every arm makes decides that the files hold the
+		// tree for the ordinary arm too; otherwise that arm still judges it.
+		if hold := looseHold(sc.commonDir, rt); hold != "" {
+			v.loose = what + hold
+		}
 		return v
 	}
 
@@ -169,6 +177,14 @@ func judgeReap(sc *sweepCtx, rt, lockReason string, isLocked bool, mt time.Time,
 	}
 	if !pushed {
 		v.reason += "; " + why
+		return v
+	}
+
+	// Git-ignored files are in no commit and no status above; this is the check every other
+	// removing arm runs (loosefiles.go).
+	if hold := looseHold(sc.commonDir, rt); hold != "" {
+		v.loose = hold
+		v.reason += "; " + hold
 		return v
 	}
 
@@ -229,7 +245,11 @@ func pushedState(sc *sweepCtx, rt string, inactiveNamedOwner bool) (bool, string
 	if (branch == "HEAD" || branch == "") && inactiveNamedOwner {
 		// Nested repositories need their own preservation proof. This bounded
 		// arm deliberately holds all gitlinks, including uninitialized ones.
-		entries, eerr := reviewInventory(rt, "ls-files", "--stage", "-z")
+		admin, eerr := linkedAdminDir(sc.commonDir, rt)
+		if eerr != nil {
+			return false, "", deskkit.Unverifiable("cannot confirm the worktree's admin directory", eerr)
+		}
+		entries, _, eerr := targetGit(sc.commonDir, admin, rt, "ls-files", "--stage", "-z")
 		if eerr != nil {
 			return false, "", deskkit.Unverifiable("cannot inventory review index", eerr)
 		}
@@ -240,7 +260,7 @@ func pushedState(sc *sweepCtx, rt string, inactiveNamedOwner bool) (bool, string
 		}
 		// Review evidence may be ignored by Git. Remote reachability protects
 		// committed source only; keep any ignored payload for explicit handoff.
-		ignored, ierr := ignoredReviewFiles(rt)
+		ignored, ierr := ignoredReviewFiles(sc.commonDir, rt)
 		if ierr != nil {
 			return false, "", deskkit.Unverifiable("cannot inventory ignored review files", ierr)
 		}
@@ -352,8 +372,13 @@ func deleteLocalBranch(dir, branch string) error {
 
 // Keep this destructive eligibility read bound to the candidate worktree rather
 // than an inherited GIT_DIR, GIT_WORK_TREE or alternate index from a caller.
-func ignoredReviewFiles(rt string) (string, error) {
-	return reviewInventory(rt, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+func ignoredReviewFiles(common, rt string) (string, error) {
+	admin, err := linkedAdminDir(common, rt)
+	if err != nil {
+		return "", err
+	}
+	out, _, err := targetGit(common, admin, rt, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	return out, err
 }
 
 // scrubbedGitEnv is the caller's environment without any GIT_* variable (GIT_DIR, GIT_WORK_TREE,

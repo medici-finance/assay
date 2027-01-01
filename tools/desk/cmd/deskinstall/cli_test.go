@@ -12,13 +12,12 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/clicontract"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // The CLI contract tests (desktools-v2/35). Help and version run on the BUILT binary under a
@@ -27,34 +26,9 @@ import (
 // artifact through the command tree and directly into Install, with an injected fetcher, so
 // nothing here reaches the network.
 
-var (
-	instBinOnce sync.Once
-	instBinPath string
-	instBinErr  error
-)
-
 func instBinary(t *testing.T) string {
 	t.Helper()
-	instBinOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "deskinstall-bin-")
-		if err != nil {
-			instBinErr = err
-			return
-		}
-		out := filepath.Join(dir, "deskinstall")
-		if runtime.GOOS == "windows" {
-			out += ".exe"
-		}
-		if b, err := goquiet.Cmd(exec.Command("go", "build", "-o", out, ".")).CombinedOutput(); err != nil {
-			instBinErr = fmt.Errorf("go build: %v\n%s", err, b)
-			return
-		}
-		instBinPath = out
-	})
-	if instBinErr != nil {
-		t.Fatalf("building the binary under test: %v", instBinErr)
-	}
-	return instBinPath
+	return testbin.Build(t, "deskinstall")
 }
 
 // fsPrint fingerprints every path under dir: name, mode, size and mtime.

@@ -57,7 +57,7 @@ func cmdDown(cell string, v *cli.Values, extra []string, given bool) {
 	if err := c.stopComms(); err != nil {
 		die("down comms: %v", err)
 	}
-	unsettled, err := c.downRoles(func() bool { return c.closeCockpits(cockpitFlag) })
+	unsettled, err := c.downRoles(func() bool { return c.closeCockpits(cockpitFlag, v.Bool("only-desks")) })
 	if err != nil {
 		die("down: %v", err)
 	}
@@ -103,8 +103,9 @@ func (c *Cell) downRoles(closeCockpit func() bool) ([]string, error) {
 }
 
 // closeCockpits closes what `up` opened: the tmux session whichever cockpit resolves now, then
-// the resolved cockpit's own surfaces. It reports whether anything was closed.
-func (c *Cell) closeCockpits(cockpitFlag string) bool {
+// the resolved cockpit's own surfaces. It reports whether anything was closed. onlyDesks leaves what
+// else is open beside them.
+func (c *Cell) closeCockpits(cockpitFlag string, onlyDesks bool) bool {
 	want, src := c.cockpitWant(cockpitFlag)
 	res := c.resolveCockpit(want, src)
 	if res.Err == "" {
@@ -124,11 +125,17 @@ func (c *Cell) closeCockpits(cockpitFlag string) bool {
 	} else {
 		fmt.Printf("[cell] no session %s\n", c.Session)
 	}
-	switch res.Cockpit {
-	case "herdr":
+	switch {
+	case onlyDesks && res.Cockpit != "tmux":
+		all, err := c.closeDeskWindows(res.Cockpit)
+		if err != nil {
+			die("%s: %v", res.Cockpit, err)
+		}
+		closed = closed || all
+	case res.Cockpit == "herdr":
 		c.downHerdr()
 		closed = true
-	case "orca":
+	case res.Cockpit == "orca":
 		closed = c.downOrca() || closed
 	}
 	return closed

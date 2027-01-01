@@ -25,7 +25,7 @@ import (
 type evidence struct {
 	Outcome
 	tree   string   // the export the check ran in, for matchers that read a file it wrote
-	hollow bool     // a go test ran no test, whatever became of its output
+	hollow []string // the filters for which a go test ran no test, whatever became of its output
 	hide   []string // granted values, which no reason may repeat
 }
 

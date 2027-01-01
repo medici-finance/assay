@@ -6,6 +6,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/testbin"
 )
 
 // TestMain stops git's automatic background maintenance in every repository these tests
@@ -15,5 +16,5 @@ import (
 // cachequiet).
 func TestMain(m *testing.M) {
 	cachequiet.Isolate()
-	os.Exit(gitquiet.Run(m))
+	os.Exit(testbin.Run(func() int { return gitquiet.Run(m) }))
 }
