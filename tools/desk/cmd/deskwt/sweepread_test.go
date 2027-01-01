@@ -179,6 +179,7 @@ func TestSweepAdminInventoryScalesAcrossHusksAndAtTipTrees(t *testing.T) {
 			if err := os.Remove(filepath.Join(rt, ".git")); err != nil {
 				t.Fatal(err)
 			}
+			writeFile(t, filepath.Join(admin, "locked"), "") // else git's prune takes it first
 		}
 		if err := os.Chtimes(admin, old, old); err != nil {
 			t.Fatal(err)
@@ -194,7 +195,7 @@ func TestSweepAdminInventoryScalesAcrossHusksAndAtTipTrees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := pruneSweep(guard, work, resolvePath(work), pruneOpts{dryRun: true, noBranches: true, noCache: true})
+	res, err := pruneSweep(guard, work, resolvePath(work), pruneOpts{dryRun: true, noBranches: true, noCache: true, reclaimStaleLocks: true, lockTTL: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

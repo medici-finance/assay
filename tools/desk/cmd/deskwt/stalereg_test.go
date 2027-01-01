@@ -289,8 +289,8 @@ func TestPruneHoldsLockedStaleRegistrationByDefault(t *testing.T) {
 	}
 }
 
-// With --reclaim-stale-locks and a lock PROVEN stale (the named session has no roster
-// beacon), the husk drains: the reclaim pass (the one place unlocks may happen) retires
+// With --reclaim-stale-locks and a lock PROVEN stale (the named session's roster
+// beacon is old), the husk drains: the reclaim pass (the one place unlocks may happen) retires
 // the lock and the registration is cleared — the directory still left on disk.
 // regression: #2660
 func TestPruneClearsStaleRegistrationAfterProvenStaleReclaim(t *testing.T) {
@@ -302,9 +302,9 @@ func TestPruneClearsStaleRegistrationAfterProvenStaleReclaim(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
-	// The roster is READABLE but holds no beacon for dead-3 — beaconAbsent, so the lock
-	// is proven stale. (An unreadable roster would prove nothing and hold it.)
-	plantBeacon(t, "someone-else", time.Now())
+	// dead-3 stopped reporting, so the lock is proven stale. (No beacon would prove nothing
+	// and hold it.)
+	plantBeacon(t, "dead-3", time.Now().Add(-6*time.Hour))
 
 	rc, errout := runCapErr(t, []string{"prune", "--reclaim-stale-locks"})
 	if rc != deskkit.ExitOK {
@@ -402,33 +402,20 @@ func TestPruneStaleRegOutOfPrefixUntouched(t *testing.T) {
 //
 // Clearing a registration deletes its admin dir (.git/worktrees/<id>/), and for a
 // DETACHED HEAD that admin dir's HEAD file is the only ref to the commit. A detached husk
-// whose commit is not on the remote mainline is HELD — clearing it would strand
+// whose commit is on no branch, tag or remote is HELD — clearing it would strand
 // possibly-unpushed work — even across --reclaim-stale-locks: the reclaim pass must not
 // unlock what the content gate holds (the post-reclaim bookkeeping prune would drop it).
 // regression: #2660
 func TestPruneHoldsStaleRegWithUnpushedDetachedHead(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
-	target := addWorktree(t, "stale-unpushed")
-	// An unpushed commit, then DETACH onto it and delete the branch, so the commit is
-	// reachable from no ref but the worktree's admin HEAD.
-	writeFile(t, filepath.Join(target, "unpushed.txt"), "unpushed\n")
-	mustGit(t, target, "add", "unpushed.txt")
-	mustGit(t, target, "commit", "-m", "unpushed husk work")
-	sha := mustGit(t, target, "rev-parse", "HEAD")
-	mustGit(t, target, "checkout", "--detach", "HEAD")
-	mustGit(t, work, "branch", "-D", "stale-unpushed")
-	// POSITIVE CONTROL: the commit really is reachable from no branch and not from the
-	// mainline — only the husk's admin HEAD will name it.
-	if branches := mustGit(t, work, "branch", "--contains", sha); branches != "" {
-		t.Fatalf("positive control void: unpushed commit is on a branch: %s", branches)
-	}
+	target, sha := detachedOnlyCopy(t, work, "stale-unpushed")
 	mustGit(t, work, "worktree", "lock", "--reason",
 		"worker-desk live session (deskwt role-init session=dead-4)", target)
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
-	plantBeacon(t, "someone-else", time.Now()) // roster readable, dead-4 absent → provable-stale lock
+	plantBeacon(t, "dead-4", time.Now().Add(-6*time.Hour)) // the lock is provably stale
 
 	rc, errout := runCapErr(t, []string{"prune", "--reclaim-stale-locks"})
 	if rc != deskkit.ExitOK {
@@ -442,7 +429,7 @@ func TestPruneHoldsStaleRegWithUnpushedDetachedHead(t *testing.T) {
 		t.Fatalf("the reclaim pass unlocked a husk the content gate must hold:\n%s", list)
 	}
 	assertExists(t, target)
-	if !strings.Contains(errout, "not reachable from refs/remotes/origin/main") {
+	if !strings.Contains(errout, sha[:12]+", which is on no branch, tag or remote") {
 		t.Fatalf("expected the unpushed-detached-HEAD hold reason; got:\n%s", errout)
 	}
 	// The commit must still be recoverable — the admin HEAD is intact.
@@ -469,7 +456,7 @@ func TestPruneClearsBranchPointingStaleRegistration(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
-	plantBeacon(t, "someone-else", time.Now())
+	plantBeacon(t, "dead-5", time.Now().Add(-6*time.Hour))
 
 	rc, errout := runCapErr(t, []string{"prune", "--reclaim-stale-locks"})
 	if rc != deskkit.ExitOK {
@@ -495,6 +482,7 @@ func TestPruneDryRunReportsStaleRegistrationWithoutClearing(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
 	target := addWorktree(t, "stale-dry")
+	mustGit(t, work, "worktree", "lock", target) // without the lock git's own prune takes it first
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
@@ -502,7 +490,7 @@ func TestPruneDryRunReportsStaleRegistrationWithoutClearing(t *testing.T) {
 	adminDir := filepath.Join(work, ".git", "worktrees")
 	before := hashTree(t, adminDir)
 
-	rc, errout := runCapErr(t, []string{"prune", "--dry-run"})
+	rc, errout := runCapErr(t, []string{"prune", "--dry-run", "--reclaim-stale-locks", "--lock-ttl", "1ns"})
 	if rc != deskkit.ExitOK {
 		t.Fatalf("prune --dry-run rc = %d, want 0; stderr:\n%s", rc, errout)
 	}
@@ -602,7 +590,7 @@ func TestPruneRelocksHuskWhenClearFails(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
-	plantBeacon(t, "someone-else", time.Now()) // lock is provably stale → reclaimed
+	plantBeacon(t, "dead-10", time.Now().Add(-6*time.Hour)) // lock is provably stale → reclaimed
 
 	// Force the phase-2 verification listing to report the husk as still registered —
 	// the clear-failed path (the seam TestPruneBatchDemotesStrandedPath established).
@@ -645,7 +633,7 @@ func TestPruneHuskRollback(t *testing.T) {
 			if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 				t.Fatal(err)
 			}
-			plantBeacon(t, "someone-else", time.Now())
+			plantBeacon(t, "dead-rollback", time.Now().Add(-6*time.Hour))
 			inner := execCommand
 			unlocked, injected := false, false
 			execCommand = func(name string, args ...string) *exec.Cmd {
@@ -732,11 +720,15 @@ func TestPruneMissingBranchHeld(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	plantBeacon(t, "someone-else", time.Now())
+	plantBeacon(t, "dead-missing", time.Now().Add(-6*time.Hour))
 	if strings.Contains(mustGit(t, work, "fsck", "--unreachable"), sha) {
 		t.Fatal("positive control: admin reflog does not retain commit")
 	}
-	rc, out := runCapErr(t, []string{"prune", "--reclaim-stale-locks", "--no-cache", "--no-branches"})
+	// The plain sweep unlocks nothing, and must not promise that --reclaim-stale-locks clears this one.
+	if out := pruneOK(t, "--no-singleton", "--no-cache", "--no-branches"); !strings.Contains(out, "branch does not resolve") {
+		t.Fatalf("the plain sweep does not say that the branch is gone:\n%s", out)
+	}
+	rc, out := runCapErr(t, []string{"prune", "--reclaim-stale-locks", "--no-singleton", "--no-cache", "--no-branches"})
 	list := mustGit(t, work, "worktree", "list", "--porcelain")
 	if rc != 0 || !strings.Contains(list, target) || !strings.Contains(list, "locked session=dead-missing") {
 		t.Fatalf("missing branch was not held with its lock: rc=%d\n%s\n%s", rc, list, out)
@@ -755,7 +747,7 @@ func TestPruneRollbackFailureStops(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	plantBeacon(t, "someone-else", time.Now())
+	plantBeacon(t, "dead-rollback", time.Now().Add(-6*time.Hour))
 	inner := execCommand
 	unlocked, failedPrune, failedLock := false, false, false
 	laterPrunes := 0

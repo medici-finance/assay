@@ -279,6 +279,9 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 		return why
 	}
 	if opts.dryRun {
+		if err := removalBlocked(rt); err != nil {
+			return err.Error()
+		}
 		return ""
 	}
 	_, err = runLifecycleHook(deskkit.HookBeforeRemove, deskkit.HookEnv{RunKey: r.Key, Worktree: rt, Repo: r.Repo})
@@ -303,9 +306,16 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 	if why != "" {
 		return why
 	}
+	// git, too, stops half way at a folder it cannot empty.
+	closeFolders, err := openFolders(rt, false)
+	if err != nil {
+		restore()
+		return "cannot remove the checkout (left whole): " + err.Error()
+	}
 	// Use Git's non-forced removal: it checks the registration, lock and
 	// cleanliness again and deregisters just this checkout in the same call.
 	if _, err := reviewInventory(guard.sharedCheckout, "--git-dir="+guard.commonDir, "worktree", "remove", "--", rt); err != nil {
+		closeFolders()
 		restore()
 		return err.Error()
 	}

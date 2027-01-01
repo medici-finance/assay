@@ -135,7 +135,9 @@ worktree locked for a session that has gone, and every later session that needs 
   refused with exit 5 and the tree is left as it was, whatever that session's roster beacon
   says. A tree whose session has ended is reaped by `deskwt prune --reap-dead-sessions`, not by
   `remove`: only once it has been idle past `--min-idle` (1h by default), and it sweeps every
-  ownerless clean, pushed tree, so run it with `--dry-run` first.
+  ownerless clean, pushed tree, so run it with `--dry-run` first. A session with no beacon in
+  the current HOME's roster is never taken for ended; add `--lock-ttl 24h` to judge its lock
+  by age.
 - **Not for dispatched workers.** An agent dispatched into a home the dispatcher made
   leaves that home to its dispatcher and to `deskwt prune`.
 

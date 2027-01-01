@@ -3356,7 +3356,30 @@ inventory and lists every observable change.
   **E2BIG** (one deny-path per registered worktree) and the #742 writeguard mis-classifies
   top-level worktrees as the shared checkout. It runs these steps:
   1. **Step A (always safe):** `git worktree prune` — drops admin entries whose directories
-     are already gone (pure bookkeeping, no working tree touched). Unconditional within the
+     are already gone (pure bookkeeping, no working tree touched). Before it, as before every
+     repo-wide prune in deskwt, the HEAD commit of such an entry, when it is on no branch, tag
+     or remote, gets the ref `refs/assay/saved-worktrees/<commit>`. Nothing else in the entry
+     is saved: its reflog with any commits that were reset away, its index, an interrupted
+     rebase, merge or bisect, and the refs under `refs/worktree/`. No push or fetch touches these refs by default, the branch
+     GC leaves them alone, and such a commit does not count as pushed. While there are any, the
+     sweep prints one line with their number and the commands that list, take up and delete
+     them. An entry whose commit cannot be saved (its history is damaged, or git cannot
+     write the ref) stays, and nothing else waits for it: the sweep puts
+     git's own lock on that entry, with a reason that starts with `deskwt:`, names it with the
+     cause in a warning, counts it as held and locked-held, and prunes the others. The next
+     prune that can save the commit takes the lock off and drops the entry. `remove` and
+     `role-clean` do the same for the entries beside their own, and succeed. If the entry
+     cannot be locked either, that prune does not run and nothing is deleted in that run
+     (`remove` exits 6 with the tree whole, a sweep holds every candidate and goes on with the
+     rest); only a full disk does not stop the deletes, since they make the room. A dry run
+     gives the same counts, except that it cannot foresee a write that fails for a cause it
+     cannot see in the files, such as a full disk, and that the branch GC still counts the branch
+     of a worktree it would prune or remove as held. Limits: an entry whose HEAD file is empty or
+     garbled names no commit and is dropped; a kill between the two steps of that lock leaves
+     one without a reason, which only `git worktree unlock` takes off; git counts a folder it cannot reach
+     as gone, so a worktree on an unmounted disk or below an unreadable folder is pruned too
+     unless it is locked (its HEAD commit is saved, its staged edits are not); and `deskmerge`
+     runs a repo-wide `git worktree prune` of its own that saves nothing. Unconditional within the
      worktree arms: no flag turns it on or off there. (`--branches-only` runs the branch GC
      alone, skipping every worktree arm including this one.)
   2. **Step A1 (always safe):** the **stale-registration sweep** — handles admin entries
@@ -3369,8 +3392,10 @@ inventory and lists every observable change.
      gates: the **scope gates** every arm enforces (never the shared checkout, never the
      current worktree, never outside the sanctioned prefixes); a **content proof** read
      from the admin dir's HEAD — a valid branch target that positively resolves to a commit, or a
-     detached commit already on `refs/remotes/origin/main`, else HELD (clearing would
-     strand possibly-unpushed commits), and a content-held husk is also excluded from the
+     detached commit on a branch, a tag or a remote-tracking ref (or saved as in Step A), else
+     HELD (clearing would strand possibly-unpushed commits), and nothing else in the entry that
+     would be lost ([below](#--reclaim-stale-locks--giving-the-lock-a-lifecycle)); a
+     content-held husk is also excluded from the
      lock-reclaim pass so the post-reclaim prune cannot drop it; and the **lock rule** —
      the default sweep NEVER retires a lock, so a locked husk clears only when
      `--reclaim-stale-locks` has proven its lock stale this same sweep (git's own
@@ -3461,6 +3486,16 @@ inventory and lists every observable change.
      gated on its lease set re-read under its own lock at act time. The pass is silent
      when every cache is within policy; the summary gains a cache segment only when it
      reclaimed, reaped, or found pressure it could not clear.
+
+A removal finishes or leaves the worktree whole and registered, in `prune`, `remove`,
+`role-clean` and review retirement alike. Before anything is deleted, folders without write
+permission (a Go module cache has them) are made writable; one that belongs to another user
+stops the removal and is named, in a dry run too. The worktree is then renamed to a
+`.deskwt-removing-*` folder at the top of the worktree folders and deleted there. If the delete
+itself is cut off, that folder is what is left, and a later sweep names it for deletion by hand.
+When that rename fails, as for a worktree on another file system, the folder is next to the
+worktree instead, and a sweep does not find it inside a subfolder.
+When the disk is too full even for the rename, the worktree is deleted where it is.
 
 Every sweep prints one summary line with four counts — **pruned** (bookkeeping entries
 dropped), **removed**, **held** (with **locked-held** broken out), and **locks-reclaimed** —
@@ -3595,18 +3630,29 @@ deliberately weak:
 - It only **unlocks**. It removes nothing. Every gate in Step B then runs on the unlocked
   worktree unchanged — dirty / unpushed / unmerged / fresh-at-tip are still LEFT — so a
   reclaim can never lose work.
+- It leaves the lock on a worktree whose `.git` file or folder is gone, unless the entry holds
+  nothing beyond a HEAD that is safe elsewhere, because the prune after the unlock would drop
+  the entry. An unpushed HEAD, a commit that only the entry's reflog names, an interrupted
+  rebase, merge or bisect, a ref under `refs/worktree/`, staged changes, a submodule's
+  repository and any file it does not know all keep it. So does an entry it cannot read, and
+  a path that two entries name. The sweep prints the reason and the way back: `git worktree
+  repair`, after making the folder again if that is gone.
 - It acts only on worktrees under the sanctioned prefixes; never the shared checkout, never
   the current worktree.
 - It acts on **evidence**, in this order:
   1. **Session death (preferred).** The lock reason carries a `session=<id>` stamp; that id
      is looked up in the roster beacons the desk already keeps
      (`<StateDir()>/roster/<session>.json`, re-stamped with `updated` while the session
-     lives). No beacon, or a beacon that stopped being re-stamped for an hour, is positive
+     lives). A beacon that stopped being re-stamped for an hour is positive
      evidence the session is gone. A beacon inside the window is positive evidence it is
-     **alive**, and a live session's lock is held even past its TTL.
+     **alive**, and a live session's lock is held even past its TTL. **No** beacon is
+     could-not-check: the roster read is the caller's own HOME's, the lock does not say which
+     HOME its session uses, and some sessions write none. Such a lock is held until its beacon
+     is found stale or `--lock-ttl` judges it, and the sweep says how many there are.
   2. **Age (`--lock-ttl`, default `0` = disabled).** Git keeps exactly one timestamp for a
      lock — the mtime of the `locked` file in the worktree's admin directory. Older than the
-     TTL ⇒ stale. This is the fallback for locks that name no session. `--lock-ttl` without
+     TTL ⇒ stale. This is the fallback for locks that name no session, or one without a
+     beacon here. `--lock-ttl` without
      `--reclaim-stale-locks` is **refused** rather than silently inert.
 - Anything else is held: an unreadable roster, an unparseable beacon timestamp, a missing
   admin file. None of them are evidence of death, so none of them reclaim a lock.
