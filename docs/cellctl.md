@@ -1080,9 +1080,13 @@ lease (`run/cadence/<role>/owner.lock`):
 | stale | a running checkpoint with no live holder | row `failed`, naming the verb that clears its class (below); plain `up` never reconciles it |
 | absent | no lease holder, no checkpoint | its window is opened |
 
+A `k8s` cell has no cadence leases. There a role is up when a process of the same user runs that this
+cell started as that role's desk, and absent otherwise; it is never stale.
+
 Windows are opened **one at a time**: role N+1 opens only after role N has taken its lease and
-passed the scratch sweep, or has failed. `--lease-wait` (default 2m) bounds how long `up` waits
-for one role; a window that never takes its lease is a `failed` row. On an existing cockpit
+passed the scratch sweep, or has failed. On a `k8s` cell it waits for role N's desk process instead.
+`--lease-wait` (default 2m) bounds how long `up` waits for one role; a window that never takes its
+lease, or whose desk process never starts, is a `failed` row. On an existing cockpit
 session `up` adds only the missing windows. A cell with a `deskd` window or a configured comms
 window starts those first, as before.
 
