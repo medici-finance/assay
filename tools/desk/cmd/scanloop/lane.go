@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
@@ -397,7 +398,7 @@ func (l scanCarrierPRLane) carry(req LaneRequest) (LaneOutcome, error) {
 				out.Steps = append(out.Steps, "# zero delta: the scan wrote nothing under "+deskkit.ScanDir+
 					" — no commit and no carrier")
 			}
-			if err := step(req.Root, "git", "worktree", "remove", req.Worktree); err != nil {
+			if err := removeScanWorktree(step, req); err != nil {
 				out.warn("cleanup: could not remove worktree " + req.Worktree + ": " + err.Error() +
 					" — worktree retained for diagnosis; nothing was committed or published")
 				releaseRetainedBranch(&out, step, req)
@@ -498,7 +499,7 @@ func (l scanCarrierPRLane) carry(req LaneRequest) (LaneOutcome, error) {
 	// exit ledger report "nothing landed" and the leak check name the item as un-exited while its
 	// carrier PR sat open. So the artifact stands as the item's exit and the failure is reported
 	// on its own line. The worktree is RETAINED for diagnosis: no --force, no other deletion.
-	if err := step(req.Root, "git", "worktree", "remove", req.Worktree); err != nil {
+	if err := removeScanWorktree(step, req); err != nil {
 		out.warn("cleanup: could not remove worktree " + req.Worktree + ": " + err.Error() +
 			" — worktree retained for diagnosis; the carrier " + out.Artifact + " is published and stands as this item's exit")
 		releaseRetainedBranch(&out, step, req)
@@ -506,6 +507,26 @@ func (l scanCarrierPRLane) carry(req LaneRequest) (LaneOutcome, error) {
 
 	out.Steps = append(out.Steps, "# coalesce: "+string(decision)+" — "+why)
 	return out, nil
+}
+
+// removeScanWorktree is git's own removal, which refuses a tree that holds anything. It takes the word
+// of the index for what is staged, though, and a program that stages a file can leave that wrong
+// (gitcore.StagedPaths): so the entries are compared first. A tree that is not there is git's to judge.
+func removeScanWorktree(step func(dir, name string, args ...string) error, req LaneRequest) error {
+	if _, err := os.Lstat(filepath.Join(req.Worktree, ".git")); err == nil && !req.DryRun {
+		repo, err := gitcore.Open(req.Worktree)
+		if err != nil {
+			return err
+		}
+		staged, err := repo.StagedPaths()
+		if err != nil {
+			return err
+		}
+		if len(staged) > 0 {
+			return fmt.Errorf("%d path(s) are staged and not committed, %s first", len(staged), gitcore.ShownPath(staged[0]))
+		}
+	}
+	return step(req.Root, "git", "worktree", "remove", req.Worktree)
 }
 
 // releaseRetainedBranch detaches the HEAD of a worktree the cleanup could not remove, so the carrier
