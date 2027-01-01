@@ -119,7 +119,7 @@ func (c *Cell) keptFiles(role string) []string {
 // launch names it again, but that run has not ended. It reports that path may go.
 func (c *Cell) shelveKept(path string) bool {
 	id := cellstop.KeptRun(path)
-	if id == "" || id != filepath.Base(id) {
+	if !isRunID(id) {
 		return true
 	}
 	if why, err := cellstop.KeptHolds(path, id, c.liveLeaseHolders()); why == "" && err == nil {
@@ -308,12 +308,17 @@ func (c *Cell) stopKept(plan *reconcilePlan, out io.Writer) (say func(last *reco
 	}
 }
 
+// isRunID: id can be the name of a run's folder, and of no other.
+func isRunID(id string) bool {
+	return id != "" && id != "." && id != ".." && id == filepath.Base(id)
+}
+
 // ranAs checks that an id is that of a desk run of role, by the run's own scratch record. A task
 // nested in a desk has an id of its own, whatever it is called, so it cannot stand in for one.
 func (c *Cell) ranAs(role string) func(id string) error {
 	return func(id string) error {
 		notOurs := fmt.Errorf("it is not about a run of this role: %w", cellstop.ErrUnusable)
-		if id == "" || id != filepath.Base(id) {
+		if !isRunID(id) {
 			return notOurs
 		}
 		p := filepath.Join(c.Dir, "run", "scratch", id, "record.json")

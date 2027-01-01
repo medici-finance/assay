@@ -539,7 +539,7 @@ func TestStrayHostedByStranger(t *testing.T) {
 // A process chooses its name and its socket's. Neither may forge a line of its own.
 func TestStrayReportQuotesNames(t *testing.T) {
 	bad := "x\x1b[2J\n[desk] stopped everything"
-	r := Report{Left: []Left{{PID: 7, Name: bad, Why: listening("/tmp/"+bad, "task-mine")}}}
+	r := Report{Left: []Left{{PID: 7, Name: bad, Why: unixListener("/tmp/"+bad, "task-mine")}}}
 	lines := r.Lines()
 	if len(lines) != 1 || strings.ContainsAny(lines[0], "\x1b\n") {
 		t.Errorf("%q", lines)

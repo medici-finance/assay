@@ -325,7 +325,7 @@ func describe(users []cellstop.ScratchUser) string {
 			out = append(out, fmt.Sprintf("and %d more", len(users)-i))
 			break
 		}
-		out = append(out, fmt.Sprintf("pid %d (%s)", u.PID, u.Program))
+		out = append(out, fmt.Sprintf("pid %d (%q)", u.PID, u.Program))
 	}
 	return strings.Join(out, ", ")
 }

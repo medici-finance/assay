@@ -9,16 +9,14 @@ import (
 	"strings"
 )
 
-// listening words where a process accepts connections: a unix socket by its path, anything else by
-// its address. A socket inside the run's own scratch, whose path holds the run's id, serves the run.
-func listening(address, nonce string) string {
-	if filepath.IsAbs(address) && nonce != "" && slices.Contains(strings.Split(address, "/"), nonce) {
+// unixListener words where a process accepts connections on a unix socket. A process chooses that
+// path, so it is always quoted, whatever it looks like. A socket inside the run's own scratch, whose
+// path holds the run's id, serves the run: "".
+func unixListener(path, nonce string) string {
+	if filepath.IsAbs(path) && nonce != "" && slices.Contains(strings.Split(path, "/"), nonce) {
 		return ""
 	}
-	if !strings.HasPrefix(address, "TCP port ") {
-		address = strconv.Quote(address) // a process chooses its socket's name
-	}
-	return "accepts connections on " + address
+	return "accepts connections on " + strconv.Quote(path)
 }
 
 // lsofListeners says of each process that `lsof -F pftnT` lists where it accepts connections from
@@ -39,9 +37,9 @@ func lsofListeners(out, nonce string) map[int]string {
 			}
 			if f.kind == "unix" && filepath.IsAbs(f.name) {
 				path, _, _ := strings.Cut(f.name, " type=")
-				where = listening(path, nonce)
+				where = unixListener(path, nonce)
 			} else if strings.HasPrefix(f.kind, "IP") && f.listen {
-				where = listening(f.name, nonce)
+				where = "accepts connections on " + strconv.Quote(f.name)
 			}
 		}
 		if where == "" && (failed || !typed) {

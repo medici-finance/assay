@@ -1302,6 +1302,12 @@
       "file": "internal/cellscratch/ended.go",
       "old": "if why := s.watched(r); why != \"\" {",
       "new": "if why := s.watched(r); false && why != \"\" {"
+    },
+    {
+      "name": "name a program as it calls itself",
+      "file": "internal/cellscratch/ended.go",
+      "old": "\"pid %d (%q)\", u.PID",
+      "new": "\"pid %d (%s)\", u.PID"
     }
   ]
 }

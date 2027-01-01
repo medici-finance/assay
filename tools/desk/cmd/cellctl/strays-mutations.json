@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpgradeNamesKeptStrays|TestKeptHelperIsNamedAfterApply|TestKeptStrayHoldsItsDesksScratch|TestUnreadableKeptStraysHoldTheirRole|TestKeptStraysAreNamedBeforeEndedDesks|TestEndedGroupMemberKeepsNoRecordAlive|TestUpgradeNamesLateLoopOnce|TestSparedOrphanComesBeforeKeptStrays)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpgradeNamesKeptStrays|TestReconcileQuotesNames|TestRunIDIsNoOtherFolder|TestUpgradeSaysWhatRunsInAProgram|TestKeptHelperIsNamedAfterApply|TestKeptStrayHoldsItsDesksScratch|TestUnreadableKeptStraysHoldTheirRole|TestKeptStraysAreNamedBeforeEndedDesks|TestEndedGroupMemberKeepsNoRecordAlive|TestUpgradeNamesLateLoopOnce|TestSparedOrphanComesBeforeKeptStrays)$'",
   "control": {
     "name": "CONTROL - nothing kept is ever read",
     "file": "cmd/cellctl/strays.go",
@@ -108,6 +108,54 @@
       "file": "cmd/cellctl/reconcile.go",
       "old": "\ttell() // what",
       "new": "\t// what"
+    },
+    {
+      "name": "show an orphan by its raw name",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "parent=%d started=%q",
+      "new": "parent=%d started=%s"
+    },
+    {
+      "name": "put a raw name beside a kill command",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "orphan role=%s started %q",
+      "new": "orphan role=%s started %s"
+    },
+    {
+      "name": "show a group member by its raw name",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\"pid %d (%q) is still in",
+      "new": "\"pid %d (%s) is still in"
+    },
+    {
+      "name": "show a live marked process by its raw name",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\"marked process pid %d (%q)",
+      "new": "\"marked process pid %d (%s)"
+    },
+    {
+      "name": "tell a program by its raw name",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "fmt.Sprintf(\"%q, pid %d, since",
+      "new": "fmt.Sprintf(\"%s, pid %d, since"
+    },
+    {
+      "name": "tell what runs in it by its raw name",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "fmt.Sprintf(\"%q (%d)\"",
+      "new": "fmt.Sprintf(\"%s (%d)\""
+    },
+    {
+      "name": "take \".\" for a run",
+      "file": "cmd/cellctl/strays.go",
+      "old": "id != \".\" && id",
+      "new": " id"
+    },
+    {
+      "name": "take \"..\" for a run",
+      "file": "cmd/cellctl/strays.go",
+      "old": "id != \"..\" && id",
+      "new": "id"
     }
   ]
 }

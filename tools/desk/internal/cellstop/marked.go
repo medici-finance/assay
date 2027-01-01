@@ -62,7 +62,7 @@ func sameDir(a, b string) bool {
 // Marked is one live process of the invoking user that carries a cell's marker.
 type Marked struct {
 	PID, Parent int
-	Identity    string // start time and command, as the process table reports them
+	Identity    string // start time and command, as the process table reports them: to be printed quoted
 	Start       string // the kernel's start time, re-checked immediately before any signal
 	Role        string
 	// Watched is true when the ownership proof is its dead supervisor's own record (KeptStrays),

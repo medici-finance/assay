@@ -1224,7 +1224,7 @@ func TestUpgradeEndsNoProgramThatLives(t *testing.T) {
 	}
 	writeStale(t, w.cell(), "worker-desk", deadPID(t), "1.000000", child.Process.Pid, start)
 	settles := fmt.Sprintf("kill %d", child.Process.Pid)
-	w.unchanged("y\n", "worker-desk ended, but it left something running", "sleep, pid ", settles, "Nothing was changed.", "type `cellctl upgrade` again")
+	w.unchanged("y\n", "worker-desk ended, but it left something running", "\"sleep\", pid ", settles, "Nothing was changed.", "type `cellctl upgrade` again")
 	if !alive(child.Process.Pid) {
 		t.Fatal("it was ended")
 	}
@@ -1266,7 +1266,7 @@ func TestUpgradeWaitsForAProgramThatLives(t *testing.T) {
 	if err := w.types("y\n", false); err != nil {
 		t.Fatalf("%v\n%s", err, w.said)
 	}
-	if steps := <-ended; steps != "cellctl-v2.0.0 down" || !strings.Contains(w.said, fmt.Sprintf("kill %d\n  - sleep, pid %d, since ", child.Process.Pid, child.Process.Pid)) {
+	if steps := <-ended; steps != "cellctl-v2.0.0 down" || !strings.Contains(w.said, fmt.Sprintf("kill %d\n  - \"sleep\", pid %d, since ", child.Process.Pid, child.Process.Pid)) {
 		t.Errorf("%s\n%s", steps, w.said)
 	}
 	w.upgraded()
@@ -2982,7 +2982,7 @@ func TestUpgradeNamesWhatItEnds(t *testing.T) {
 			t.Run(fmt.Sprintf("%s before the question back=%t", kind, back), func(t *testing.T) {
 				w := begin(t)
 				w.sh(w.dir, "sh", "-c", w.orphanOf("worker-desk"))
-				names := regexp.MustCompile(fmt.Sprintf(`your yes ends them\. [^\n]*\n  - sleep, pid %d, since \d+ \w+ \d\d:\d\d, from worker-desk\n`, w.orphan()))
+				names := regexp.MustCompile(fmt.Sprintf(`your yes ends them\. [^\n]*\n  - "sleep", pid %d, since \d+ \w+ \d\d:\d\d, from worker-desk\n`, w.orphan()))
 				if err := w.types("n\n", back); err == nil || !names.MatchString(w.said) || !alive(w.orphan()) {
 					t.Fatalf("%v, alive %t:\n%s", err, alive(w.orphan()), w.said)
 				}
@@ -3001,7 +3001,7 @@ func TestUpgradeNamesWhatItEnds(t *testing.T) {
 					time.Sleep(100 * time.Millisecond)
 					pid, steps := w.orphan(), strings.Count(w.steps(), "root ")
 					switch said := w.read("out"); {
-					case !strings.Contains(said, fmt.Sprintf("kill %d\n  - sleep, pid %d, since ", pid, pid)) || strings.Count(said, "I wait for this") != 1:
+					case !strings.Contains(said, fmt.Sprintf("kill %d\n  - \"sleep\", pid %d, since ", pid, pid)) || strings.Count(said, "I wait for this") != 1:
 						ended <- "it is not named once:\n" + said
 					case !alive(pid):
 						ended <- "it was ended"
@@ -3207,10 +3207,15 @@ func TestUpgradeChangesNoToolsUnderADesk(t *testing.T) {
 func TestUpgradeSaysWhatRunsInAProgram(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 0, 0, time.Local)
 	table := programs{7: {1, "tmux: server", at}, 8: {7, "sleep", at}, 9: {7, "bash", at}, 10: {9, "vim", at}}
-	if got, want := table.tell(7, []int{7, 8}), "tmux: server, pid 7, since 2 Jan 03:04; these run in it and would end with it: bash (9) and vim (10)"; got != want {
+	if got, want := table.tell(7, []int{7, 8}), `"tmux: server", pid 7, since 2 Jan 03:04; these run in it and would end with it: "bash" (9) and "vim" (10)`; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
-	if got, want := table.tell(8, []int{7, 8}), "sleep, pid 8, since 2 Jan 03:04"; got != want {
+	if got, want := table.tell(8, []int{7, 8}), `"sleep", pid 8, since 2 Jan 03:04`; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	table[11] = running{parent: 1, name: "x\x1b[2J", since: table[8].since}
+	table[12] = running{parent: 11, name: "y\x1b[2J", since: table[8].since}
+	if got := table.tell(11, []int{11}); strings.Contains(got, "\x1b") || !strings.Contains(got, `"x\x1b[2J", pid 11`) || !strings.Contains(got, `"y\x1b[2J" (12)`) {
+		t.Errorf("a name is not quoted: %q", got)
 	}
 }

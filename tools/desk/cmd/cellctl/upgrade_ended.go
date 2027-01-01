@@ -129,11 +129,11 @@ func (t programs) tell(pid int, known []int) string {
 	if !ok {
 		return fmt.Sprintf("the program with the pid %d", pid)
 	}
-	what := fmt.Sprintf("%s, pid %d, since %s", is.name, pid, is.since.Local().Format("2 Jan 15:04"))
+	what := fmt.Sprintf("%q, pid %d, since %s", is.name, pid, is.since.Local().Format("2 Jan 15:04"))
 	var others []string
 	for _, p := range t.under(pid) {
 		if !slices.Contains(known, p) {
-			others = append(others, fmt.Sprintf("%s (%d)", t[p].name, p))
+			others = append(others, fmt.Sprintf("%q (%d)", t[p].name, p))
 		}
 	}
 	if len(others) > 0 {

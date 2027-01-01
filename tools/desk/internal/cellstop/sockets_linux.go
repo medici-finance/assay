@@ -11,7 +11,7 @@ import (
 // for nowhere, socketsUnknown when that cannot be read.
 func listeners(pids []int, nonce string) map[int]string {
 	out := map[int]string{}
-	spaces := map[string]map[string]string{} // a network namespace's listening sockets by inode
+	spaces := map[string]map[string]string{} // listeningSockets of a network namespace
 	for _, pid := range pids {
 		out[pid] = socketsUnknown
 		dir := fmt.Sprintf("/proc/%d/", pid)
@@ -35,7 +35,7 @@ func listeners(pids []int, nonce string) map[int]string {
 			continue
 		}
 		if spaces[space] == nil {
-			table, err := listeningSockets(dir + "net/")
+			table, err := listeningSockets(dir+"net/", nonce)
 			if err != nil {
 				continue
 			}
@@ -43,17 +43,17 @@ func listeners(pids []int, nonce string) map[int]string {
 		}
 		out[pid] = ""
 		for _, inode := range held {
-			if address, ok := spaces[space][inode]; ok {
-				if where := listening(address, nonce); where != "" {
-					out[pid] = where
-				}
+			if where := spaces[space][inode]; where != "" {
+				out[pid] = where
 			}
 		}
 	}
 	return out
 }
 
-func listeningSockets(dir string) (map[string]string, error) {
+// listeningSockets words, by inode, where each listening socket of a network namespace accepts
+// connections; "" for one that serves the run named nonce.
+func listeningSockets(dir, nonce string) (map[string]string, error) {
 	found := map[string]string{}
 	b, err := os.ReadFile(dir + "unix")
 	if err != nil {
@@ -65,11 +65,10 @@ func listeningSockets(dir string) (map[string]string, error) {
 		if len(f) < 7 || f[3] != "00010000" {
 			continue
 		}
-		path := "an unnamed socket"
+		found[f[6]] = "accepts connections on an unnamed socket"
 		if len(f) > 7 {
-			path = strings.Join(f[7:], " ")
+			found[f[6]] = unixListener(strings.Join(f[7:], " "), nonce)
 		}
-		found[f[6]] = path
 	}
 	for _, name := range []string{"tcp", "tcp6"} {
 		b, err := os.ReadFile(dir + name)
@@ -85,7 +84,7 @@ func listeningSockets(dir string) (map[string]string, error) {
 				continue
 			}
 			_, port, _ := strings.Cut(f[1], ":")
-			found[f[9]] = "TCP port " + hexPort(port)
+			found[f[9]] = "accepts connections on TCP port " + hexPort(port)
 		}
 	}
 	return found, nil

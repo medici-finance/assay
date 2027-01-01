@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable|TestScan|TestOrphanMissed|TestAdopterProbe)'",
+  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable|TestScan|TestOrphanMissed|TestAdopterProbe|TestSocketNamed)'",
   "control": {
     "name": "CONTROL - nothing is ever proven",
     "file": "internal/cellstop/strays.go",
@@ -274,8 +274,8 @@
     {
       "name": "write a socket's name as it is",
       "file": "internal/cellstop/sockets.go",
-      "old": "address = strconv.Quote(address)",
-      "new": "_ = strconv.Quote(address)"
+      "old": "\treturn \"accepts connections on \" + strconv.Quote(path)",
+      "new": "\t_ = strconv.Quote(path)\n\treturn \"accepts connections on \" + path"
     },
     {
       "name": "write a process's name as it is",
@@ -330,6 +330,12 @@
       "file": "internal/cellstop/watch.go",
       "old": "\tcmd.Dir = \"/\" //",
       "new": "\t//"
+    },
+    {
+      "name": "take a socket's name for a port",
+      "file": "internal/cellstop/sockets.go",
+      "old": "\treturn \"accepts connections on \" + strconv.Quote(path)",
+      "new": "\tif strings.HasPrefix(path, \"TCP port \") {\n\t\treturn \"accepts connections on \" + path\n\t}\n\treturn \"accepts connections on \" + strconv.Quote(path)"
     }
   ]
 }

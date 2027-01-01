@@ -351,7 +351,7 @@ func (c *Cell) inventory(roles []string, comms *deskCommsConfig, kept bool) *rec
 		for _, u := range members {
 			e.Class = reconcileAlive
 			e.PIDs = append(e.PIDs, u.PID)
-			e.Evidence = append(e.Evidence, fmt.Sprintf("pid %d (%s) is still in the dead role child's process group %d with no readable cell marker; it is never signalled", u.PID, u.Identity, g))
+			e.Evidence = append(e.Evidence, fmt.Sprintf("pid %d (%q) is still in the dead role child's process group %d with no readable cell marker; it is never signalled", u.PID, u.Identity, g))
 		}
 	}
 	recorded := map[int]bool{}
@@ -390,7 +390,7 @@ func (c *Cell) inventory(roles []string, comms *deskCommsConfig, kept bool) *rec
 		if m.Shielded {
 			why = "is still running and is shielded (it is, sits above, or is hosted alongside something live)"
 		}
-		e.Evidence = append(e.Evidence, fmt.Sprintf("marked process pid %d (%s) %s; the record cannot be dead while it runs, and it is never signalled", m.PID, m.Identity, why))
+		e.Evidence = append(e.Evidence, fmt.Sprintf("marked process pid %d (%q) %s; the record cannot be dead while it runs, and it is never signalled", m.PID, m.Identity, why))
 	}
 	// Orphans join their role's record only after the scan: a live marked process above may create
 	// that record after an orphan of the same role was already seen (the scan runs in pid order).
@@ -668,7 +668,7 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 		}
 	}
 	for _, o := range p.stoppable() {
-		fmt.Fprintf(w, "[reconcile] orphan pid=%d role=%s parent=%d started=%s\n", o.PID, o.Role, o.Parent, o.Identity)
+		fmt.Fprintf(w, "[reconcile] orphan pid=%d role=%s parent=%d started=%q\n", o.PID, o.Role, o.Parent, o.Identity)
 	}
 	p.printKept(w)
 	if p.ScanErr != nil {
@@ -723,7 +723,7 @@ func (p *reconcilePlan) printCommands(w io.Writer, c *Cell) {
 	prefix := "cellctl --cells-root " + sh.quote(root)
 	fmt.Fprintln(w, "[reconcile] to recover by hand, first confirm every process named above has stopped, then run:")
 	for _, o := range p.stoppable() {
-		fmt.Fprintf(w, "  kill -TERM %d    # orphan role=%s started %s — check it is still that process first\n", o.PID, o.Role, o.Identity)
+		fmt.Fprintf(w, "  kill -TERM %d    # orphan role=%s started %q — check it is still that process first\n", o.PID, o.Role, o.Identity)
 	}
 	for _, e := range p.Entries {
 		if e.Class == reconcileOwned {

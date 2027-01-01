@@ -613,6 +613,71 @@ func launchSays(t *testing.T, c *Cell) string {
 	}) + out.String()
 }
 
+const rawName = "x\x1b[2J" // clears the screen where it is printed as it is
+
+// A process chooses its name. Wherever the question, the commands or the evidence show it, it is quoted.
+func TestReconcileQuotesNames(t *testing.T) {
+	c := reconcileCell(t)
+	o := cellstop.Marked{PID: 1 << 29, Start: "1", Role: "worker-desk", Parent: 1, Orphan: true, Identity: "Fri Jan 1 10:00:00 2027 " + rawName}
+	w := o
+	w.PID, w.Watched = o.PID+1, true
+	plan := &reconcilePlan{Orphans: []cellstop.Marked{o}, Watched: []cellstop.Marked{w}}
+	for name, show := range map[string]func(io.Writer){
+		"the question": func(out io.Writer) { plan.print(out, c) },
+		"the commands": func(out io.Writer) { plan.printCommands(out, c) },
+	} {
+		var out bytes.Buffer
+		show(&out)
+		if strings.Contains(out.String(), "\x1b") || strings.Count(out.String(), `"Fri Jan 1 10:00:00 2027 x\x1b[2J"`) != 2 {
+			t.Errorf("%s: %q", name, out.String())
+		}
+	}
+	// What keeps a record alive is named as evidence. ps, as macOS has it, shows a name as it is.
+	ps, err := exec.LookPath("ps")
+	must(t, err)
+	bin := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(bin, "ps"), []byte("#!/bin/sh\n"+ps+" \"$@\" | sed 's/ sleep$/ x\x1b[2J/'\n"), 0o700))
+	leader := exec.Command("/bin/sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!")
+	leader.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	member, err := leader.Output()
+	must(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(member)))
+	must(t, err)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	child := exec.Command("sleep", "60")
+	child.Env = append(os.Environ(), c.cellMarker().Env("worker-desk")...)
+	must(t, child.Start())
+	t.Cleanup(func() { _, _ = child.Process.Kill(), child.Wait() })
+	time.Sleep(200 * time.Millisecond) // past exec
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	writeStale(t, c, "worker-desk", deadPID(t), "1.000000", leader.Process.Pid, "2.000000")
+	var out bytes.Buffer
+	c.reconcileInventory([]string{"worker-desk"}, nil).print(&out, c)
+	if strings.Contains(out.String(), "\x1b") || strings.Count(out.String(), `x\x1b[2J")`) != 2 {
+		t.Errorf("the evidence: %q", out.String())
+	}
+}
+
+// The name of a run's folder is one name: "." and ".." are folders, and no run's.
+func TestRunIDIsNoOtherFolder(t *testing.T) {
+	c := reconcileCell(t)
+	for id, dir := range map[string]string{".": "run/scratch", "..": "run"} {
+		must(t, os.MkdirAll(filepath.Join(c.Dir, "run", "scratch"), 0o700))
+		must(t, os.WriteFile(filepath.Join(c.Dir, dir, "record.json"), []byte(`{"id":"`+id+`","task":"worker-desk"}`), 0o600))
+		if err := c.ranAs("worker-desk")(id); !errors.Is(err, cellstop.ErrUnusable) {
+			t.Errorf("%q passes for a run: %v", id, err)
+		}
+	}
+	keptOf(t, c, keptLoop, "/bin/bash")
+	kept := c.keptStraysPath("worker-desk")
+	b, err := os.ReadFile(kept)
+	must(t, err)
+	must(t, os.WriteFile(kept, bytes.Replace(b, []byte("task-killed"), []byte("."), 1), 0o600))
+	if !c.shelveKept(kept) || exists(filepath.Join(c.Dir, "run", "scratch", "strays.json")) {
+		t.Error("its record was put beside the runs")
+	}
+}
+
 // A listener whose environment is empty runs beneath a shell that carries the marker. The shell is
 // stopped as an orphan; the listener runs on and is named for itself.
 func TestKeptStrayBeneathMarkedIsNamed(t *testing.T) {

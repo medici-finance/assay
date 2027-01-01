@@ -2,6 +2,7 @@ package cellstop
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -576,5 +577,28 @@ func TestAdopterProbeUsesNoDesksFolder(t *testing.T) {
 		if u.PID == atoi(strings.TrimSpace(string(out))) {
 			t.Errorf("it counts as a user: %+v", u)
 		}
+	}
+}
+
+// A unix socket can be named like a port. Its name is a process's own choice all the same.
+func TestSocketNamedLikeAPortIsQuoted(t *testing.T) {
+	t.Chdir(t.TempDir())
+	l, err := net.Listen("unix", "TCP port 80\x1b[2J")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	table, err := listeningSockets("/proc/self/net/", "task-mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, where := range table {
+		if strings.Contains(where, "TCP port 80") && strings.Contains(where, "[2J") {
+			said = append(said, where)
+		}
+	}
+	if want := `accepts connections on "TCP port 80\x1b[2J"`; len(said) != 1 || said[0] != want {
+		t.Errorf("said %q, want %q", said, want)
 	}
 }

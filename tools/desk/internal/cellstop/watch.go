@@ -668,7 +668,7 @@ func KeptStrays(path, role string, ours func(id string) error, protect []int) ([
 		}
 		m := Marked{PID: r.pid, Parent: r.parent, Identity: all[r.pid].identity, Start: r.start, Role: role, Orphan: true, Watched: true}
 		if m.Identity == "" { // ps lists no process with a blank name, and may not run at all
-			m.Identity = "(named " + strconv.Quote(r.name) + ")"
+			m.Identity = "(named " + r.name + ")" // quoted where it is printed
 		}
 		out = append(out, m)
 	}
