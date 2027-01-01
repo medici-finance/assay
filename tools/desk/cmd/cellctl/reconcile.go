@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
@@ -78,6 +80,8 @@ func (e *reconcileEntry) running() []int {
 type reconcilePlan struct {
 	Entries   []*reconcileEntry
 	Orphans   []cellstop.Marked
+	Watched   []cellstop.Marked // what only a killed supervisor's record proves; never a reason to refuse
+	Kept      []keptReport      // what of that a stop would leave, or why it could not be told
 	Live      []cellstop.Marked // marked processes that are not orphans: an owned child is alive
 	ScanErr   error             // the orphan scan could not run: could-not-check
 	unseen    error             // the same, also where there is no stale state that waits for it
@@ -85,7 +89,8 @@ type reconcilePlan struct {
 	commsCfg  *deskCommsConfig
 	protected []int
 	// spare, when set, names the orphans that nobody agreed to end: before one is signalled, the
-	// apply stops with errSpared. keepStops leaves the STOP files that a person set.
+	// apply stops with errSpared. One of Watched is left running instead, and named. keepStops leaves
+	// the STOP files that a person set.
 	spare     func(cellstop.Marked) bool
 	keepStops bool
 }
@@ -100,11 +105,16 @@ type reconcileIO struct {
 func (c *Cell) cellMarker() cellstop.Marker { return cellstop.Marker{Cell: c.Name, Dir: c.Dir} }
 
 // stampCellMarker sets this cell's marker for role on a child environment, replacing any marker
-// the launching shell carried (a cellctl run from inside another role inherits that role's).
+// the launching shell carried (a cellctl run from inside another role inherits that role's). A mark
+// set by hand to outlive a desk was meant for that shell's own helper: what is started here
+// gets cellctl's own in its place.
 func (c *Cell) stampCellMarker(env []string, role string) []string {
 	for _, kv := range c.cellMarker().Env(role) {
 		k, v, _ := strings.Cut(kv, "=")
 		env = envSet(env, k, v)
+	}
+	if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, cellstop.EnvOutlivesDesk+"=") }) {
+		env = envSet(env, cellstop.EnvOutlivesDesk, cellstop.MarkedByCellctl)
 	}
 	return env
 }
@@ -119,6 +129,7 @@ func dropInheritedCellMarker() {
 	for _, k := range []string{cellstop.EnvCell, cellstop.EnvCellDir, cellstop.EnvCellRole} {
 		_ = os.Unsetenv(k)
 	}
+	markOutlivesDesk()
 }
 
 // dropInheritedScratchID does the same for the scratch task id, at the start of the verbs
@@ -155,6 +166,9 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 	}
 	plan := c.reconcileInventory(roles, comms)
 	if !plan.actionable() {
+		// A record is not needed to launch, so nothing is asked about these alone.
+		plan.printKept(rio.Out)
+		plan.printWatched(rio.Out, nil)
 		return nil
 	}
 	plan.print(rio.Out, c)
@@ -178,7 +192,7 @@ func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO
 		plan.printCommands(rio.Out, c)
 		return refusal
 	}
-	fmt.Fprintf(rio.Out, "Clear stale state and stop %d orphaned processes? [y/N] ", len(plan.Orphans))
+	_, _ = fmt.Fprintf(rio.Out, "Clear stale state and stop %d orphaned processes? [y/N] ", len(plan.stoppable()))
 	if !readYes(rio.In) {
 		fmt.Fprintln(rio.Out, "[reconcile] not confirmed: nothing was changed")
 		plan.printCommands(rio.Out, c)
@@ -233,6 +247,11 @@ func (p *reconcilePlan) actionable() bool {
 	return false
 }
 
+// stoppable is every process a yes stops.
+func (p *reconcilePlan) stoppable() []cellstop.Marked {
+	return append(append([]cellstop.Marked(nil), p.Orphans...), p.Watched...)
+}
+
 // staleRecords reports a record a launch would refuse on (anything but a live owner).
 func (p *reconcilePlan) staleRecords() bool {
 	for _, e := range p.Entries {
@@ -261,6 +280,12 @@ func (p *reconcilePlan) blocked() string {
 }
 
 func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *reconcilePlan {
+	return c.inventory(roles, comms, true)
+}
+
+// inventory is the reconcile's reading. kept adds what a killed supervisor's own record proves; a
+// caller that only asks whether anything of the role still runs, and stops nothing, leaves it out.
+func (c *Cell) inventory(roles []string, comms *deskCommsConfig, kept bool) *reconcilePlan {
 	plan := &reconcilePlan{commsCfg: comms}
 	eligible := map[string]*reconcileEntry{} // roles whose lease is free
 	inventoried := map[string]bool{}
@@ -300,7 +325,23 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 				break
 			}
 		}
+		if kept {
+			// What is kept does not need that listing to be named. The file stays for a launch that
+			// has it, since without it nothing can be offered.
+			plan.Watched, _, plan.Kept = c.addKeptStrays(nil, nil, eligible, plan.protected)
+			for _, role := range slices.Sorted(maps.Keys(eligible)) {
+				for _, path := range c.keptFiles(role) {
+					if c.keptTold[path] {
+						delete(c.keptTold, path)
+						plan.Kept = append(plan.Kept, keptReport{role, cellstop.Report{Err: err}})
+					}
+				}
+			}
+		}
 		return plan
+	}
+	if kept {
+		marked, unattributed, plan.Kept = c.addKeptStrays(marked, unattributed, eligible, plan.protected)
 	}
 	plan.scanned = true
 	// A live member of a dead role child's process group descends from that child, but without a
@@ -310,7 +351,7 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 		for _, u := range members {
 			e.Class = reconcileAlive
 			e.PIDs = append(e.PIDs, u.PID)
-			e.Evidence = append(e.Evidence, fmt.Sprintf("pid %d (%s) is still in the dead role child's process group %d with no readable cell marker; it is never signalled", u.PID, u.Identity, g))
+			e.Evidence = append(e.Evidence, fmt.Sprintf("pid %d (%q) is still in the dead role child's process group %d with no readable cell marker; it is never signalled", u.PID, u.Identity, g))
 		}
 	}
 	recorded := map[int]bool{}
@@ -326,6 +367,10 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 		e, free := eligible[m.Role]
 		if !free {
 			continue // a live window owns the role: its processes are its own business
+		}
+		if m.Watched {
+			plan.Watched = append(plan.Watched, m)
+			continue
 		}
 		if m.Orphan {
 			plan.Orphans = append(plan.Orphans, m) // listed on its role's record below, once every record exists
@@ -345,11 +390,11 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 		if m.Shielded {
 			why = "is still running and is shielded (it is, sits above, or is hosted alongside something live)"
 		}
-		e.Evidence = append(e.Evidence, fmt.Sprintf("marked process pid %d (%s) %s; the record cannot be dead while it runs, and it is never signalled", m.PID, m.Identity, why))
+		e.Evidence = append(e.Evidence, fmt.Sprintf("marked process pid %d (%q) %s; the record cannot be dead while it runs, and it is never signalled", m.PID, m.Identity, why))
 	}
 	// Orphans join their role's record only after the scan: a live marked process above may create
 	// that record after an orphan of the same role was already seen (the scan runs in pid order).
-	for _, o := range plan.Orphans {
+	for _, o := range plan.stoppable() {
 		if e := eligible[o.Role]; e != nil {
 			e.marked = append(e.marked, o.PID)
 		}
@@ -521,6 +566,22 @@ func (c *Cell) stopOrphans(orphans []cellstop.Marked) error {
 var errSpared = errors.New("another program of this cell still runs")
 
 func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig, out io.Writer) error {
+	if plan.spare != nil && slices.ContainsFunc(plan.Orphans, plan.spare) {
+		return errSpared
+	}
+	var last *reconcilePlan
+	// Said at the end: the steps below may still stop some of it, and the last look may find what
+	// the first could not.
+	say := c.stopKept(plan, out)
+	tell := sync.OnceFunc(func() { say(last) })
+	defer tell()
+	if len(plan.Watched) > 0 {
+		next := c.reconcileInventory(roles, comms)
+		next.spare, next.keepStops = plan.spare, plan.keepStops
+		if plan = next; plan.blocked() != "" {
+			return fmt.Errorf("after stopping what was left running: %s", plan.blocked())
+		}
+	}
 	for round := 0; ; round++ {
 		if plan.spare != nil && slices.ContainsFunc(plan.Orphans, plan.spare) {
 			return errSpared
@@ -565,9 +626,10 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 		}
 		_, _ = fmt.Fprintf(out, "[reconcile] %s: recovery recorded\n", e.Role)
 	}
-	if after := c.reconcileInventory(roles, comms); after.actionable() {
+	if last = c.reconcileInventory(roles, comms); last.actionable() {
 		return fmt.Errorf("stale state remains after recovery")
 	}
+	tell() // what still runs, before the desks that have ended: its own is not one of them
 	// The same finding for the desks' scratch tasks. It is judged on the tasks' own
 	// evidence, not on this inventory's, and a failure is no reason to refuse the launch:
 	// the started desk looks again.
@@ -605,9 +667,10 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 			fmt.Fprintf(w, "[reconcile]   %s\n", ev)
 		}
 	}
-	for _, o := range p.Orphans {
-		fmt.Fprintf(w, "[reconcile] orphan pid=%d role=%s parent=%d started=%s\n", o.PID, o.Role, o.Parent, o.Identity)
+	for _, o := range p.stoppable() {
+		_, _ = fmt.Fprintf(w, "[reconcile] orphan pid=%d role=%s parent=%d started=%q\n", o.PID, o.Role, o.Parent, o.Identity)
 	}
+	p.printKept(w)
 	if p.ScanErr != nil {
 		fmt.Fprintf(w, "[reconcile] process listing could-not-check: %v\n", p.ScanErr)
 	}
@@ -622,16 +685,34 @@ func (p *reconcilePlan) print(w io.Writer, c *Cell) {
 		}
 	}
 	fmt.Fprintf(w, "[reconcile] plan: stop %d orphaned processes (SIGTERM, %s grace, SIGKILL, re-checked by pid and start time); close %d recorded surfaces; clear %d records (%s)\n",
-		len(p.Orphans), orphanGrace, surfaces, len(clear), orDefault(strings.Join(clear, " "), "none"))
+		len(p.stoppable()), orphanGrace, surfaces, len(clear), orDefault(strings.Join(clear, " "), "none"))
 	fmt.Fprintln(w, "[reconcile] untouched: live lease holders, comms messages, keys, configuration, worktrees, branches and the Go cache")
 	if len(clear) > 0 {
 		_, _ = fmt.Fprintf(w, "[reconcile] scratch: nothing is deleted here; clearing also records which desks have ended, which starts the %s wait after which the scratch sweep takes their work\n", cellscratch.HandoffGrace)
 	}
-	if len(p.Orphans) > 0 || len(clear) > 0 {
+	if len(p.stoppable()) > 0 || len(clear) > 0 {
 		root, name := c.reenter()
 		sh := operatorShell()
 		fmt.Fprintf(w, "[reconcile] Go cache consumer records are never cleared here: if `cellctl --cells-root %s cache %s status` names a process this run proved dead, recover it with `cache %s recover --confirm-stopped`\n",
 			sh.quote(root), sh.quote(name), sh.quote(name))
+	}
+}
+
+// printWatched names what a yes would have stopped, where nothing is asked, except for those named.
+func (p *reconcilePlan) printWatched(w io.Writer, named map[cellstop.ID]bool) {
+	for _, o := range p.Watched {
+		if !named[cellstop.ID{PID: o.PID, Start: o.Start}] {
+			_, _ = fmt.Fprintf(w, "[reconcile] left running: pid %d (%q), started by an earlier %s; stop it by hand if it is not wanted\n", o.PID, o.Identity, o.Role)
+		}
+	}
+}
+
+// printKept names what the kept records prove and nothing will stop.
+func (p *reconcilePlan) printKept(w io.Writer) {
+	for _, k := range p.Kept {
+		for _, line := range k.lines() {
+			_, _ = fmt.Fprintln(w, line)
+		}
 	}
 }
 
@@ -641,8 +722,8 @@ func (p *reconcilePlan) printCommands(w io.Writer, c *Cell) {
 	sh := operatorShell()
 	prefix := "cellctl --cells-root " + sh.quote(root)
 	fmt.Fprintln(w, "[reconcile] to recover by hand, first confirm every process named above has stopped, then run:")
-	for _, o := range p.Orphans {
-		fmt.Fprintf(w, "  kill -TERM %d    # orphan role=%s started %s — check it is still that process first\n", o.PID, o.Role, o.Identity)
+	for _, o := range p.stoppable() {
+		_, _ = fmt.Fprintf(w, "  kill -TERM %d    # orphan role=%s started %q — check it is still that process first\n", o.PID, o.Role, o.Identity)
 	}
 	for _, e := range p.Entries {
 		if e.Class == reconcileOwned {

@@ -262,19 +262,19 @@ func TestScratchEndedEvidence(t *testing.T) {
 			s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) {
 				return inUse(r.Record.ID), nil
 			}
-		}, "still belongs to it or uses its files: pid 55 (loop)"},
+		}, "still belongs to it or uses its files: pid 55 (\"loop\")"},
 		{"process list unreadable", func(s *Store, _ *Run) {
 			s.sys.holders = func(context.Context) (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, errors.New("denied") }
 		}, "could-not-check: the process list"},
-		{"hidden leftover from its life", stray("200.000000"), "pid 77 (/bin/bash)"},
-		{"hidden leftover of unknown age", stray(""), "pid 77 (/bin/bash)"},
+		{"hidden leftover from its life", stray("200.000000"), "pid 77 (\"/bin/bash\")"},
+		{"hidden leftover of unknown age", stray(""), "pid 77 (\"/bin/bash\")"},
 		{"hidden leftover, however old the desk", func(s *Store, r *Run) {
 			rec, err := s.record(r.Record.ID)
 			must(t, err)
 			rec.Created = rec.Created.Add(-1000 * 24 * time.Hour)
 			must(t, s.save(rec))
 			stray("200.000000")(s, r)
-		}, "pid 77 (/bin/bash)"},
+		}, "pid 77 (\"/bin/bash\")"},
 		{"hidden leftover from before it", stray("99.000000"), ""},
 		{"restarted since, pids reused", func(s *Store, _ *Run) {
 			s.sys.boot = func() (string, error) { return "boot-2", nil }
@@ -295,13 +295,13 @@ func TestScratchEndedEvidence(t *testing.T) {
 		{"lease removed", func(s *Store, r *Run) {
 			must(t, s.root.Remove(r.Record.ID+"/owner.lock"))
 		}, "its execution lease is missing"},
-		{"pathless process in the desk's worktree", near("200.000000", "/w/role/sub"), "pid 78 (loop)"},
-		{"such a process of unknown age", near("", "/w/role"), "pid 78 (loop)"},
+		{"pathless process in the desk's worktree", near("200.000000", "/w/role/sub"), "pid 78 (\"loop\")"},
+		{"such a process of unknown age", near("", "/w/role"), "pid 78 (\"loop\")"},
 		{"such a process from before the desk", near("99.000000", "/w/role"), ""},
 		{"such a process elsewhere", near("200.000000", "/w/role2"), ""},
 		{"earlier cellctl, hidden process days older", old(48 * time.Hour), ""},
-		{"earlier cellctl, hidden process hours older", old(5 * time.Hour), "pid 77 (/bin/bash)"},
-		{"earlier cellctl, hidden process of unknown age", old(0), "pid 77 (/bin/bash)"},
+		{"earlier cellctl, hidden process hours older", old(5 * time.Hour), "pid 77 (\"/bin/bash\")"},
+		{"earlier cellctl, hidden process of unknown age", old(0), "pid 77 (\"/bin/bash\")"},
 		{"boot unreadable proves nothing", func(s *Store, _ *Run) {
 			s.sys.boot = func() (string, error) { return "", errors.New("denied") }
 		}, "could-not-check: this machine's boot"},
@@ -502,7 +502,7 @@ func TestScratchRecognisedMoment(t *testing.T) {
 		if row := rowOf(t, s, run, false); row.Action != "keep" {
 			t.Fatalf("dry run would take a possible leftover's files: %+v", row)
 		}
-		if row := rowOf(t, s, run, true); row.Action != "keep" || !strings.Contains(row.Reason, "pid 77 (/bin/bash)") || !exists(t, filepath.Join(run.Work(), "build")) {
+		if row := rowOf(t, s, run, true); row.Action != "keep" || !strings.Contains(row.Reason, "pid 77 (\"/bin/bash\")") || !exists(t, filepath.Join(run.Work(), "build")) {
 			t.Fatalf("a possible leftover's files taken: %+v", row)
 		}
 	}
@@ -753,5 +753,47 @@ func TestScratchRootFaultFailsClosed(t *testing.T) {
 	rep, err := s.Sweep(DefaultPolicy(), true)
 	if err == nil || !rep.Partial || rep.Reclaimed != 0 || !exists(t, filepath.Join(moved, r.Record.ID, "work", "build")) {
 		t.Fatalf("a replaced root was swept: %v %+v", err, rep)
+	}
+}
+
+// What a desk's supervisor saw start and still runs holds its task in every state that has not been
+// reaped, whatever the process list shows.
+func TestScratchWatchedHolds(t *testing.T) {
+	s := scratchStore(t)
+	quietSystem(s)
+	killed, acked, left := deadDesk(t, s), deadDesk(t, s), scratchRun(t, s)
+	acknowledge(t, acked)
+	must(t, left.Started(deadChild))
+	must(t, left.Finish(1, false)) // something was left running
+	must(t, left.Close())
+	rec, err := s.record(left.Record.ID)
+	must(t, err)
+	rec.Created, rec.Finished = rec.Created.Add(-2*HandoffGrace), rec.Finished.Add(-2*HandoffGrace)
+	must(t, s.save(rec))
+	why := "a process that its desk started still runs: pid 7"
+	s.Watched(func(Record) string { return why })
+	if ids, err := s.RecogniseEnded(); err != nil || len(ids) != 0 {
+		t.Fatalf("recognised %v, %v", ids, err)
+	}
+	for _, r := range []*Run{killed, acked, left} {
+		if row := rowOf(t, s, r, true); row.Action != "keep" || !strings.Contains(row.Reason, why) {
+			t.Errorf("%+v", row)
+		}
+	}
+	why = ""
+	if ids, err := s.RecogniseEnded(); err != nil || len(ids) != 1 {
+		t.Fatalf("recognised %v, %v", ids, err)
+	}
+	for _, r := range []*Run{acked, left} {
+		if row := rowOf(t, s, r, false); row.Action == "keep" {
+			t.Errorf("held by nothing: %+v", row)
+		}
+	}
+}
+
+// A process chooses its name, and these words reach a terminal and a log.
+func TestScratchQuotesPrograms(t *testing.T) {
+	if got, want := describe([]cellstop.ScratchUser{{PID: 7, Program: "x\x1b[2J"}}), `pid 7 ("x\x1b[2J")`; got != want {
+		t.Errorf("%q, want %q", got, want)
 	}
 }

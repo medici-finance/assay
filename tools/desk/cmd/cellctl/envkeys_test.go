@@ -736,6 +736,8 @@ func cellSnapshot(t *testing.T, c *Cell) map[string]string {
 	m["scratch sweep interval"] = fmt.Sprintf("%v %v", si, err)
 	ack, err := c.scratchAckOnClose()
 	m["scratch ack on close"] = fmt.Sprintf("%v %v", ack, err)
+	strays, err := c.stopStraysOn()
+	m["stop strays"] = fmt.Sprintf("%v %v", strays, err)
 	for _, role := range strings.Fields(rolesDefault) {
 		for _, harness := range harnessValues {
 			m["model "+role+" on "+harness] = fmt.Sprintf("%+v", c.resolveRoleModel(role, harness))
@@ -997,6 +999,7 @@ var templateDefaultProof = map[string]string{
 	"CELL_SCRATCH_MAX_BYTES":          "resolved: scratch",
 	"CELL_SCRATCH_SWEEP_INTERVAL":     "resolved: scratch sweep interval",
 	"CELL_SCRATCH_ACK_ON_CLOSE":       "resolved: scratch ack on close",
+	"CELL_STOP_STRAYS":                "resolved: stop strays",
 	"CELL_HARNESS":                    "resolved: harness",
 	"CELL_COCKPIT":                    "resolved: cockpit",
 	"CELLCTL_GENERATED_FILES":         "resolved: generated files",

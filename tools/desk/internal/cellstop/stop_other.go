@@ -2,10 +2,16 @@
 
 package cellstop
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// errNoInventory is a variable, so that a caller's error check is not a constant here.
+var errNoInventory = errors.New("cell reset process inspection requires macOS or Linux")
 
 func inventory() (map[int]process, error) {
-	return nil, fmt.Errorf("cell reset process inspection requires macOS or Linux")
+	return nil, errNoInventory
 }
 func ancestors(map[int]process) map[int]bool { return nil }
 func terminate(process, bool) error {

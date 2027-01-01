@@ -151,7 +151,7 @@ func TestHiddenStrays(t *testing.T) {
 
 func TestParseLsof(t *testing.T) {
 	const id = "task-00000000000fade5"
-	got := parseLsof("p10\nfcwd\nn/cells/a/run/scratch/" + id + "/work\nftxt\nn/bin/bash\n" +
+	got := lsofFileUse("p10\nfcwd\nn/cells/a/run/scratch/" + id + "/work\nftxt\nn/bin/bash\n" +
 		"p11\nfcwd\nn/\nf3\nn/x/" + id + "/work/log\np12\nfcwd\nnpermission denied\np13\nf4\nn/y/" + id + "x/z\n")
 	if !got[10].read || !slices.Equal(got[10].ids, []string{id}) || !got[11].read || !slices.Equal(got[11].ids, []string{id}) {
 		t.Fatalf("%+v", got)

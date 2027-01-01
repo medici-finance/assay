@@ -1,6 +1,10 @@
 package cellstop
 
-import "testing"
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
 
 // regression: #2880
 func TestMarkedOrphanOwnership(t *testing.T) {
@@ -185,5 +189,74 @@ func TestMarkedSubreaperStillListed(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].PID != 300 || got[1].PID != 301 || got[0].Orphan || got[1].Orphan {
 		t.Fatalf("subreaper-hosted marked processes must be listed as non-orphans, got %+v", got)
+	}
+}
+
+// A helper marked by hand to outlive its desk is not the next launch's orphan. cellctl's own mark,
+// which a desk's children can inherit, changes nothing here.
+func TestMarkedToOutliveIsNoOrphan(t *testing.T) {
+	m := Marker{Cell: "a", Dir: "/cells/a"}
+	mark := func(by string) map[string]string {
+		return map[string]string{EnvCell: "a", EnvCellDir: "/cells/a", EnvCellRole: "worker-desk", EnvOutlivesDesk: by}
+	}
+	all := map[int]process{
+		10:  {pid: 10, parent: 1, env: mark("1"), envRead: true},
+		11:  {pid: 11, parent: 1, env: mark(MarkedByCellctl), envRead: true},
+		20:  {pid: 20, parent: 1, env: mark(""), envRead: true}, // a script waiting for its helper
+		21:  {pid: 21, parent: 20, env: mark("1"), envRead: true},
+		900: {pid: 900, parent: 1, env: map[string]string{}},
+	}
+	got, err := markedIn(all, m, map[int]bool{900: true}, nil)
+	if err != nil || len(got) != 2 || got[0].PID != 11 || !got[0].Orphan || got[1].PID != 20 || !got[1].Orphan {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// A member that was without its environment at one look only was just starting or ending. One that
+// is so twice stays unattributed, whatever comes and goes beside it.
+func TestScanLooksAgain(t *testing.T) {
+	a, b, c := Unattributed{PID: 11, Group: 9}, Unattributed{PID: 12, Group: 9}, Unattributed{PID: 13, Group: 9}
+	for name, tc := range map[string]struct {
+		looks       [][]Unattributed
+		took, found int
+	}{
+		"none":              {[][]Unattributed{nil}, 1, 0},
+		"gone at the next":  {[][]Unattributed{{a}, nil}, 2, 0},
+		"another each time": {[][]Unattributed{{a}, {b}, {c}, nil}, 4, 0},
+		"one stays":         {[][]Unattributed{{a, b}, {b, c}, nil}, 2, 2},
+		"never none":        {[][]Unattributed{{a}, {b}, {a}, {b}, {a}, {b}, nil}, scanLooks, 1},
+	} {
+		took := 0
+		_, got, err := settled(func() ([]Marked, map[int][]Unattributed, error) {
+			took++
+			if us := tc.looks[took-1]; us != nil {
+				return nil, map[int][]Unattributed{9: us}, nil
+			}
+			return nil, nil, nil
+		})
+		if err != nil || took != tc.took || len(got[9]) != tc.found {
+			t.Errorf("%s: %d looks found %v, %v", name, took, got, err)
+		}
+	}
+}
+
+// A listing in which a parent is missing is taken again, for as long as the looks last. Any other
+// error is final.
+func TestScanTakesAListingWithAGapAgain(t *testing.T) {
+	gap, other := fmt.Errorf("pid 7: %w", errGap), errors.New("no ps")
+	for name, tc := range map[string]struct {
+		errs []error
+		took int
+		want error
+	}{
+		"once":   {[]error{gap, nil}, 2, nil},
+		"always": {[]error{gap, gap, gap, gap, gap, gap, nil}, scanLooks, errGap},
+		"other":  {[]error{other, nil}, 1, other},
+	} {
+		took := 0
+		_, _, err := settled(func() ([]Marked, map[int][]Unattributed, error) { took++; return nil, nil, tc.errs[took-1] })
+		if took != tc.took || !errors.Is(err, tc.want) {
+			t.Errorf("%s: %d looks, %v", name, took, err)
+		}
 	}
 }

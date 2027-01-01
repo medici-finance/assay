@@ -1296,6 +1296,18 @@
       "file": "internal/cellscratch/uses.go",
       "old": "err != nil && !errors.Is(err, fs.ErrNotExist) {\n\t\t\treturn filepath.Dir(at)",
       "new": "false && err != nil {\n\t\t\treturn filepath.Dir(at)"
+    },
+    {
+      "name": "ask nobody what the supervisor saw",
+      "file": "internal/cellscratch/ended.go",
+      "old": "if why := s.watched(r); why != \"\" {",
+      "new": "if why := s.watched(r); false && why != \"\" {"
+    },
+    {
+      "name": "name a program as it calls itself",
+      "file": "internal/cellscratch/ended.go",
+      "old": "\"pid %d (%q)\", u.PID",
+      "new": "\"pid %d (%s)\", u.PID"
     }
   ]
 }

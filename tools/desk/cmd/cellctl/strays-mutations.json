@@ -1,0 +1,179 @@
+{
+  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestKeptStraysFoundAfterTheAnswer|TestKeptStraysOfReclaimedRunAreNamed|TestKeptStraysNobodyAgreedToAreLeft|TestKeptStrayProvenAfterTheAnswerIsLeft|TestUpPlanNamesKeptStrays|TestUpPlanIsNotReadFromNames|TestUpPlanMeasuresLeftovers|TestUpgradeNamesKeptStrays|TestReconcileQuotesNames|TestRunIDIsNoOtherFolder|TestUpgradeSaysWhatRunsInAProgram|TestKeptHelperIsNamedAfterApply|TestKeptStrayHoldsItsDesksScratch|TestUnreadableKeptStraysHoldTheirRole|TestKeptStraysAreNamedBeforeEndedDesks|TestEndedGroupMemberKeepsNoRecordAlive|TestUpgradeNamesLateLoopOnce|TestSparedOrphanComesBeforeKeptStrays)$'",
+  "control": {
+    "name": "CONTROL - nothing kept is ever read",
+    "file": "cmd/cellctl/strays.go",
+    "old": "\t\tfor _, path := range c.keptFiles(role) {\n\t\t\tstrays, rep",
+    "new": "\t\tfor _, path := range c.keptFiles(role)[:0] {\n\t\t\tstrays, rep"
+  },
+  "mutations": [
+    {
+      "name": "not name what a reclaimed run left",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\treturn nil, w.unchecked(err)\n",
+      "new": "\t\treturn nil, Report{Err: err}\n"
+    },
+    {
+      "name": "say what the last look found only after something was watched",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\tdefer tell()\n",
+      "new": "\tif len(plan.Watched) > 0 {\n\t\tdefer tell()\n\t} else {\n\t\ttell()\n\t}\n"
+    },
+    {
+      "name": "stop what the question did not name",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\t\t\tif w.agreed[r.id()] {\n",
+      "new": "\t\t\t\t\tif true {\n"
+    },
+    {
+      "name": "take what runs beneath an agreed one though nobody agreed to it",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\tif _, told := w.agreed[r.id()]; told {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "new": ""
+    },
+    {
+      "name": "not ask what the plan spares",
+      "file": "cmd/cellctl/strays.go",
+      "old": "= plan.spare == nil || !plan.spare(o)",
+      "new": "= true"
+    },
+    {
+      "name": "print past the given writer",
+      "file": "cmd/cellctl/strays.go",
+      "old": "_, _ = fmt.Fprintln(out, line)",
+      "new": "fmt.Println(line)"
+    },
+    {
+      "name": "signal before looking for a spared orphan",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\tif plan.spare != nil && slices.ContainsFunc(plan.Orphans, plan.spare) {\n\t\treturn errSpared\n\t}\n\tvar last",
+      "new": "\tvar last"
+    },
+    {
+      "name": "apply an up plan to more than it carries",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "\t\t\tplan.spare = plannedOnly(plannedLeft(role, a), plan.Watched)\n",
+      "new": ""
+    },
+    {
+      "name": "leave them out of the question of an upgrade",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "orphans := plan.stoppable()",
+      "new": "orphans := plan.Orphans"
+    },
+    {
+      "name": "forget a helper that nobody has named yet",
+      "file": "internal/cellstop/watch.go",
+      "old": " && (w.agreed == nil || len(rep.Left) == 0) {",
+      "new": " {"
+    },
+    {
+      "name": "name again each command of a loop that is waited for",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "if !beneath && !slices",
+      "new": "_ = beneath\n\t\tif !slices"
+    },
+    {
+      "name": "let a command that has ended keep a record alive",
+      "file": "cmd/cellctl/strays.go",
+      "old": "if !listed && !u.Ended() {",
+      "new": "if !listed {"
+    },
+    {
+      "name": "record a desk as ended while what it left runs",
+      "file": "cmd/cellctl/scratch_maintain.go",
+      "old": "\ts.Watched(c.stillWatched)\n\tids, err",
+      "new": "\tids, err"
+    },
+    {
+      "name": "sweep the work of a desk while what it left runs",
+      "file": "cmd/cellctl/scratch.go",
+      "old": "\ts.Watched(c.stillWatched)\n",
+      "new": ""
+    },
+    {
+      "name": "forget what runs once a launch has named it",
+      "file": "cmd/cellctl/strays.go",
+      "old": "if c.keptTold[p] && c.shelveKept(p) {",
+      "new": "if c.keptTold[p] {"
+    },
+    {
+      "name": "take a record that cannot be read for none",
+      "file": "cmd/cellctl/strays.go",
+      "old": "\t\tif err != nil {\n\t\t\treturn \"could-not-check what its desk",
+      "new": "\t\tif false {\n\t\t\treturn \"could-not-check what its desk"
+    },
+    {
+      "name": "record the ended desks before naming what is left",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\ttell() // what",
+      "new": "\t// what"
+    },
+    {
+      "name": "show an orphan by its raw name",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "parent=%d started=%q",
+      "new": "parent=%d started=%s"
+    },
+    {
+      "name": "put a raw name beside a kill command",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "orphan role=%s started %q",
+      "new": "orphan role=%s started %s"
+    },
+    {
+      "name": "show a group member by its raw name",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\"pid %d (%q) is still in",
+      "new": "\"pid %d (%s) is still in"
+    },
+    {
+      "name": "show a live marked process by its raw name",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "\"marked process pid %d (%q)",
+      "new": "\"marked process pid %d (%s)"
+    },
+    {
+      "name": "tell a program by its raw name",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "fmt.Sprintf(\"%q, pid %d, since",
+      "new": "fmt.Sprintf(\"%s, pid %d, since"
+    },
+    {
+      "name": "tell what runs in it by its raw name",
+      "file": "cmd/cellctl/upgrade_ended.go",
+      "old": "fmt.Sprintf(\"%q (%d)\"",
+      "new": "fmt.Sprintf(\"%s (%d)\""
+    },
+    {
+      "name": "take \".\" for a run",
+      "file": "cmd/cellctl/strays.go",
+      "old": "id != \".\" && id",
+      "new": " id"
+    },
+    {
+      "name": "take \"..\" for a run",
+      "file": "cmd/cellctl/strays.go",
+      "old": "id != \"..\" && id",
+      "new": "id"
+    },
+    {
+      "name": "read what an up plan names back out of its words",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "plannedOnly(plannedLeft(role, a), plan.Watched)",
+      "new": "func(o cellstop.Marked) bool {\n\t\t\t\treturn o.Watched && !strings.Contains(a.Summary, fmt.Sprintf(\"pid %d (\", o.PID))\n\t\t\t}"
+    },
+    {
+      "name": "take a planned pid that is another process now",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "\t\t\tvalue = start\n",
+      "new": "\t\t\t_ = start\n"
+    },
+    {
+      "name": "call a plan stale because a leftover has ended",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "\t\tcase v == cellcadence.ProcessReused:",
+      "new": "\t\tcase v != cellcadence.ProcessSame:"
+    }
+  ]
+}

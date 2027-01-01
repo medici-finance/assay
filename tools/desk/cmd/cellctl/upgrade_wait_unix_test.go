@@ -251,7 +251,7 @@ func TestUpgradeNamesTheProgramsInADesk(t *testing.T) {
 			}
 			closed := make(chan bool, 1)
 			go func() {
-				w.said1(fmt.Sprintf("kill %d\n  - sleep, pid %d, since ", program, program))
+				w.said1(fmt.Sprintf("kill %d\n  - \"sleep\", pid %d, since ", program, program))
 				time.Sleep(3 * upgradeGrace)
 				var st upgradeState // what a way back would find, if this were broken off now
 				cell := w.cell()

@@ -249,7 +249,8 @@ func cmdCacheRun(args []string) {
 	if len(args) == 0 {
 		die("cache-run requires an executable")
 	}
-	runCachedForeground(args, os.Environ(), "")
+	// It runs in the caller's place, so what it leaves is the caller's, not a cockpit's.
+	runCachedForeground(args, withoutOwnMark(os.Environ()), "")
 }
 func runCachedForeground(args, env []string, dir string) {
 	ctx, stop := cellrunner.NotifyContext(context.Background())

@@ -1,0 +1,341 @@
+{
+  "test": "go test ./internal/cellstop -count=1 -timeout 480s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays|TestStopManyStrays|TestStopStraysReports|TestParse|TestMarkedToOutlive|TestAdopted|TestSettled|TestFindAdopter|TestUnreadable|TestScan|TestOrphanMissed|TestAdopterProbe|TestSocketNamed)'",
+  "control": {
+    "name": "CONTROL - nothing is ever proven",
+    "file": "internal/cellstop/strays.go",
+    "old": "\t\tif proven[pid] || !mine(pid) {",
+    "new": "\t\tif true || proven[pid] || !mine(pid) {"
+  },
+  "mutations": [
+    {
+      "name": "accept a reused pid as a watched one",
+      "file": "internal/cellstop/strays.go",
+      "old": "ok && seen.Start == r.start {",
+      "new": "ok && seen.Start != \"\" && r.pid > 0 {"
+    },
+    {
+      "name": "take another run's id for a live desk's no longer",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\tcase other[pid]:",
+      "new": "\t\tcase false:"
+    },
+    {
+      "name": "let an unset id match everything",
+      "file": "internal/cellstop/strays.go",
+      "old": "\tif nonce == \"\" {\n\t\treturn false\n\t}\n",
+      "new": ""
+    },
+    {
+      "name": "signal another user's process",
+      "file": "internal/cellstop/strays.go",
+      "old": "above[c] || r.uid != s.uid || other[c] {",
+      "new": "above[c] || other[c] {"
+    },
+    {
+      "name": "make the supervisor's ancestors targets",
+      "file": "internal/cellstop/strays.go",
+      "old": "r.zombie || above[c] || r.uid",
+      "new": "r.zombie || r.uid"
+    },
+    {
+      "name": "ignore a live cellctl",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\tcase isCellctl(r.name):",
+      "new": "\t\tcase false:"
+    },
+    {
+      "name": "ignore the lease holders",
+      "file": "internal/cellstop/strays.go",
+      "old": "\tfor _, pid := range s.protect {",
+      "new": "\tfor _, pid := range s.protect[:0] {"
+    },
+    {
+      "name": "hold only the process the live one is in, not what is above it",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif proven[p] {\n\t\t\t\ttop = p\n\t\t\t}",
+      "new": "\t\t\tif proven[p] && top == 0 {\n\t\t\t\ttop = p\n\t\t\t}"
+    },
+    {
+      "name": "decide on a broken parent chain",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif !listed || n > len(s.table) {\n\t\t\t\treturn false",
+      "new": "\t\t\tif !listed || n > len(s.table) {\n\t\t\t\treturn true"
+    },
+    {
+      "name": "stop what was started to outlive the desk",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\tif s.facts[pid].env[EnvOutlivesDesk] != \"\" {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "stop a tmux server in use",
+      "file": "internal/cellstop/strays.go",
+      "old": "\tcase s.used[socket]:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "stop the default tmux server",
+      "file": "internal/cellstop/strays.go",
+      "old": "\tcase socket == s.defaultSocket:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "trust a group id across any gap",
+      "file": "internal/cellstop/strays.go",
+      "old": "recent := !t.last.IsZero() && now.Sub(t.last) <= groupGap",
+      "new": "recent := true"
+    },
+    {
+      "name": "adopt on a parent that was replaced",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\t\tif same {",
+      "new": "\t\t\t\tif same || true {"
+    },
+    {
+      "name": "no SIGKILL",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\tsig = syscall.SIGKILL",
+      "new": "\t\t\tsig = syscall.SIGTERM"
+    },
+    {
+      "name": "signal without reading the start time again",
+      "file": "internal/cellstop/watch.go",
+      "old": "\tif !stillStarted(pid, start) {\n\t\treturn os.ErrProcessDone\n\t}\n",
+      "new": ""
+    },
+    {
+      "name": "trust the kept list across a reboot",
+      "file": "internal/cellstop/watch.go",
+      "old": "err != nil || boot != k.Boot {",
+      "new": "err != nil || boot == \"\" {"
+    },
+    {
+      "name": "trust a group id another process took",
+      "file": "internal/cellstop/strays.go",
+      "old": "(!taken || now.start == leader.Start)",
+      "new": "(!taken || now.start != \"\")"
+    },
+    {
+      "name": "forget what a detached process came out of",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif alive(v) && stays(v.PID) {",
+      "new": "\t\t\tif false {"
+    },
+    {
+      "name": "speak for what came out of something handed on",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif alive(v) && handed[v.PID] {",
+      "new": "\t\t\tif false {"
+    },
+    {
+      "name": "take another desk's cleared process",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\tcase s.seen[pid].Launched && !carriesRun(f.env, s.nonce):",
+      "new": "\t\tcase s.seen[pid].Launched && !f.envRead:"
+    },
+    {
+      "name": "take a live nested task's process",
+      "file": "internal/cellstop/strays.go",
+      "old": "s.taskLive != nil && s.taskLive(f) {",
+      "new": "false {"
+    },
+    {
+      "name": "ignore the tmux server a process names",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tcase up && !r.zombie && isTmux(r.name) && stays(server):",
+      "new": "\t\t\tcase false:"
+    },
+    {
+      "name": "ignore a used server that has ended",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tcase (!up || !isTmux(r.name)) &&",
+      "new": "\t\t\tcase false &&"
+    },
+    {
+      "name": "count the desk's own cockpit",
+      "file": "internal/cellstop/strays.go",
+      "old": "ok && plainPath(socket) != s.ownTmux {",
+      "new": "ok {"
+    },
+    {
+      "name": "ignore a hidden process whose server has ended",
+      "file": "internal/cellstop/strays.go",
+      "old": "h != nil && !alive(*h)",
+      "new": "h != nil && false && !alive(*h)"
+    },
+    {
+      "name": "forget that this stop ended the server",
+      "file": "internal/cellstop/strays.go",
+      "old": "!s.ended[*h] &&",
+      "new": ""
+    },
+    {
+      "name": "stop a listener",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif where != \"\" && !live(",
+      "new": "\t\t\tif false && !live("
+    },
+    {
+      "name": "call what was never signalled stubborn",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\t\t\tif _, sent := asked[r.id()]; sent {",
+      "new": "\t\t\t\t\tif true {"
+    },
+    {
+      "name": "drop the file while something is left",
+      "file": "internal/cellstop/watch.go",
+      "old": "if w.path != \"\" && !rep.Holds() && (",
+      "new": "if w.path != \"\" && ("
+    },
+    {
+      "name": "leave part of a file behind",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t_ = os.Remove(tmp.Name()) // a full disk leaves part of one",
+      "new": "\t\t_ = tmp.Name()"
+    },
+    {
+      "name": "take an unread lsof row for no sockets",
+      "file": "internal/cellstop/sockets.go",
+      "old": "(failed || !typed)",
+      "new": "false"
+    },
+    {
+      "name": "take one failed lsof row for read",
+      "file": "internal/cellstop/sockets.go",
+      "old": "(failed || !typed)",
+      "new": "!typed"
+    },
+    {
+      "name": "ignore the zellij session a process names",
+      "file": "internal/cellstop/strays.go",
+      "old": "session != \"\" && session != s.ownZellij",
+      "new": "false && session != s.ownZellij"
+    },
+    {
+      "name": "offer a helper marked by hand as an orphan",
+      "file": "internal/cellstop/marked.go",
+      "old": "!m.carries(p) || keptByHand(p) {",
+      "new": "!m.carries(p) {"
+    },
+    {
+      "name": "take a helper marked by hand for someone else's live process",
+      "file": "internal/cellstop/marked.go",
+      "old": "p.envRead && !m.carries(p) {",
+      "new": "p.envRead && (!m.carries(p) || keptByHand(p)) {"
+    },
+    {
+      "name": "stop a shell in a stranger's live program",
+      "file": "internal/cellstop/strays.go",
+      "old": "!host.zombie && !proven[r.parent]",
+      "new": "false && !proven[r.parent]"
+    },
+    {
+      "name": "doubt a process that was watched",
+      "file": "internal/cellstop/strays.go",
+      "old": " && s.seen[pid].Start != r.start {",
+      "new": " {"
+    },
+    {
+      "name": "take what adopts orphans for a host",
+      "file": "internal/cellstop/strays.go",
+      "old": "host.id() != s.adopter &&",
+      "new": ""
+    },
+    {
+      "name": "not find out who adopts orphans",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\tid := knownAdopter()\n",
+      "new": "\t\tid := ID{}\n"
+    },
+    {
+      "name": "drop what a stop of the kept would leave",
+      "file": "internal/cellstop/watch.go",
+      "old": "return out, Report{Left: topmost(left), all: left}",
+      "new": "return out, Report{Left: topmost(left[:0])}"
+    },
+    {
+      "name": "take an unreadable start time for gone",
+      "file": "internal/cellstop/watch.go",
+      "old": "return departed(l.PID, l.Start) || keep",
+      "new": "return !stillStarted(l.PID, l.Start) || keep"
+    },
+    {
+      "name": "read an ending process once",
+      "file": "internal/cellstop/watch.go",
+      "old": "for range 200 {",
+      "new": "for range 1 {"
+    },
+    {
+      "name": "use the file of another run",
+      "file": "internal/cellstop/watch.go",
+      "old": "\tchecked := ours(k.Nonce)\n",
+      "new": "\tchecked := ours(k.Nonce)\n\tchecked = nil\n"
+    },
+    {
+      "name": "write a socket's name as it is",
+      "file": "internal/cellstop/sockets.go",
+      "old": "\treturn \"accepts connections on \" + strconv.Quote(path)",
+      "new": "\t_ = strconv.Quote(path)\n\treturn \"accepts connections on \" + path"
+    },
+    {
+      "name": "write a process's name as it is",
+      "file": "internal/cellstop/watch.go",
+      "old": "left running: %q (pid",
+      "new": "left running: %s (pid"
+    },
+    {
+      "name": "let a panic in the stop through",
+      "file": "internal/cellstop/watch.go",
+      "old": "if broke := recover(); broke != nil {",
+      "new": "if broke := any(nil); broke != nil {"
+    },
+    {
+      "name": "forget whose a process was when its host ends",
+      "file": "internal/cellstop/strays.go",
+      "old": "if s.guests[r.id()] && !handed[pid] {",
+      "new": "if false {"
+    },
+    {
+      "name": "not note what was found in a stranger's program",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\tw.guests[ID{l.PID, l.Start}] = true\n",
+      "new": "\t\t\t_ = l\n"
+    },
+    {
+      "name": "judge a group by a process that is just starting or ending",
+      "file": "internal/cellstop/marked.go",
+      "old": "(err != nil || len(unattributed) == 0) {",
+      "new": "(err != nil || true) {"
+    },
+    {
+      "name": "not believe what was seen twice",
+      "file": "internal/cellstop/marked.go",
+      "old": "\t\t\t\tif before[u] {\n",
+      "new": "\t\t\t\tif before[u] && false {\n"
+    },
+    {
+      "name": "give up on a listing with a gap",
+      "file": "internal/cellstop/marked.go",
+      "old": "!errors.Is(err, errGap) && (err",
+      "new": "(errors.Is(err, errGap) || err"
+    },
+    {
+      "name": "give up on an orphan that one look missed",
+      "file": "internal/cellstop/marked.go",
+      "old": "\tif errors.Is(err, errNotOrphan) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "ask who takes in orphans from a desk's folder",
+      "file": "internal/cellstop/watch.go",
+      "old": "\tcmd.Dir = \"/\" //",
+      "new": "\t//"
+    },
+    {
+      "name": "take a socket's name for a port",
+      "file": "internal/cellstop/sockets.go",
+      "old": "\treturn \"accepts connections on \" + strconv.Quote(path)",
+      "new": "\tif strings.HasPrefix(path, \"TCP port \") {\n\t\treturn \"accepts connections on \" + path\n\t}\n\treturn \"accepts connections on \" + strconv.Quote(path)"
+    }
+  ]
+}

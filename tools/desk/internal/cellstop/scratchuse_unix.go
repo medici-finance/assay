@@ -204,31 +204,63 @@ func parseLaunchdJobs(out string) map[int]bool {
 	return jobs
 }
 
-// parseLsof reads `lsof -F pfn`. A process whose working directory lsof names was read;
+// lsofFileUse reads `lsof -F pfn`. A process whose working directory lsof names was read;
 // one it lists without, or leaves out, was not.
-func parseLsof(out string) map[int]fileUse {
+func lsofFileUse(out string) map[int]fileUse {
 	files := map[int]fileUse{}
-	pid, fd := 0, ""
+	for pid, open := range parseLsof(out) {
+		for _, f := range open {
+			if f.name == "" {
+				continue
+			}
+			u := files[pid]
+			u.ids = append(u.ids, pathIDs(f.name)...)
+			if strings.HasPrefix(f.name, "/") && (f.fd == "cwd" || f.fd != "" && f.fd[0] >= '0' && f.fd[0] <= '9') {
+				u.paths = append(u.paths, f.name)
+			}
+			u.read = u.read || f.fd == "cwd" && strings.HasPrefix(f.name, "/")
+			files[pid] = u
+		}
+	}
+	return files
+}
+
+// openFile is one file of a process as lsof shows it; what was not asked for or not given is "".
+type openFile struct {
+	fd, kind, name string
+	listen         bool // a TCP socket that accepts connections
+}
+
+// parseLsof reads `lsof -F` output with the fields p and f, and t, n and T where they were asked
+// for. A process that is listed without any file is present.
+func parseLsof(out string) map[int][]openFile {
+	listed := map[int][]openFile{}
+	pid := 0
 	for line := range strings.Lines(out) {
 		line = strings.TrimSuffix(line, "\n")
 		if line == "" {
 			continue
 		}
-		switch value := line[1:]; line[0] {
-		case 'p':
+		field, value := line[0], line[1:]
+		files := listed[pid]
+		switch {
+		case field == 'p':
 			pid, _ = strconv.Atoi(value)
-			fd = ""
-		case 'f':
-			fd = value
-		case 'n':
-			u := files[pid]
-			u.ids = append(u.ids, pathIDs(value)...)
-			if strings.HasPrefix(value, "/") && (fd == "cwd" || fd != "" && fd[0] >= '0' && fd[0] <= '9') {
-				u.paths = append(u.paths, value)
-			}
-			u.read = u.read || fd == "cwd" && strings.HasPrefix(value, "/")
-			files[pid] = u
+			files = listed[pid]
+		case field == 'f':
+			files = append(files, openFile{fd: value})
+		case len(files) == 0: // it belongs to no file
+		case field == 't':
+			files[len(files)-1].kind = value
+		case field == 'n':
+			files[len(files)-1].name = value
+		case field == 'T':
+			f := &files[len(files)-1]
+			f.listen = f.listen || value == "ST=LISTEN"
+		}
+		if pid > 0 {
+			listed[pid] = files
 		}
 	}
-	return files
+	return listed
 }

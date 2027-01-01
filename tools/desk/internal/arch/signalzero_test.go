@@ -27,6 +27,7 @@ var signalZeroAllowed = map[string]string{
 	"tools/desk/cmd/cellctl/status.go:pidAlive":                   "asks deskkit.ProcessStart after the probe",
 	"tools/desk/internal/deskkit/lockproc_darwin.go:procAlive":    "its caller procInfo reads SZOMB after the probe",
 	"tools/desk/internal/deskkit/lockproc_linux.go:readProc":      "asked only when /proc has no record; an answer is could-not-check, never running",
+	"tools/desk/internal/cellstop/table_linux.go:processTable":    "a process it does not show is never a stop target, and one that ran is asked of deskkit.ProcessStart",
 	"tools/desk/internal/deskkit/lockproc_other.go:procStart":     "no process state is readable on these platforms",
 }
 

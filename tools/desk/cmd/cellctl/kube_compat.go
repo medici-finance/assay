@@ -412,7 +412,7 @@ func kubeLocalQuiescence(c *Cell, role string) error {
 	if e == nil && (prior.Running || prior.Cell != c.Name || prior.Role != role) {
 		return errors.New("unfinished or foreign local checkpoint; reconcile before migration")
 	}
-	inventory := c.reconcileInventory([]string{role}, nil)
+	inventory := c.inventory([]string{role}, nil, false)
 	if len(inventory.Orphans) > 0 {
 		return errors.New("marked local role execution survives; reconcile before migration")
 	}

@@ -113,7 +113,7 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 		if runErr == nil {
 			env := c.telemetryEnv(os.Environ())
 			cellsRoot, cellName := c.reenter()
-			env = taskTempEnv(env, r.Work())
+			env = nestedTaskEnv(taskTempEnv(env, r.Work()))
 			for k, v := range map[string]string{"ASSAY_SCRATCH_ID": r.Record.ID, "ASSAY_SCRATCH_ROOT": root, "ASSAY_SCRATCH_CELL": cellName, "CELLS_ROOT": cellsRoot, "ASSAY_SOURCE_ROOT": abs, "ASSAY_SOURCE_REVISION": sha} {
 				env = envSet(env, k, v)
 			}
@@ -159,5 +159,6 @@ func scratchJSON(v any) {
 // (scratch_maintain.go); neither runs on the launch or completion path.
 func (c *Cell) sweepScratch(s *cellscratch.Store, p cellscratch.Policy, apply bool) (cellscratch.Report, error) {
 	s.NeighbourRoots(c.scratchNeighbours()...)
+	s.Watched(c.stillWatched)
 	return s.Sweep(p, apply)
 }

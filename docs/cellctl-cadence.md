@@ -151,6 +151,135 @@ cellctl cadence house recover review-desk --confirm-stopped
 The confirmation is an operator assertion, not a PID-based proof. Recovery does not
 kill an arbitrary recorded PID. Ordinary resume never clears this condition.
 
+### What a desk leaves running
+
+When a desk's harness ends, cellctl ends the harness's whole process group. A process that
+left that group is not reached by this: a polling loop started with `setsid`, a daemon, a
+tmux server a test opened. cellctl stops these too, right after the harness has ended:
+however an interactive desk ends (it finishes, fails, or its window is closed), and after
+every pass of a cadenced desk.
+
+**What is stopped.** Only a process that is provably this desk run's own:
+
+- it carries the run's scratch id in its environment (`ASSAY_SCRATCH_ID`, or a `TMPDIR`
+  inside the run's own work directory). The id is made for one run, so another window of
+  the same role never matches; or
+- cellctl watched it descend from the harness, and the same pid still has the same start
+  time. This finds a process whose environment was emptied, or cannot be read: macOS
+  withholds it for its own programs, such as `/bin/bash` and `/bin/sleep`.
+
+A name, a path or a command line is never proof. Proof is not enough either: a process is
+stopped only when nothing live that is not this run's hosts it, runs in it, or stood above it
+on the way down from the desk, even if it has since detached from that. When this cannot be
+shown, the process is left and named.
+
+cellctl sends SIGTERM, waits two seconds, then sends SIGKILL. Right before each signal it
+looks at the process table again and reads the target's start time once more. No new signal is
+sent after six seconds. A reading under way at that moment is still finished, which can take a few
+seconds more when `lsof` is slow. The desk's exit code never changes. If it takes more than a
+second, a terminal shows `[desk] stopping what this desk left running`.
+
+**What is left alone.** cellctl itself, everything above it, other users' processes and
+other runs are never touched. These are left running even when the desk started them:
+
+| Left running | Said? |
+|---|---|
+| Anything `cellctl` started from inside the desk, with all it hosts: the windows and tmux server of a `cellctl up`, the comms service | no |
+| A process started with `ASSAY_OUTLIVES_DESK=1` in its environment | no |
+| A process that hosts something live: another desk, a running `cellctl`, a process of another run or another user. Everything beside it stays too | yes |
+| A process that accepts connections, on a TCP port or a unix socket outside the run's own work directory, with what it runs under and what it runs: a development server, `adb`, an editor server | yes |
+| A process that only its environment ties to this desk, while it runs in a live program that is not the desk's: a shell in a window that a terminal or an editor, already running, opened for the desk | yes |
+| Your default tmux server; a tmux server that something outside the desk was seen using; a window in a server the desk did not start; `screen`, `zellij`, `herdr` and other terminal servers | yes |
+| What was started in something that is left, and detached from it | yes |
+| Helpers other programs share, known by name: `gpg-agent`, `ssh-agent`, a shared `ssh` connection, git's background maintenance, file monitor and credential cache, `watchman`, `colima`, virtual machines, any `<program> daemon` | yes |
+| A process that came through a `cellctl` and does not say it is this desk's | yes |
+| A process whose sockets cannot be read | yes |
+
+A tmux server also accepts connections. It is stopped when only this desk's processes were
+seen using it, which is how a test's server is told from one you work in. Attaching to it is
+seen. One short command from outside, such as a single `tmux new-window`, can begin and end
+between two readings, and then it is not.
+
+"Yes" is one plain line on the terminal once the harness has given it back, for example
+`[desk] left running: "tmux: server" (pid 4242), started by this desk: something other than the desk was seen using this tmux server`.
+A process that was sent a signal and still runs "did not stop"; one that was never reached
+says "no time was left to stop it". The same lines, and the number of processes stopped, go
+to `run/desk-strays.log` in the cell, because a closed window shows nothing. The terminal
+names five and counts the rest; the log names all. While a process
+of the desk still runs (a helper known by name aside), the desk's scratch is not acknowledged
+and not recorded as reaped.
+
+To let your own helper outlive the desk, start it with the mark `ASSAY_OUTLIVES_DESK=1` in its
+environment. On Linux that is enough: `ASSAY_OUTLIVES_DESK=1 setsid my-helper &`.
+
+On macOS the mark cannot be read on a script, because the system hides the environment of
+`/bin/bash`, `/bin/sh` and `/bin/zsh`, and there is no `setsid`. Start the helper through
+`cellctl cache-run` there. That `cellctl` stays above the helper for as long as it runs, and its
+environment can be read. This line is for a script, or for an agent's shell tool:
+
+```sh
+ASSAY_OUTLIVES_DESK=1 env -u ASSAY_GO_CACHE_POLICY TMPDIR=/tmp perl -MPOSIX -e 'setsid; exec @ARGV' \
+  cellctl cache-run ./my-helper </dev/null >my-helper.log 2>&1 &
+```
+
+`perl` ships with macOS; here it gives the helper a session of its own, so that closing the
+window does not reach it. In a shell with job control, as in a terminal of your own, `setsid` has
+no effect there, and the helper stays in that shell's session. `TMPDIR=/tmp` is needed because the
+desk's own temporary directory is removed some time after the desk. `env -u` keeps the helper from
+counting as a user of the managed Go cache, which would hold up its cleaning; in return, the cache
+can be cleaned while the helper builds with it. The same line works on Linux. To end the helper, stop
+that `cellctl`. If it is killed with `kill -9` instead, the helper runs on and is named.
+
+The mark goes on the helper itself: a helper that empties the environment of what it starts, and
+then ends, takes the mark with it. A marked helper is not offered as an orphan at the next launch
+either, and does not make it refuse. On Linux a browser or an editor opened from the desk needs the mark too, unless it accepts
+connections; macOS's `open` hands those to the system, so they are never the desk's. The mark also
+holds on `cellctl scratch run`.
+
+To turn the whole thing off, set
+`CELL_STOP_STRAYS=off` in `cell.env` or in the machine-wide `defaults.env`. A launch then does not
+read `strays.json` either, and leaves it where it is.
+
+**A nested task** (`cellctl scratch run` inside a desk) has its own scratch id and lease.
+While its supervisor runs it is left alone and named, with everything it detached. Once that supervisor is gone, what
+the task left belongs to the desk above it (`ASSAY_SCRATCH_PARENT` names that desk) and is
+stopped with the rest. A `scratch run` outside a desk does not stop strays.
+
+**When the supervisor itself was killed** (`kill -9`), nothing is stopped then. While it
+lives it keeps the processes it watches in `run/cadence/<role>/strays.json` (pid, start time
+and boot), and once more just before it starts to stop them. The preflight below reads that
+file at the next launch. The file also stays when something was left running, a helper known by name aside. What only that
+file proves never stands in the way of a launch: it is stopped with the rest on a `y`, and what
+cannot be stopped, or cannot be proved any more, is named. A `y` is for the processes that the
+question lists, with what they start after that. One that is first found later is left and named, and so is one that
+the question said would stay. When no record has to be cleared,
+nothing is asked about it at all; it is named and left. What a stop would leave is named in both
+cases, and so is a file that cannot be used: one that is damaged, is not a plain file, or is not
+about a run of the role. When that run's scratch record is gone, the run can no longer be
+checked: what still runs is then named, and not stopped. The file goes when the
+desk starts, once all it proves has been named. If something of it still runs then, the file moves
+to the run's scratch task, which is not recorded as ended or swept before that process ends. When that could not be done, for example because
+`ps` does not run, the launch says so and the file is put aside as `strays-unread-<time>.json`
+for the next one.
+
+**macOS.** Stopping has never been run on macOS. What this relies on there was looked at on a Mac
+with a probe that only reads: start times, which programs hide their environment, and what `lsof`
+answers.
+
+**What it can miss.** The supervisor reads the process table four times a second on macOS
+and once a second on Linux. A process that carries no readable scratch id is missed when it
+detached completely between two readings: on macOS a loop of system programs behind a double
+fork, anywhere a daemon that also emptied its environment, `TMPDIR` included. It keeps
+running and is not named, as before. A process that serves others in a way that is not a
+listening socket, and is not known by name, is stopped with the rest: mark it. So is one that
+listens in another network namespace than its own, and, once a `zellij` has ended, one that was
+started in it without `zellij`'s own environment. And so is what was started in a window that
+another program opened for the desk, and has detached from that window since, or whose program
+ended before the desk did. On Linux the same holds where the program above the desk that takes in
+orphans, such as a user's service manager, has started such a process itself: the two look alike. On macOS the
+sockets are read with the system's `lsof`; what it gives no full answer about is left. Desks of a scrubbed, container or k8s cell are not
+covered, and a Windows desk needs none of this: its job object ends everything.
+
 ### Reconcile preflight
 
 `cellctl up <cell>`, and `cellctl desk <cell> <role>` for its one role, gather that
@@ -202,7 +331,11 @@ one answer instead of one recovery per role. The preflight:
    signalled. One that stayed in the dead role child's process group keeps the record
    `alive`. One that left that group (its own process group or session) is not seen at all,
    and neither is anything descended from a session with no recorded role child; the record
-   can then be cleared while it runs. On a Linux host where orphans re-parent to a child
+   can then be cleared while it runs. The exception is a process the killed supervisor had
+   watched and kept in `strays.json` (see above): the same pid with the same start time in the
+   same boot is proof as strong as the marker, so it is listed as an orphan and stopped on the
+   same `y`, unless it hosts something live or is one of the kinds left alone above. Unlike an
+   orphan with the marker, one that cannot be stopped is named and the launch goes on. On a Linux host where orphans re-parent to a child
    subreaper rather than pid 1, a real orphan is shielded (the subreaper is an ancestor of the
    invoking process) and is never signalled, but it is still listed: the record is `alive`
    and the preflight refuses, the safe direction.

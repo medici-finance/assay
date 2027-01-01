@@ -109,15 +109,16 @@ func (u *upgrade) lookMarked() *reconcilePlan {
 }
 
 func (u *upgrade) leftBy(plan *reconcilePlan) {
-	if len(plan.Orphans) == 0 {
+	orphans := plan.stoppable() // what only a killed desk's own record proves is named and ended alike
+	if len(orphans) == 0 {
 		return
 	}
 	table, _ := programTable()
 	var all []int
-	for _, o := range plan.Orphans {
+	for _, o := range orphans {
 		all = append(all, o.PID)
 	}
-	for _, o := range plan.Orphans {
+	for _, o := range orphans {
 		u.left = append(u.left, leftover{o, table.tell(o.PID, all), true})
 	}
 }
@@ -128,11 +129,11 @@ func (t programs) tell(pid int, known []int) string {
 	if !ok {
 		return fmt.Sprintf("the program with the pid %d", pid)
 	}
-	what := fmt.Sprintf("%s, pid %d, since %s", is.name, pid, is.since.Local().Format("2 Jan 15:04"))
+	what := fmt.Sprintf("%q, pid %d, since %s", is.name, pid, is.since.Local().Format("2 Jan 15:04"))
 	var others []string
 	for _, p := range t.under(pid) {
 		if !slices.Contains(known, p) {
-			others = append(others, fmt.Sprintf("%s (%d)", t[p].name, p))
+			others = append(others, fmt.Sprintf("%q (%d)", t[p].name, p))
 		}
 	}
 	if len(others) > 0 {
@@ -185,10 +186,17 @@ func (u *upgrade) late() (late []leftover, may map[string]bool) {
 	return late, may
 }
 
-// newLate: one of them is not told yet.
-func (u *upgrade) newLate() bool {
+// newLate are those of them that are not told yet. What runs beneath one is not told for itself: a
+// loop starts another every moment.
+func (u *upgrade) newLate() (untold []leftover) {
 	late, _ := u.late()
-	return slices.ContainsFunc(late, func(l leftover) bool { return !slices.Contains(u.toldLate, l.key()) })
+	for _, l := range late {
+		beneath := slices.ContainsFunc(late, func(o leftover) bool { return o.PID == l.Parent })
+		if !beneath && !slices.Contains(u.toldLate, l.key()) {
+			untold = append(untold, l)
+		}
+	}
+	return untold
 }
 
 // lookCockpit: `up` could open no window for the desks.
@@ -242,7 +250,7 @@ func listed(names []string) string {
 // for is named and left alone; as long as one runs, late is true and nothing is cleared.
 func (u *upgrade) clearEnded() (late bool, err error) {
 	plan, comms := u.lookEnded()
-	for n := 0; n < 5 && (len(u.person) > 0 || u.newLate()) || u.unseen != nil; n++ { // a window that closes right now needs a moment
+	for n := 0; n < 5 && (len(u.person) > 0 || len(u.newLate()) > 0) || u.unseen != nil; n++ { // a window that closes right now needs a moment
 		if n == 5 && u.unseen != nil {
 			u.tellBlind(u.unseen)
 		}
@@ -255,15 +263,15 @@ func (u *upgrade) clearEnded() (late bool, err error) {
 	}
 	wait, may := u.late()
 	if len(wait) > 0 {
-		if u.newLate() {
-			say("I wait for this as for running work, though its desk is gone. To end it sooner, type in another window: kill %s%s", pids(wait), lines(wait))
-			for _, l := range wait {
+		if untold := u.newLate(); len(untold) > 0 {
+			say("I wait for this as for running work, though its desk is gone. To end it sooner, type in another window: kill %s%s", pids(untold), lines(untold))
+			for _, l := range untold {
 				u.toldLate = append(u.toldLate, l.key())
 			}
 		}
 		return true, nil
 	}
-	if len(u.ended) == 0 && len(plan.Orphans) == 0 {
+	if len(u.ended) == 0 && len(plan.stoppable()) == 0 {
 		return false, nil
 	}
 	u.tellEnded()
