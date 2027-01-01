@@ -223,9 +223,15 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 		if why := reviewConfigHold(dir, rt, admin); why != "" {
 			return why
 		}
+		// Git is given the directories confirmed here and follows no link of the checkout's.
+		if linked, err := linkedAdminDir(guard.commonDir, rt); err != nil {
+			return "checkout registration: " + err.Error()
+		} else if linked != admin {
+			return "checkout registration changed"
+		}
 		// The index first: a submodule holds before `status` below could enter it and obey its
 		// own configuration.
-		flags, err := reviewInventory(rt, "--git-dir="+admin, "--work-tree="+rt, "ls-files", "-v", "--stage", "-z")
+		flags, _, err := targetGit(guard.commonDir, admin, rt, "ls-files", "-v", "--stage", "-z")
 		if err != nil {
 			return err.Error()
 		}
@@ -239,7 +245,7 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 		}
 		// Pin the index to this checkout, include ignored files and override
 		// user settings that could hide untracked files or a dirty submodule.
-		status, err := reviewInventory(rt, "--git-dir="+admin, "--work-tree="+rt, "--no-optional-locks", "-c", "core.untrackedCache=false", "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=none")
+		status, _, err := targetGit(guard.commonDir, admin, rt, "-c", "core.untrackedCache=false", "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=dirty")
 		if err != nil {
 			return err.Error()
 		}

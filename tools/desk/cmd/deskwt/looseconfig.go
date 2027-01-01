@@ -26,7 +26,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/reviewhome"
 )
@@ -66,17 +65,19 @@ type configHoldError struct{ why string }
 
 func (e configHoldError) Error() string { return e.why }
 
-// worktreeConfigHold returns the reason git must not be started in the worktree whose admin
-// directory is admin, or nil.
-func worktreeConfigHold(rt, admin string) error {
+// worktreeConfigHold returns the reason git must not be started in the worktree of common whose
+// admin directory is admin, or nil. It reads the config.worktree git will read: targetGit
+// gives git the same admin directory.
+func worktreeConfigHold(common, admin string) error {
 	path := filepath.Join(admin, "config.worktree")
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	// `git config --file` reads this one file, runs nothing and follows no include.
-	out, err := reviewInventory(rt, "config", "--file", path, "--null", "--name-only", "--list")
+	// `git config --file` reads this one file, runs nothing and follows no include. It is
+	// started in the repository's own directory, never in the tree that is being judged.
+	out, err := reviewInventory(common, "config", "--file", path, "--null", "--name-only", "--list")
 	if err != nil {
 		return err
 	}
@@ -93,31 +94,92 @@ func worktreeConfigHold(rt, admin string) error {
 	return nil
 }
 
-// linkedAdminDir is the admin directory rt's .git file names. It must use the common Git
-// directory common and point back at rt. A .git file that points at another repository would
-// lend that repository's configuration to every read.
+// linkedAdminDir returns the admin directory of the worktree rt: a real directory directly in
+// common/worktrees, where common is the repository's own common Git directory, already
+// resolved. It is an error when rt's .git file, or that directory's commondir or gitdir file,
+// leads anywhere else.
+//
+// Git resolves those files itself, by rules of its own: it strips only line ends, and follows
+// `link/..` as the disk does. A second resolution here that differed in anything would approve
+// one repository and let git read another. So each path is handed to the operating system as
+// it is written, and compared by file identity; and targetGit then gives git the two
+// directories checked here, so that git reads none of these files.
 func linkedAdminDir(common, rt string) (string, error) {
-	admin, err := gitcore.GitDir(rt)
+	dotGit := filepath.Join(rt, ".git")
+	link, err := readLink(dotGit)
 	if err != nil {
 		return "", err
 	}
-	shared, err := gitcore.CommonDir(rt)
+	link, ok := strings.CutPrefix(link, "gitdir: ")
+	if !ok {
+		return "", errors.New("its .git file is not a link to an admin directory")
+	}
+	registry := filepath.Join(common, "worktrees")
+	admin := filepath.Join(registry, filepath.Base(link))
+	for _, dir := range []string{registry, admin} {
+		if fi, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+			return "", errors.New("its .git file names another repository, or an entry this one does not have")
+		} else if err != nil {
+			return "", err
+		} else if !fi.IsDir() {
+			return "", errors.New("the repository's worktree registry holds no directory of its own for it")
+		}
+	}
+	if filepath.Dir(admin) != registry {
+		return "", errors.New("its .git file names no single entry of the worktree registry")
+	}
+	if !samePlace(rt, link, admin) {
+		return "", errors.New("its .git file names another repository")
+	}
+	shared, err := readLink(filepath.Join(admin, "commondir"))
 	if err != nil {
 		return "", err
 	}
-	if resolvePath(shared) != common {
-		return "", errors.New("its .git file or its admin directory names another repository")
+	if !samePlace(admin, shared, common) {
+		return "", errors.New("its admin directory names another repository")
 	}
-	back, err := os.ReadFile(filepath.Join(admin, "gitdir"))
+	back, err := readLink(filepath.Join(admin, "gitdir"))
 	if err != nil {
 		return "", err
 	}
-	pointer := strings.TrimSpace(string(back))
-	if !filepath.IsAbs(pointer) {
-		pointer = filepath.Join(admin, pointer)
-	}
-	if resolvePath(filepath.Dir(pointer)) != rt {
+	if !samePlace(admin, back, dotGit) {
 		return "", errors.New("the registry entry its .git file names belongs to another path")
 	}
 	return admin, nil
+}
+
+// readLink returns the path one of git's link files holds, without the line ends git strips
+// and with nothing else changed. The file must be a regular one. Git reads up to a NUL byte,
+// so one that holds any is refused.
+func readLink(file string) (string, error) {
+	fi, err := os.Lstat(file)
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", errors.New(filepath.Base(file) + " is not a regular file")
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	text := strings.TrimRight(string(raw), "\r\n")
+	if text == "" || strings.ContainsRune(text, 0) {
+		return "", errors.New(filepath.Base(file) + " does not hold one path")
+	}
+	return text, nil
+}
+
+// samePlace reports whether written, a path as git's link file in dir has it, and want are one
+// file or directory. The path is not cleaned: `link/..` is the parent of what link leads to.
+func samePlace(dir, written, want string) bool {
+	if !filepath.IsAbs(written) {
+		written = dir + string(filepath.Separator) + written
+	}
+	a, err := os.Stat(written)
+	if err != nil {
+		return false
+	}
+	b, err := os.Lstat(want)
+	return err == nil && os.SameFile(a, b)
 }

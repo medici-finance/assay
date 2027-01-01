@@ -3646,7 +3646,9 @@ and deletes in one step.
   `config.worktree` of the checkout it runs in, so an unlisted key set there is in every worktree
   cut from it and holds each of them until it is unset in that worktree. Git is never let into a
   submodule, whose own configuration could name a program too, nor through a `.git` file or an
-  admin directory that leads to another repository. Programs from the shared repository, user and system
+  admin directory that leads to another repository: those links must name this repository's own
+  registry entry and common directory, by file identity, and git is then given the directories
+  that were checked instead of following the links itself. Programs from the shared repository, user and system
   configuration are the desk's own and are not covered.
 
 The reason names up to five paths of each kind and a count, never content, and is the same in a

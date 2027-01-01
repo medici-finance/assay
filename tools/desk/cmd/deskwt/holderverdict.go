@@ -82,7 +82,7 @@ func holderClean(common, rt string) holderCheck {
 	// The status above does not enter a submodule, so one in use is not known to be clean.
 	if admin, err := linkedAdminDir(common, rt); err != nil {
 		return holderCheck{name, checkUnknown, errText(err)}
-	} else if index, _, err := readLooseIndex(admin, rt); err != nil {
+	} else if index, _, err := readLooseIndex(common, admin, rt); err != nil {
 		return holderCheck{name, checkUnknown, errText(err)}
 	} else if len(index.submodules) > 0 {
 		return holderCheck{name, checkFail, "a submodule is checked out: " + nameSome(index.submodules)}

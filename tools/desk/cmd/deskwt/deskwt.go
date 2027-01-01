@@ -1230,15 +1230,17 @@ func targetGitStatus(common, rt string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out, _, err := targetGit(rt, admin, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty")
+	out, _, err := targetGit(common, admin, rt, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty")
 	if err != nil {
 		return "", err
 	}
 	return out, nil
 }
 
-// targetGit is the one launch behind the reads a removal is decided on: git on the worktree rt
-// and its admin directory, whatever core.worktree or an inherited GIT_* variable says.
+// targetGit is the one launch behind the reads a removal is decided on: git on the worktree rt,
+// its admin directory and the repository's common directory, as linkedAdminDir checked them.
+// Git is told all three, so it follows no .git file, no commondir and no core.worktree, and no
+// inherited GIT_* variable reaches it.
 //
 // It starts nothing in a tree whose own configuration could name a program
 // (worktreeConfigHold). It also turns off what no read here needs: the fsmonitor program,
@@ -1248,15 +1250,16 @@ func targetGitStatus(common, rt string) (string, error) {
 //
 // The stat comparison is git's full default, so core.trustctime or core.checkStat cannot make
 // an edit of the same size and time look unchanged. Both streams come back untrimmed.
-func targetGit(rt, admin string, args ...string) (stdout, stderr string, err error) {
-	if err := worktreeConfigHold(rt, admin); err != nil {
+func targetGit(common, admin, rt string, args ...string) (stdout, stderr string, err error) {
+	if err := worktreeConfigHold(common, admin); err != nil {
 		return "", "", err
 	}
 	var out, said bytes.Buffer
-	cmd := execCommand("git", append([]string{"--no-optional-locks", "--git-dir=" + admin, "--work-tree=" + rt,
+	cmd := execCommand("git", append([]string{"--no-optional-locks",
 		"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull,
 		"-c", "core.trustctime=true", "-c", "core.checkStat=default"}, args...)...)
-	cmd.Dir, cmd.Env = rt, append(scrubbedGitEnv(), "LC_ALL=C", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none")
+	cmd.Dir, cmd.Env = rt, append(scrubbedGitEnv(), "LC_ALL=C", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none",
+		"GIT_DIR="+admin, "GIT_COMMON_DIR="+common, "GIT_WORK_TREE="+rt)
 	cmd.Stdout, cmd.Stderr = &out, &said
 	err = cmd.Run()
 	return out.String(), said.String(), err

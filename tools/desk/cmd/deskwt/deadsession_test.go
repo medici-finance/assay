@@ -488,7 +488,7 @@ func TestIgnoredReviewFilesIgnoresInheritedGitRouting(t *testing.T) {
 	if err != nil || wrong != "" {
 		t.Fatalf("fixture did not redirect the ordinary Git read: %q %v", wrong, err)
 	}
-	got, err := ignoredReviewFiles(target)
+	got, err := ignoredReviewFiles(resolvePath(filepath.Join(work, ".git")), resolvePath(target))
 	if err != nil || !strings.Contains(got, "review-evidence.txt\x00") {
 		t.Fatalf("candidate evidence hidden by inherited routing: %q %v", got, err)
 	}

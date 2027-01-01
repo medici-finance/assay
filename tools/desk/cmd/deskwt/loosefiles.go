@@ -193,7 +193,7 @@ func readLooseFiles(common, rt string) (looseFiles, error) {
 	if err != nil {
 		return looseFiles{}, err
 	}
-	l, index, err := readLooseIndex(admin, rt)
+	l, index, err := readLooseIndex(common, admin, rt)
 	if err != nil {
 		return l, err
 	}
@@ -201,7 +201,7 @@ func readLooseFiles(common, rt string) (looseFiles, error) {
 	// untracked cache or an fsmonitor program cannot hide a file. With core.ignorecase off,
 	// git cannot take an untracked readme.md for the tracked README.md either; on a disk that
 	// does not tell them apart, caseAlias drops the second name of the one file.
-	status, err := looseGit(rt, admin, "-c", "core.ignorecase=false", "status", "--porcelain=v1", "-z", "--no-renames",
+	status, err := looseGit(common, admin, rt, "-c", "core.ignorecase=false", "status", "--porcelain=v1", "-z", "--no-renames",
 		"--untracked-files=all", "--ignored=matching", "--ignore-submodules=dirty")
 	if err != nil {
 		return l, err
@@ -253,9 +253,9 @@ func readLooseFiles(common, rt string) (looseFiles, error) {
 
 // readLooseIndex reads what git status cannot show from the index: submodules in use, and
 // edits hidden by an index mark. It returns the entries too, as path to "tag mode id stage".
-func readLooseIndex(admin, rt string) (looseFiles, map[string]string, error) {
+func readLooseIndex(common, admin, rt string) (looseFiles, map[string]string, error) {
 	var l looseFiles
-	entries, err := looseGit(rt, admin, "ls-files", "-v", "--stage", "-z", "--no-recurse-submodules")
+	entries, err := looseGit(common, admin, rt, "ls-files", "-v", "--stage", "-z", "--no-recurse-submodules")
 	if err != nil {
 		return l, nil, err
 	}
@@ -390,8 +390,8 @@ func isBlobOrAbsent(p, id string) (bool, error) {
 // looseGit runs one NUL-terminated git listing through targetGit. Git reports a directory it
 // cannot open as a warning with exit 0, so any warning fails the read, as does output that
 // does not end in NUL.
-func looseGit(rt, admin string, args ...string) ([]string, error) {
-	out, stderr, err := targetGit(rt, admin, append([]string{"-c", "core.untrackedCache=false"}, args...)...)
+func looseGit(common, admin, rt string, args ...string) ([]string, error) {
+	out, stderr, err := targetGit(common, admin, rt, append([]string{"-c", "core.untrackedCache=false"}, args...)...)
 	if errors.As(err, &configHoldError{}) {
 		return nil, err
 	}

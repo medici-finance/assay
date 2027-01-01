@@ -683,3 +683,34 @@ func TestPruneBinaryKeepsLooseFiles(t *testing.T) {
 		t.Errorf("live run does not name the files that held a tree:\n%s", out)
 	}
 }
+
+// The reap's own status read does not know the user's excludes file, so it calls a
+// node_modules/ ignored only there untracked. That must not take the decision from the
+// ordinary sweep: with and without --reap-dead-sessions a merged tree gets one answer.
+func TestReapAgreesWithPruneOnUserExcludes(t *testing.T) {
+	for _, reap := range []bool{false, true} {
+		for _, c := range []struct {
+			plant, want string // want is named when the tree is kept; "" means removed
+		}{{"node_modules/p/index.js", ""}, {"private.txt", "private.txt"}, {"notes.md", "notes.md"}} {
+			t.Run(map[bool]string{false: "prune/", true: "reap/"}[reap]+c.plant, func(t *testing.T) {
+				work := newRepo(t)
+				withEnv(t, work)
+				rt := addWorktree(t, "excluded")
+				advanceMain(t, work, "past")
+				user := filepath.Join(t.TempDir(), "ignore")
+				writeFile(t, user, "node_modules/\nprivate.txt\n")
+				mustGit(t, work, "config", "--global", "core.excludesFile", user)
+				put(c.plant)(t, rt)
+				args := []string{"prune"}
+				if reap {
+					args = append(args, "--reap-dead-sessions")
+				}
+				rc, stderr := runCapErr(t, args)
+				_, err := os.Stat(rt)
+				if rc != deskkit.ExitOK || (err == nil) != (c.want != "") || !strings.Contains(stderr, c.want) {
+					t.Fatalf("rc=%d, kept=%v, want kept=%v naming %q:\n%s", rc, err == nil, c.want != "", c.want, stderr)
+				}
+			})
+		}
+	}
+}

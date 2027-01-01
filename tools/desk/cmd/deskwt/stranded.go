@@ -67,7 +67,7 @@ func judgeStranded(common, rt string) strandedVerdict {
 		v.why = "not clean: " + c.state + " (" + c.why + ")"
 		return v
 	}
-	ignored, err := ignoredReviewFiles(rt)
+	ignored, err := ignoredReviewFiles(common, rt)
 	if err != nil {
 		v.why = "not clean: could-not-check ignored files (" + errText(err) + ")"
 		return v
