@@ -342,6 +342,9 @@ func (g *GitHubForge) doJSONHeader(method, path string, in, out any) (http.Heade
 			return nil, transientRead(Unverifiable(fmt.Sprintf("cannot parse %s %s response", method, path), uerr))
 		}
 		if path == "/graphql" {
+			if lerr := graphQLLimit(raw); lerr != nil {
+				return nil, lerr
+			}
 			if aerr := GraphQLAnswer(raw); aerr != nil {
 				return nil, aerr
 			}

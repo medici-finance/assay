@@ -280,9 +280,7 @@ func readCommentBatch(body io.Reader, aliases map[string]int, repo ForgeRepo) (m
 				if err := dec.Decode(&e); err != nil && !errors.As(err, &bad) {
 					return err
 				}
-				if e := (answerError{e.Type, e.Message}); e.limit() {
-					limit = e
-				}
+				limit = limitOf(limit, answerError{e.Type, e.Message})
 			}
 			_, err = dec.Token()
 			return err
@@ -292,9 +290,7 @@ func readCommentBatch(body io.Reader, aliases map[string]int, repo ForgeRepo) (m
 				return err
 			}
 			if text, ok := token.(string); ok {
-				if e := (answerError{text: text}); e.limit() {
-					limit = e
-				}
+				limit = limitOf(limit, answerError{text: text})
 				return nil
 			}
 			return skipCommentOpened(dec, token)
