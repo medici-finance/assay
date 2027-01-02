@@ -1,5 +1,5 @@
 {
-  "test": "go test -count=1 -run 'TestChangeCommentTimes|TestStalledActivityCost|TestStalledSnapshot|TestAuthorSkipClassGuard' ./cmd/deskboard ./internal/deskkit",
+  "test": "go test -count=1 -timeout 240s -run 'TestStalled|TestCompareHeads|TestChangeActivityScope|TestReadChangeActivityStopsAtTheLimit|TestCompareAddsUp|TestReadCommitInfo' ./cmd/deskboard ./internal/deskkit",
   "control": {
     "name": "CONTROL: discard author reply activity",
     "file": "cmd/deskboard/stalled.go",
@@ -8,28 +8,154 @@
   },
   "mutations": [
     {
-      "name": "retain per-change comment requests",
+      "name": "a head commit counts for a change that was classified at another one",
       "file": "cmd/deskboard/stalled.go",
-      "old": "if len(numbers) < 2 {",
-      "new": "if len(numbers) >= 0 {"
+      "old": "h != nil && h.SHA == p.HeadRefOid",
+      "new": "h != nil"
     },
     {
-      "name": "accept another change number in a requested alias",
-      "file": "internal/deskkit/changecommenttimes.go",
-      "old": "row.Number != n || ",
+      "name": "comments that the shared answer lacks count as no comments",
+      "file": "cmd/deskboard/stalled.go",
+      "old": "err == nil && (shared.Err != nil || shared.Failed[deskkit.ItemChangeReplies] != nil)",
+      "new": "false"
+    },
+    {
+      "name": "a change is read by itself after the limit is used up",
+      "file": "cmd/deskboard/stalled.go",
+      "old": "deskkit.ForgeLimitSpent(err) {\n\t\treturn err",
+      "new": "deskkit.ForgeLimitSpent(err) {\n\t\treturn nil"
+    },
+    {
+      "name": "a compare is asked for by itself after the limit is used up",
+      "file": "cmd/deskboard/stalled.go",
+      "old": "spent: err != nil}",
+      "new": "spent: false}"
+    },
+    {
+      "name": "a compare that is missing counts as not read",
+      "file": "cmd/deskboard/stalled.go",
+      "old": "} else if !behind.spent {",
+      "new": "} else if false {"
+    },
+    {
+      "name": "a compare that was not read counts as up to date",
+      "file": "cmd/deskboard/stalled.go",
+      "old": "r.row.BehindMain = -1",
+      "new": "r.row.BehindMain = 0"
+    },
+    {
+      "name": "the activity of changes that are settled is asked for",
+      "file": "cmd/deskboard/stalled.go",
+      "old": "activity := readStalledActivity(repo, openOf(rows))",
+      "new": "activity := readStalledActivity(repo, rows)"
+    },
+    {
+      "name": "the files of a head commit are read again",
+      "file": "cmd/deskboard/stalled.go",
+      "old": "deskkit.ReadCommitInfo(f, fr, sha)",
+      "new": "f.GetCommit(fr, sha)"
+    },
+    {
+      "name": "a head without its date is taken",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "if !ok || c.CommittedDate == \"\" {",
+      "new": "if !ok {"
+    },
+    {
+      "name": "a head whose makers are not certain is taken",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "if !ok || c.CommittedDate == \"\" {",
+      "new": "if c.CommittedDate == \"\" {"
+    },
+    {
+      "name": "a committer without a named account is left nameless",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "read.unnamed = []gqlCommit{c}",
+      "new": "_ = c"
+    },
+    {
+      "name": "the author is not named where nobody is linked to the committer",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "r.Head.By = who.Author.Login",
+      "new": "r.Head.By = \"\""
+    },
+    {
+      "name": "a head whose makers were not found stays, without a name",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "\tr.Head = nil\n",
       "new": ""
     },
     {
-      "name": "ignore GraphQL partial failures",
-      "file": "internal/deskkit/changecommenttimes.go",
-      "old": "if bad || row == nil",
-      "new": "if false && bad || row == nil"
+      "name": "the next group is asked for after the limit is used up",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "\t\t\t\tspent = err\n",
+      "new": "\t\t\t\t_ = err\n"
     },
     {
-      "name": "read outside the admitted repository",
-      "file": "internal/deskkit/changecommenttimes.go",
-      "old": "if g.onlyRepo != \"\" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {",
-      "new": "if false && g.onlyRepo != \"\" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {"
+      "name": "another commit answers for the one asked for",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "if immutableCommitRef(sha) && !strings.EqualFold(w.SHA, sha) {",
+      "new": "if false {"
+    },
+    {
+      "name": "the compare of another commit is taken",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "c.HeadTarget.Oid != h.SHA || ",
+      "new": ""
+    },
+    {
+      "name": "a compare with an error on it is taken",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "if broken[slot] || c == nil",
+      "new": "if c == nil"
+    },
+    {
+      "name": "compares of another repository are taken",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "wire.Data.Repository == nil || !strings.EqualFold(wire.Data.Repository.NameWithOwner, repo.Slug())",
+      "new": "wire.Data.Repository == nil"
+    },
+    {
+      "name": "a count that the status denies is taken",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": " || !compareAddsUp(c.Status, *c.AheadBy, *c.BehindBy) {",
+      "new": " {"
+    },
+    {
+      "name": "an error about all compares is no error",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "if len(e.Path) < 3 {",
+      "new": "if false {"
+    },
+    {
+      "name": "an unfinished query of compares is not halved",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "len(next) > compareHeadsPage/4:",
+      "new": "false:"
+    },
+    {
+      "name": "a forge that answers no compares is asked for all of them",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "if !answered {",
+      "new": "if false {"
+    },
+    {
+      "name": "a used-up allowance for queries keeps the single compares back",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "case GraphQLQuotaSpent(err):",
+      "new": "case false:"
+    },
+    {
+      "name": "compares are asked for outside the admitted repository",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "(v.onlyRepo == \"\" || strings.EqualFold(v.onlyRepo, repo.Slug()))",
+      "new": "true"
+    },
+    {
+      "name": "the last of a thread that goes on is left out",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "\tif !more {\n\t\tif read, whole := k.read(repo, n, raw); whole {",
+      "new": "\tif !more || part == ItemChangeReplies {\n\t\tif read, whole := k.read(repo, n, raw); whole {"
     }
   ]
 }

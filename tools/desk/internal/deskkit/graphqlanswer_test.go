@@ -68,9 +68,8 @@ var graphQLReads = map[string]func(*GitHubForge, ForgeRepo) error{
 		_, err := g.evidenceSnapshot(r, 7, "docs/x.md", "main")
 		return err
 	},
-	"changeCommentTimes": func(g *GitHubForge, r ForgeRepo) error {
-		_, err := g.changeCommentTimes(r, []int{7})
-		return err
+	"compareHeadsGroup": func(g *GitHubForge, r ForgeRepo) error {
+		return g.compareHeadsGroup(r, "main", []BranchHead{{Branch: "b", SHA: strings.Repeat("a", 40)}}, nil)
 	},
 	"keptLabelsPage": func(g *GitHubForge, r ForgeRepo) error {
 		_, err := g.keptLabelsPage(r, []int{7}, nil, "")

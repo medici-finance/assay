@@ -24,7 +24,7 @@ const ItemBatchSize = 100
 // with their label histories it asks for so few that the forge rarely cuts the answer (labelscut.go).
 func BatchSize(kind ItemKind) int {
 	switch kind {
-	case ItemChangeRecord, ItemIssueRecord:
+	case ItemChangeRecord, ItemIssueRecord, ItemChangeActivity:
 		return 50
 	case ItemLabelMarks:
 		return 25
@@ -54,6 +54,9 @@ const (
 	ItemChangeCommits  ItemKind = "change commits"
 	ItemIssueRecord    ItemKind = "issue record"
 	ItemChangeRecord   ItemKind = "change record"
+	ItemChangeHead     ItemKind = "change head"    // changeactivity.go
+	ItemChangeReplies  ItemKind = "change replies" // ItemChangeComments with only Author and CreatedAt of each
+	ItemChangeActivity ItemKind = "change activity"
 	// ItemIssueThread is what a reader of the text needs, without the history of states or labels. Where
 	// no shared query is answered, its own reads are left to the caller, who may not need them all.
 	ItemIssueThread ItemKind = "issue thread"
@@ -69,6 +72,8 @@ func (k ItemKind) Parts() []ItemKind {
 		return []ItemKind{ItemIssue, ItemIssueComments, ItemIssueEdit}
 	case ItemChangeRecord:
 		return []ItemKind{ItemChange, ItemChangeComments, ItemReviews, ItemChangeEdit}
+	case ItemChangeActivity:
+		return []ItemKind{ItemChangeHead, ItemChangeReplies}
 	}
 	return []ItemKind{k}
 }
@@ -89,10 +94,11 @@ type ItemRead struct {
 	Reviews  []Review
 	Labels   *LabelHistory // of a record, without Via; nil where only IssueLabelHistory can tell
 	Commits  *ChangeCommits
+	Head     *ChangeHead
 	Failed   map[ItemKind]error
 	Err      error
 
-	unnamed []gqlCommit   // of Commits, whose accounts are still to be found
+	unnamed []gqlCommit   // of Commits or Head, whose accounts are still to be found
 	marks   *LabelHistory // of ItemLabelMarks, and not in Labels before it is proved (labelscut.go)
 }
 
@@ -108,6 +114,7 @@ func (r *ItemRead) take(part ItemKind, p ItemRead) {
 	r.Issue, r.Comments, r.Trust = cmp.Or(r.Issue, p.Issue), append(r.Comments, p.Comments...), cmp.Or(r.Trust, p.Trust)
 	r.States, r.Change, r.Reviews = cmp.Or(r.States, p.States), cmp.Or(r.Change, p.Change), append(r.Reviews, p.Reviews...)
 	r.marks = cmp.Or(r.marks, p.marks)
+	r.Head, r.unnamed = cmp.Or(r.Head, p.Head), append(r.unnamed, p.unnamed...)
 }
 
 // spent is the error that says that the forge's limit is used up, or nil.
@@ -140,7 +147,7 @@ func ReadItem(f Forge, repo ForgeRepo, kind ItemKind, number int) (r ItemRead) {
 		r.Issue, r.Err = f.GetIssueTyped(repo, number, TargetIssue)
 	case ItemIssueComments:
 		r.Comments, r.Err = f.ListCommentsTyped(repo, number, TargetIssue)
-	case ItemChangeComments:
+	case ItemChangeComments, ItemChangeReplies:
 		r.Comments, r.Err = f.ListCommentsTyped(repo, number, TargetChange)
 	case ItemIssueTrust:
 		r.Trust, r.Err = f.IssueTrustEvents(repo, number)
@@ -164,6 +171,8 @@ func ReadItem(f Forge, repo ForgeRepo, kind ItemKind, number int) (r ItemRead) {
 		// Whoever needs this history asks for it: it takes a request, and few of them matter.
 	case ItemChangeCommits:
 		r.Commits, r.Err = f.ListChangeCommits(repo, number)
+	case ItemChangeHead:
+		r.Err = errHeadByID
 	default:
 		r.Err = Refused("no read of the kind " + string(kind))
 	}
@@ -268,6 +277,10 @@ var itemBatchKinds = map[ItemKind]itemBatchKind{
 		[]string{"marks"}, itemReadMarks},
 	ItemChangeCommits: {"pullRequest", `commits(first:100){totalCount ` + itemPage + ` nodes{commit{` + commitSelection + `}}}`,
 		[]string{"commits"}, itemReadCommits},
+	ItemChangeHead: {"pullRequest", `head:commits(last:1){` + itemPage + ` nodes{commit{committedDate ` + commitSelection + `}}}`,
+		[]string{"head"}, itemReadHead},
+	ItemChangeReplies: {"pullRequest", `comments(first:100){` + itemPage + ` nodes{createdAt author{` + itemActor + `}}}`,
+		[]string{"comments"}, itemReadComments},
 }
 
 // itemBatchQuery is one fixed text per kind, with a slot for every item; an unused slot is skipped.
@@ -418,6 +431,11 @@ func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]Ite
 	by, spent := g.commitAccounts(repo, all)
 	for n, read := range out {
 		if len(read.unnamed) == 0 {
+			continue
+		}
+		if read.Head != nil {
+			read.nameHead(by, spent)
+			out[n] = read
 			continue
 		}
 		whole := true

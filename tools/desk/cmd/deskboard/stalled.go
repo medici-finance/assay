@@ -6,8 +6,12 @@ package main
 // silent. Sessions die; nothing notices. stalled turns "silent for 48h" into a row on a
 // dispatch list so abandonment is a routed event, not a hidden state (#160).
 //
-// Read-only: every gh call here is a GET (pr list, reviews, a commit read, an
-// issue-comments read, a compare). No mutation — the PATH-shim test enumerates it.
+// Read-only: the PR list with its reviews, the head commits, the conversation comments and the
+// compares, all of them queries. No mutation — the PATH-shim test enumerates it.
+//
+// On GitHub the last three are asked for together, for many PRs in one request
+// (deskkit.ReadChangeActivity, deskkit.CompareHeads), and only for the PRs that get that far. What
+// a shared answer does not prove about a PR is read for that PR alone, as on every other forge.
 //
 // Stall definition (the brief's tuned starting point):
 //
@@ -30,9 +34,11 @@ package main
 // behind main or whose owning brief is done. The desk/human decides.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -137,9 +143,8 @@ func cmdStalled(hdr Header, minAgeHours int) (*Report, error) {
 	// Bounded-concurrency sweep, on the same pool `actions` and `health` already use.
 	//
 	// TWO LEVELS, THE SAME PAIRING `actions` ALREADY RUNS. Repos go under sweepRepos; each
-	// repo's PRs go under a nested sweepConcurrent inside that repo's worker. This verb was
-	// serial twice over and spent up to four forge reads on every candidate PR, which made
-	// it the slowest read in the suite. Concurrent forge reads are bounded by the PRODUCT of
+	// repo's PRs go under a nested sweepConcurrent inside that repo's worker, for the reads
+	// that no shared answer gave. Concurrent forge reads are bounded by the PRODUCT of
 	// the two limits (sweep.go), i.e. the same bound `cmdActions` has operated at since it
 	// was pooled — not a new one.
 	//
@@ -269,7 +274,7 @@ func fetchHeadCommit(repo, sha string) (when time.Time, by string, err error) {
 	if ferr != nil {
 		return time.Time{}, "", ferr
 	}
-	c, gerr := f.GetCommit(fr, sha)
+	c, gerr := deskkit.ReadCommitInfo(f, fr, sha)
 	if gerr != nil {
 		return time.Time{}, "", deskkit.Unverifiable(fmt.Sprintf("cannot read head commit for %s @ %s", repo, short(sha)), gerr)
 	}
@@ -292,6 +297,29 @@ func fetchHeadCommit(repo, sha string) (when time.Time, by string, err error) {
 		by = c.AuthorLogin
 	}
 	return t, by, nil
+}
+
+// headActivity is fetchHeadCommit with what the shared read says of the PR, when that is about the
+// very head the PR was classified at.
+func headActivity(repo string, p prBase, shared deskkit.ItemRead) (time.Time, string, error) {
+	if h := shared.Head; h != nil && h.SHA == p.HeadRefOid {
+		if t, err := time.Parse(time.RFC3339, h.CommittedAt); err == nil {
+			return t, h.By, nil
+		}
+	}
+	if err := sharedLimit(shared, deskkit.ItemChangeHead); err != nil {
+		return time.Time{}, "", deskkit.Unverifiable(fmt.Sprintf("cannot read head commit for %s @ %s", repo, short(p.HeadRefOid)), err)
+	}
+	return fetchHeadCommit(repo, p.HeadRefOid)
+}
+
+// sharedLimit is the error of a part that the forge's used-up limit kept back. The part's own read
+// would meet the same limit, so it is not made.
+func sharedLimit(shared deskkit.ItemRead, part deskkit.ItemKind) error {
+	if err := cmp.Or(shared.Err, shared.Failed[part]); deskkit.ForgeLimitSpent(err) {
+		return err
+	}
+	return nil
 }
 
 // isStalled reports whether the last activity is outside the stall window at `now`.
@@ -319,16 +347,15 @@ func isStalled(now, lastActivity time.Time, minAge time.Duration) bool {
 // App-authored PR, silently killing the responder clock on most of the watched repos and
 // omitting lastAuthorCommentAt — which a dispatch consumer reads as the established
 // fact "the author never replied".
-func fetchLastAuthorComment(repo string, num int, authorLogin string, activity ...map[int]deskkit.ChangeCommentTimes) (time.Time, error) {
+//
+// shared is what the shared read says of the PR; nil, or an answer without the comments, reads them.
+func fetchLastAuthorComment(repo string, num int, authorLogin string, shared *deskkit.ItemRead) (time.Time, error) {
 	var comments []deskkit.Comment
 	var err error
-	observed := false
-	if len(activity) > 0 {
-		if row, ok := activity[0][num]; ok {
-			comments, err, observed = row.Comments, row.Err, true
-		}
+	if shared != nil {
+		comments, err = shared.Comments, sharedLimit(*shared, deskkit.ItemChangeReplies)
 	}
-	if !observed {
+	if shared == nil || err == nil && (shared.Err != nil || shared.Failed[deskkit.ItemChangeReplies] != nil) {
 		f, fr, ferr := forgeFor(repo)
 		if ferr != nil {
 			return time.Time{}, ferr
@@ -520,12 +547,15 @@ func errShort(err error) string {
 
 // ---- the pooled sweep ----
 //
-// These three declarations are the serial double loop cmdStalled used to carry, split so the
-// per-repo and per-PR stages can each run in a worker. The LOGIC inside sweepStalledPR is the
-// former loop body verbatim, with each `continue` expressed as the outcome it produced: a
-// skip, a labelled unassessable row, or a stalled row. Nothing about which PRs are reported,
-// which are labelled, or which are silently skipped changed — only where the decision is
-// returned from.
+// One repo's PRs go through three steps, and each step asks the forge only about the PRs that the
+// one before it left open:
+//
+//	stalledCandidateOf  the PR list and its reviews: an open draft, blocked at head?
+//	stalledRowOf        the two clocks: silent for longer than the window?
+//	dispose             the compare with main, for the rows that are shown
+//
+// A PR that is settled on the way has an outcome: a skip, a labelled unassessable row, or a
+// stalled row.
 
 // stalledCtx is the read-only per-run context every PR worker shares. It is built once in
 // cmdStalled and never written after, so passing it by value into concurrent workers shares
@@ -572,20 +602,92 @@ func sweepStalledRepo(repo string, c stalledCtx) (stalledPartial, error) {
 	}
 	// Per-PR fan-out inside this repo's worker, exactly as cmdActions already does. The
 	// work returns no error — a per-PR read failure is a labelled row, not a dead board —
-	// so the pool's fail-closed path is unreachable from here and the discarded error
+	// so the pool's fail-closed path is unreachable from here and the discarded errors
 	// cannot hide one.
-	commentTimes := collectStalledCommentTimes(repo, prs, reviews, c)
-	outcomes, _ := sweepConcurrent(prs, boardSweepLimit, func(p prBase) (stalledOutcome, error) {
+	rows, _ := sweepConcurrent(prs, boardSweepLimit, func(p prBase) (*stalledPR, error) {
 		snapshotReviews, complete := reviews[p.Number]
-		return sweepStalledPR(repo, p, c, snapshotReviews, complete, commentTimes), nil
+		return stalledCandidateOf(repo, p, c, snapshotReviews, complete), nil
 	})
-	part.outcomes = outcomes
+	activity := readStalledActivity(repo, openOf(rows))
+	_, _ = sweepConcurrent(openOf(rows), boardSweepLimit, func(r *stalledPR) (struct{}, error) {
+		if shared, ok := activity[r.p.Number]; ok {
+			r.stalledRowOf(repo, c, &shared)
+		} else {
+			r.stalledRowOf(repo, c, nil)
+		}
+		return struct{}{}, nil
+	})
+	behind := readStalledBehind(repo, openOf(rows))
+	_, _ = sweepConcurrent(openOf(rows), boardSweepLimit, func(r *stalledPR) (struct{}, error) {
+		r.dispose(repo, c, behind)
+		return struct{}{}, nil
+	})
+	for _, r := range rows {
+		part.outcomes = append(part.outcomes, r.outcome)
+	}
 	return part, nil
 }
 
-// sweepStalledPR is the former per-PR loop body. Every `continue` it used to execute is a
-// return of the outcome that `continue` implied.
-func sweepStalledPR(repo string, p prBase, c stalledCtx, reviews []review, reviewsComplete bool, activity ...map[int]deskkit.ChangeCommentTimes) stalledOutcome {
+// stalledPR is one PR on its way through the sweep.
+type stalledPR struct {
+	p       prBase
+	reviews []deskkit.AppReview
+	open    bool        // not settled: the next step has to look at it
+	row     *stalledRow // of a stalled PR, without its disposition
+	outcome stalledOutcome
+}
+
+// openOf is the PRs that are not settled.
+func openOf(rows []*stalledPR) []*stalledPR {
+	return slices.DeleteFunc(slices.Clone(rows), func(r *stalledPR) bool { return !r.open })
+}
+
+// settle ends a PR's way through the sweep.
+func (r *stalledPR) settle(o stalledOutcome) { r.open, r.outcome = false, o }
+
+// unassessable settles a PR as a labelled row.
+func (r *stalledPR) unassessable(repo, reason string) {
+	r.settle(stalledOutcome{unassessable: &unassessableRow{Repo: repo, Number: r.p.Number, Title: r.p.Title, Reason: reason}})
+}
+
+// readStalledActivity asks for the head commit and the comments of all open PRs together. A PR
+// that is not in the answer, or a part of it that is missing, is read by itself.
+func readStalledActivity(repo string, rows []*stalledPR) map[int]deskkit.ItemRead {
+	f, fr, err := forgeFor(repo)
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	numbers := make([]int, 0, len(rows))
+	for _, r := range rows {
+		numbers = append(numbers, r.p.Number)
+	}
+	return deskkit.ReadChangeActivity(f, fr, numbers)
+}
+
+// stalledBehind is how far heads are behind main, by SHA, and whether a head that is not there may
+// still be asked for by itself.
+type stalledBehind struct {
+	by    map[string]deskkit.RefComparison
+	spent bool
+}
+
+func readStalledBehind(repo string, rows []*stalledPR) stalledBehind {
+	f, fr, err := forgeFor(repo)
+	if err != nil || len(rows) == 0 {
+		return stalledBehind{}
+	}
+	heads := make([]deskkit.BranchHead, 0, len(rows))
+	for _, r := range rows {
+		heads = append(heads, deskkit.BranchHead{Branch: r.p.HeadRefName, SHA: r.p.HeadRefOid})
+	}
+	by, err := deskkit.CompareHeads(f, fr, stalledDefaultBranch, heads)
+	return stalledBehind{by: by, spent: err != nil}
+}
+
+// stalledCandidateOf settles every PR that is not an open draft whose latest decisive App review
+// at head is CHANGES_REQUESTED.
+func stalledCandidateOf(repo string, p prBase, c stalledCtx, reviews []review, reviewsComplete bool) *stalledPR {
+	r := &stalledPR{p: p}
 	// #247: MERGED / CLOSED / OPEN are distinguished HERE, before any branch
 	// comparison runs. A merged or closed PR is never a stalled draft — it is
 	// finished — and its head compared against main reads "behind by N" exactly
@@ -593,21 +695,18 @@ func sweepStalledPR(repo string, p prBase, c stalledCtx, reviews []review, revie
 	kind := deskkit.ParsePRKind(p.State)
 	switch kind {
 	case deskkit.PRMerged, deskkit.PRClosed:
-		return stalledOutcome{} // finished; never a dispatch row
+		return r // finished; never a dispatch row
 	case deskkit.PRUnknown:
 		// The enumeration asked for --state open, so an absent/garbled state means
 		// the read did not tell us what we asked for. Label it — do NOT assume
 		// open and do NOT drop it silently (#236 both ways).
-		return stalledOutcome{unassessable: &unassessableRow{
-			Repo: repo, Number: p.Number, Title: p.Title,
-			Reason: "open/merged/closed state not stated by the PR list (got " +
-				strconv.Quote(p.State) + ")",
-		}}
+		r.unassessable(repo, "open/merged/closed state not stated by the PR list (got "+strconv.Quote(p.State)+")")
+		return r
 	}
 
 	// Cheap filters next: not-a-draft cannot be stalled; never listed.
 	if !p.IsDraft {
-		return stalledOutcome{}
+		return r
 	}
 	// Review verdict (the #268 deskkit reduction). A fetch failure on one PR is
 	// labeled unassessable; the rest of the board still renders (Task 3).
@@ -618,12 +717,10 @@ func sweepStalledPR(repo string, p prBase, c stalledCtx, reviews []review, revie
 		reviews, rerr = fetchReviews(repo, p.Number)
 	}
 	if rerr != nil {
-		return stalledOutcome{unassessable: &unassessableRow{
-			Repo: repo, Number: p.Number, Title: p.Title,
-			Reason: "cannot read reviewer-App verdict (" + errShort(rerr) + ")",
-		}}
+		r.unassessable(repo, "cannot read reviewer-App verdict ("+errShort(rerr)+")")
+		return r
 	}
-	appReviews := toAppReviews(reviews)
+	r.reviews = toAppReviews(reviews)
 	// The ONE shared snapshot (#268) — stalled reads its fields, it does not
 	// re-derive them. CIVerdict rides along free (the rollup came with the PR
 	// list); stalled does not gate on it, but the snapshot is the shape every
@@ -632,29 +729,31 @@ func sweepStalledPR(repo string, p prBase, c stalledCtx, reviews []review, revie
 		HeadSHA:    p.HeadRefOid,
 		Draft:      p.IsDraft,
 		State:      kind,
-		AppVerdict: deskkit.ReduceAppVerdict(c.reviewerLogin, appReviews, p.HeadRefOid),
+		AppVerdict: deskkit.ReduceAppVerdict(c.reviewerLogin, r.reviews, p.HeadRefOid),
 		CIVerdict:  deskkit.ReduceCIVerdict(toCIChecks(p.StatusCheckRollup), deskkit.CIRequired(repo)),
 	}
-	if !st.AppVerdict.IsBlockingAtHead() {
-		return stalledOutcome{} // latest decisive App review at head is not CHANGES_REQUESTED
-	}
+	r.open = st.AppVerdict.IsBlockingAtHead() // else its latest decisive App review at head is not CHANGES_REQUESTED
+	return r
+}
 
-	// Candidate: open draft blocking at head. Now the two stall clocks. If EITHER
-	// signal is unassessable, the row is `unassessable` — never silently dropped,
-	// never reported stalled/clean on a signal we did not read (#236).
-	headTime, headBy, herr := fetchHeadCommit(repo, p.HeadRefOid)
-	if herr != nil {
-		return stalledOutcome{unassessable: &unassessableRow{
-			Repo: repo, Number: p.Number, Title: p.Title,
-			Reason: "cannot read head-commit push date (" + errShort(herr) + ")",
-		}}
+// stalledRowOf reads the two stall clocks of a candidate. If EITHER signal is unassessable, the
+// row is `unassessable` — never silently dropped, never reported stalled/clean on a signal we did
+// not read (#236). shared is what the shared read says of the PR, nil where there was none.
+func (r *stalledPR) stalledRowOf(repo string, c stalledCtx, shared *deskkit.ItemRead) {
+	p := r.p
+	var head deskkit.ItemRead
+	if shared != nil {
+		head = *shared
 	}
-	lastComment, cerr := fetchLastAuthorComment(repo, p.Number, p.Author.Login, activity...)
+	headTime, headBy, herr := headActivity(repo, p, head)
+	if herr != nil {
+		r.unassessable(repo, "cannot read head-commit push date ("+errShort(herr)+")")
+		return
+	}
+	lastComment, cerr := fetchLastAuthorComment(repo, p.Number, p.Author.Login, shared)
 	if cerr != nil {
-		return stalledOutcome{unassessable: &unassessableRow{
-			Repo: repo, Number: p.Number, Title: p.Title,
-			Reason: "cannot read author comments (" + errShort(cerr) + ")",
-		}}
+		r.unassessable(repo, "cannot read author comments ("+errShort(cerr)+")")
+		return
 	}
 
 	// lastActivity = the most recent activity BY THE AUTHOR, across both channels
@@ -691,82 +790,44 @@ func sweepStalledPR(repo string, p prBase, c stalledCtx, reviews []review, revie
 		// timestamp falls back to the head commit rather than to the zero time,
 		// which would report a stall measured in millennia.
 		lastActivity = headTime
-		if last, ok := deskkit.LastAppDecisiveReview(c.reviewerLogin, appReviews); ok {
+		if last, ok := deskkit.LastAppDecisiveReview(c.reviewerLogin, r.reviews); ok {
 			if t, perr := time.Parse(time.RFC3339, last.SubmittedAt); perr == nil {
 				lastActivity = t
 			}
 		}
 	}
 	if !isStalled(c.now, lastActivity, c.minAge) {
-		return stalledOutcome{} // active inside the window on at least one channel
+		r.settle(stalledOutcome{}) // active inside the window on at least one channel
+		return
 	}
 
-	// Stalled. Disposition is advisory and best-effort: a fetch failure degrades
-	// to "shepherd" (the safe default), never a fabricated close-candidate.
-	behind, _ := fetchBehindMain(repo, st.HeadSHA)
-	disposition, note := stallDisposition(repo, p, behind, c.briefStatus, c.knownBriefs)
-
-	row := stalledRow{
+	r.row = &stalledRow{
 		Repo:          repo,
 		Number:        p.Number,
 		Title:         p.Title,
-		HeadSHA:       st.HeadSHA,
+		HeadSHA:       p.HeadRefOid,
 		DaysStalled:   daysRounded(c.now.Sub(lastActivity)),
 		LastPushAt:    headTime.UTC().Format(time.RFC3339),
 		LastPushBy:    headBy,
 		PushIsAuthors: pushIsAuthors,
-		Disposition:   disposition,
-		BehindMain:    behind,
-		Note:          note,
 	}
 	if authorCommented {
-		row.LastAuthorCommentAt = lastComment.UTC().Format(time.RFC3339)
+		r.row.LastAuthorCommentAt = lastComment.UTC().Format(time.RFC3339)
 	}
-	if last, ok := deskkit.LastAppDecisiveReview(c.reviewerLogin, appReviews); ok {
-		row.LastReviewAt = last.SubmittedAt
+	if last, ok := deskkit.LastAppDecisiveReview(c.reviewerLogin, r.reviews); ok {
+		r.row.LastReviewAt = last.SubmittedAt
 	}
-	return stalledOutcome{stalled: &row}
 }
 
-// Read ahead only for open drafts with a complete, blocking-at-head review
-// observation. Missing/overflowed reviews keep the original per-change sequence.
-// Results are scoped to this repo and invocation; no activity clock is cached.
-func collectStalledCommentTimes(repo string, prs []prBase, reviews map[int][]review, c stalledCtx) map[int]deskkit.ChangeCommentTimes {
-	f, fr, err := forgeFor(repo)
-	if err != nil || !deskkit.CanBatchChangeCommentTimes(f) {
-		return nil
+// dispose settles a stalled PR with its advisory disposition. That is best-effort: a compare that
+// was not read degrades to "shepherd" (the safe default), never a fabricated close-candidate.
+func (r *stalledPR) dispose(repo string, c stalledCtx, behind stalledBehind) {
+	r.row.BehindMain = -1
+	if seen, ok := behind.by[r.p.HeadRefOid]; ok {
+		r.row.BehindMain = seen.BehindBy
+	} else if !behind.spent {
+		r.row.BehindMain, _ = fetchBehindMain(repo, r.p.HeadRefOid)
 	}
-	var numbers []int
-	seen := map[int]bool{}
-	for _, p := range prs {
-		if p.Number <= 0 || seen[p.Number] {
-			return nil
-		}
-		seen[p.Number] = true
-		rv, complete := reviews[p.Number]
-		if deskkit.ParsePRKind(p.State) == deskkit.PROpen && p.IsDraft && complete &&
-			deskkit.ReduceAppVerdict(c.reviewerLogin, toAppReviews(rv), p.HeadRefOid).IsBlockingAtHead() {
-			numbers = append(numbers, p.Number)
-		}
-	}
-	if len(numbers) < 2 {
-		return nil
-	}
-	out := make(map[int]deskkit.ChangeCommentTimes, len(numbers))
-	for start := 0; start < len(numbers); start += deskkit.ChangeCommentTimeBatchSize {
-		batch := numbers[start:min(start+deskkit.ChangeCommentTimeBatchSize, len(numbers))]
-		rows, err := deskkit.ReadChangeCommentTimes(f, fr, batch)
-		for _, n := range batch {
-			if err != nil {
-				out[n] = deskkit.ChangeCommentTimes{Err: err}
-				continue
-			}
-			if row, ok := rows[n]; ok {
-				out[n] = row
-			} else {
-				out[n] = deskkit.ChangeCommentTimes{Err: deskkit.Unverifiable("change comment activity missing from batch", nil)}
-			}
-		}
-	}
-	return out
+	r.row.Disposition, r.row.Note = stallDisposition(repo, r.p, r.row.BehindMain, c.briefStatus, c.knownBriefs)
+	r.settle(stalledOutcome{stalled: r.row})
 }

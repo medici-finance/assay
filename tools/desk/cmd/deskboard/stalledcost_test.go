@@ -39,11 +39,8 @@ func TestStalledCostFixture(t *testing.T) {
 			}
 			if !strings.Contains(request.Query, "pullRequests(states:OPEN") {
 				if _, batch := request.Variables["use0"]; batch {
-					aliases := map[string]any{}
-					for slot := 0; slot < 5; slot++ {
-						if request.Variables[fmt.Sprintf("use%d", slot)] != true {
-							continue
-						}
+					aliases := map[string]any{"nameWithOwner": fakeRepo}
+					for slot := 0; request.Variables[fmt.Sprintf("use%d", slot)] == true; slot++ {
 						n := int(request.Variables[fmt.Sprintf("n%d", slot)].(float64))
 						if n != 1 && n != 5 {
 							t.Errorf("comment read ahead for ineligible PR %d", n)
@@ -52,7 +49,10 @@ func TestStalledCostFixture(t *testing.T) {
 						if n == 5 {
 							comments = append(comments, map[string]any{"createdAt": "2099-01-01T00:00:00Z", "author": map[string]any{"login": "ada", "databaseId": 2001, "__typename": "User"}})
 						}
-						aliases[fmt.Sprintf("a%d", slot)] = map[string]any{"number": n, "comments": map[string]any{"nodes": comments, "pageInfo": map[string]any{"hasNextPage": false}}}
+						by := map[string]any{"email": "ada@example.test", "user": map[string]any{"login": "ada", "databaseId": 2001, "__typename": "User"}}
+						head := map[string]any{"oid": fmt.Sprintf("%040x", n), "committedDate": "2026-08-01T00:00:00Z", "authoredDate": "2026-08-01T00:00:00Z", "signature": nil, "author": by, "committer": by}
+						aliases[fmt.Sprintf("a%d", slot)] = map[string]any{"number": n, "repository": map[string]any{"nameWithOwner": fakeRepo},
+							"head": map[string]any{"nodes": []any{map[string]any{"commit": head}}, "pageInfo": map[string]any{"hasNextPage": false}}, "comments": map[string]any{"nodes": comments, "pageInfo": map[string]any{"hasNextPage": false}}}
 					}
 					json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": aliases}})
 					return
@@ -173,6 +173,9 @@ func TestStalledCostFixture(t *testing.T) {
 		// usable unchanged against the baseline production source for matched pairs.
 		encoded, _ := json.Marshal(map[string]any{"phase": phase, "http": len(requests), "reviewHTTP": reviewReads, "elapsedNs": elapsed, "exit": code, "semantic": report, "requests": requests})
 		fmt.Printf("STALLED_COST_FIXTURE %s\n", encoded)
+		if want := 3 + reviewReads; len(requests) != want { // the queue, the activity and one compare
+			t.Errorf("%s: %d requests, want %d: %v", phase, len(requests), want, requests)
+		}
 		if reviewReads > 2 {
 			t.Errorf("%s reread complete snapshot reviews: %d attempts, want only incomplete PR4 (at most2)", phase, reviewReads)
 		}

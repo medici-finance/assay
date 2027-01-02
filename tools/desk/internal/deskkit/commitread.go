@@ -344,6 +344,7 @@ const commitBy = `email user{login databaseId __typename}`
 
 type gqlCommit struct {
 	Oid, AuthoredDate string
+	CommittedDate     string          // of an ItemChangeHead only
 	Signature         json.RawMessage // null is an answer: there is none
 	Author, Committer *gqlCommitBy
 }

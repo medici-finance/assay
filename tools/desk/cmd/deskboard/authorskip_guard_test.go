@@ -64,8 +64,8 @@ var authorshipAllow = map[string]struct {
 	// ---- the stalled report: who moved last, not whether to review ----
 	"deskboard/stalled.go:fetchLastAuthorComment:.Author":           {1, "finds the PR author's last comment for the stalled report — no dispatch decision"},
 	"deskboard/stalled.go:fetchLastAuthorComment:deskkit.SameActor": {1, "same — matches the comment to the PR author"},
-	"deskboard/stalled.go:sweepStalledPR:.Author":                   {2, "the stalled report's last-actor read — no dispatch decision"},
-	"deskboard/stalled.go:sweepStalledPR:deskkit.SameActor":         {1, "same — whether the head push was the author's"},
+	"deskboard/stalled.go:stalledRowOf:.Author":                     {2, "the stalled report's last-actor read — no dispatch decision"},
+	"deskboard/stalled.go:stalledRowOf:deskkit.SameActor":           {1, "same — whether the head push was the author's"},
 
 	"reviewflow/reviews.go:ReduceReviews:.Author": {3, "review verdict authors partition security conclusions; no change-author fact enters classification"},
 

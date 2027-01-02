@@ -38,7 +38,7 @@ func ghPointQuery(query string) string {
 			return withPoints(query)
 		}
 	}
-	if query == itemBatchQuery(ItemIssueThread) {
+	if query == itemBatchQuery(ItemIssueThread) || query == itemBatchQuery(ItemChangeActivity) || query == compareHeadsQuery {
 		return withPoints(query)
 	}
 	return query

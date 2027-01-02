@@ -88,7 +88,8 @@ func TestForgeGraphQLQueriesBalanced(t *testing.T) {
 		"PRTrustQuery":              PRTrustQuery,
 		"IssueTrustQuery":           IssueTrustQuery,
 		"ghChangeCommentsWalkQuery": ghChangeCommentsWalkQuery,
-		"changeCommentTimeQuery":    changeCommentTimeQuery,
+		"ItemChangeActivity":        itemBatchQuery(ItemChangeActivity),
+		"compareHeadsQuery":         compareHeadsQuery,
 	} {
 		if msg, ok := balancedDelimiters(q); !ok {
 			t.Errorf("%s has unbalanced delimiters: %s\nquery: %s", name, msg, q)
