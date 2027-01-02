@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "forge-neutral/49",
+  "at": "2026-12-30T17:45:28.558934Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "bc4c6ea9ff410fcd3472c9fe15141d98cfdfbbf4",
+    "new": "9f1a83afd5cdf1cf1e8f50583461f9af09bc7d2f",
+    "why": "The check could not pass on correct code. It expects the example brief to be offered, but the stream that `statusgen init` writes is parked, so its brief is never offered and the check read \"offered: 0\" where it wants 1. The fixture now sets that stream to active and stops if that did not work. What the check runs after that and what it expects stay as they were."
+  }
+}
