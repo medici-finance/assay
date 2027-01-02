@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "build-less-brittle/11",
+  "at": "2027-01-02T03:00:44Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3d86ad8f5664b69b26f1c046fc0a6f743df61efb",
+  "basis": "recorded",
+  "run": {
+    "tree": "a0587efaff9eab80d393a4ab70c08524a4f89352",
+    "main": "40852a4bd046a6f0efbed228183a26f106b09481",
+    "checks": [
+      {
+        "id": "12",
+        "hash": "14374f8c24571b6857850d6565930c5ce785be82",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ad0fadf63cc7cd779ce475e345bf4063565b63a3c2efef1eebc89790aaa6acba",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "15",
+        "hash": "80042e20cc8b21e061780f54b4be55ad71324f55",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ad0fadf63cc7cd779ce475e345bf4063565b63a3c2efef1eebc89790aaa6acba",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "Q1",
+        "hash": "5572dc04253b339cbee639b86dcc3f2ed98594d1",
+        "result": "pass",
+        "answer": {
+          "asked": "2edc8d49f2681e748d95c518503ca9423f763ce1",
+          "path": "tools/desk/internal/testledger/ledger_test.go",
+          "lines": "697-727",
+          "reason": "Yes. A file that does not parse is named and left out (ledger_test.go 622-633) and the test ends in t.Skipf could-not-check (723-726), not Fatalf; wrongly read tags elsewhere still fail it. The comment (703-706) now says a test file can change the result. Planted in a copy: broken file gives SKIP naming it, broken plus misread tag gives FAIL, the old test gives FAIL."
+        }
+      }
+    ],
+    "started": "2027-01-02T03:00:03Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.113",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
