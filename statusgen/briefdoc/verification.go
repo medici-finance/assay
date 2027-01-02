@@ -398,7 +398,31 @@ func RawMarkerPresent(cell string) bool {
 
 // Markup-like tags, character references and links can change which text a
 // reader sees. Keep ordinary shell redirection and bracket expressions usable.
-var plainCommandMarkup = regexp.MustCompile(`(?i)<(?:[!?]|/?[a-z][^<>]*>)|&(?:[a-z][a-z0-9]*|#[0-9]+|#x[0-9a-f]+);|\](?:\(|\[)`)
+var plainCommandMarkup = regexp.MustCompile(`(?i)<(?:[!?]|/?[a-z][^<>]*>)|&(?:[a-z][a-z0-9]*|#[0-9]+|#x[0-9a-f]+);`)
+
+// plainLinkMarkup is the bracket shape of `[text](url)` and `[text][ref]`.
+var plainLinkMarkup = regexp.MustCompile(`\](?:\(|\[)`)
+
+// subscriptChain is an identifier directly followed by integer or quoted-string
+// subscripts, such as d['a']['b'] or x[0][1].
+var subscriptChain = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:\[(?:[0-9]+|'[^'\[\]\\]*'|"[^"\[\]\\]*")\])+`)
+
+// hasPlainLinkMarkup reports link markup outside subscript chains. A chain
+// followed by `(` or `[` is left in place, so it is still refused.
+func hasPlainLinkMarkup(cell string) bool {
+	var rest strings.Builder
+	last := 0
+	for _, loc := range subscriptChain.FindAllStringIndex(cell, -1) {
+		if end := loc[1]; end < len(cell) && (cell[end] == '(' || cell[end] == '[') {
+			continue
+		}
+		rest.WriteString(cell[last:loc[0]])
+		rest.WriteByte('_')
+		last = loc[1]
+	}
+	rest.WriteString(cell[last:])
+	return plainLinkMarkup.MatchString(rest.String())
+}
 
 // VerifyCommand lifts the command a Verify row's Command cell names. It is the
 // ONE place a Verify command is lifted out of its cell — every site that runs,
@@ -412,7 +436,7 @@ func VerifyCommand(cell string) string {
 	// A whole-cell shell command has no span selection to resolve. Preserve
 	// variables, bracket expressions and redirects, excluding hidden markup.
 	if !strings.Contains(cell, "`") {
-		if plainCommandMarkup.MatchString(cell) {
+		if plainCommandMarkup.MatchString(cell) || hasPlainLinkMarkup(cell) {
 			return ""
 		}
 		return strings.TrimSpace(cell)
