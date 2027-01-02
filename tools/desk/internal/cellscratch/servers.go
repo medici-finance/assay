@@ -69,7 +69,7 @@ func (a *serverAsker) has(ctx context.Context, address string) (map[string]bool,
 			line += `, which your Git configuration sends to "` + to + `"`
 		}
 		if a.tell(line) != nil {
-			err = errors.New("its address could not be printed, so it was not contacted")
+			err = errors.New("its address could not be shown on standard error, so it was not contacted; run this with standard error visible")
 		} else {
 			out, err = a.list(ctx, address)
 		}
@@ -113,8 +113,14 @@ func malformed(address string) bool {
 // shownAddress is address without any userinfo, query or fragment, for a report or a
 // terminal: what is not printable is escaped, and of a malformed one only the scheme is left.
 func shownAddress(address string) string {
-	shown := strconv.Quote(bareAddress(address))
-	return shown[1 : len(shown)-1]
+	return escaped(bareAddress(address))
+}
+
+// escaped is text with everything that is not printable escaped: control characters, those
+// from U+0080 to U+009F included, and marks that turn the direction of the text.
+func escaped(text string) string {
+	quoted := strconv.Quote(text)
+	return quoted[1 : len(quoted)-1]
 }
 
 func bareAddress(address string) string {

@@ -101,6 +101,14 @@ func TestScratchGitLookedAt(t *testing.T) {
 			must(t, os.MkdirAll(filepath.Join(d, ".git/objects/12"), 0700))
 			must(t, os.WriteFile(filepath.Join(d, ".git/objects/12", strings.Repeat("3", 38)), []byte("x"), 0600))
 		}, "git cat-file: a warning"},
+		{"attribute Git complains about", func(d string) {
+			forge.clone(d)
+			must(t, os.WriteFile(filepath.Join(d, ".gitattributes"), []byte("*.x a!b=1\n"), 0600))
+			forge.git(d, "add", ".gitattributes")
+			forge.git(d, "commit", "-q", "-m", "attributes")
+			later := time.Now().Add(time.Hour) // or Git may trust its index and not look
+			must(t, os.Chtimes(filepath.Join(d, "one"), later, later))
+		}, "git status: a warning: a!b"},
 		{"file a later Git might add", put(".git/FUTURE_HEAD", zero+"\n"), "could not be judged: FUTURE_HEAD"},
 		{"lock of a killed Git", put(".git/index.lock", ""), "could not be judged: index.lock"},
 		{"lock file deskgit leaves", put(".git/"+FetchedFile+".lock", ""), ""},
@@ -607,7 +615,7 @@ func warningGit(t *testing.T, warnAt, refs string) (asked func() bool) {
 	list, mark := filepath.Join(dir, "refs"), filepath.Join(dir, "asked")
 	must(t, os.WriteFile(list, []byte(refs), 0600))
 	must(t, os.WriteFile(filepath.Join(dir, "git"), []byte(`#!/bin/sh
-case " $* " in *" `+warnAt+` "*) echo "warning: PRIVATE words" >&2 ;; esac
+case " $* " in *" `+warnAt+` "*) printf 'warning: PRIVATE words \302\2332K\342\200\256\n' >&2 ;; esac
 case " $* " in
 *" ls-remote --get-url "*) for last; do :; done; echo "$last" ;;
 *" ls-remote --quiet "*) : >'`+mark+`'; cat '`+list+`' ;;
@@ -634,7 +642,7 @@ func TestScratchAskDoubt(t *testing.T) {
 		{"nothing to say", never, nil, true, ""},
 		{"warning at the lookup", "ls-remote --get-url", nil, false, "could not be told"},
 		{"warning at the listing", "ls-remote --quiet", nil, true, "warning"},
-		{"announcement fails", never, errors.New("broken pipe"), false, "could not be printed"},
+		{"announcement fails", never, errors.New("broken pipe"), false, "with standard error visible"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			forge := newProofForge(t)
@@ -668,10 +676,10 @@ func TestScratchLocalDoubt(t *testing.T) {
 	forge := newProofForge(t)
 	for warnAt, want := range map[string]string{
 		"no such words":                 "",
-		"status --porcelain=v1":         "git status: a warning: warning: PRIVATE words",
+		"status --porcelain=v1":         `git status: a warning: warning: PRIVATE words \u009b2K\u202e`,
 		"for-each-ref":                  "git for-each-ref: a warning",
 		"rev-list --ignore-missing":     "git rev-list: a warning",
-		"config --null --show-origin":   "is not known to have come from a server",
+		"config --null --show-origin":   "could not be read without a message",
 		"cat-file --batch-all-objects ": "git cat-file: a warning",
 	} {
 		t.Run(warnAt, func(t *testing.T) {

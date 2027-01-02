@@ -1354,8 +1354,8 @@
     {
       "name": "print an address as it is",
       "file": "internal/cellscratch/servers.go",
-      "old": "shown := strconv.Quote(bareAddress(address))",
-      "new": "shown := strings.TrimSuffix(strconv.Quote(\"\"), `\"`) + bareAddress(address) + `\"`"
+      "old": "return escaped(bareAddress(address))",
+      "new": "return bareAddress(address)"
     },
     {
       "name": "show what stands before a misplaced @",
@@ -1416,6 +1416,24 @@
       "file": "cmd/cellctl/scratch.go",
       "old": "asking %s\\n\", address)\n\t\t\t\treturn err\n",
       "new": "asking %s\\n\", address)\n\t\t\t\t_ = err\n\t\t\t\treturn nil\n"
+    },
+    {
+      "name": "print a warning of Git as it is",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "first = escaped(first)",
+      "new": "_ = escaped(first)"
+    },
+    {
+      "name": "keep quiet about a configuration that was not counted",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "\tif j.redirected {\n\t\tasked +=",
+      "new": "\tif false && j.redirected {\n\t\tasked +="
+    },
+    {
+      "name": "take the null device for a standard error that shows",
+      "file": "cmd/cellctl/scratch.go",
+      "old": "if discarded(os.Stderr) {",
+      "new": "if discarded(os.Stderr) && false {"
     }
   ]
 }

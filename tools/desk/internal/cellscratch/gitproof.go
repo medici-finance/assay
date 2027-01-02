@@ -290,6 +290,9 @@ func (j *gitJudge) tree(entry, dir, top string, bare bool, judged map[string]boo
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if j.redirected {
+		asked += uncounted
+	}
 	return left.reason(asked)
 }
 
@@ -450,14 +453,16 @@ func proofGit(ctx context.Context, top string, stdin []byte, args ...string) ([]
 	var stdout, stderr proofBuffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	verb := args[slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })]
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	first, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
+	first = escaped(first)
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("git %s: %w", verb, ctx.Err())
 		}
-		first, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
 		return nil, fmt.Errorf("git %s: %w: %s", verb, err, first)
 	}
-	if first, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n"); stderr.Len() > 0 {
+	if stderr.Len() > 0 {
 		return nil, fmt.Errorf("git %s: a warning: %s", verb, first)
 	}
 	return stdout.Bytes(), nil

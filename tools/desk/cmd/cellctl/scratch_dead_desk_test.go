@@ -253,12 +253,32 @@ func TestScratchAskServersSaysWhom(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
+	// A git that notes each question to a server instead of asking it.
+	real, err := exec.LookPath("git")
+	must(t, err)
+	mark := filepath.Join(w.root, "contacted")
+	must(t, os.WriteFile(filepath.Join(w.binDir, "git"), []byte(`#!/bin/sh
+case " $* " in
+*" ls-remote --quiet "*) echo x >>'`+mark+`'; exit 128 ;;
+*) exec '`+real+`' "$@" ;;
+esac
+`), 0700))
+	contacts := func() int {
+		b, _ := os.ReadFile(mark)
+		_ = os.Remove(mark)
+		return bytes.Count(b, []byte("x"))
+	}
 	said := captureStderrOf(t, func() { inproc("scratch", "example", "sweep", "--ask-servers") })
 	if !strings.Contains(said, "[scratch] asking \"https://forge.invalid/o/r\"\n") || strings.Contains(said, "secret") {
 		t.Fatalf("said %q", said)
 	}
 
-	shut, err := os.Open(os.DevNull) // for reading only, so a print to it fails
+	if n := contacts(); n != 1 {
+		t.Fatalf("said and then asked %d times", n)
+	}
+
+	const unseen = "could not be shown on standard error, so it was not contacted; run this with standard error visible"
+	shut, err := os.Open(filepath.Join(w.binDir, "git")) // for reading only, so a print to it fails
 	must(t, err)
 	defer func() { _ = shut.Close() }()
 	report := captureStdout(t, func() {
@@ -266,8 +286,17 @@ func TestScratchAskServersSaysWhom(t *testing.T) {
 		os.Stderr = shut
 		inproc("scratch", "example", "sweep", "--ask-servers")
 	})
-	if !strings.Contains(report, "could not be printed, so it was not contacted") {
-		t.Fatalf("asked without saying so: %s", report)
+	if n := contacts(); n != 0 || !strings.Contains(report, unseen) {
+		t.Fatalf("print failed: %d contacts, %s", n, report)
+	}
+
+	// The built command, with a standard error that takes every print and shows none. Go opens
+	// the null device in place of a closed one.
+	for redirect, want := range map[string]int{"2>&1": 1, "2>&-": 0, "2>/dev/null": 0} {
+		got := w.runBin(t, "/bin/sh", nil, "-c", `exec "$0" "$@" `+redirect, cellctlBinary(t), "scratch", "example", "sweep", "--ask-servers")
+		if n := contacts(); n != want || strings.Contains(got.Stdout, unseen) != (want == 0) || !strings.Contains(got.Stdout, `"kept":["copy: `) {
+			t.Errorf("%s: %d contacts, want %d; exit %d, %s%s", redirect, n, want, got.Code, got.Stdout, got.Stderr)
+		}
 	}
 }
 

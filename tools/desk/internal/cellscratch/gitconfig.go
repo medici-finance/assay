@@ -132,6 +132,9 @@ func userGitCmd(ctx context.Context, args ...string) *exec.Cmd {
 	return outsideGit(ctx, configEnv(os.Environ()), args...)
 }
 
+// uncounted tells in a kept row why a push or fetch that the clone noted cleared nothing.
+const uncounted = "; notes without a server's address did not count: your Git configuration, or the desk's, sends addresses to no server, is not known, or could not be read without a message"
+
 // redirected reports that the configuration of this process, or the one r's desk had, sends
 // server addresses to something that is no server, or that either could not be read. What a
 // desk had is unknown for one that started before this was recorded.
