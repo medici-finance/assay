@@ -163,7 +163,7 @@ func goList(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-const publishedVersion = "v1.2.0"
+const publishedVersion = "v1.3.0"
 
 const forgereadPath = "github.com/medici-finance/assay/forgeread"
 
@@ -278,7 +278,7 @@ func TestReaderSDKExternalConsumer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("external consumer failed: %v\n%s", err, out)
 		}
-		if strings.TrimSpace(out) != "1 1 1 1.2.0" {
+		if strings.TrimSpace(out) != "1 1 1 1.3.0" {
 			t.Errorf("consumer output = %q", out)
 		}
 	})
