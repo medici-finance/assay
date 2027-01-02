@@ -178,7 +178,7 @@
     {
       "name": "a query that was never sent is halved",
       "file": "internal/deskkit/commitread.go",
-      "old": "errors.As(err, &sent) && !(errors.As(err, &op) && op.Op == \"dial\")",
+      "old": "errors.As(err, &sent) && (!errors.As(err, &op) || op.Op != \"dial\")",
       "new": "errors.As(err, &sent) || errors.As(err, &op)"
     },
     {

@@ -456,7 +456,7 @@ func (g *GitHubForge) commitBatch(repo ForgeRepo, shas []string) (*commitAnswer,
 func droppedAnswer(err error) bool {
 	var sent *url.Error
 	var op *net.OpError
-	return errors.As(err, &sent) && !(errors.As(err, &op) && op.Op == "dial")
+	return errors.As(err, &sent) && (!errors.As(err, &op) || op.Op != "dial")
 }
 
 func commitChangesOf(raw json.RawMessage, sha, home string) ([]CommitChange, bool) {
