@@ -127,7 +127,7 @@ func TestGateLooksAtACheckout(t *testing.T) {
 	changes("the first look fails", "8 9", 1+1+2)
 	failures = 0
 	preflight = write
-	changes("changed while the first card was judged", "", 1+3)
+	changes("changed while the first card was judged", "", 1+1+1) // the next card's look finds it and is kept
 	preflight = func() {}
 	changes("changed before the run", "", 1)
 	if err := os.Remove(loose); err != nil {

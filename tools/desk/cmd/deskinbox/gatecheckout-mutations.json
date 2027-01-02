@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run '^TestGateLooksAtACheckout$'",
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 180s -run '^(TestGateLooksAtACheckout|TestGateReadsIgnoredFoldersAsGit|TestChangesWithdrawsNothingOverALocalEdit|TestChangesLooksOncePerAnswer)$'",
   "control": {
     "name": "CONTROL no checkout is ever clean",
     "file": "cmd/deskinbox/gatecheckout.go",
@@ -14,7 +14,7 @@
       "new": "\t\tif dirty, ok := firstLooks.found[[2]string{root, head}]; false && ok {"
     },
     {
-      "name": "a card is called ready on the kept look (a checkout that changed meanwhile passes)",
+      "name": "an answer is given on the kept look (a checkout that changed meanwhile passes)",
       "file": "cmd/deskinbox/show_gate.go",
       "old": "packet.Source, readDirty); why",
       "new": "packet.Source, firstLook(root, head)); why"
@@ -30,6 +30,48 @@
       "file": "cmd/deskinbox/gatecheckout.go",
       "old": "\treturn func() { set(nil) }",
       "new": "\treturn func() {}"
+    },
+    {
+      "name": "only a ready card is looked at again (a local edit withdraws a request)",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\tif result.State == \"unknown\" && !keeps {",
+      "new": "\tif result.State != \"ready\" {"
+    },
+    {
+      "name": "what an edited checkout generated is kept when the card that ran the generator could not be judged",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\tif result.State == \"unknown\" && !keeps {",
+      "new": "\tif _ = keeps; result.State == \"unknown\" {"
+    },
+    {
+      "name": "what an edited checkout generated is kept for the next cards",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\t\treads.forget(root, head)",
+      "new": "\t\tforgetLook(root, head)"
+    },
+    {
+      "name": "the first look at an edited checkout is kept",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "\tdelete(firstLooks.found, [2]string{root, head})",
+      "new": "\t_ = [2]string{root, head}"
+    },
+    {
+      "name": "a card that could not be judged costs a look of its own",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\tif result.State == \"unknown\" && !keeps {",
+      "new": "\tif false && result.State == \"unknown\" && !keeps {"
+    },
+    {
+      "name": "the full status is asked (a worktree that git ignores makes the checkout modified)",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "(*gitcore.Repo).QuickDirtyPorcelain",
+      "new": "(*gitcore.Repo).DirtyPorcelain"
+    },
+    {
+      "name": "only tracked files are asked about (a file that git lists in an ignored folder is passed over)",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "(*gitcore.Repo).QuickDirtyPorcelain",
+      "new": "(*gitcore.Repo).DirtyTrackedPorcelain"
     }
   ]
 }

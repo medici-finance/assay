@@ -223,17 +223,31 @@ func (r *issueReads) ListRecentCommits(repo deskkit.ForgeRepo, limit int) ([]des
 
 // verifyCards runs the generator of the sign-off cards once for a checkout at a revision: it
 // writes the cards of the whole repository each time. The caller has checked that the checkout is
-// clean at head, and checks it again for a card that is ready.
-func (r *issueReads) verifyCards(bin, root, head string) ([]byte, error) {
+// clean at head. keeps says that what came out now is kept for the next cards: the caller then
+// looks at the checkout again, and has it forgotten when that is no longer clean. A nil r, for an
+// issue that is judged alone, keeps nothing.
+func (r *issueReads) verifyCards(bin, root, head string) (out []byte, keeps bool, err error) {
+	if r == nil {
+		out, err = generateCards(bin, root)
+		return out, false, err
+	}
 	key := root + "\x00" + head
 	if out, ok := r.cards[key]; ok {
-		return out, nil
+		return out, false, nil
 	}
-	out, err := generateCards(bin, root, head)
-	if err == nil {
+	if out, err = generateCards(bin, root); err == nil {
 		r.cards[key] = out
 	}
-	return out, err
+	return out, err == nil, err
+}
+
+// forget drops what was kept of a checkout that turned out to be modified: its first look, and the
+// cards that were generated from it. The next card starts from the files as they are then.
+func (r *issueReads) forget(root, head string) {
+	forgetLook(root, head)
+	if r != nil {
+		delete(r.cards, root+"\x00"+head)
+	}
 }
 
 // action judges one issue by what was read ahead.
