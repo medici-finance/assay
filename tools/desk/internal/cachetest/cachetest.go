@@ -26,11 +26,17 @@ func Fresh(t testing.TB) string {
 	if err != nil || !Within(own, cache) {
 		t.Fatalf("the cache directory is %q (%v), which is not in this test's folder %s", cache, err, own)
 	}
-	if err := os.RemoveAll(cache); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		t.Fatal(err)
+	}
+	left, err := os.ReadDir(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range left {
+		if err := os.RemoveAll(filepath.Join(cache, e.Name())); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return cache
 }
