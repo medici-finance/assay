@@ -2,6 +2,7 @@ package deskkit
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -85,6 +86,9 @@ func TestBriefMemoUnusableFileCostsOnlyTheParse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the first preflight kept nothing: %v", err)
 	}
+	if err := secureTestRosterPaths(path); err != nil {
+		t.Fatal(err)
+	}
 	if n := len(loadBriefMemo().known); n != 5 {
 		t.Fatalf("kept %d answers, want 5", n)
 	}
@@ -95,13 +99,16 @@ func TestBriefMemoUnusableFileCostsOnlyTheParse(t *testing.T) {
 		"cut short":         func() error { return os.WriteFile(path, good[:len(good)-32], 0o600) },
 		"empty":             func() error { return os.WriteFile(path, nil, 0o600) },
 		"another format":    func() error { return os.WriteFile(path, append([]byte("v9\n"), good...), 0o600) },
-		"group writable":    func() error { return os.Chmod(path, 0o660) },
+		"others may write":  func() error { return letOthersWrite(path) },
 		"a symlink":         func() error { _ = os.Remove(path); return os.Symlink(filepath.Join(root, "elsewhere"), path) },
 		"a directory there": func() error { _ = os.Remove(path); return os.MkdirAll(filepath.Join(path, "x"), 0o700) },
 	} {
 		_ = os.RemoveAll(path)
-		if err := os.WriteFile(path, good, 0o600); err != nil {
+		if err := errors.Join(os.WriteFile(path, good, 0o600), secureTestRosterPaths(path)); err != nil {
 			t.Fatal(err)
+		}
+		if n := len(loadBriefMemo().known); n != 5 {
+			t.Fatalf("%s: %d answers before it, want 5", name, n)
 		}
 		if err := plant(); err != nil {
 			t.Fatal(err)

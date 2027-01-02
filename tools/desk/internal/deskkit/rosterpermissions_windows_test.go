@@ -48,6 +48,10 @@ func secureTestRosterPaths(paths ...string) error {
 	return nil
 }
 
+// letOthersWrite makes a file writable for more than its owner. os.Chmod cannot say that here: it
+// only sets the read-only flag.
+func letOthersWrite(path string) error { return setWorldGrantDACL(path, windows.GENERIC_ALL) }
+
 // TestWindowsRosterACLIntegration drives the real syscall adapter (checkFileOwner)
 // end to end on Windows: an owner-only DACL is accepted, and adding a
 // world-writable grant makes it refuse, naming the reason. It cannot run in CI
