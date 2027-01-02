@@ -213,8 +213,10 @@ issue, the comments of a decision-owed or addressed issue, and the label history
 of un-briefed work. On the explicitly capable GitHub composition the board plans
 these from the listing and asks for many issues at once, each time with one fixed,
 read-only GraphQL document: up to 100 issues for trust, 50 for
-comments and 25 for label histories. The rows are still judged one by one in the order of the
-listing, and a shared read is sent only when the first of its issues is reached.
+comments and 25 for label histories. The trust of all selected issues is read while the
+board plans, before any row is judged, because it decides what else is read. The rows are
+then judged one by one in the order of the listing, and a shared read of comments or
+label histories is sent only when the first of its issues is reached.
 An unknown decorator, another provider (GitLab included), and a listing that names
 an issue twice keep the single reads. Nothing is kept for another repository or
 invocation.
@@ -222,8 +224,10 @@ invocation.
 Comments and label histories of an untrusted author's issue are planned only
 after its trust answer blesses it. Nothing more is read of a quarantined issue.
 
-A shared answer is used only for an issue that it gives whole. Each alias binds
-the requested number and repository. An issue is read by itself, with the original
+A shared answer is used only for an issue that it gives whole. The
+answer must name the number that was asked for. The answers for trust and label
+histories must also name the repository; the comment query is bound to it by the
+request alone. An issue is read by itself, with the original
 operation, when its alias is missing, null or in error, when its list goes on
 after the page, when an actor is not fully described, or, for label histories,
 when the issue's timeline has more than 2,000 entries or when a label was changed
@@ -235,14 +239,14 @@ Label histories have a cap of their own. Asked by an app, GitHub puts at most 31
 events into one timeline field of an answer, over all of its issues together. It
 leaves the others out with HTTP 200, no error and no next page, and its counts are cut
 too (observed on 1 January 2027, when ten issues lost the hold of a removed
-`needs-decision` that way). So the board asks for 25 issues at a time, and an answer with 250 or more label events is
-not used: each half of its issues is asked for again. As a second check the events of
+`needs-decision` that way). So the board asks for 25 issues at a time, and an answer
+with 250 or more label events is not used: each half of its issues is asked for again. As a second check the events of
 an issue, one after the other, must lead to the labels that the listing gives for it,
 and no events of an issue without labels prove nothing. Where that fails, the issue is
 read by itself. Every shared query for label events obeys the same rule
 (`internal/deskkit/labelscut.go`), also the records of `deskread` and the batch of
-verifier attestations. The board says on stderr how many histories it read by
-themselves, and why.
+verifier attestations. The board says on stderr how many label histories it read by
+themselves, and why. Single reads of trust or comments are not in that count.
 
 As to labels: the shared query gives a label's name of today, and only the
 REST history has the name that it had then. So the saving depends on labels that
@@ -265,6 +269,10 @@ itself. There are two limits:
 - When the hourly allowance for GraphQL is used up, a board that needs trust or
   comments stops in the same way, because their single reads use the same allowance.
   Label histories go on as REST reads, which have an allowance of their own.
+
+One answer can have several errors. Each of them counts, and the word to wait goes before
+an allowance that is used up, in whichever order they stand. A limit that a single read
+meets inside a batch counts in the same way for all later reads of the batch.
 
 A limit is known by HTTP 429, by a `Retry-After` with HTTP 403, by the type of an
 error, or by GitHub's own words for it. A request id with 429 in it, or a repository
