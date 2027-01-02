@@ -280,7 +280,7 @@
     {
       "name": "each group of a run stops for itself",
       "file": "cmd/deskread/main.go",
-      "old": "deskkit.StopAtLimit(f, stops[o.items[batch[0]].Repo])",
+      "old": "deskkit.StopAtLimit(f, stops[repoKey(o.items[batch[0]].Repo)])",
       "new": "f"
     },
     {
@@ -306,6 +306,12 @@
       "file": "internal/deskkit/commitnames.go",
       "old": "if !notSent(one.Err) {",
       "new": "if true {"
+    },
+    {
+      "name": "a repository that is spelled in two ways has two stops",
+      "file": "cmd/deskread/main.go",
+      "old": "func repoKey(repo string) string { return strings.ToLower(repo) }",
+      "new": "func repoKey(repo string) string { return repo }"
     }
   ]
 }

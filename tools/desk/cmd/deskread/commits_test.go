@@ -381,7 +381,8 @@ func TestCommitAddressing(t *testing.T) {
 	}
 }
 
-// The groups and the items of one run stop together at a limit, and each says so.
+// The groups and the items of one run stop together at a limit, and each says so, also where one repository
+// is spelled in two ways.
 func TestARunStopsAtTheLimitOfOneGroup(t *testing.T) {
 	sent := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -392,10 +393,11 @@ func TestARunStopsAtTheLimitOfOneGroup(t *testing.T) {
 	defer srv.Close()
 	for kind, flag := range map[string]string{"change-commits": "--change", "change-record": "--change", "label-events": "--issue", "change-files": "--change"} {
 		sent = 0
-		defer stubForges(t, map[string]deskkit.Forge{ciRepo: &deskkit.GitHubForge{Token: "t", BaseURL: srv.URL}}, nil)()
+		forge, spelled := &deskkit.GitHubForge{Token: "t", BaseURL: srv.URL}, []string{ciRepo, strings.ToUpper(ciRepo)}
+		defer stubForges(t, map[string]deskkit.Forge{spelled[0]: forge, spelled[1]: forge}, nil)()
 		args := []string{kind, "--max-parallel", "1"}
 		for n := 1; n <= 130; n++ {
-			args = append(args, flag, fmt.Sprintf("%s#%d", ciRepo, n))
+			args = append(args, flag, fmt.Sprintf("%s#%d", spelled[n%2], n)) // one repository, spelled in two ways
 		}
 		if kind == "label-events" {
 			args = append(args, "--live")
@@ -410,8 +412,8 @@ func TestARunStopsAtTheLimitOfOneGroup(t *testing.T) {
 			t.Errorf("%s: exit %d, %d requests, %d not read", kind, code, sent, len(env.Partial))
 		}
 		for _, p := range env.Partial {
-			if !strings.Contains(p.Reason, deskkit.ForgeLimitSpentText) {
-				t.Errorf("%s: #%d: %s", kind, p.Number, p.Reason)
+			if !strings.Contains(p.Reason, deskkit.ForgeLimitSpentText) || p.Repo != spelled[p.Number%2] {
+				t.Errorf("%s: %s#%d: %s", kind, p.Repo, p.Number, p.Reason)
 			}
 		}
 	}
