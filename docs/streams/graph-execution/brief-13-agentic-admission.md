@@ -63,16 +63,18 @@ checks:
   - id: "2"
     class: ci
     tags: [mutation]
-    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionConfidenceCannotAuthorize" ./...
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestAgenticAdmissionConfidenceCannotAuthorize)$' ./internal/deskkit/
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '--- PASS: TestAgenticAdmissionConfidenceCannotAuthorize ('}
     text: output includes PASS for TestAgenticAdmissionConfidenceCannotAuthorize, with no [no tests to run] for its owning package
   - id: "3"
     class: ci
     tags: [flow]
-    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestAgenticAdmissionRiskInputUnion" ./...
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestAgenticAdmissionRiskInputUnion)$' ./internal/deskkit/
     expect:
       - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '--- PASS: TestAgenticAdmissionRiskInputUnion ('}
     text: output includes PASS for TestAgenticAdmissionRiskInputUnion, with no [no tests to run] for its owning package
 ---
 
