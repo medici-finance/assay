@@ -77,10 +77,10 @@ func TestGoSettingsAreTheTestsOwn(t *testing.T) {
 		t.Setenv(v, inherited)
 	}
 	config, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
 	kept := filepath.Join(config, "go", "env")
+	if err != nil || !Within(inherited, kept) { // before anything is written
+		t.Fatalf("the settings that this test plants would be in %q (%v), which is not in its folder", kept, err)
+	}
 	if err := errors.Join(os.MkdirAll(filepath.Dir(kept), 0o700), os.WriteFile(kept, []byte("GOFLAGS=-v\n"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
