@@ -42,7 +42,8 @@ refused (`ErrUnsupportedSchema`), not best-effort read.
 
 ## Versions
 
-`APIVersion` versions the Go surface; `EnvelopeSchema` versions the JSON envelope. They move
+`APIVersion` versions the Go surface: the exported names of the root package and of `adapters` with
+its provider packages, not those of `mirror/`. `EnvelopeSchema` versions the JSON envelope. They move
 independently. The module has no dependencies, and the repository root has no `go.work`; a
 consumer inside the repository links it by `require` plus a relative `replace`.
 
@@ -54,6 +55,10 @@ on `deskread` until desktools-v2/77, and after it reach the adapters only throug
 shared forge library. The adapter is an observation, never closure inferred from absence
 or permission to retire a placeholder. Comment, trust and label histories retain
 their separate readers and all original completeness/identity checks.
+
+Version 1.2 adds the incremental source readers of `adapters` (issues and changes updated since a
+time). Version 1.3 adds the open-issue walk: `adapters.WalkOpen`, `OpenPage`, `MovedError` and the
+field `Page.Cursor`. None of them changes the root reader or the envelope.
 
 For several explicit state reads, batching reduces HTTP attempts. GraphQL point
 cost remains unknown for this new fixed operation; fewer HTTP sends do not prove
