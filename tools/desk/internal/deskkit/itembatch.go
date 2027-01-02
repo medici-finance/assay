@@ -96,11 +96,11 @@ type ItemRead struct {
 	Reviews  []Review
 	Labels   *LabelHistory // of a record, without Via; nil where only IssueLabelHistory can tell
 	Commits  *ChangeCommits
-	Head     *ChangeHead
+	Head     *ChangeHead // its account may still be in unnamed
 	Failed   map[ItemKind]error
 	Err      error
 
-	unnamed []gqlCommit   // of Commits or Head, whose accounts are still to be found
+	unnamed []gqlCommit   // of Commits, whose accounts are still to be found
 	marks   *LabelHistory // of ItemLabelMarks, and not in Labels before it is proved (labelscut.go)
 }
 
@@ -113,10 +113,10 @@ func (r *ItemRead) take(part ItemKind, p ItemRead) {
 		r.Failed[part] = p.Err
 		return
 	}
+	r.Head, r.unnamed = cmp.Or(r.Head, p.Head), append(r.unnamed, p.unnamed...)
 	r.Issue, r.Comments, r.Trust = cmp.Or(r.Issue, p.Issue), append(r.Comments, p.Comments...), cmp.Or(r.Trust, p.Trust)
 	r.States, r.Change, r.Reviews = cmp.Or(r.States, p.States), cmp.Or(r.Change, p.Change), append(r.Reviews, p.Reviews...)
 	r.marks = cmp.Or(r.marks, p.marks)
-	r.Head, r.unnamed = cmp.Or(r.Head, p.Head), append(r.unnamed, p.unnamed...)
 }
 
 // spent is the error that says that the forge's limit is used up, or nil.
