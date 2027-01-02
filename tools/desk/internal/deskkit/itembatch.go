@@ -534,6 +534,11 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, li
 		}
 		return nil, errAlone{fail("the read failed", err)}
 	}
+	if len(wire.Errors) > 0 { // a limit stands first (limitFirst)
+		if e := (answerError{wire.Errors[0].Type, wire.Errors[0].Message}); e.limit() {
+			return nil, fail(spent, e)
+		}
+	}
 	broken := map[int]map[string]string{} // of an item, the field that an error is about: "" for all
 	for _, e := range wire.Errors {
 		if len(e.Path) == 1 && e.Path[0] == "repository" {

@@ -433,6 +433,11 @@ func (g *GitHubForge) commitBatch(repo ForgeRepo, shas []string, into map[string
 		}
 		return nil, err
 	}
+	for _, e := range wire.Errors {
+		if rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
+			return nil, Unverifiable(ForgeLimitSpentText+": "+StripControl(e.Message), nil)
+		}
+	}
 	broken := map[string]bool{}
 	for _, e := range wire.Errors {
 		if len(e.Path) < 2 {

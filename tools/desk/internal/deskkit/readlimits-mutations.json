@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit ./cmd/deskread ./cmd/issueboard -run '^(TestForgeLimit|TestEveryErrorOfAnAnswerCounts|TestALimitAtAnyReadOfABatchStopsTheOthers|TestManyItemsStopAtALimit|TestKeptLabelHistoriesSayThatTheLimitIsSpent|TestALimitStopsOnlyWhatItCovers|TestAWordToWaitStopsTheWholeRead|TestReadAheadStopsWhenTheForgeSaysToWait)$' -count=1 -timeout 120s",
+  "test": "go test ./internal/deskkit ./cmd/deskread ./cmd/issueboard -run '^(TestForgeLimit|TestEveryErrorOfAnAnswerCounts|TestReadersKeepTheirWordsForALimit|TestALimitAtAnyReadOfABatchStopsTheOthers|TestManyItemsStopAtALimit|TestKeptLabelHistoriesSayThatTheLimitIsSpent|TestALimitStopsOnlyWhatItCovers|TestAWordToWaitStopsTheWholeRead|TestReadAheadStopsWhenTheForgeSaysToWait)$' -count=1 -timeout 120s",
   "control": {
     "name": "CONTROL: nothing is a limit",
     "file": "internal/deskkit/forgelimit.go",
@@ -14,10 +14,10 @@
       "new": "\t\t_ = wait\n\t\tif hit && limit == nil {"
     },
     {
-      "name": "no error of an answer is a limit",
+      "name": "a limit stays behind the other errors of its answer",
       "file": "internal/deskkit/forge_github.go",
-      "old": "lerr := graphQLLimit(raw); lerr != nil {",
-      "new": "lerr := graphQLLimit(raw); false && lerr != nil {"
+      "old": "raw = limitFirst(raw)",
+      "new": "_ = limitFirst"
     },
     {
       "name": "no read hears of the limit that another met",

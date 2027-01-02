@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -65,25 +66,56 @@ func limitOf(errs ...error) (limit error) {
 // ForgeSaysWait reports whether err is the forge's word to wait with every read, of whatever kind.
 func ForgeSaysWait(err error) bool { _, wait := forgeLimit(err); return wait }
 
-// graphQLLimit gives the limit that an answer with HTTP 200 has in any of its errors, or nil. Such an
-// answer is refused as a whole, whatever its other errors are about.
-func graphQLLimit(raw []byte) error {
+// limitFirst puts the limits among the errors of a GraphQL answer before its other errors, the word to
+// wait first of all. So a reader that looks at the first error alone hears of it, and each reader goes on
+// making its own error of the answer, in its own words: callers know them. A limit that only the type of
+// its error names gets that type into its message, which is all that most readers keep. Nothing else of
+// the answer changes, and a reader that uses the part of an answer that it got still does.
+func limitFirst(raw []byte) []byte {
 	if !bytes.Contains(raw, []byte(`"errors"`)) {
-		return nil
+		return raw
 	}
-	var a struct {
-		Errors []struct{ Type, Message string }
+	var answer map[string]json.RawMessage
+	var errs []map[string]json.RawMessage
+	if json.Unmarshal(raw, &answer) != nil || json.Unmarshal(answer["errors"], &errs) != nil {
+		return raw // what does not parse is for the reader to say
 	}
-	_ = json.Unmarshal(raw, &a) // what does not parse is for the reader to say
-	var errs []error
-	for _, e := range a.Errors {
-		errs = append(errs, answerError{e.Type, StripControl(e.Message)})
+	rank := func(e map[string]json.RawMessage) int {
+		hit, wait := forgeLimit(answerErrorOf(e))
+		switch {
+		case wait:
+			return 0
+		case hit:
+			return 1
+		}
+		return 2
 	}
-	limit := limitOf(errs...)
-	if limit == nil {
-		return nil
+	changed := !slices.IsSortedFunc(errs, func(a, b map[string]json.RawMessage) int { return rank(a) - rank(b) })
+	slices.SortStableFunc(errs, func(a, b map[string]json.RawMessage) int { return rank(a) - rank(b) })
+	for _, e := range errs {
+		if was := answerErrorOf(e); was.limit() && !rateLimitText.MatchString(was.text) {
+			e["message"], _ = json.Marshal(strings.TrimSpace(was.kind + " " + was.text))
+			changed = true
+		}
 	}
-	return Unverifiable("could-not-check: the forge answers a query with a limit", limit)
+	if !changed {
+		return raw
+	}
+	var err error
+	if answer["errors"], err = json.Marshal(errs); err != nil {
+		return raw
+	}
+	out, err := json.Marshal(answer)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+func answerErrorOf(e map[string]json.RawMessage) (out answerError) {
+	_ = json.Unmarshal(e["type"], &out.kind)
+	_ = json.Unmarshal(e["message"], &out.text)
+	return out
 }
 
 // readLimits are the limits that the reads of one batch have met. Queries and other reads have an

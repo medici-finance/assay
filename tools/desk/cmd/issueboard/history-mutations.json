@@ -159,9 +159,9 @@
     },
     {
       "name": "take a limit in an answer to a query for lost items",
-      "file": "internal/deskkit/forge_github.go",
-      "old": "lerr := graphQLLimit(raw); lerr != nil {",
-      "new": "lerr := graphQLLimit(raw); false && lerr != nil {"
+      "file": "internal/deskkit/itembatch.go",
+      "old": "if e := (answerError{wire.Errors[0].Type, wire.Errors[0].Message}); e.limit() {",
+      "new": "if e := (answerError{wire.Errors[0].Type, wire.Errors[0].Message}); false && e.limit() {"
     },
     {
       "name": "ask for half of the comments after a limit",

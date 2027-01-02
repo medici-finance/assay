@@ -338,13 +338,13 @@ func (g *GitHubForge) doJSONHeader(method, path string, in, out any) (http.Heade
 		if len(raw) == 0 {
 			return nil, transientRead(Unverifiable(fmt.Sprintf("%s %s returned HTTP %d with an empty body where a JSON answer was expected — an absent answer is not an empty one", method, path, resp.StatusCode), nil))
 		}
+		if path == "/graphql" {
+			raw = limitFirst(raw)
+		}
 		if uerr := json.Unmarshal(raw, out); uerr != nil {
 			return nil, transientRead(Unverifiable(fmt.Sprintf("cannot parse %s %s response", method, path), uerr))
 		}
 		if path == "/graphql" {
-			if lerr := graphQLLimit(raw); lerr != nil {
-				return nil, lerr
-			}
 			if aerr := GraphQLAnswer(raw); aerr != nil {
 				return nil, aerr
 			}

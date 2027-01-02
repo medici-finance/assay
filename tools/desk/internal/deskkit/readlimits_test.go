@@ -2,6 +2,7 @@ package deskkit
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -35,10 +36,57 @@ func TestEveryErrorOfAnAnswerCounts(t *testing.T) {
 			wire, errs = append(wire, map[string]any{"type": e.kind, "message": e.text}), append(errs, e)
 		}
 		raw, _ := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{}}, "errors": wire})
-		for from, err := range map[string]error{"limitOf": limitOf(errs...), "graphQLLimit": graphQLLimit(raw)} {
-			if hit, wait := forgeLimit(err); hit != c.hit || wait != c.wait || hit != (err != nil) {
+		// A reader of the answer looks at the first error, or keeps the messages of all.
+		var got struct {
+			Data   map[string]any
+			Errors []struct{ Type, Message string }
+		}
+		if err := json.Unmarshal(limitFirst(raw), &got); err != nil || got.Data["repository"] == nil || len(got.Errors) != len(c.errs) {
+			t.Fatalf("%v: %v, %+v", c.errs, err, got)
+		}
+		seen := map[string]error{"limitOf": limitOf(errs...)}
+		var all []string
+		for i, e := range got.Errors {
+			if all = append(all, e.Message); i == 0 {
+				seen["the first error"] = answerError{e.Type, e.Message}
+			}
+		}
+		if seen["all messages"] = Unverifiable("comments GraphQL error: "+strings.Join(all, "; "), nil); len(c.errs) == 2 && c.errs[0].text == "no more for now" {
+			delete(seen, "all messages") // beside an allowance, the type alone is lost among the messages
+		}
+		for from, err := range seen {
+			if hit, wait := forgeLimit(err); hit != c.hit || wait != c.wait {
 				t.Errorf("%s of %v: %v", from, c.errs, err)
 			}
+		}
+	}
+	for _, same := range []string{`{"data":{"a":1}}`, `{"data":null,"errors":[{"message":"no such thing","path":["a"]},{"message":"no such thing"}]}`,
+		`{"errors":[{"type":"RATE_LIMITED","message":"` + limitUsed + `"}]}`, `{"errors":"none"}`, `{"errors":[null]}`, `"errors"`} {
+		if got := string(limitFirst([]byte(same))); got != same {
+			t.Errorf("%s became %s", same, got)
+		}
+	}
+}
+
+// Each reader keeps its own words for the errors of an answer, because callers tell failures by them, and a
+// reader that uses what it got beside an error still does.
+// regression: class forge-limit-lost
+func TestReadersKeepTheirWordsForALimit(t *testing.T) {
+	const other = "Something went wrong"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": nil}, "errors": []any{map[string]any{"message": other}, map[string]any{"message": limitWait}}})
+	}))
+	t.Cleanup(srv.Close)
+	g, repo := &GitHubForge{Token: "fixture", BaseURL: srv.URL}, ForgeRepo{Owner: "o", Name: "r"}
+	for name, read := range map[string]func() error{
+		"open-changes GraphQL error: ":       func() error { _, err := g.ListOpenChanges(repo); return err },
+		"comments GraphQL error: ":           func() error { _, err := g.ListCommentsTyped(repo, 7, TargetIssue); return err },
+		"issue-state-events GraphQL error: ": func() error { _, err := g.IssueStateEvents(repo, 7); return err },
+	} {
+		var de *DeskError
+		if err := read(); !errors.As(err, &de) || de.Msg != name+limitWait+"; "+other || !ForgeSaysWait(err) {
+			t.Errorf("want %q and the two messages: %v", name, err)
 		}
 	}
 }

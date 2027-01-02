@@ -264,7 +264,7 @@ func (g *GitHubForge) keptLabelsPage(repo ForgeRepo, numbers []int, ids []string
 		return nil, err
 	}
 	for _, e := range w.Errors { // what could not be read of one issue, label or account is just missing in the answer
-		if len(e.Path) < 2 {
+		if len(e.Path) < 2 || (answerError{e.Type, e.Message}).limit() {
 			err := Unverifiable("label-histories GraphQL error: "+e.Message, nil)
 			if e.Type == "NOT_FOUND" && len(e.Path) == 1 && e.Path[0] == "repository" {
 				return nil, errKeptRefused{err}
