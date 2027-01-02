@@ -1,6 +1,8 @@
 package cachetest
 
 import (
+	"cmp"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,5 +47,66 @@ func TestIsolate(t *testing.T) {
 				t.Errorf("the folder that Isolate made is still there: %v", err)
 			}
 		}
+	}
+}
+
+// goDefault says what the go command says, whoever decides.
+func TestGoDefaultIsTheGoCommands(t *testing.T) {
+	home := goquiet.Home(t)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	for _, v := range []string{"GOCACHE", "GOPATH", "GOMODCACHE", "GOENV"} {
+		t.Setenv(v, "")
+	}
+	config, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	usual, other := filepath.Join(config, "go", "env"), filepath.Join(t.TempDir(), "env")
+	in := func(elem ...string) string { return filepath.Join(append([]string{home}, elem...)...) }
+	for name, c := range map[string]struct{ goenv, file, text, gopath string }{
+		"no file":             {},
+		"the usual file":      {file: usual, text: "GOFLAGS=-v\nGOCACHE=" + in("a") + "\nGOPATH=" + in("b") + "\n"},
+		"the last line":       {file: usual, text: "GOCACHE=" + in("a") + "\nGOCACHE=" + in("c") + "\n"},
+		"another file":        {goenv: other, file: other, text: "GOMODCACHE=" + in("d") + "\n"},
+		"the file is off":     {goenv: "off", file: usual, text: "GOCACHE=" + in("a") + "\n"},
+		"two folders in PATH": {gopath: in("e") + string(filepath.ListSeparator) + in("f")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_ = os.Remove(usual)
+			if c.file != "" {
+				if err := errors.Join(os.MkdirAll(filepath.Dir(c.file), 0o700), os.WriteFile(c.file, []byte(c.text), 0o600)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("GOENV", c.goenv)
+			t.Setenv("GOPATH", c.gopath)
+			for _, v := range []string{"GOCACHE", "GOPATH", "GOMODCACHE"} {
+				out, err := goquiet.Cmd(exec.Command("go", "env", v)).Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, want := cmp.Or(os.Getenv(v), goDefault(v)), strings.TrimSpace(string(out)); got != want {
+					t.Errorf("%s is %s, and the go command says %s", v, got, want)
+				}
+			}
+		})
+	}
+}
+
+// Isolate starts no program: in a home that a test removes, a go command would leave a child behind
+// that still writes there.
+func TestIsolateStartsNothing(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n: > '"+ran+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("GOCACHE", "")
+	Isolate("")()
+	if _, err := os.Stat(ran); !os.IsNotExist(err) {
+		t.Errorf("the go command was started: %v", err)
 	}
 }

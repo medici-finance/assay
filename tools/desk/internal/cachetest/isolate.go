@@ -1,13 +1,10 @@
 package cachetest
 
 import (
+	"cmp"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
-
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // Isolate is for TestMain, or the fixture that it installs: it points os.UserCacheDir into home for
@@ -60,21 +57,57 @@ func Isolate(home string) (restore func()) {
 	}
 }
 
-// pinGo sets each variable that is not set to what the go command makes of it now. Where there is no
-// go command, nothing that these tests start builds anything.
+// pinGo sets each variable that is not set to what the go command makes of it now.
 func pinGo(set func(name, value string), names ...string) {
-	names = slices.DeleteFunc(names, func(name string) bool { return os.Getenv(name) != "" })
-	if len(names) == 0 {
-		return
-	}
-	out, err := goquiet.Cmd(exec.Command("go", append([]string{"env"}, names...)...)).Output()
-	values := strings.Split(strings.TrimRight(string(out), "\r\n"), "\n")
-	if err != nil || len(values) != len(names) {
-		return
-	}
-	for i, name := range names {
-		if value := strings.TrimSpace(values[i]); value != "" {
+	for _, name := range names {
+		if value := goDefault(name); os.Getenv(name) == "" && value != "" {
 			set(name, value)
 		}
 	}
+}
+
+// goDefault is what `go env` gives for a variable that the environment does not set: the value in the
+// user's go env file, or the folder that the go command falls back to. The go command itself is not
+// asked. A tool that a test builds and starts with a home of its own comes here too, and there the
+// first go command leaves a telemetry child behind, which writes into that home while the test removes
+// it.
+func goDefault(name string) string {
+	file := os.Getenv("GOENV")
+	if file == "" {
+		if dir, err := os.UserConfigDir(); err == nil {
+			file = filepath.Join(dir, "go", "env")
+		}
+	}
+	if text, err := os.ReadFile(file); err == nil { // "off" is no file
+		value := ""
+		for _, line := range strings.Split(string(text), "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), name+"="); ok {
+				value = v
+			}
+		}
+		if value != "" {
+			return value
+		}
+	}
+	under := func(dir string, err error, elem ...string) string {
+		if err != nil || dir == "" {
+			return ""
+		}
+		return filepath.Join(append([]string{dir}, elem...)...)
+	}
+	switch name {
+	case "GOCACHE":
+		dir, err := os.UserCacheDir()
+		return under(dir, err, "go-build")
+	case "GOPATH":
+		dir, err := os.UserHomeDir()
+		return under(dir, err, "go")
+	case "GOMODCACHE":
+		first := filepath.SplitList(cmp.Or(os.Getenv("GOPATH"), goDefault("GOPATH")))
+		if len(first) == 0 {
+			return ""
+		}
+		return under(first[0], nil, "pkg", "mod")
+	}
+	return ""
 }

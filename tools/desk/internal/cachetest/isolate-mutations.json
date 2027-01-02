@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cachetest/ -count=1 -timeout 120s -run '^(TestIsolate|TestIsolationGuardControl)$'",
+  "test": "go test ./internal/cachetest/ -count=1 -timeout 120s -run '^(TestIsolate|TestIsolateStartsNothing|TestGoDefaultIsTheGoCommands|TestIsolationGuardControl)$'",
   "control": {
     "name": "CONTROL: the variables of the cache directory are not set",
     "file": "internal/cachetest/isolate.go",
@@ -36,6 +36,18 @@
       "file": "internal/cachetest/guard_test.go",
       "old": "\t\tif !safe[name{pkg, \"TestMain\"}] {",
       "new": "\t\tif !safe[name{pkg, \"TestMain\"}] && !safe[name{pkg, \"unused\"}] {"
+    },
+    {
+      "name": "the go command is asked, and leaves a child in a home that the test removes",
+      "file": "internal/cachetest/isolate.go",
+      "old": "\t\tif value := goDefault(name); os.Getenv(name)",
+      "new": "\t\tif p, err := os.StartProcess(filepath.Join(os.Getenv(\"PATH\"), \"go\"), []string{\"go\", \"env\", name}, &os.ProcAttr{}); err == nil {\n\t\t\t_, _ = p.Wait()\n\t\t}\n\t\tif value := goDefault(name); os.Getenv(name)"
+    },
+    {
+      "name": "the go env file is not read",
+      "file": "internal/cachetest/isolate.go",
+      "old": "\t\tif value != \"\" {\n\t\t\treturn value\n",
+      "new": "\t\tif value != \"\" && name == \"\" {\n\t\t\treturn value\n"
     }
   ]
 }
