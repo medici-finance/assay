@@ -1,0 +1,163 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "windows-port/08",
+  "at": "2027-01-02T03:45:45Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "d3e4686e0692748fd03c98b2f70333f8ae439783",
+  "basis": "recorded",
+  "run": {
+    "tree": "b26ccffb643ba0e55b8d1ff51e6c10116f9627e4",
+    "checks": [
+      {
+        "id": "3",
+        "hash": "6a999b5c1a8052f08ba9d032699756e80f9a5796",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:99f341ff5ad22272435b52f5ce038b4811c628ef7555f508ff697557fdf54247",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "ba61d596e0919f5dabb2b9e70587cfa4591b315c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:eda6ea65cb154d7c716a17f7a87b13daf09244fbae6e9b2ab7edc968ea2267b8",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "5be6eeb01a8f7dde21dc57d08a4aea0fd6a5144f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:8ecd035ac3d3933f26ba3c4234f5efd47b13e02ec0f28c0cabe7d731a0a3eef5",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "6",
+        "hash": "f188e8b47ce5a93c2856c8a796524206355195b9",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b8ca101a27dcdceff0a18b52f3a2a348490cc04ec320bd8f8e933f331ad93620",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "7",
+        "hash": "b0809962a66c4dd56f4bc0ea9d0933073ceea40b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4ad06e4221522f748bc9cb3428ee67b093378b7fddca6a66902759306513ddcd",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "8",
+        "hash": "43dcf3cc9f6356ec46697a960cfcca315e8f5bda",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:414976448ac5669846f0d08440b321798467e6d0e00343e9c1c655308eea32ce",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "9",
+        "hash": "758aefd12af9f7e64d7c86f84b3ed4cb6f183a2a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b5ddfe27b96be82e3d5bcce685fdc9a2e881d2fcac98106ff8ff47ca419d7b61",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "10",
+        "hash": "74d075633eb420352578476a8c21cdf2f821f574",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6d0fc28e5e08ebae8903e85a4d71cfd600af09a97bf1a46e30f075d138bbf6cf",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "11",
+        "hash": "12d1b9644f608ddbd3ee46c54e30ff71e23bdbdf",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5df2b53146ea2d2b0aacf224b09c25d8d926457d2f01a2ec8f2d27a45cbc7674",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "12",
+        "hash": "44f5dd425fd77793c47fa8b71f0a3fded1660fa2",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1a4ced3d5e3d40c4f42956080b8530e10b5cb4ae84a97c2234311c43b64785a1",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "13",
+        "hash": "bf3e470ebefe10ff6e2f605b1a196c179ba14260",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:fda1ea9f78b2beb40702d239d9a067800e33ef257c64ebd31d7993cc1fe4ddf3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "14",
+        "hash": "c9b8b4a3683554d22ccc1a1506d9a43e18e856fc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:fda1ea9f78b2beb40702d239d9a067800e33ef257c64ebd31d7993cc1fe4ddf3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "15",
+        "hash": "e08fb40e7f108979f9d31e347de4beb5c4089715",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dfb2f6182a18a23c163471799885abbb7dba72802a8393bd0c98bb8a645edea0",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "16",
+        "hash": "e2810d8ad78b597741b384db48bf614441767e1a",
+        "result": "fail",
+        "answer": {
+          "asked": "20f7ef38c6c76620b7c43356a66c1bc6b9c0c5a6",
+          "path": "tools/desk/cmd/deskfleet/pushtoken.go",
+          "lines": "48-111",
+          "reason": "Not every observed path is in the list. The stub in rows 6, 11 and 12 also saw GET projects/:id/variables/:key, POST projects/:id/variables and POST projects/:id/access_tokens, added after delivery by the board-push token step; rows 13 and 14 saw GitHub POST repos/:owner/:repo/labels, which the brief asks for. All other observed paths are listed."
+        }
+      },
+      {
+        "id": "18",
+        "hash": "c90332274f98298d315ea9fdb661ca8cff3ad441",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6ca5fb0604cfdd3afb6cae2cac6cdf18b56fb6b471a3c0c11ed79004edf0f7b1",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "pass"
+      }
+    ],
+    "started": "2027-01-02T03:29:17Z",
+    "verdict": "fail",
+    "base_commit": "7a821dd4cd0d00d4532f3e277bd841cf21d4f343",
+    "tool": "statusgen v1.0.113",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
