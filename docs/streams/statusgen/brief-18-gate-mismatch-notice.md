@@ -56,11 +56,12 @@ checks:
   - id: "2"
     class: ci
     tags: [mutation]
-    run: 'cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run ''^TestScanGateMismatchNotice$'' -v . > "${TMPDIR:-/tmp}/sg18-r2.out" 2>&1 && grep -F -e ''--- PASS: TestScanGateMismatchNotice'' "${TMPDIR:-/tmp}/sg18-r2.out"'
+    run: cd statusgen && GOWORK=off go test ./intake -run '^(TestALateGateIsReported|TestNoLateGateForAFileThatLeaves)$' -count=1 -v
     expect:
       - {kind: exit, op: ==, value: "0"}
-    waits: When a scan closes a file because of an excluded label, it still says to set its gate to human.
-    text: 'through `planScan`, the three mismatching placeholders (a late `risk:high` label, a gate word in the title, a file with no `gate:` line that reads `model`) each get exactly one notice with the pinned text, and the nine others get none: stored `human` beside a `human` issue, a hand-raised `human` beside a `model` issue, a gate-less file that reads `human`, `model` beside `model`, a closed issue, an excluded label, a retired placeholder at the root and in the archive, and a same-numbered issue in a second repo. The total is three on the first and on a second pass. Mutation: with the appended notice removed the row exits 1 (zero notices, want three); with the `Gate` condition dropped it exits 1 on the stored-`human` cases; with the `Status` condition dropped it exits 1 on the retired case'
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestALateGateIsReported \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestNoLateGateForAFileThatLeaves \('}
+    text: 'both named tests PASS. `TestALateGateIsReported`: each open issue that asks for a person (a late `risk:high` label, a gate word in the title, a file with no `gate:` line that reads `model`) and whose file reads `model` gets exactly one notice with the pinned text, on the first and on a second pass; a file that reads `human`, an issue that asks for nobody, a closed issue, a retired file at the root and in the archive, and a same-numbered issue in a second repo get none. `TestNoLateGateForAFileThatLeaves`: an excluded label gives no notice when the scan retires the file for it, and exactly one when the file stays in spite of it, because nobody has classified it yet or because an owner has to end it. Mutation: with the notice removed both tests fail; with the notice given also for a file that leaves, or withheld for every excluded label, the second fails'
   - id: "3"
     class: ci
     tags: [flow]

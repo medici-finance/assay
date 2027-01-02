@@ -204,20 +204,27 @@ func (s *scan) repo(repo string, f *tree.Forge) {
 		if have[r] == nil && issueflow.Select(issueflow.Scanner, c, "") {
 			s.admit(r, i)
 		}
-		for _, h := range have[r] {
-			if h.done || h.Gate != "model" {
-				continue
-			}
-			if why, human := s.asksNow(h, i); human {
-				s.notice("%s now asks for a person, but %s says gate: model: the scan does not change it, so set gate: human there by hand%s", r, h.Path, why)
-			}
-		}
 	}
 	for _, h := range onFile(s.t) {
 		if h.repo == repo {
 			c, is := open[h.ref]
 			s.file(h, f.Issues[h.n], is, c)
+			if is {
+				s.lateGate(h, f.Issues[h.n])
+			}
 		}
+	}
+}
+
+// lateGate reports a file that says gate: model for an open issue that asks for a person now. It
+// comes after file, since nobody has to set a gate in a file that this scan takes off the board.
+func (s *scan) lateGate(h held, i *tree.Issue) {
+	text, planned := s.p.Files[h.Path]
+	if leaves := planned && text == nil; leaves || h.done || h.Gate != "model" {
+		return
+	}
+	if why, human := s.asksNow(h, i); human {
+		s.notice("%s now asks for a person, but %s says gate: model: the scan does not change it, so set gate: human there by hand%s", h.ref, h.Path, why)
 	}
 }
 

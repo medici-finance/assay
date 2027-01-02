@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/18",
+  "at": "2026-12-30T16:32:05.346123Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "ef6f4353ee8c9fb089f44a4bb4ec9d8a1b21f8e6",
+    "new": "9afc92a65eec87d0c8e9fefacca752f9bed405de",
+    "why": "The old command named TestScanGateMismatchNotice, which no longer exists, so it could never pass. The two tests in ./intake do its work now, and the wait is over: a scan no longer asks for a gate in a file that it retires for an excluded label. A file that stays in spite of the label is still named."
+  }
+}
