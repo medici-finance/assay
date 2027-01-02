@@ -83,7 +83,7 @@
       "name": "other generator output confirms the first as well",
       "file": "cmd/deskinbox/gateconfirm.go",
       "old": "cards != nil && bytes.Equal(cards, r.cards)",
-      "new": "cards != nil"
+      "new": "cards != nil && (bytes.Equal(cards, r.cards) || true)"
     },
     {
       "name": "a generator that fails the second time confirms the first",
