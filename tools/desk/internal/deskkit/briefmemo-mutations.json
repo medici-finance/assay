@@ -1,0 +1,35 @@
+{
+  "test": "go test ./internal/deskkit/ -count=1 -timeout 120s -run '^(TestBriefPreflightParsesOnlyWhatChanged|TestBriefMemoUnusableFileCostsOnlyTheParse|TestBriefMemoRemovesOnlyLongUnusedBuilds)$'",
+  "control": {
+    "name": "CONTROL: nothing is kept, every brief is parsed each time",
+    "file": "internal/deskkit/briefmemo.go",
+    "old": "\tif memo == nil {",
+    "new": "\tif memo == nil || memo.path != \"\" {"
+  },
+  "mutations": [
+    {
+      "name": "a damaged file is read",
+      "file": "internal/deskkit/keptfile.go",
+      "old": "!bytes.Equal(got[:], sum)",
+      "new": "false && !bytes.Equal(got[:], sum)"
+    },
+    {
+      "name": "a file that others can write is read",
+      "file": "internal/deskkit/keptfile.go",
+      "old": " || checkFileOwner(path, info) != nil {",
+      "new": " || false && checkFileOwner(path, info) != nil {"
+    },
+    {
+      "name": "another build's file goes at once",
+      "file": "internal/deskkit/keptfile.go",
+      "old": " && now.Sub(info.ModTime()) > keptStale",
+      "new": ""
+    },
+    {
+      "name": "files that are not kept answers go too",
+      "file": "internal/deskkit/keptfile.go",
+      "old": "if e.Name() == keep || len(e.Name()) != 32 && !strings.HasPrefix(e.Name(), \".tmp-\") {",
+      "new": "if e.Name() == keep {"
+    }
+  ]
+}
