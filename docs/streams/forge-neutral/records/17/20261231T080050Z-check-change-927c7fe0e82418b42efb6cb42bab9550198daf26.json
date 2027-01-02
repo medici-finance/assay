@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "forge-neutral/17",
+  "at": "2026-12-31T08:00:50.321513Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "9",
+    "old": "6031d6bbd392bf5c0df417202791854ed04e5817",
+    "new": "6817f811b8f764054c0cfe26af52dba36b443aac",
+    "why": "The old command exits 0 as soon as one consumers entry is corroborated, so a delivery that proves one of the four still passed, and it left it to statusgen to find the delivery. The failed run of 25 October 2026 could not: it ended with could-not-check, because the brief is no longer in a diff against main. The new command names the delivery (#2382) and its parent, requires that HEAD contains it, and requires each of the four entries with its own answer: 3 corroborated, 0 disproved, 1 unchecked. Any other result fails."
+  }
+}
