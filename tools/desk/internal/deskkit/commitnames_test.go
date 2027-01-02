@@ -59,7 +59,7 @@ func TestTheAccountsOfTwoAddressesAreReadOnce(t *testing.T) {
 	ask("one", ForgeRepo{Owner: "o", Name: repo.Name + "-2"}, "a@example.test", 9, 1)
 	commitNames.Lock()
 	for _, n := range commitNames.of {
-		n.at = n.at.Add(-commitNamesFor)
+		n.at = n.at.Add(-time.Minute) // no longer than that, whatever commitNamesFor says
 	}
 	commitNames.Unlock()
 	ask("one", repo, "a@example.test", 11, 1)
