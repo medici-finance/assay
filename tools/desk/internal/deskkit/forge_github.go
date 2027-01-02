@@ -90,6 +90,9 @@ type GitHubForge struct {
 	// together, when set, is the command whose limit lets the independent requests of one read be
 	// sent at the same time (readahead.go).
 	together *ReadAhead
+
+	// stop, when set, ends a read of many items at the first limit (limitstop.go).
+	stop *LimitStop
 }
 
 var _ Forge = (*GitHubForge)(nil)
@@ -185,6 +188,10 @@ type ForgeAPIError struct {
 	// path. It does not change Error()'s text — it exists for IsForgeRateLimited, so a poller
 	// that trips a limit can stop the cycle instead of compounding it with the remaining reads.
 	RateLimited bool
+	// RetryAfter is true when a GitHub answer has that header, and NoneLeft when its X-RateLimit-Remaining
+	// is 0. ForgeLimitSpent takes a 403 or 429 with either for a limit, so that a read of many items
+	// stops. IsForgeRateLimited reads neither, as it decides what the scripts can see.
+	RetryAfter, NoneLeft bool
 	// DiffTooLarge is true only for GitHub's refusal to render a whole diff past its own limits:
 	// a 406 whose errors[] names the code too_large. ChangeDiff sets it, and puts the forge's
 	// sentence in Body, so every caller's diagnostic names the limit. See IsForgeDiffTooLarge.
@@ -340,7 +347,9 @@ func (g *GitHubForge) doJSONHeader(method, path string, in, out any) (http.Heade
 			return nil, transientRead(Unverifiable(fmt.Sprintf("cannot parse %s %s response", method, path), uerr))
 		}
 		if path == "/graphql" {
+			g.stop.noteAnswer(path, raw)
 			if aerr := GraphQLAnswer(raw); aerr != nil {
+				g.stop.note(path, aerr)
 				return nil, aerr
 			}
 		}
@@ -351,6 +360,9 @@ func (g *GitHubForge) doJSONHeader(method, path string, in, out any) (http.Heade
 // requestJSON owns the existing admitted request path for both ordinary JSON
 // reads and streaming, fixed-shape observations. The caller closes the body.
 func (g *GitHubForge) requestJSON(method, path string, in any) (*http.Response, *pointCapture, error) {
+	if err := g.stop.refusal(method, path); err != nil {
+		return nil, nil, err
+	}
 	rc, err := g.restClient()
 	if err != nil {
 		return nil, nil, err
@@ -380,8 +392,10 @@ func (g *GitHubForge) requestJSON(method, path string, in any) (*http.Response, 
 	if rerr != nil {
 		var he *ghapi.HTTPError
 		if errors.As(rerr, &he) {
-			return nil, nil, &ForgeAPIError{Status: he.StatusCode, Method: method, Path: path,
-				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he)}
+			ae := &ForgeAPIError{Status: he.StatusCode, Method: method, Path: path,
+				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he), RetryAfter: he.Headers.Get("Retry-After") != "", NoneLeft: he.Headers.Get("X-RateLimit-Remaining") == "0"}
+			g.stop.note(path, ae)
+			return nil, nil, ae
 		}
 		return nil, nil, Unverifiable(fmt.Sprintf("%s %s failed", method, path), rerr)
 	}
@@ -4107,7 +4121,7 @@ func (g *GitHubForge) runLog(repo ForgeRepo, run RunRef, lim runLogBounds) ([]Ru
 		var he *ghapi.HTTPError
 		if errors.As(rerr, &he) {
 			return nil, &ForgeAPIError{Status: he.StatusCode, Method: http.MethodGet, Path: path,
-				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he)}
+				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he), RetryAfter: he.Headers.Get("Retry-After") != "", NoneLeft: he.Headers.Get("X-RateLimit-Remaining") == "0"}
 		}
 		return nil, Unverifiable(fmt.Sprintf("GET %s failed", path), redactURLQuery(rerr))
 	}

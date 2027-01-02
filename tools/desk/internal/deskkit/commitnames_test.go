@@ -44,7 +44,7 @@ func TestTheAccountsOfTwoAddressesAreReadOnce(t *testing.T) {
 		t.Helper()
 		sent.Store(0)
 		c := nameless(n, email)
-		got, err := (&GitHubForge{Token: token, BaseURL: srv.URL}).commitAccounts(repo, []gqlCommit{c, nameless(n+1, email)})
+		got, err := (&GitHubForge{Token: token, BaseURL: srv.URL}).commitAccounts(repo, []gqlCommit{c, nameless(n+1, email)}, nil)
 		if err != nil || len(got) != 2 || got[c.Oid].Author.ID != 9 {
 			t.Fatalf("%v, %v", got, err)
 		}
@@ -59,7 +59,7 @@ func TestTheAccountsOfTwoAddressesAreReadOnce(t *testing.T) {
 	ask("one", ForgeRepo{Owner: "o", Name: repo.Name + "-2"}, "a@example.test", 9, 1)
 	commitNames.Lock()
 	for _, n := range commitNames.of {
-		n.at = n.at.Add(-commitNamesFor)
+		n.at = n.at.Add(-time.Minute) // no longer than that, whatever commitNamesFor says
 	}
 	commitNames.Unlock()
 	ask("one", repo, "a@example.test", 11, 1)
@@ -90,7 +90,7 @@ func TestTheReadOfOneCommitHoldsUpNoOther(t *testing.T) {
 		go func() {
 			defer all.Done()
 			g := &GitHubForge{Token: t.Name(), BaseURL: srv.URL} // each group of a run has its own
-			if _, err := g.commitAccounts(ForgeRepo{Owner: "o", Name: "r"}, []gqlCommit{nameless(i, fmt.Sprintf("%d@example.test", i%2))}); err != nil {
+			if _, err := g.commitAccounts(ForgeRepo{Owner: "o", Name: "r"}, []gqlCommit{nameless(i, fmt.Sprintf("%d@example.test", i%2))}, nil); err != nil {
 				t.Error(err)
 			}
 		}()

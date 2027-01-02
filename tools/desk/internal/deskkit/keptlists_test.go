@@ -745,14 +745,23 @@ func TestARefusalDropsWhatIsKept(t *testing.T) {
 			return true
 		}
 	}
+	// It may be a limit, and it may be that the last request of the hour asked for what is not shown.
+	by := func(header, value string) func(http.ResponseWriter, int) bool {
+		return func(w http.ResponseWriter, n int) bool {
+			w.Header().Set(header, value)
+			return say(403, `{"message":"Resource not accessible by integration"}`)(w, n)
+		}
+	}
 	const gone = `{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository with the name 'o/r'."}]}`
 	for name, c := range map[string]struct {
 		answer func(http.ResponseWriter, int) bool
 		left   int
 	}{
 		"not found": {say(404, `{"message":"Not Found"}`), 2}, "forbidden": {say(403, `{"message":"Resource not accessible by integration"}`), 2},
-		"no such repository": {say(200, gone), 2},
-		"a limit":            {say(403, `{"message":"You have exceeded a secondary rate limit"}`), 5}, "an outage": {say(502, ""), 5},
+		"no such repository":     {say(200, gone), 2},
+		"forbidden, to wait":     {by("Retry-After", "60"), 2},
+		"forbidden, none remain": {by("X-RateLimit-Remaining", "0"), 2},
+		"a limit":                {say(403, `{"message":"You have exceeded a secondary rate limit"}`), 5}, "an outage": {say(502, ""), 5},
 	} {
 		for _, list := range []string{"open issues", "all changes"} {
 			h := newKeptHub(t)
@@ -829,6 +838,12 @@ func TestAKeptReadStopsWhereTheForgeRefuses(t *testing.T) {
 			_, _ = fmt.Fprint(w, text)
 		}
 	}
+	by := func(header, value string) func(http.ResponseWriter) {
+		return func(w http.ResponseWriter) {
+			w.Header().Set(header, value)
+			say(403, `{"message":"Forbidden"}`)(w)
+		}
+	}
 	const quota = "API rate limit exceeded for installation ID 1."
 	for name, c := range map[string]struct {
 		answer func(http.ResponseWriter)
@@ -837,6 +852,8 @@ func TestAKeptReadStopsWhereTheForgeRefuses(t *testing.T) {
 	}{
 		"a secondary limit, 403":      {say(403, `{"message":"You have exceeded a secondary rate limit. Please wait."}`), 0, 0},
 		"a secondary limit, 429":      {say(429, `{"message":"slow down"}`), 0, 0},
+		"a limit by its Retry-After":  {by("Retry-After", "60"), 0, 0},
+		"none remain":                 {by("X-RateLimit-Remaining", "0"), 1, 0},
 		"the points, 403":             {say(403, `{"message":"`+quota+`"}`), 1, 0},
 		"the points, in an answer":    {say(200, `{"data":null,"errors":[{"type":"RATE_LIMITED","message":"`+quota+`"}]}`), 1, 0},
 		"it does not let this read":   {say(403, `{"message":"Resource not accessible by integration"}`), 1, 0},
@@ -881,6 +898,8 @@ func TestAKeptReadStopsWhereTheForgeRefuses(t *testing.T) {
 	h.fill(130, 0)
 	h.answer = func(w http.ResponseWriter, _ int) bool { say(403, `{"message":"`+quota+`"}`)(w); return true }
 	h.same("without points", "open issues")
+	h.answer = func(w http.ResponseWriter, _ int) bool { by("X-RateLimit-Remaining", "0")(w); return true }
+	h.same("without points, by the header", "open issues")
 }
 
 // swapped is the hub after another repository, older and quiet, took the name: with the same counts, or

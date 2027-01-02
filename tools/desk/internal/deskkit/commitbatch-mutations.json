@@ -1,0 +1,323 @@
+{
+  "test": "go test ./internal/deskkit/ ./cmd/deskread -count=1 -timeout 120s -run '^(TestCommitsOfAppsAreReadTogether|TestAnAppIsNoPersonInASharedAnswer|TestAnOpenerLendsItsNameOnlyToItsOwnLogin|TestEveryChangeOfAnAnswerCounts|TestManyChangesTakeNoQueryForEachCommit|TestAQueryThatWasNotSentIsNotHalved|TestALimitThatOnlyAHeaderNames|TestARefusalDropsWhatIsKept|TestAKeptReadStopsWhereTheForgeRefuses|TestNothingIsSentAfterALimit|TestALimitLeavesWhatWasAnsweredBefore|TestALimitStopsWhatItIsFor|TestARequestThatWasNotSentForgetsNothing|TestManyItemsStopTogether|TestARunStopsAtTheLimitOfOneGroup|TestPersonsTakeNoReadOfTheirOwn|TestOneCommitThatDoesNotAgreeSpeaksForItself|TestChangesThatOneAnswerLeavesOutAreAskedForAgain|TestTheRestOfAQueryIsAskedForTogether|TestTheSizeOfAQueryFollowsTheForge|TestALimitInTheReadOfAnAccountEndsTheRun|TestARefusedReadAnswersNothing|TestTheAccountsOfTwoAddressesAreReadOnce|TestTheReadOfOneCommitHoldsUpNoOther|TestCommitKind|TestCommitsShareTheReadOfTheirAccounts)$'",
+  "control": {
+    "name": "CONTROL: no account is ever settled",
+    "file": "internal/deskkit/commitnames.go",
+    "old": "const commitTries = 3",
+    "new": "const commitTries = 0"
+  },
+  "mutations": [
+    {
+      "name": "an app's account counts only in the form of the shared answer, so each commit takes its own read",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "return who.ID == k.id",
+      "new": "return who.ID == k.id && who.Type == \"User\""
+    },
+    {
+      "name": "an app stays the person that the shared answer makes of it",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "!maybeApp(a.Author, addresses[0]) && !maybeApp(a.Committer, addresses[1])",
+      "new": "true"
+    },
+    {
+      "name": "every person takes an own read",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "ok || o.sure || tried",
+      "new": "ok || tried"
+    },
+    {
+      "name": "the openers of the changes name no account",
+      "file": "internal/deskkit/commitread.go",
+      "old": "maps.Copy(openers, got.openers)",
+      "new": "_ = got.openers"
+    },
+    {
+      "name": "an own read names another account and is believed",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "return who.ID == k.id",
+      "new": "return true"
+    },
+    {
+      "name": "an own read gives another verdict and is believed",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "return verified == k.verified",
+      "new": "return true"
+    },
+    {
+      "name": "a doubt is forgotten when another commit agrees",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "tried[k], doubt[k] = commitTries, true",
+      "new": "tried[k]++"
+    },
+    {
+      "name": "one failed read gives up the account",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "const commitTries = 3",
+      "new": "const commitTries = 1"
+    },
+    {
+      "name": "the verdict does not count for an address",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "commitKey{address: addresses[i], verified: *a.Verified}",
+      "new": "commitKey{address: addresses[i], verified: true}"
+    },
+    {
+      "name": "author and committer change places",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "o.Author, o.Committer = author, committer",
+      "new": "o.Author, o.Committer = committer, author"
+    },
+    {
+      "name": "an account is known for good",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "const commitNamesFor = time.Minute",
+      "new": "const commitNamesFor = 1000 * time.Hour"
+    },
+    {
+      "name": "an answer that may be cut is believed",
+      "file": "internal/deskkit/commitread.go",
+      "old": "changesSafe = 250",
+      "new": "changesSafe = 311"
+    },
+    {
+      "name": "a cut answer loses the second half to own reads",
+      "file": "internal/deskkit/commitread.go",
+      "old": "rest = shas[len(shas)-len(rest)-len(next):]",
+      "new": "rest = shas[len(shas)-len(rest)-half:]"
+    },
+    {
+      "name": "what a query failed on is read one by one",
+      "file": "internal/deskkit/commitread.go",
+      "old": "if len(got.broken) > 0 {",
+      "new": "if false {"
+    },
+    {
+      "name": "a query that failed on every commit is not halved",
+      "file": "internal/deskkit/commitread.go",
+      "old": "isCut || gaveUp && len(next) > commitBatchLeast",
+      "new": "isCut || gaveUp && err != nil && len(next) > commitBatchLeast"
+    },
+    {
+      "name": "a commit that the query failed on is read from what there is of it",
+      "file": "internal/deskkit/commitread.go",
+      "old": "\t\t\tout.broken = append(out.broken, sha)\n",
+      "new": ""
+    },
+    {
+      "name": "a query never asks for more",
+      "file": "internal/deskkit/commitread.go",
+      "old": "size = min(2*size, most)",
+      "new": "size = min(size, most)"
+    },
+    {
+      "name": "a slow forge is asked for more",
+      "file": "internal/deskkit/commitread.go",
+      "old": "g.clock().Sub(began) < commitBatchQuick",
+      "new": "g.clock().Sub(began) >= 0"
+    },
+    {
+      "name": "the next group may grow to what the forge gave up",
+      "file": "internal/deskkit/commitread.go",
+      "old": "\t\t\t\tsize = most\n",
+      "new": "\t\t\t\tsize, most = most, commitBatchMost\n"
+    },
+    {
+      "name": "a refused read gives what is known of the accounts",
+      "file": "internal/deskkit/commitread.go",
+      "old": "return lost(\"the read failed\", err)",
+      "new": "return CommitRead{CommitAccounts: CommitAccounts{SHA: sha, Verified: new(bool)}}"
+    },
+    {
+      "name": "an app is known only by its address",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "strings.HasSuffix(strings.ToLower(who.Login), \"[bot]\") || ",
+      "new": ""
+    },
+    {
+      "name": "an app is known only by its login",
+      "file": "internal/deskkit/commitnames.go",
+      "old": " || strings.Contains(strings.ToLower(address), \"[bot]@\")",
+      "new": ""
+    },
+    {
+      "name": "an opener lends its name whatever the login",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "ok && strings.EqualFold(strings.TrimSuffix(by.Login, \"[bot]\"), strings.TrimSuffix(who.Login, \"[bot]\"))",
+      "new": "ok"
+    },
+    {
+      "name": "a limit drops the persons that are known",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "return out, spent\n",
+      "new": "if spent != nil {\n\t\treturn nil, spent\n\t}\n\treturn out, nil\n"
+    },
+    {
+      "name": "the changes of a list that goes on are not counted",
+      "file": "internal/deskkit/commitread.go",
+      "old": "out.nodes += len(c.AssociatedPullRequests.Nodes)",
+      "new": "if n := len(c.AssociatedPullRequests.Nodes); n < 100 {\n\t\t\tout.nodes += n\n\t\t}"
+    },
+    {
+      "name": "the changes of a commit that the query failed on are not counted",
+      "file": "internal/deskkit/commitread.go",
+      "old": "\tfor _, raw := range wire.Data.Repository {\n",
+      "new": "\tfor slot, raw := range wire.Data.Repository {\n\t\tif broken[slot] {\n\t\t\tcontinue\n\t\t}\n"
+    },
+    {
+      "name": "a dropped connection is not halved",
+      "file": "internal/deskkit/commitread.go",
+      "old": " || droppedAnswer(err)",
+      "new": ""
+    },
+    {
+      "name": "a query that was never sent is halved",
+      "file": "internal/deskkit/commitread.go",
+      "old": "errors.As(err, &sent) && (!errors.As(err, &op) || op.Op != \"dial\")",
+      "new": "errors.As(err, &sent) || errors.As(err, &op)"
+    },
+    {
+      "name": "the size that fitted after a cut is forgotten",
+      "file": "internal/deskkit/commitread.go",
+      "old": "2*got.nodes < changesSafe && ",
+      "new": ""
+    },
+    {
+      "name": "after 200 a run goes below 100",
+      "file": "internal/deskkit/commitread.go",
+      "old": "if len(next) > commitBatchSize {",
+      "new": "if len(next) > 2*commitBatchSize {"
+    },
+    {
+      "name": "a header is no limit",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "errors.As(err, &ae) && ae.limitByHeader() || limitInWords(err)",
+      "new": "false && errors.As(err, &ae) || limitInWords(err)"
+    },
+    {
+      "name": "what is kept stays after a 403 that a header calls a limit",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "IsForgeForbidden(err)) && !limitInWords(err)",
+      "new": "IsForgeForbidden(err)) && !ForgeLimitSpent(err)"
+    },
+    {
+      "name": "nothing remaining is not about the points",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "ae.limitByHeader() && !ae.RetryAfter || graphQLQuotaText.MatchString(ae.Message)",
+      "new": "graphQLQuotaText.MatchString(ae.Message)"
+    },
+    {
+      "name": "a header counts with every status",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "(e.Status == http.StatusForbidden || e.Status == http.StatusTooManyRequests) && (",
+      "new": "("
+    },
+    {
+      "name": "a forge that answers nothing is asked to the end",
+      "file": "internal/deskkit/commitread.go",
+      "old": "lost += len(next)",
+      "new": "lost = 0"
+    },
+    {
+      "name": "a word to wait is only about the points",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "ae.limitByHeader() && !ae.RetryAfter",
+      "new": "ae.limitByHeader()"
+    },
+    {
+      "name": "a limit in a later query drops what was answered",
+      "file": "internal/deskkit/commitread.go",
+      "old": "\t\t\tspent = err\n\t\t\tbreak\n",
+      "new": "\t\t\treturn changes, nil, err\n"
+    },
+    {
+      "name": "requests go on after a limit",
+      "file": "internal/deskkit/limitstop.go",
+      "old": "met = cmp.Or(s.all, met); met == nil {",
+      "new": "met = cmp.Or(s.all, met); met == nil || true {"
+    },
+    {
+      "name": "a limit among the errors of an answer stops nothing",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\t\t\tg.stop.noteAnswer(path, raw)\n",
+      "new": ""
+    },
+    {
+      "name": "a limit that is the whole answer stops nothing",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\t\t\t\tg.stop.note(path, aerr)\n",
+      "new": ""
+    },
+    {
+      "name": "a 403 or 429 stops nothing",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\t\t\tg.stop.note(path, ae)\n",
+      "new": ""
+    },
+    {
+      "name": "after the hour of queries the accounts of changes are still read",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "Any: kind == ItemChangeCommits",
+      "new": "Any: false"
+    },
+    {
+      "name": "the reads of commits share no stop",
+      "file": "internal/deskkit/commitread.go",
+      "old": "\tg = g.stopping(&LimitStop{Any: true})\n\tif len(shas) < 2",
+      "new": "\tif len(shas) < 2"
+    },
+    {
+      "name": "the word to wait is for one kind of request only",
+      "file": "internal/deskkit/limitstop.go",
+      "old": "case s.Any || !hourlyQuotaSpent(err):",
+      "new": "case s.Any:"
+    },
+    {
+      "name": "a request that was not sent is taken for a refusal",
+      "file": "internal/deskkit/limitstop.go",
+      "old": "ForgeLimitSpentText+\", so \"+method",
+      "new": "\"after a refusal \"+method"
+    },
+    {
+      "name": "each group of a run stops for itself",
+      "file": "cmd/deskread/main.go",
+      "old": "deskkit.StopAtLimit(f, stops[repoKey(o.items[batch[0]].Repo)])",
+      "new": "f"
+    },
+    {
+      "name": "each single item of a run stops for itself",
+      "file": "cmd/deskread/main.go",
+      "old": "\tf = deskkit.StopAtLimit(f, stop)\n",
+      "new": "\t_ = stop\n"
+    },
+    {
+      "name": "each part of many items stops for itself",
+      "file": "internal/deskkit/manyitems.go",
+      "old": "\tf = StopAtLimit(f, &LimitStop{Any: kind == ItemChangeCommits})\n",
+      "new": ""
+    },
+    {
+      "name": "the check of writes hides the stop",
+      "file": "internal/deskkit/limitstop.go",
+      "old": "w.Forge = StopAtLimit(v.Forge, stop)",
+      "new": "w.Forge = v.Forge"
+    },
+    {
+      "name": "a read that was not sent is counted",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "if !notSent(one.Err) {",
+      "new": "if true {"
+    },
+    {
+      "name": "a repository that is spelled in two ways has two stops",
+      "file": "cmd/deskread/main.go",
+      "old": "func repoKey(repo string) string { return strings.ToLower(repo) }",
+      "new": "func repoKey(repo string) string { return repo }"
+    },
+    {
+      "name": "the question about kept histories knows of no limit",
+      "file": "cmd/deskread/main.go",
+      "old": "deskkit.KeptLabelHistories(deskkit.StopAtLimit(f, stops[repoKey(repo)]), fr,",
+      "new": "deskkit.KeptLabelHistories(f, fr,"
+    }
+  ]
+}

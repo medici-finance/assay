@@ -157,11 +157,11 @@ func (c commitCase) graph(sha string) obj {
 	if err := json.Unmarshal([]byte("{"+c.commit+"}"), &own); err != nil {
 		panic(err)
 	}
-	by := func(a obj) obj { // the query names persons only, and an address stands for one account
+	by := func(a obj) obj { // the query names an app like a person, and web-flow not at all; an address stands for one account
 		out := obj{"email": "nobody@example.test", "user": nil}
 		if a != nil {
 			out["email"] = fmt.Sprint(a["login"], "@example.test")
-			if a["type"] == "User" {
+			if a["login"] != "web-flow" && a["id"] != nil {
 				out["user"] = obj{"__typename": "User", "login": a["login"], "databaseId": a["id"]}
 			}
 		}
@@ -274,27 +274,27 @@ func TestCommitsShareTheReadOfTheirAccounts(t *testing.T) {
 		return got, h.sent, len(partial)
 	}
 	want, sent, lost := read(func(*commitForge) {})
-	if lost != 0 || sent["graph"] != 3 || sent["rest"] != 4 {
+	if lost != 0 || sent["graph"] != 2 || sent["rest"] != 3 {
 		t.Errorf("%d lost, sent %v", lost, sent)
 	}
 	for name, c := range map[string]struct {
 		after      func(n int, slots obj) bool // false: the query fails
 		graph, own int
 	}{
-		"too much at once": {func(n int, _ obj) bool { return n <= 50 }, 7, 0},
-		"no query at all":  {func(int, obj) bool { return false }, 7, 240},
+		"too much at once": {func(n int, _ obj) bool { return n <= 50 }, 6, 0},
+		"no query at all":  {func(int, obj) bool { return false }, 6, 240},
 		"an account it can't name": {func(_ int, slots obj) bool {
 			if c, _ := slots["a0"].(obj); c != nil && c["oid"] == fullSHA(0) {
 				c["committer"].(obj)["user"] = obj{"__typename": "User", "login": "ada", "databaseId": 1}
 			}
 			return true
-		}, 3, 1},
+		}, 2, 1},
 		"a word it can't have": {func(_ int, slots obj) bool {
 			if c, _ := slots["a0"].(obj); c != nil && c["oid"] == fullSHA(0) {
 				c["signature"] = obj{"isValid": true, "state": "UNKNOWN_KEY"}
 			}
 			return true
-		}, 3, 1},
+		}, 2, 1},
 		"another account than its own read": {func(_ int, slots obj) bool {
 			for _, c := range slots {
 				if c, _ := c.(obj); c != nil {
@@ -302,7 +302,7 @@ func TestCommitsShareTheReadOfTheirAccounts(t *testing.T) {
 				}
 			}
 			return true
-		}, 3, 240},
+		}, 2, 240},
 		"another signature than its own read": {func(_ int, slots obj) bool {
 			for _, c := range slots {
 				if c, _ := c.(obj); c != nil {
@@ -310,7 +310,7 @@ func TestCommitsShareTheReadOfTheirAccounts(t *testing.T) {
 				}
 			}
 			return true
-		}, 3, 240},
+		}, 2, 240},
 	} {
 		got, sent, lost := read(func(h *commitForge) { h.after = c.after })
 		if !maps.Equal(got, want) || lost != 0 || sent["graph"] != c.graph || sent["rest"] < c.own || sent["rest"] > 2*c.own+12 {
@@ -377,6 +377,45 @@ func TestCommitAddressing(t *testing.T) {
 		var out, errs bytes.Buffer
 		if code := run(args, &out, &errs); code != deskkit.ExitRefused || out.Len() != 0 {
 			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+}
+
+// The groups and the items of one run stop together at a limit, and each says so, also where one repository
+// is spelled in two ways.
+func TestARunStopsAtTheLimitOfOneGroup(t *testing.T) {
+	sent := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sent++
+		w.Header().Set("Retry-After", "60")
+		refuse(w, http.StatusForbidden, "Forbidden")
+	}))
+	defer srv.Close()
+	for read, flag := range map[string]string{"change-commits": "--change", "change-record": "--change", "label-events": "--issue", "label-events --live": "--issue", "change-files": "--change"} {
+		kind, live, _ := strings.Cut(read, " ")
+		sent = 0
+		forge, spelled := &deskkit.GitHubForge{Token: "t", BaseURL: srv.URL}, []string{ciRepo, strings.ToUpper(ciRepo)}
+		defer stubForges(t, map[string]deskkit.Forge{spelled[0]: forge, spelled[1]: forge}, nil)()
+		args := []string{kind, "--max-parallel", "1"}
+		for n := 1; n <= 130; n++ {
+			args = append(args, flag, fmt.Sprintf("%s#%d", spelled[n%2], n)) // one repository, spelled in two ways
+		}
+		if live != "" { // without it the kept histories are asked about first
+			args = append(args, live)
+		}
+		var out, errs bytes.Buffer
+		code := run(args, &out, &errs)
+		var env ItemEnvelope
+		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+			t.Fatal(read, err, errs.String())
+		}
+		if code != deskkit.ExitUnverifiable || sent != 1 || len(env.Partial) != 130 {
+			t.Errorf("%s: exit %d, %d requests, %d not read", read, code, sent, len(env.Partial))
+		}
+		for _, p := range env.Partial {
+			if !strings.Contains(p.Reason, deskkit.ForgeLimitSpentText) || p.Repo != spelled[p.Number%2] {
+				t.Errorf("%s: %s#%d: %s", read, p.Repo, p.Number, p.Reason)
+			}
 		}
 	}
 }

@@ -1254,6 +1254,9 @@ func runPerItem(kind string, o readOpts, stdout, stderr io.Writer) int {
 	return deskkit.ExitOK
 }
 
+// repoKey is one key for a repository, however it is spelled: no forge tells two apart by case alone.
+func repoKey(repo string) string { return strings.ToLower(repo) }
+
 // readItems performs one per-item kind across the set concurrently, bounded by maxParallel, and
 // re-sorts into the caller's order — the same determinism readSet keeps.
 func readItems(kind string, o readOpts) ItemEnvelope {
@@ -1269,7 +1272,11 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 		}
 		slots[i].res = res
 	}
-	kept := keptHistories(kind, o)
+	stops := map[string]*deskkit.LimitStop{} // by repository, as another one can have a credential of its own
+	for _, it := range o.items {
+		stops[repoKey(it.Repo)] = &deskkit.LimitStop{Any: kind == "change-commits"}
+	}
+	kept := keptHistories(kind, o, stops)
 	sem := make(chan struct{}, o.maxParallel)
 	var wg sync.WaitGroup
 	for _, batch := range itemBatches(kind, o) {
@@ -1281,7 +1288,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 			shared, ok := sharedKinds[itemRoute{kind, o.target}]
 			if !ok {
 				i := batch[0]
-				res, err := readItem(kind, o.items[i], o, kept[o.items[i].Repo])
+				res, err := readItem(kind, o.items[i], o, kept[o.items[i].Repo], stops[repoKey(o.items[i].Repo)])
 				put(i, res, err)
 				return
 			}
@@ -1296,7 +1303,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 				}
 				return
 			}
-			read := deskkit.ReadItems(f, fr, shared, nums)
+			read := deskkit.ReadItems(deskkit.StopAtLimit(f, stops[repoKey(o.items[batch[0]].Repo)]), fr, shared, nums)
 			for _, i := range batch {
 				res, err := renderItem(kind, o.items[i], read[o.items[i].Number])
 				put(i, res, err)
@@ -1322,7 +1329,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 
 // keptHistories asks, by repository, which of the label histories are still as they were read before.
 // Every other one is read by itself.
-func keptHistories(kind string, o readOpts) map[string]*deskkit.KeptLabels {
+func keptHistories(kind string, o readOpts, stops map[string]*deskkit.LimitStop) map[string]*deskkit.KeptLabels {
 	if kind != "label-events" || o.live {
 		return nil
 	}
@@ -1333,7 +1340,7 @@ func keptHistories(kind string, o readOpts) map[string]*deskkit.KeptLabels {
 	out := map[string]*deskkit.KeptLabels{}
 	for _, repo := range slices.Sorted(maps.Keys(numbers)) {
 		if f, fr, err := forgeForRun(repo, o); err == nil { // else each item says why
-			out[repo] = deskkit.KeptLabelHistories(f, fr, numbers[repo])
+			out[repo] = deskkit.KeptLabelHistories(deskkit.StopAtLimit(f, stops[repoKey(repo)]), fr, numbers[repo])
 		}
 	}
 	return out
@@ -1391,11 +1398,12 @@ func itemBatches(kind string, o readOpts) (out [][]int) {
 // readItem is ONE enumerated operation per kind (change-files: the file list plus the change's
 // own count it is reconciled against). No client-side filtering: a read failure is an error (→
 // partial), never an empty answer — and never a retry under another target.
-func readItem(kind string, tgt issueTarget, o readOpts, kept *deskkit.KeptLabels) (*ItemResult, error) {
+func readItem(kind string, tgt issueTarget, o readOpts, kept *deskkit.KeptLabels, stop *deskkit.LimitStop) (*ItemResult, error) {
 	f, fr, err := forgeForRun(tgt.Repo, o)
 	if err != nil {
 		return nil, err
 	}
+	f = deskkit.StopAtLimit(f, stop)
 	res := &ItemResult{Repo: tgt.Repo, Number: tgt.Number}
 	switch kind {
 	case "label-events":
