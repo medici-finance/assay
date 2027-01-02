@@ -36,13 +36,14 @@ exec-tier-why: >-
   ruled degradation matrix (plugins/assay/references/cursor.md) and the two-surface ruling
   (headless-first, IDE secondary); a protocol that drifts from the binding it is supposed
   to prove is exactly the failure class this stream exists to prevent.
-version: 1
+version: 2
 id: ab8934e7-cfe3-4a52-bb3e-679ceb33a414
 files:
     - docs/cursor-smoke-protocol.md
     - docs/adopting-assay.md
     - plugins/assay/PARITY.md
     - plugins/assay/RELEASE-NOTES.md
+    - plugins/assay/SOURCES.yaml
     - docs/streams/harness-portability/README.md
 holds:
     - id: Q1
@@ -98,7 +99,7 @@ checks:
     class: host
     run: |-
       [ "$(git rev-parse --is-shallow-repository)" = false ] || exit 6
-      v() { git show "$1:plugins/assay/.claude-plugin/plugin.json" 2>/dev/null | jq -er .version; }
+      v() { git show "$1:plugins/assay/SOURCES.yaml" 2>/dev/null | grep '^bundle-version:' | tr -dc '0-9.' | grep .; }
       for c in $(git log --first-parent -m --format=%H -G'([Cc]ursor.*[Ss]moke|[Ss]moke.*[Cc]ursor)' HEAD -- plugins/assay/RELEASE-NOTES.md); do
         git diff "$c^1" "$c" -- plugins/assay/RELEASE-NOTES.md | grep -qiE '^[+].*(cursor.*smoke|smoke.*cursor)' || continue
         base=$(v "$c^1") && cur=$(v "$c") && [ "$cur" != "$base" ] && [ "$(printf '%s\n' "$base" "$cur" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$cur" ] || continue
@@ -109,16 +110,16 @@ checks:
       - {kind: exit, op: ==, value: "0"}
       - {kind: exit, op: unknown, value: "6"}
       - {kind: lines, op: contains, value: bumped=1}
-    text: The change that wrote Cursor's live smoke into plugins/assay/RELEASE-NOTES.md also raised the version in plugins/assay/.claude-plugin/plugin.json above the one that main carried before it. A later release that raises the version does not count.
+    text: The change that wrote Cursor's live smoke into plugins/assay/RELEASE-NOTES.md also raised bundle-version in plugins/assay/SOURCES.yaml above the one that main carried before it. A later change that raises the version does not count. The version in plugin.json is not read, because every release raises it.
   - id: "6"
     class: host
     tags: [risk-bearing]
-    run: V=$(jq -r .version plugins/assay/.claude-plugin/plugin.json); awk -v v="$V" '/^## v/{p = ($0 ~ ("v" v))} p' plugins/assay/RELEASE-NOTES.md | grep -qiE 'cursor.*smoke|smoke.*cursor'
+    run: V=$(grep '^bundle-version:' plugins/assay/SOURCES.yaml | tr -dc '0-9.'); test -n "$V" && awk -v v="$V" '/^## v/{p = ($0 ~ ("v" v))} p' plugins/assay/RELEASE-NOTES.md | grep -qiE 'cursor.*smoke|smoke.*cursor'
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: |-
       The CURRENT version's own RELEASE-NOTES section names Cursor's live smoke:
-      scoped to the section headed by the CURRENT version, not a whole-file grep (mirrors HP/07 row 6's guard against 12's own version-bump entry passing this vacuously)
+      scoped to the section headed by the CURRENT bundle-version of plugins/assay/SOURCES.yaml, not a whole-file grep (mirrors HP/07 row 6's guard against 12's own version-bump entry passing this vacuously)
   - id: "7"
     class: host
     run: 'grep -E ''^\| *13 *\| *\[[^]]*\]\(brief-13-cursor-live-desk-smoke\.md\)'' docs/streams/harness-portability/README.md && grep -E ''03,? 07,? .*13.*gate: human'' docs/streams/harness-portability/README.md'

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "harness-portability/13",
+  "at": "2026-12-31T21:56:41.823069Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "cc932be215c5e81e34f2c3251a861639fe28ff4a",
+    "new": "0b2d796ef47a114f68c4c77b6022882c34b31e70",
+    "why": "The check looked for a release-notes section headed by the version in plugin.json. No such section exists, because the headings follow bundle-version in SOURCES.yaml. The check now reads that and fails if it is empty; it looks for the same words."
+  }
+}
