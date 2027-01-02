@@ -273,6 +273,78 @@ func TestTrustTierLedgerNoMaintainer(t *testing.T) {
 	}
 }
 
+// TestTrustTierLastRowDecides: rows are in order of time, so a demotion is a later
+// row. The last row that matches a person decides; an earlier grant never outlives it.
+//
+// regression: #6151
+func TestTrustTierLastRowDecides(t *testing.T) {
+	withNoRoster(t)
+	const repo = "medici-finance/example"
+	row := func(repo string, id int64, tier string) LedgerRow {
+		return LedgerRow{Repo: repo, Login: "regular", ID: id, Tier: tier,
+			Date: "2026-09-01", Recorder: "human:example", Reason: "order fixture"}
+	}
+	grant := row(repo, 4004, "contributor")
+	for _, c := range []struct {
+		name string
+		rows []LedgerRow
+		tier Tier
+		prov Provenance
+	}{
+		{"demotion to unknown", []LedgerRow{grant, row(repo, 4004, "unknown")}, TierUnknown, ProvenanceLedgerRow},
+		{"demotion to blessed-once", []LedgerRow{grant, row(repo, 4004, "blessed-once")}, TierBlessedOnce, ProvenanceLedgerRow},
+		{"promotion after a demotion", []LedgerRow{row(repo, 4004, "unknown"), grant}, TierContributor, ProvenanceLedgerRow},
+		// A last row that names no ledger tier grants nothing. It does not bring back the grant before it.
+		{"unusable last row", []LedgerRow{grant, row(repo, 4004, "unkown")}, TierUnknown, ProvenanceDefaultAbsent},
+		// Rows that do not match this person or this repository decide nothing.
+		{"later row for another number", []LedgerRow{grant, row(repo, 9999, "unknown")}, TierContributor, ProvenanceLedgerRow},
+		{"later row for another repository", []LedgerRow{grant, row("medici-finance/other", 4004, "unknown")}, TierContributor, ProvenanceLedgerRow},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fakeLedger(t, c.rows)
+			if tier, prov := ResolveTier(repo, "regular", 4004); tier != c.tier || prov != c.prov {
+				t.Errorf("ResolveTier = (%s, %s), want (%s, %s)", tier, prov, c.tier, c.prov)
+			}
+		})
+	}
+}
+
+// TestTrustTierRosterNeedsNumber: a login can be released and registered again by
+// another person. The roster step therefore compares the account number as strictly
+// as the ledger step does: both numbers present, and equal.
+//
+// regression: #6151
+func TestTrustTierRosterNeedsNumber(t *testing.T) {
+	withRoster(t, map[string]string{
+		EnvBlessLogin:      "ada:2001",
+		EnvTrustedLogins:   "ada:2001,grace",
+		EnvTrustedBotSlugs: "helper-app:3003,gitlab:helper-bot:3004",
+	})
+	fakeLedgerAbsent(t)
+	for _, c := range []struct {
+		name, login string
+		id          int64
+		tier        Tier
+		prov        Provenance
+	}{
+		{"pinned number", "ada", 2001, TierMaintainer, ProvenanceRoster},
+		{"another number", "ada", 9999, TierUnknown, ProvenanceDefaultAbsent},
+		{"no number supplied", "ada", 0, TierUnknown, ProvenanceDefaultAbsent},
+		{"roster entry without a number", "grace", 2002, TierUnknown, ProvenanceDefaultAbsent},
+		{"app, pinned number", "helper-app[bot]", 3003, TierMaintainer, ProvenanceRoster},
+		{"app, other rendering", "app/helper-app", 3003, TierMaintainer, ProvenanceRoster},
+		{"app, another number", "helper-app[bot]", 9999, TierUnknown, ProvenanceDefaultAbsent},
+		{"app, no number supplied", "helper-app[bot]", 0, TierUnknown, ProvenanceDefaultAbsent},
+		{"gitlab account, pinned number", "helper-bot", 3004, TierMaintainer, ProvenanceRoster},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if tier, prov := ResolveTier("medici-finance/example", c.login, c.id); tier != c.tier || prov != c.prov {
+				t.Errorf("ResolveTier(%q, %d) = (%s, %s), want (%s, %s)", c.login, c.id, tier, prov, c.tier, c.prov)
+			}
+		})
+	}
+}
+
 // TestTrustTierCapabilityTableGrantsNoMergeAuthority pins the one invariant the
 // brief states in prose: no tier's capability set may ever be extended with a
 // merge-authority-shaped entry. There is no "merge" Capability constant; this

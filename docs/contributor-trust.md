@@ -22,7 +22,9 @@ Four tiers, ordered: `unknown` < `blessed-once` < `contributor` < `maintainer`.
   across submissions until a maintainer records a demotion.
 - **`maintainer`** — the operator's existing roster (unchanged by this model).
   It is resolved from the roster, never from the ledger, and no ledger row can
-  lower it.
+  lower it. The account's number must equal the number the roster records for that
+  login. A login alone is not enough, because a released login can be registered
+  again by another person.
 
 A tier is a grant of **automation**, never of merge authority. The highest tier
 merges nothing; merging a change stays a human act behind branch protection,
@@ -63,6 +65,13 @@ never buy workflow auto-approval on its own, and account compromise is
 precisely the case where an identity's prior good behaviour predicts nothing.
 The structured act that writes a `blessed-once` or `contributor` row, with a
 scope, a reason and an audit trail, is `contributor-trust/03`.
+
+Rows are in order of time: a new row goes at the end. For one identity and one
+repository, the last matching row decides the tier, so a demotion is a later row
+and it takes effect. The order of the rows counts, not the date written in them.
+A row matches only when it carries the account's number. If the last matching row
+names no tier that a row may carry, the identity is `unknown`; an earlier grant
+does not come back.
 
 ## What an `unknown` submission is measured on
 

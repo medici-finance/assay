@@ -45,6 +45,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	trustcore "github.com/medici-finance/assay/deskcore/trust"
 )
 
 // Tier is the ordered contributor-trust level a resolved identity holds against
@@ -107,15 +109,16 @@ type Provenance string
 
 const (
 	// ProvenanceRoster: the identity is a member of the existing operator roster
-	// (trust.go / rosterconfig.go) — TierMaintainer. The ledger is never
-	// consulted for it and cannot lower it.
+	// (trust.go / rosterconfig.go), matched on login and pinned number —
+	// TierMaintainer. The ledger is never consulted for it and cannot lower it.
 	ProvenanceRoster Provenance = "roster"
-	// ProvenanceLedgerRow: a ledger row matched repo + identity on the strict,
-	// pinned-id path.
+	// ProvenanceLedgerRow: the last ledger row that matched repo + identity on the
+	// strict, pinned-id path decided the tier.
 	ProvenanceLedgerRow Provenance = "ledger-row"
 	// ProvenanceDefaultAbsent: a LEGITIMATE empty — no ledger is configured, the
-	// configured file does not exist, or it loaded cleanly with no row naming
-	// this identity for this repo. This is today's bar and is never an anomaly.
+	// configured file does not exist, or it loaded cleanly and the last row naming
+	// this identity for this repo is missing or names no ledger tier. This is
+	// today's bar and is never an anomaly.
 	ProvenanceDefaultAbsent Provenance = "default-absent"
 	// ProvenanceDefaultUnreadable: the configured ledger could not be read or did
 	// not parse. This IS an anomaly — announced on stderr — but still resolves
@@ -212,10 +215,16 @@ func loadLedgerFile() ([]LedgerRow, error) {
 //
 // Resolution order (design record DR-trust-tiers-ledger):
 //
-//  1. Roster membership (trust.go / EffectiveConfig) resolves TierMaintainer. The
-//     ledger is never consulted and cannot lower this; Provenance is
-//     ProvenanceRoster.
-//  2. The ledger row for repo + identity, matched on the STRICT pinned-id path:
+//  1. Roster membership (trust.go / EffectiveConfig) resolves TierMaintainer when
+//     the roster pins a number for the login and the supplied id equals it — the
+//     same strict comparison as step 2. The ledger is never consulted and cannot
+//     lower this; Provenance is ProvenanceRoster. A roster login with another
+//     number, or with no number on either side, is not that member and goes on to
+//     step 2.
+//  2. The LAST ledger row for repo + identity. Rows are in order of time, so a
+//     later row replaces an earlier one, and a demotion is a later row. If the last
+//     row names no ledger tier it grants nothing, and no earlier row is used in its
+//     place. Rows are matched on the STRICT pinned-id path:
 //     the row's own recorded id must be non-zero and equal the supplied id,
 //     mirroring trust.go's trustedContentAuthor / expectedID recycled-login
 //     defence. A row with no pinned id, or a supplied id that does not match,
@@ -223,7 +232,7 @@ func loadLedgerFile() ([]LedgerRow, error) {
 //     Provenance is ProvenanceLedgerRow.
 //  3. TierUnknown otherwise — the fail-closed default. Provenance distinguishes
 //     ProvenanceDefaultAbsent (no ledger configured, the file does not exist, or
-//     it loaded cleanly with no matching row: a legitimate empty) from
+//     it loaded cleanly with no matching row that names a tier) from
 //     ProvenanceDefaultUnreadable (the configured ledger could not be read or
 //     parsed: an anomaly, announced on stderr, that STILL resolves unknown).
 func ResolveTier(repo, login string, id int64) (Tier, Provenance) {
@@ -233,7 +242,9 @@ func ResolveTier(repo, login string, id int64) (Tier, Provenance) {
 		return TierUnknown, ProvenanceDefaultAbsent
 	}
 
-	if c := EffectiveConfig(); c.Configured() && c.Logins[l] {
+	c := EffectiveConfig()
+	pinned, _ := expectedID(l)
+	if trustcore.Admit(c.Configured(), c.Logins[l], pinned, id, false, trustcore.NumericID) {
 		return TierMaintainer, ProvenanceRoster
 	}
 
@@ -246,6 +257,7 @@ func ResolveTier(repo, login string, id int64) (Tier, Provenance) {
 		return TierUnknown, ProvenanceDefaultUnreadable
 	}
 
+	tier, prov := TierUnknown, ProvenanceDefaultAbsent
 	for _, row := range rows {
 		if !strings.EqualFold(strings.TrimSpace(row.Repo), r) {
 			continue
@@ -260,13 +272,13 @@ func ResolveTier(repo, login string, id int64) (Tier, Provenance) {
 		if row.ID == 0 || id == 0 || row.ID != id {
 			continue
 		}
-		tier, ok := parseTier(row.Tier)
-		if !ok {
-			continue
+		// The last matching row decides, so an unusable one clears an earlier grant.
+		tier, prov = TierUnknown, ProvenanceDefaultAbsent
+		if recorded, ok := parseTier(row.Tier); ok {
+			tier, prov = recorded, ProvenanceLedgerRow
 		}
-		return tier, ProvenanceLedgerRow
 	}
-	return TierUnknown, ProvenanceDefaultAbsent
+	return tier, prov
 }
 
 // Capability is one named grant a tier may hold. The set is fixed and small on
