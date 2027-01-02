@@ -26,7 +26,7 @@ gate-why: >-
 decision-trigger: start
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 id: 3fd412d6-d120-4f60-a6e5-18becbdbcd39
 outcome: none
 authored: 2026-12-19 by an authoring worker (authoring-only PR)
@@ -52,7 +52,7 @@ checks:
   - id: "1"
     class: ci
     tags: [dereference, risk-bearing]
-    run: 'cd statusgen && go test . -run ''^TestChecksConvertGolden$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r1.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertGolden'' "${TMPDIR:-/tmp}/sg55-r1.out"'
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertGolden$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r1.out" 2>&1 && grep -E ''^--- PASS: TestChecksConvertGolden \('' "${TMPDIR:-/tmp}/sg55-r1.out"'
     expect:
       - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertGolden'}
       - {kind: exit, op: ==, value: "0"}
@@ -60,7 +60,7 @@ checks:
   - id: "2"
     class: ci
     tags: [mutation, risk-bearing]
-    run: 'cd statusgen && go test . -run ''^TestChecksConvertRefusals$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r2.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertRefusals'' "${TMPDIR:-/tmp}/sg55-r2.out"'
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertRefusals$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r2.out" 2>&1 && grep -E ''^--- PASS: TestChecksConvertRefusals \('' "${TMPDIR:-/tmp}/sg55-r2.out"'
     expect:
       - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertRefusals'}
       - {kind: exit, op: ==, value: "0"}
@@ -68,14 +68,14 @@ checks:
   - id: "3"
     class: ci
     tags: [dereference]
-    run: 'cd statusgen && go test . -run ''^TestChecksConvertReasonSet$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r3.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertReasonSet'' "${TMPDIR:-/tmp}/sg55-r3.out"'
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertReasonSet$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r3.out" 2>&1 && grep -E ''^--- PASS: TestChecksConvertReasonSet \('' "${TMPDIR:-/tmp}/sg55-r3.out"'
     expect:
       - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertReasonSet'}
       - {kind: exit, op: ==, value: "0"}
     text: 'exit 0; output contains "--- PASS: TestChecksConvertReasonSet" — the reason codes listed in the spec''s Conversion section equal the Go constant list, in order, and every code is produced by at least one negative fixture'
   - id: "4"
     class: ci
-    run: 'cd statusgen && go test . -run ''^TestChecksConvertNoExec$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r4.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertNoExec'' "${TMPDIR:-/tmp}/sg55-r4.out"'
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertNoExec$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r4.out" 2>&1 && grep -E ''^--- PASS: TestChecksConvertNoExec \('' "${TMPDIR:-/tmp}/sg55-r4.out"'
     expect:
       - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertNoExec'}
       - {kind: exit, op: ==, value: "0"}
@@ -83,7 +83,7 @@ checks:
   - id: "5"
     class: ci
     tags: [mutation]
-    run: 'cd statusgen && go test . -run ''^TestChecksConvertWrite$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r5.out" 2>&1 && grep -q -- ''--- PASS: TestChecksConvertWrite'' "${TMPDIR:-/tmp}/sg55-r5.out"'
+    run: 'cd statusgen && go test . -run ''^TestChecksConvertWrite$'' -count=1 -v > "${TMPDIR:-/tmp}/sg55-r5.out" 2>&1 && grep -E ''^--- PASS: TestChecksConvertWrite \('' "${TMPDIR:-/tmp}/sg55-r5.out"'
     expect:
       - {kind: stdout, op: contains, value: '--- PASS: TestChecksConvertWrite'}
       - {kind: exit, op: ==, value: "0"}
