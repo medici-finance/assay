@@ -68,10 +68,10 @@
       "new": "commitKey{address: addresses[i], verified: true}"
     },
     {
-      "name": "the committer gets the author's account",
+      "name": "author and committer change places",
       "file": "internal/deskkit/commitnames.go",
       "old": "o.Author, o.Committer = author, committer",
-      "new": "o.Author, o.Committer = author, author"
+      "new": "o.Author, o.Committer = committer, author"
     },
     {
       "name": "an account is known for good",
@@ -137,7 +137,7 @@
       "name": "a refused read gives what is known of the accounts",
       "file": "internal/deskkit/commitread.go",
       "old": "return lost(\"the read failed\", err)",
-      "new": "return CommitRead{CommitAccounts: CommitAccounts{SHA: sha}}"
+      "new": "return CommitRead{CommitAccounts: CommitAccounts{SHA: sha, Verified: new(bool)}}"
     }
   ]
 }

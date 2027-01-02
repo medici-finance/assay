@@ -201,13 +201,13 @@
     },
     {
       "name": "the accounts of two addresses are read for every group",
-      "file": "internal/deskkit/commitread.go",
-      "old": "\t\tknown.CommitRead, known.at = one, at\n",
-      "new": "\t\tknown.CommitRead = one\n\t\t_ = at\n"
+      "file": "internal/deskkit/commitnames.go",
+      "old": "\t\tknown.Account, known.at = by, began\n",
+      "new": "\t\tknown.Account = by\n\t\t_ = began\n"
     },
     {
       "name": "the read of one commit holds up all others",
-      "file": "internal/deskkit/commitread.go",
+      "file": "internal/deskkit/commitnames.go",
       "old": "\tcommitNames.Unlock()\n\tknown.Lock()\n",
       "new": "\tdefer commitNames.Unlock()\n\tknown.Lock()\n"
     }
