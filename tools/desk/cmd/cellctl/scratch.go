@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellrunner"
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
@@ -63,7 +65,13 @@ func cmdScratch(name, action string, v *cli.Values, command []string) {
 			ctx, stop := cellrunner.NotifyContext(context.Background())
 			defer stop()
 			s.Bind(ctx)
-			s.AskServers()
+			s.AskServers(func(address string) error { // before the first contact
+				if discarded(os.Stderr) {
+					return errors.New("standard error is the null device")
+				}
+				_, err := fmt.Fprintf(os.Stderr, "[scratch] asking %s\n", address)
+				return err
+			})
 		}
 		report, err := c.sweepScratch(s, policy, apply)
 		scratchJSON(report)
@@ -160,4 +168,17 @@ func scratchJSON(v any) {
 func (c *Cell) sweepScratch(s *cellscratch.Store, p cellscratch.Policy, apply bool) (cellscratch.Report, error) {
 	s.NeighbourRoots(c.scratchNeighbours()...)
 	return s.Sweep(p, apply)
+}
+
+// discarded reports that f is the null device, or that this could not be told: a print to it
+// succeeds and nobody can read it. Go opens that device in place of a standard error that was
+// closed. Windows cannot tell: the null device and a console have no file identity there, so
+// they would compare as equal, and a null device goes unnoticed.
+func discarded(f *os.File) bool {
+	if runtime.GOOS == "windows" {
+		return false
+	}
+	st, err := f.Stat()
+	null, nullErr := os.Stat(os.DevNull)
+	return err != nil || nullErr != nil || os.SameFile(st, null)
 }

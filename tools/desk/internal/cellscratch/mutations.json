@@ -712,7 +712,7 @@
     {
       "name": "accept this machine as a server",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "m != nil && !loopback.MatchString(m[1])",
+      "old": "m != nil && !thisMachine(m[1])",
       "new": "m != nil"
     },
     {
@@ -779,7 +779,7 @@
       "name": "ask a server in every sweep",
       "file": "internal/cellscratch/store.go",
       "old": "\ts.redirects = nil\n",
-      "new": "\ts.redirects = nil\n\ts.AskServers()\n"
+      "new": "\ts.redirects = nil\n\ts.AskServers(func(string) error { return errors.New(\"offline\") })\n"
     },
     {
       "name": "count any ref a server shows",
@@ -1084,7 +1084,7 @@
     {
       "name": "hand a password to Git",
       "file": "internal/cellscratch/servers.go",
-      "old": "\t\t\tu.User = nil\n",
+      "old": "\t\tu.User = nil\n",
       "new": ""
     },
     {
@@ -1296,6 +1296,144 @@
       "file": "internal/cellscratch/uses.go",
       "old": "err != nil && !errors.Is(err, fs.ErrNotExist) {\n\t\t\treturn filepath.Dir(at)",
       "new": "false && err != nil {\n\t\t\treturn filepath.Dir(at)"
+    },
+    {
+      "name": "ask a server on this machine for the one that was named",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\tif !onServer(at) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "contact a server before saying so",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\t\tif to != shown {\n",
+      "new": "\t\t_, _ = a.list(ctx, address)\n\t\tif to != shown {\n"
+    },
+    {
+      "name": "take an unusual number for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "localName.MatchString(host) || numbers.MatchString(host) ||",
+      "new": "localName.MatchString(host) ||"
+    },
+    {
+      "name": "take a mapped address of this machine for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "at = at.Unmap().WithZone(\"\")\n\t\treturn",
+      "new": "at = at.WithZone(\"\")\n\t\treturn"
+    },
+    {
+      "name": "take a name below localhost for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "(?:.*\\.)?localhost|",
+      "new": "localhost|"
+    },
+    {
+      "name": "take the other names of the loopback address for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "localhost[46]?(?:\\..*)?|ip6-localhost|ip6-loopback",
+      "new": "localhost(?:\\..*)?"
+    },
+    {
+      "name": "take the machine's own address for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": " || ownAddresses()[at]",
+      "new": ""
+    },
+    {
+      "name": "take the machine's own name for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "host == ownName() || host == short || host == short+\".local\" ||",
+      "new": "short == \"\" ||"
+    },
+    {
+      "name": "take a name that is not plain ASCII for a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "return r > unicode.MaxASCII",
+      "new": "return r > unicode.MaxRune"
+    },
+    {
+      "name": "print an address as it is",
+      "file": "internal/cellscratch/servers.go",
+      "old": "return escaped(bareAddress(address))",
+      "new": "return bareAddress(address)"
+    },
+    {
+      "name": "show what stands before a misplaced @",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\tif malformed(address) {\n\t\tif scheme",
+      "new": "\tif false {\n\t\tif scheme"
+    },
+    {
+      "name": "ask under a malformed address",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\tif malformed(address) {\n\t\treturn",
+      "new": "\tif false {\n\t\treturn"
+    },
+    {
+      "name": "follow a rule to a malformed address",
+      "file": "internal/cellscratch/servers.go",
+      "old": "if malformed(at) {",
+      "new": "if false {"
+    },
+    {
+      "name": "take an address that Git warned about",
+      "file": "internal/cellscratch/servers.go",
+      "old": "quietly(userGitCmd(ctx, \"ls-remote\", \"--get-url\", \"--\", withoutPassword(address)))",
+      "new": "userGitCmd(ctx, \"ls-remote\", \"--get-url\", \"--\", withoutPassword(address)).Output()"
+    },
+    {
+      "name": "take a server's answer that came with a warning",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\tcase err == nil:\n",
+      "new": "\tcase err == nil || errors.Is(err, errWarned):\n"
+    },
+    {
+      "name": "ask although the address could not be printed",
+      "file": "internal/cellscratch/servers.go",
+      "old": "if a.tell(line) != nil {",
+      "new": "if a.tell(line) != nil && false {"
+    },
+    {
+      "name": "take the user's configuration in spite of a warning",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": "quietly(outsideGit(ctx, env, args...))",
+      "new": "outsideGit(ctx, env, args...).Output()"
+    },
+    {
+      "name": "take a local answer that came with a warning",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "stderr.Len() > 0 {",
+      "new": "false && stderr.Len() > 0 {"
+    },
+    {
+      "name": "take a branch that cannot be read for an unborn one",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "!errors.As(refErr, new(*exec.ExitError)) {",
+      "new": "refErr == nil || false && !errors.As(refErr, new(*exec.ExitError)) {"
+    },
+    {
+      "name": "drop a failed announcement in the command",
+      "file": "cmd/cellctl/scratch.go",
+      "old": "asking %s\\n\", address)\n\t\t\t\treturn err\n",
+      "new": "asking %s\\n\", address)\n\t\t\t\t_ = err\n\t\t\t\treturn nil\n"
+    },
+    {
+      "name": "print a warning of Git as it is",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "first = escaped(first)",
+      "new": "_ = escaped(first)"
+    },
+    {
+      "name": "keep quiet about a configuration that was not counted",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "\tif j.redirected {\n\t\tasked +=",
+      "new": "\tif false && j.redirected {\n\t\tasked +="
+    },
+    {
+      "name": "take the null device for a standard error that shows",
+      "file": "cmd/cellctl/scratch.go",
+      "old": "if discarded(os.Stderr) {",
+      "new": "if discarded(os.Stderr) && false {"
     }
   ]
 }

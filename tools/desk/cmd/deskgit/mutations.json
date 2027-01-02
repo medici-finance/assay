@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskgit/ -count=1 -run 'TestFetchPR|TestPRRefspec|TestFetch_PR'",
+  "test": "go test ./cmd/deskgit/ -count=1 -run 'TestFetchPR|TestPRRefspec|TestFetch_PR|TestWithoutUserinfo'",
   "control": {
     "name": "CONTROL — drop the digits-only check on --pr (a non-digit value reaches the refspec and the transport)",
     "file": "cmd/deskgit/deskgit.go",
@@ -24,6 +24,18 @@
       "file": "cmd/deskgit/deskgit.go",
       "old": "\t\t\t\"fetched merge-requests/\" + prNum + \"/head -> pr\" + prNum",
       "new": "\t\t\t\"fetched pull/\" + prNum + \"/head -> pr\" + prNum"
+    },
+    {
+      "name": "cut a local path at its @ (what is left is recorded as a server)",
+      "file": "cmd/deskgit/fetched.go",
+      "old": "ok && !strings.Contains(user, \"/\") && ",
+      "new": "ok && "
+    },
+    {
+      "name": "cut a remote helper's command at its @",
+      "file": "cmd/deskgit/fetched.go",
+      "old": " && !strings.Contains(user, \"::\") {",
+      "new": " {"
     }
   ]
 }

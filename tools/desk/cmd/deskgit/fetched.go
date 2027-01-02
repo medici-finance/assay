@@ -147,12 +147,15 @@ func pushAccepted(out, branch string) bool {
 	return false
 }
 
+// withoutUserinfo drops the user name and password of a URL or of user@host:path. In any other
+// form an "@" belongs to a path or a remote helper's command, and a cut there could leave
+// what looks like a server.
 func withoutUserinfo(address string) string {
 	if u, err := url.Parse(address); err == nil && u.Scheme != "" && u.Host != "" {
 		u.User = nil
 		return u.String()
 	}
-	if _, rest, ok := strings.Cut(address, "@"); ok {
+	if user, rest, ok := strings.Cut(address, "@"); ok && !strings.Contains(user, "/") && !strings.Contains(user, "::") {
 		return rest
 	}
 	return address

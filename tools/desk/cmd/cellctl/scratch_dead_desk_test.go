@@ -216,6 +216,90 @@ func TestScratchNeighbourCells(t *testing.T) {
 	}
 }
 
+// A person reads which server is asked before it is, on standard error beside the report.
+//
+// regression: #5353
+func TestScratchAskServersSaysWhom(t *testing.T) {
+	w := newCLIWorld(t, "")
+	for _, kv := range w.baseEnv() {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
+		t.Setenv(k, "")
+	}
+	root := filepath.Join(loadCell("example").Dir, "run", "scratch")
+	must(t, os.MkdirAll(root, 0700))
+	id := plantDeadDesk(t, root)
+	if code := inproc("scratch", "example", "sweep", "--apply"); code != 0 || scratchState(t, root, id) != "recovered" {
+		t.Fatalf("exit %d, state %s", code, scratchState(t, root, id))
+	}
+	record := filepath.Join(root, id, "record.json")
+	var rec cellscratch.Record
+	b, err := os.ReadFile(record)
+	must(t, err)
+	must(t, json.Unmarshal(b, &rec))
+	rec.Created, rec.Finished = rec.Created.Add(-48*time.Hour), rec.Finished.Add(-48*time.Hour)
+	b, err = json.Marshal(rec)
+	must(t, err)
+	must(t, os.WriteFile(record, b, 0600))
+	copy := filepath.Join(root, id, "work", "copy")
+	for _, args := range [][]string{
+		{"init", "-q", copy},
+		{"-C", copy, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "mine"},
+		{"-C", copy, "remote", "add", "origin", "https://user:secret@forge.invalid/o/r"},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	// A git that notes each question to a server instead of asking it.
+	real, err := exec.LookPath("git")
+	must(t, err)
+	mark := filepath.Join(w.root, "contacted")
+	must(t, os.WriteFile(filepath.Join(w.binDir, "git"), []byte(`#!/bin/sh
+case " $* " in
+*" ls-remote --quiet "*) echo x >>'`+mark+`'; exit 128 ;;
+*) exec '`+real+`' "$@" ;;
+esac
+`), 0700))
+	contacts := func() int {
+		b, _ := os.ReadFile(mark)
+		_ = os.Remove(mark)
+		return bytes.Count(b, []byte("x"))
+	}
+	said := captureStderrOf(t, func() { inproc("scratch", "example", "sweep", "--ask-servers") })
+	if !strings.Contains(said, "[scratch] asking \"https://forge.invalid/o/r\"\n") || strings.Contains(said, "secret") {
+		t.Fatalf("said %q", said)
+	}
+
+	if n := contacts(); n != 1 {
+		t.Fatalf("said and then asked %d times", n)
+	}
+
+	const unseen = "could not be shown on standard error, so it was not contacted; run this with standard error visible"
+	shut, err := os.Open(filepath.Join(w.binDir, "git")) // for reading only, so a print to it fails
+	must(t, err)
+	defer func() { _ = shut.Close() }()
+	report := captureStdout(t, func() {
+		defer func(old *os.File) { os.Stderr = old }(os.Stderr)
+		os.Stderr = shut
+		inproc("scratch", "example", "sweep", "--ask-servers")
+	})
+	if n := contacts(); n != 0 || !strings.Contains(report, unseen) {
+		t.Fatalf("print failed: %d contacts, %s", n, report)
+	}
+
+	// The built command, with a standard error that takes every print and shows none. Go opens
+	// the null device in place of a closed one.
+	for redirect, want := range map[string]int{"2>&1": 1, "2>&-": 0, "2>/dev/null": 0} {
+		got := w.runBin(t, "/bin/sh", nil, "-c", `exec "$0" "$@" `+redirect, cellctlBinary(t), "scratch", "example", "sweep", "--ask-servers")
+		if n := contacts(); n != want || strings.Contains(got.Stdout, unseen) != (want == 0) || !strings.Contains(got.Stdout, `"kept":["copy: `) {
+			t.Errorf("%s: %d contacts, want %d; exit %d, %s%s", redirect, n, want, got.Code, got.Stdout, got.Stderr)
+		}
+	}
+}
+
 // plantDeadDesk leaves a "running" task whose supervisor and child have both exited.
 func plantDeadDesk(t *testing.T, root string) (id string) {
 	t.Helper()

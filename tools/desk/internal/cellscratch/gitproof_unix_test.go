@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -647,6 +648,12 @@ func TestOnServer(t *testing.T) {
 		"https://forge.example/o/r.git": true, ssh + "forge.example:22/o/r": true, "git@" + scp("forge.example"): true, scp("forge.example"): true,
 		"https://[2001:db8::1]/r": true, "/a/b": false, "../b": false, "file:///a": false, "file://host/a": false, "ext::sh -c x": false,
 		"ext::https://forge.example/r": false, "fd::3": false, "https:///r": false, "http://localhost/r": false, ssh + "127.0.0.1/r": false,
+		"http://[::ffff:127.0.0.1]/r": false, "http://[::ffff:0.0.0.0]/r": false, "http://0/r": false, "http://2130706433/r": false, "http://0x7f.1/r": false, scp("127.1"): false,
+		"http://forge.localhost/r": false, "git://x.y.LocalHost.:9418/r": false, scp("forge.localhost"): false, "http://localhost./r": false,
+		"http://localhost6/r": false, "http://localhost6.localdomain6/r": false, "http://ip6-localhost/r": false, "http://ip6-loopback/r": false,
+		"http://[::1%25lo]/r": false, "http://127。0。0。1/r": false,
+		"https://notlocalhost/r": true, "https://localhosts.example/r": true, "https://forge.localhost.example/r": true,
+		"https://192.0.2.7/r": true, "https://10forge.example/r": true,
 		scp("localhost"): false, "http://[::1]/r": false, "c:/r": false, "./" + scp("a"): false, ".": false, "": false,
 	} {
 		if got := onServer(address); got != want {
@@ -655,11 +662,36 @@ func TestOnServer(t *testing.T) {
 	}
 }
 
+// The machine's own name and addresses are not a server's either.
+//
+// regression: #5353
+func TestOnServerOwnNames(t *testing.T) {
+	name, err := os.Hostname()
+	must(t, err)
+	short, _, _ := strings.Cut(name, ".")
+	hosts := []string{name, strings.ToUpper(name) + ".", short, short + ".local"}
+	all, err := net.InterfaceAddrs()
+	must(t, err)
+	for _, a := range all {
+		ip, _, err := net.ParseCIDR(a.String())
+		must(t, err)
+		hosts = append(hosts, ip.String())
+	}
+	for _, host := range hosts {
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+		if onServer("https://" + host + "/r") {
+			t.Error("a name of this machine passed for a server's")
+		}
+	}
+}
+
 // askForge answers as the server under forgeURL would, without a network.
 func askForge(t *testing.T, s *Store, f *proofForge) *[]string {
 	t.Helper()
 	var asked []string
-	s.AskServers()
+	s.AskServers(func(string) error { return nil })
 	s.servers.list = func(_ context.Context, address string) ([]byte, error) {
 		asked = append(asked, address)
 		repo, ok := strings.CutPrefix(address, forgeURL)
@@ -752,7 +784,7 @@ func TestScratchAskServers(t *testing.T) {
 // regression: #5353
 func TestScratchAskWebPage(t *testing.T) {
 	for _, page := range []string{"", "<html>please\tsign in</html>\n"} {
-		a := serverAsker{answers: map[string]serverAnswer{}, list: func(context.Context, string) ([]byte, error) { return []byte(page), nil }}
+		a := serverAsker{answers: map[string]serverAnswer{}, tell: func(string) error { return nil }, list: func(context.Context, string) ([]byte, error) { return []byte(page), nil }}
 		if _, err := a.has(t.Context(), forgeURL+"repo.git"); err == nil || len(a.asked) != 1 || a.asked[0].Error == "" {
 			t.Fatalf("%q passed for a server's answer: %v %+v", page, err, a.asked)
 		}
@@ -782,7 +814,7 @@ func TestScratchUserSSH(t *testing.T) {
 func TestScratchListServer(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "src")
 	sourceGit(t, t.TempDir(), "init", "-q", src)
-	a := serverAsker{list: listServer, answers: map[string]serverAnswer{}}
+	a := serverAsker{list: listServer, tell: func(string) error { return nil }, answers: map[string]serverAnswer{}}
 	for _, address := range []string{src, "file://" + src, "ext::sh -c true"} {
 		if _, err := a.has(t.Context(), address); err == nil {
 			t.Fatalf("%q was asked", address)
@@ -798,8 +830,97 @@ func TestScratchListServer(t *testing.T) {
 	if !redirects(t.Context(), configEnv(os.Environ())) {
 		t.Fatal("the user's rewrite to a local path was not noticed")
 	}
-	if got := shownAddress("https://user:secret@forge.example/r?token=x"); got != "https://forge.example/r" {
-		t.Fatal(got)
+	scpForm := "forge.example" + ":" + "o/r"
+	for address, want := range map[string]string{
+		"https://user:secret@forge.example/r?token=x": "https://forge.example/r",
+		"git@" + scpForm:                                         scpForm,
+		"/srv/git@" + scpForm:                                    "malformed address",
+		"https://bob:12/SECRET@forge.example/r":                  "https: malformed address",
+		"bob:12/SECRET@forge.example":                            "malformed address",
+		"git@" + scpForm + "\x1b[2K\r[scratch] asking\u009b\x7f": scpForm + `\x1b[2K\r[scratch] asking\u009b\x7f`,
+	} {
+		if got := shownAddress(address); got != want {
+			t.Errorf("shownAddress(%q) = %q", address, got)
+		}
+	}
+}
+
+// A rule of the user's that sends a server's address to this machine is not followed: a
+// server here does not speak for the one that was named. Nothing connects, and the clone stays
+// with that reason. One that leads to another server is followed, and said before it is
+// asked.
+//
+// regression: #5353
+func TestScratchAskRedirected(t *testing.T) {
+	here, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	t.Cleanup(func() { _ = here.Close() })
+	reached := make(chan struct{}, 1)
+	go func() {
+		if c, err := here.Accept(); err == nil {
+			_ = c.Close()
+			reached <- struct{}{}
+		}
+	}()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
+	rule := func(to string) {
+		must(t, os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[url \""+to+"\"]\n\tinsteadOf = "+forgeURL+"\n"), 0600))
+	}
+	rule("git://" + here.Addr().String() + "/")
+
+	forge := newProofForge(t)
+	s := scratchStore(t)
+	quietSystem(s)
+	r := expiredDesk(t, s)
+	forge.git("", "clone", "-q", "--bare", forgeURL+"repo.git", filepath.Join(r.Work(), "copy")) // no record clears it
+	var told []string
+	s.AskServers(func(address string) error { told = append(told, address); return nil })
+	row := rowOf(t, s, r, true)
+	if len(row.Kept) != 1 || !strings.Contains(row.Kept[0], "sends its address to this machine") || len(told) != 0 {
+		t.Fatalf("told %q, kept %q", told, row.Kept)
+	}
+	select {
+	case <-reached:
+		t.Fatal("the server on this machine was contacted")
+	default:
+	}
+
+	// Programs send every name below localhost here without a lookup.
+	_, port, _ := net.SplitHostPort(here.Addr().String())
+	rule("http://forge.localhost:" + port + "/")
+	s.AskServers(func(address string) error { told = append(told, address); return nil })
+	if row = rowOf(t, s, r, true); len(row.Kept) != 1 || len(told) != 0 {
+		t.Fatalf("told %q, kept %q", told, row.Kept)
+	}
+
+	// A password with a slash in it is neither shown nor sent anywhere.
+	for address, why := range map[string]string{
+		"https://bob:12/SECRET@forge.example/r": "its address is malformed", // not even given to Git
+		forgeURL + "repo.git":                   "to a malformed one",
+	} {
+		rule("https://bob:12/SECRET@mirror.example/")
+		a := serverAsker{answers: map[string]serverAnswer{}, tell: func(string) error { t.Error("said that it asks"); return nil },
+			list: func(context.Context, string) ([]byte, error) { t.Error("asked"); return nil, nil }}
+		_, err := a.has(t.Context(), address)
+		if err == nil || !strings.Contains(err.Error(), why) || strings.Contains(fmt.Sprint(err, a.asked), "SECRET") {
+			t.Errorf("%v %+v", err, a.asked)
+		}
+	}
+
+	rule("https://mirror.example/")
+	s.AskServers(func(address string) error { told = append(told, address); return nil })
+	s.servers.list = func(context.Context, string) ([]byte, error) {
+		if want := []string{`"` + forgeURL + `repo.git", which your Git configuration sends to "https://mirror.example/repo.git"`}; !slices.Equal(told, want) {
+			t.Errorf("before the contact it said %q, want %q", told, want)
+		}
+		return nil, errors.New("unreachable")
+	}
+	rowOf(t, s, r, true)
+	if len(told) != 1 {
+		t.Fatalf("said %q", told)
 	}
 }
 

@@ -536,13 +536,64 @@ configuration, once per address, which branches, tags and pull or merge request 
 has now (`git ls-remote`). Exactly those objects and their ancestors then count as saved. All
 other checks stay as they are: the 24 hours, the processes, uncommitted files, stashes. The
 row names what goes (`removes`) and what stays, and the report lists each server asked and
-its answer. If a server does not answer within 30 seconds, or not without a prompt, its
-clones are kept with that reason. So are they when the answer names no ref at all, as a
+its answer. Each address is printed on standard error right before its first contact, so you
+can still stop. If it cannot be printed, or standard error is closed or the null device
+(`2>/dev/null`), no server is contacted, the clones stay and the row says to run it with standard
+error visible. Windows cannot tell the null device from a console, so there it goes unnoticed.
+If a rule in your own Git configuration sends the address elsewhere, the line names both; if it
+sends it to this machine or to no server, nothing is contacted and the clone is kept with that
+reason. This machine is `localhost`, every name that ends in `.localhost`, the
+loopback addresses, and its own host name and addresses. Nothing is looked up, so these ways
+here are not noticed: a name that the hosts file, DNS, your ssh configuration or
+`http.curloptResolve` points here, a proxy or tunnel, and an IPv6 address with a loopback
+IPv4 address inside. What is not printable in an address is shown escaped. An address with an
+`@` behind its first slash, as a password with a slash in it gives, is not shown and not
+asked. If a server does not answer within 30 seconds, or not without a prompt, its clones are
+kept with that reason. So are they when the answer names no ref at all, as a
 web page's does. The question uses your own Git configuration for access, its
 `core.sshCommand` included, never the clone's, and only https, http, ssh and git addresses; a password in an address is
-not used, and neither it nor Git's own message is shown. A commit that was replaced on the
+not used, and neither it nor Git's own message is shown (see below for an answer that comes
+with a message). A commit that was replaced on the
 server by a force push is not there any more, so its clone stays. A clone of a local checkout
 names no server to ask, so the flag cannot clear one that an earlier `cellctl`'s desk left.
+A host name with letters outside ASCII (`müller.example`) counts as this machine too, in every
+sweep, since some programs read such a name as a local address; its `xn--` form does not.
+
+**An answer that comes with a message does not count.** If Git succeeds and writes anything on
+standard error too, the clone is kept as not checked. A message at the lookup of
+the address stops before any contact; one that comes only with the listing does not, and then the
+answer is void. The report does not repeat the message; run `git ls-remote <address>`
+yourself to see it. Some servers that work are therefore refused:
+
+- An ssh server that shows a banner, every time. `LogLevel ERROR` for that host in your ssh
+  configuration silences the banner.
+- An ssh server whose key is stored on first contact ("Permanently added …"), that once. The
+  next sweep finds the key and can ask.
+- An https address that the server redirects, every time. GitLab does this for an address
+  without `.git` at the end. `git remote set-url` in the clone can give the full one.
+- Every server, while a setting in your own Git configuration makes Git print a message each time.
+  The deprecated `core.fsyncObjectFiles` does so only at the listing, so each server is contacted
+  and each answer refused; `trace2.normalTarget` set to standard error does so at the lookup.
+  Remove the setting, or use `core.fsync` for the first.
+
+The same holds for the local reads in every sweep: a clone is kept when Git warns while it reads
+it, as of a directory it cannot open. That row does show the first line of the warning, with what
+is not printable escaped. `--ask-servers` cannot clear such a clone, because the question is never
+reached. Run `git -C <clone> status` to see the whole message. Known causes:
+
+- **A `.gitattributes` that Git complains about**: an attribute name that is not valid, a pattern
+  that starts with `!`, or the file being a symbolic link. If the repository tracks it, this can
+  keep every clone of that repository. Git complains while it compares files that changed or are as
+  new as its index, as in a fresh clone. The `git status` above shows that and also notes what it
+  compared. If a second one is silent, the message no longer keeps the clone. To end it for later
+  clones, correct the file in the repository.
+- `core.fsyncObjectFiles` in the clone's own configuration: unset it there.
+- A branch called `HEAD`: rename or delete it.
+- A variable such as `LD_PRELOAD` that names a missing library, in the environment of the sweep.
+
+If your own Git configuration, or the desk's, could not be read without a message, as with
+`trace2.normalTarget`, a push or fetch that the clone noted without the server's address does not
+count. The row then says so after its reason.
 
 **The periodic sweep never uses the network**, and neither does any sweep without this flag.
 
