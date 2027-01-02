@@ -85,7 +85,8 @@ func runChanges(out, stderr io.Writer, args []string, now time.Time, opts change
 		if opts.ack != "" {
 			return acknowledgeChanges(path, state, opts.ack, now)
 		}
-		snap, err := actionableSnapshot(repos, observer)
+		defer shareFirstLooks()()
+		snap, err := actionableSnapshot(repos, observer, state.shown)
 		if err != nil {
 			return err
 		}
@@ -145,10 +146,13 @@ func (s changeSnapshot) held(id string) bool {
 	return false
 }
 
+func rowID(row item) string { return row.Repo + "#" + strconv.Itoa(row.Number) }
+
 // actionableSnapshot fails per item: one issue or repository that cannot be
 // verified is reported as could-not-check and never suppresses the verified
-// remainder. Only a scope in which no repository could be read is an error.
-func actionableSnapshot(repos []string, observer deskkit.RequestObserver) (changeSnapshot, error) {
+// remainder. Only a scope in which no repository could be read is an error. shown says whether an
+// offer for an ID may already have reached the consumer, so that leaving it out takes it back.
+func actionableSnapshot(repos []string, observer deskkit.RequestObserver, shown func(id string) bool) (changeSnapshot, error) {
 	matches := func(names []string) bool { return hasEscalationLabel(names) || hasVerifyGateLabel(names) }
 	rows, failures := fetchQueueMatching(repos, append(slices.Clone(labels), deskkit.VerifyGateLabel), matches, observer)
 	if len(failures) > 0 && len(failures) >= len(repos) {
@@ -175,9 +179,10 @@ func actionableSnapshot(repos []string, observer deskkit.RequestObserver) (chang
 		}
 	}
 	confirmHeads(all, reads)
+	confirmWithdrawals(all, func(row item) bool { return shown(rowID(row)) })
 	for _, j := range all {
 		row, a, err := j.row, j.inboxAction, j.err
-		id := row.Repo + "#" + strconv.Itoa(row.Number)
+		id := rowID(row)
 		if err != nil {
 			snap.unchecked = append(snap.unchecked, uncheckedItem{ID: id, Owner: "reader",
 				Act: "Retry the read; the issue observation failed: " + runeTrunc(cleanText(err.Error()), 200)})

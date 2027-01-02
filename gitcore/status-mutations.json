@@ -1,0 +1,144 @@
+{
+  "build": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null .",
+  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=300s -run '^(Test(Quick)?Status.*|TestUnreadableFolder)$' .",
+  "control": {
+    "name": "CONTROL every folder reads as empty",
+    "file": "statusview.go",
+    "old": "if !v.folder(viewPath(p)).closed {",
+    "new": "if false {"
+  },
+  "mutations": [
+    {
+      "name": "an ignored folder is walked again (#10501)",
+      "file": "statusview.go",
+      "old": "if !v.folder(viewPath(p)).closed {",
+      "new": "if true {"
+    },
+    {
+      "name": "an untracked file is looked at for a tracked answer",
+      "file": "statusview.go",
+      "old": "if !v.named[strings.TrimPrefix(viewPath(p)+\"/\"+e.Name(), \"/\")] {",
+      "new": "if false {"
+    },
+    {
+      "name": "a path only HEAD has is not looked for on disk",
+      "file": "statusview.go",
+      "old": "\t\t\tnamed.add(e.Path)\n",
+      "new": "\t\t\t_ = e\n"
+    },
+    {
+      "name": "a part of HEAD is compared with the index",
+      "file": "statusview.go",
+      "old": "\tif err := r.headTreeComplete(); err != nil { // Status would compare with a part of HEAD\n\t\treturn nil, err\n\t}\n",
+      "new": ""
+    },
+    {
+      "name": "a folder go-git refuses by name is read for a tracked answer",
+      "file": "statusview.go",
+      "old": "if _, err := v.Lstat(p); err != nil {",
+      "new": "if _, err := v.Lstat(p); false && err != nil {"
+    },
+    {
+      "name": "an ignored folder that cannot be opened counts as empty",
+      "file": "statusview.go",
+      "old": "\t\treturn v.Filesystem.ReadDir(p)\n\t}\n\treturn nil, d.Close()",
+      "new": "\t\treturn nil, nil\n\t}\n\treturn nil, d.Close()"
+    },
+    {
+      "name": "an ignored folder that holds a tracked file is not entered",
+      "file": "statusview.go",
+      "old": "!v.tracked[p] && !up.nested",
+      "new": "!up.nested"
+    },
+    {
+      "name": "a folder of a repository of its own is not entered",
+      "file": "statusview.go",
+      "old": "!v.tracked[p] && !up.nested",
+      "new": "!v.tracked[p]"
+    },
+    {
+      "name": "a ! line outside an ignored folder no longer has it entered",
+      "file": "statusview.go",
+      "old": "\t\tif rules[i].takesBack(folder) {\n\t\t\treturn false\n\t\t}\n",
+      "new": ""
+    },
+    {
+      "name": "every ! line has every ignored folder entered",
+      "file": "statusview.go",
+      "old": "err == nil && !ok {\n\t\t\treturn false",
+      "new": "err == nil && !ok {\n\t\t\treturn true"
+    },
+    {
+      "name": "the ignore files of a folder go-git stops at count as go-git's",
+      "file": "statusview.go",
+      "old": "\t\t\tif unread {\n",
+      "new": "\t\t\tif false {\n"
+    },
+    {
+      "name": "a rule that ends in /** closes its own folder (#10501)",
+      "file": "statusview.go",
+      "old": "\tif r.below {\n",
+      "new": "\tif false {\n"
+    },
+    {
+      "name": "a line git reads in another way closes a folder",
+      "file": "statusview.go",
+      "old": "rule.sure = plainText(line) &&",
+      "new": "rule.sure ="
+    },
+    {
+      "name": "a//b closes a/b",
+      "file": "statusview.go",
+      "old": "plainText(line) && !slices.Contains(names[1:], \"\")",
+      "new": "plainText(line)"
+    },
+    {
+      "name": "a ! line git reads in another way takes nothing back in",
+      "file": "statusview.go",
+      "old": " || !plainText(name):",
+      "new": ":"
+    },
+    {
+      "name": "a ! line with *** takes nothing back in",
+      "file": "statusview.go",
+      "old": "strings.Contains(name, \"**\")",
+      "new": "name == \"**\""
+    },
+    {
+      "name": "a ! line in another case takes nothing back in",
+      "file": "statusview.go",
+      "old": "path.Match(strings.ToLower(name), strings.ToLower(rest[0]))",
+      "new": "path.Match(name, rest[0])"
+    },
+    {
+      "name": "a byte order mark hides a ! line",
+      "file": "statusview.go",
+      "old": "strings.TrimPrefix(line, \"\\ufeff\")",
+      "new": "line"
+    },
+    {
+      "name": "an ignore file behind a link closes a folder",
+      "file": "statusview.go",
+      "old": "rule.sure = rule.sure && !linked",
+      "new": "_ = linked"
+    },
+    {
+      "name": "an ignore file that is only in the index is not missed",
+      "file": "statusview.go",
+      "old": "if !os.IsNotExist(err) || v.tracked[viewPath(name)] {",
+      "new": "if !os.IsNotExist(err) {"
+    },
+    {
+      "name": "the rest of an ignore file that go-git leaves out is not missed",
+      "file": "statusview.go",
+      "old": "if lines.Err() != nil {",
+      "new": "if false {"
+    },
+    {
+      "name": "the answer a deletion may rest on is the quick one (#10501)",
+      "file": "gitcore.go",
+      "old": "func (r *Repo) DirtyPorcelain() (string, error) {\n",
+      "new": "func (r *Repo) DirtyPorcelain() (string, error) {\n\tif true {\n\t\treturn r.QuickDirtyPorcelain()\n\t}\n"
+    }
+  ]
+}

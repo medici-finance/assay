@@ -1,0 +1,29 @@
+{
+  "test": "go test ./cmd/deskwt/ -count=1 -timeout 120s -run '^TestReapSeesIntoIgnoredFolders$'",
+  "control": {
+    "name": "CONTROL: the status is taken as clean whatever it says",
+    "file": "cmd/deskwt/deadsession.go",
+    "old": "\tout, serr := repo.DirtyPorcelain()",
+    "new": "\t_, serr := repo.DirtyPorcelain()\n\tout := \"\""
+  },
+  "mutations": [
+    {
+      "name": "the reap arm takes the quick status, which stays out of ignored folders",
+      "file": "cmd/deskwt/deadsession.go",
+      "old": "repo.DirtyPorcelain()",
+      "new": "repo.QuickDirtyPorcelain()"
+    },
+    {
+      "name": "the reap arm asks about tracked files only",
+      "file": "cmd/deskwt/deadsession.go",
+      "old": "repo.DirtyPorcelain()",
+      "new": "repo.DirtyTrackedPorcelain()"
+    },
+    {
+      "name": "what the status found does not hold the worktree, only the check for loose files does",
+      "file": "cmd/deskwt/deadsession.go",
+      "old": "\tif dirty != \"\" {\n",
+      "new": "\tif false && dirty != \"\" {\n"
+    }
+  ]
+}

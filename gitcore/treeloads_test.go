@@ -59,6 +59,7 @@ func TestUnreadableFolder(t *testing.T) {
 		},
 		"HasStagedChanges":      func(r *Repo, _, _, _ string) error { _, err := r.HasStagedChanges(); return err },
 		"DirtyPorcelain":        func(r *Repo, _, _, _ string) error { _, err := r.DirtyPorcelain(); return err },
+		"QuickDirtyPorcelain":   func(r *Repo, _, _, _ string) error { _, err := r.QuickDirtyPorcelain(); return err },
 		"DirtyTrackedPorcelain": func(r *Repo, _, _, _ string) error { _, err := r.DirtyTrackedPorcelain(); return err },
 		"MaterialiseTree":       func(r *Repo, dir, _, tip string) error { _, err := r.MaterialiseTree(tip, dir); return err },
 		"materialise": func(r *Repo, dir, _, tip string) error {

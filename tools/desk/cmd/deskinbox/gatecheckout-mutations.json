@@ -1,0 +1,149 @@
+{
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 180s -run '^(TestGateLooksAtACheckout|TestGateReadsIgnoredFoldersAsGit|TestChangesHoldsACardOverALocalEdit|TestChangesTakesBackOnTwoReadings)$'",
+  "control": {
+    "name": "CONTROL no checkout is ever clean",
+    "file": "cmd/deskinbox/gatecheckout.go",
+    "old": "var readDirty = (*gitcore.Repo).QuickDirtyPorcelain",
+    "new": "var readDirty = func(*gitcore.Repo) (string, error) { return \"dirty\", nil }"
+  },
+  "mutations": [
+    {
+      "name": "the first look at a checkout is made again for every card (#10501)",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "\t\tif dirty, ok := firstLooks.found[[2]string{root, head}]; ok {",
+      "new": "\t\tif dirty, ok := firstLooks.found[[2]string{root, head}]; false && ok {"
+    },
+    {
+      "name": "an answer is given on the kept look (a checkout that changed meanwhile passes)",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "packet.Source, readDirty) }",
+      "new": "packet.Source, firstLook(root, head)) }"
+    },
+    {
+      "name": "a look that failed is kept",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "\t\tif err == nil && firstLooks.found != nil {",
+      "new": "\t\tif firstLooks.found != nil {"
+    },
+    {
+      "name": "a look outlives its run",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "\treturn func() { set(nil) }",
+      "new": "\treturn func() {}"
+    },
+    {
+      "name": "only a ready card is looked at again (an edit that a look would find takes a request back)",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\tif result.State == \"unknown\" && !keeps {",
+      "new": "\tif _ = keeps; result.State != \"ready\" {"
+    },
+    {
+      "name": "what an edited checkout generated is kept when the card that ran the generator could not be judged",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\tif result.State == \"unknown\" && !keeps {",
+      "new": "\tif _ = keeps; result.State == \"unknown\" {"
+    },
+    {
+      "name": "what an edited checkout generated is kept for the next cards",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\t\treads.forget(root, head)",
+      "new": "\t\tforgetLook(root, head)"
+    },
+    {
+      "name": "the first look at an edited checkout is kept",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "\tdelete(firstLooks.found, [2]string{root, head})",
+      "new": "\t_ = [2]string{root, head}"
+    },
+    {
+      "name": "a card that could not be judged costs a look of its own",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\tif result.State == \"unknown\" && !keeps {",
+      "new": "\tif false && result.State == \"unknown\" && !keeps {"
+    },
+    {
+      "name": "the full status is asked (a worktree that git ignores makes the checkout modified)",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "(*gitcore.Repo).QuickDirtyPorcelain",
+      "new": "(*gitcore.Repo).DirtyPorcelain"
+    },
+    {
+      "name": "only tracked files are asked about (a file that git lists in an ignored folder is passed over)",
+      "file": "cmd/deskinbox/gatecheckout.go",
+      "old": "(*gitcore.Repo).QuickDirtyPorcelain",
+      "new": "(*gitcore.Repo).DirtyTrackedPorcelain"
+    },
+    {
+      "name": "a request is taken back on one reading",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\t\tif second.agrees(j.rests) {",
+      "new": "\t\tif true || second.agrees(j.rests) {"
+    },
+    {
+      "name": "other generator output confirms the first as well",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "cards != nil && bytes.Equal(cards, r.cards)",
+      "new": "cards != nil && (bytes.Equal(cards, r.cards) || true)"
+    },
+    {
+      "name": "a generator that fails the second time confirms the first",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "return cards != nil && bytes.Equal(cards, r.cards)",
+      "new": "return cards == nil || bytes.Equal(cards, r.cards)"
+    },
+    {
+      "name": "a refusal by the preflight is not asked for again",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\t\treturn refused(err)",
+      "new": "\t\treturn refused(err) || true"
+    },
+    {
+      "name": "a preflight that could not tell the second time confirms the refusal",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\t\treturn refused(err)",
+      "new": "\t\treturn err != nil"
+    },
+    {
+      "name": "the generator runs again for every card that it left out",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\tif !read {",
+      "new": "\tif !read || true {"
+    },
+    {
+      "name": "no look follows the second reading",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "if why := second.look(j.rests); why != \"\" {",
+      "new": "if why := second.look(j.rests); false && why != \"\" {"
+    },
+    {
+      "name": "the look after the second reading is made for every card",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\tif !looked {",
+      "new": "\tif !looked || true {"
+    },
+    {
+      "name": "cards that nobody was shown are read twice too",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": " || j.rests == nil || !delivered(j.row) {",
+      "new": " || j.rests == nil {"
+    },
+    {
+      "name": "an offer that was not acknowledged counts as not shown",
+      "file": "cmd/deskinbox/changes_state.go",
+      "old": "\treturn delivered || offered",
+      "new": "\treturn delivered || offered && false"
+    },
+    {
+      "name": "a stale card says nothing of what it rests on",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "return onCards.next(\"stale\", \"verifier\", \"Re-verify at",
+      "new": "return a.next(\"stale\", \"verifier\", \"Re-verify at"
+    },
+    {
+      "name": "a card that the generator left out says nothing of what it rests on",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "return onCards.next(\"prepare\",",
+      "new": "return a.next(\"prepare\","
+    }
+  ]
+}

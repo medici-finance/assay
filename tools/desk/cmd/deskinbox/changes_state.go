@@ -42,6 +42,13 @@ type changeState struct {
 	LastAck   string
 }
 
+// shown reports whether the consumer may have an offer for id, acknowledged or not.
+func (s *changeState) shown(id string) bool {
+	_, delivered := s.Delivered[id]
+	_, offered := s.Pending[id]
+	return delivered || offered
+}
+
 type changeEvent struct {
 	ID     string        `json:"id"`
 	Kind   string        `json:"kind"`

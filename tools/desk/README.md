@@ -2565,6 +2565,16 @@ is sent. The verified events are still delivered under the receipt. Only a poll 
 exits 6 and preserves the cursor. Acknowledgement uses local state and requires
 no new forge read.
 
+A sign-off card is judged by the files of a local checkout. When the check of that
+checkout finds a local change, the poll lists the card under `could_not_check` and
+keeps its earlier delivery. A file that is edited and put back between two checks is
+not seen by them, so a request that was offered is taken back on the files of a
+checkout only when two readings agree: the card generator, or the close preflight
+that refused the card, runs a second time after the first check, and the checkout is
+checked once more after that. If the two differ, the card is listed under
+`could_not_check` too. Two edits, each put back before the next check, can still
+make both readings wrong.
+
 On GitHub a poll reads its issues together: one query answers for up to a hundred
 issues of a repository, with their comments and the time of the last edit, and the
 default branch, the briefs that the replies name and the sign-off cards are read once

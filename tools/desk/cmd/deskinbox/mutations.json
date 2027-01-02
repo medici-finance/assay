@@ -101,7 +101,7 @@
       "name": "batch: a card that was judged by its own reads is confirmed twice",
       "file": "cmd/deskinbox/show_gate.go",
       "old": "\t\tif shared { //",
-      "new": "\t\tif true { //"
+      "new": "\t\tif shared || true { //"
     },
     {
       "name": "batch: an issue that the shared read lost is not read alone",
