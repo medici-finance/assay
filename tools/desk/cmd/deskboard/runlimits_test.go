@@ -249,6 +249,13 @@ func TestRunLimitsHearOnlyTheForge(t *testing.T) {
 	if got, err := io.ReadAll(resp.Body); err == nil || string(got) != "{" || l.answer(req) == nil {
 		t.Errorf("read %q, %v", got, err)
 	}
+	// A body over the cap is refused here as its reader refuses it.
+	defer deskkit.SetForgeBodyCapForTest(8)()
+	resp = &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"data":{}}`))}
+	l.hear(req, resp)
+	if got, err := io.ReadAll(resp.Body); !deskkit.IsForgeBodyOverCap(err) || len(got) != 0 {
+		t.Errorf("read %q, %v", got, err)
+	}
 }
 
 // A backend that does not send through the board's transport hears of a limit from its own reads: what

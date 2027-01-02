@@ -26,9 +26,6 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// limitBodyMax is how much of an answer is looked through for a limit. A longer one holds data.
-const limitBodyMax = 32 << 20
-
 type runLimits struct {
 	mu    sync.Mutex
 	armed bool
@@ -92,7 +89,7 @@ func (l *runLimits) hear(req *http.Request, resp *http.Response) {
 	if !armed || !refused && (resp.StatusCode != http.StatusOK || req.URL.Path != "/graphql") {
 		return
 	}
-	hit, wait := limitIn(resp.StatusCode, resp.Header, peekBody(resp))
+	hit, wait := limitIn(resp.StatusCode, resp.Header, peekBody(req, resp))
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if wait {
@@ -103,15 +100,11 @@ func (l *runLimits) hear(req *http.Request, resp *http.Response) {
 }
 
 // peekBody reads an answer's body and puts one in its place that reads the same, with the same error
-// at the same point. It is nil for a body that is cut off or too long.
-func peekBody(resp *http.Response) []byte {
-	buf, err := io.ReadAll(io.LimitReader(resp.Body, limitBodyMax+1))
-	switch {
-	case err != nil:
+// at the same point. It is nil for a body that is cut off or longer than any reader here takes.
+func peekBody(req *http.Request, resp *http.Response) []byte {
+	buf, err := deskkit.ReadCappedForgeBody(resp.Body, req.Method+" "+req.URL.Path)
+	if err != nil {
 		resp.Body = readCloser{io.MultiReader(bytes.NewReader(buf), errReader{err}), resp.Body}
-		return nil
-	case len(buf) > limitBodyMax:
-		resp.Body = readCloser{io.MultiReader(bytes.NewReader(buf), resp.Body), resp.Body}
 		return nil
 	}
 	resp.Body = readCloser{bytes.NewReader(buf), resp.Body}
