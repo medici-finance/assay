@@ -8,11 +8,22 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/cachetest"
 )
+
+// freshMemo starts t with no kept answers. The tests here write, damage and remove the kept file,
+// so it ends the test where that file is not in the test's own cache directory.
+func freshMemo(t *testing.T) {
+	t.Helper()
+	if cache, path := cachetest.Fresh(t), briefMemoPath(); !cachetest.Within(cache, path) {
+		t.Fatalf("answers are kept in %q, outside %s", path, cache)
+	}
+}
 
 func memoTree(t *testing.T, briefs int) (root string, brief func(int) string) {
 	t.Helper()
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	freshMemo(t)
 	root = t.TempDir()
 	dir := filepath.Join(root, "docs", "streams", "svc")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -56,7 +67,7 @@ func TestBriefPreflightParsesOnlyWhatChanged(t *testing.T) {
 	}
 	var kept, fresh bytes.Buffer
 	code := preflight(root, &kept)
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	freshMemo(t)
 	if want := preflight(root, &fresh); code != ExitRefused || code != want || kept.String() != fresh.String() {
 		t.Errorf("with kept answers: %d %q; without: %d %q", code, &kept, want, &fresh)
 	}
@@ -103,7 +114,10 @@ func TestBriefMemoUnusableFileCostsOnlyTheParse(t *testing.T) {
 		}
 	}
 	// No cache directory at all.
-	t.Setenv("XDG_CACHE_HOME", "relative")
+	cachetest.None(t)
+	if path := briefMemoPath(); path != "" {
+		t.Fatalf("answers would still be kept in %s", path)
+	}
 	if code := preflight(root, io.Discard); code != 0 {
 		t.Errorf("without a cache directory: preflight = %d", code)
 	}
