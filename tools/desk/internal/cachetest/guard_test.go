@@ -196,7 +196,7 @@ func TestIsolationGuardControl(t *testing.T) {
 		"cmd/quiet/m_test.go": `func TestMain() {}`,
 		"calls/a_test.go":     `import k "example.com/m/kit"; func TestA() { k.Check() }`,
 		"builds/a_test.go":    `func TestA() { build("../tool") }; func TestMain() {}`,
-		"builds2/a_test.go":   `func TestA() { build("./cmd/tool") }; func unused() { cachetest.Isolate("") }; func TestMain() {}`,
+		"builds2/a_test.go":   `import "example.com/m/cachetest"; func TestA() { build("./cmd/tool") }; func unused() { cachetest.Isolate("") }; func TestMain() {}`,
 		"joins/a_test.go":     `func TestA() { build("./cmd/" + name) }; func TestMain() {}`,
 		"names/a_test.go":     `func TestA() { build("../quiet", "../../cmd", "tool") }`,
 		"untested/a.go":       `import "example.com/m/kit"; func A() { kit.Check() }`,
