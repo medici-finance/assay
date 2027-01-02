@@ -1,5 +1,5 @@
 {
-  "test": "go test -count=1 -timeout 240s -run 'TestStalled|TestRunLimits|TestLimitIn|TestCompareHeads|TestChangeActivity|TestReadChangeActivityStopsAtTheLimit|TestCompareAddsUp|TestReadCommitInfo' ./cmd/deskboard ./internal/deskkit",
+  "test": "go test -count=1 -timeout 240s -run 'TestStalled|TestRunLimits|TestLimitIn|TestCompareHeads|TestChangeActivity|TestReadChangeActivity|TestCompareAddsUp|TestReadCommitInfo' ./cmd/deskboard ./internal/deskkit",
   "control": {
     "name": "CONTROL: discard author reply activity",
     "file": "cmd/deskboard/stalled.go",
@@ -82,7 +82,7 @@
     {
       "name": "the next group is asked for after the limit is used up",
       "file": "internal/deskkit/changeactivity.go",
-      "old": "\t\t\t\t\tspent = err\n",
+      "old": "\t\t\t\t\tstop = err\n",
       "new": "\t\t\t\t\t_ = err\n"
     },
     {
@@ -230,9 +230,9 @@
       "new": "status"
     },
     {
-      "name": "Retry-After is not heard",
+      "name": "Retry-After without words is not heard",
       "file": "cmd/deskboard/runlimits.go",
-      "old": " || status == http.StatusForbidden && h.Get(\"Retry-After\") != \"\"",
+      "old": " || status == http.StatusForbidden && retryAfter",
       "new": ""
     },
     {
@@ -240,6 +240,24 @@
       "file": "cmd/deskboard/stalled.go",
       "old": "\tboardLimits.begin()\n",
       "new": ""
+    },
+    {
+      "name": "the allowance of REST ends the queries",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "(!errors.As(err, &ae) || ae.Path == \"/graphql\")",
+      "new": "(!errors.As(err, &ae) || ae.Path != \"\")"
+    },
+    {
+      "name": "the allowance of queries does not end them",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "return wait || hit && (!errors.As(err, &ae) ||",
+      "new": "return wait || hit && (false && !errors.As(err, &ae) || false &&"
+    },
+    {
+      "name": "the words for an allowance win over Retry-After",
+      "file": "cmd/deskboard/runlimits.go",
+      "old": "return true, retryAfter",
+      "new": "return true, false"
     }
   ]
 }

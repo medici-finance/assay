@@ -267,3 +267,72 @@ func TestChangeActivityHearsTheWordToWait(t *testing.T) {
 		srv.Close()
 	}
 }
+
+// The next group is asked for unless the next query would meet the same limit.
+func TestReadChangeActivityGoesOnWithoutREST(t *testing.T) {
+	const allowance = `{"message":"API rate limit exceeded for installation ID 1."}`
+	for name, c := range map[string]struct {
+		rest, query string // the body of a 403
+		asked       int
+	}{
+		"all is read":              {"", "", 3},
+		"the allowance of REST":    {allowance, "", 3},
+		"the allowance of queries": {"", allowance, 2},
+		"the word to wait on REST": {`{"message":"You have exceeded a secondary rate limit."}`, "", 1},
+	} {
+		asked := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			refuse := c.rest
+			if r.URL.Path == "/graphql" {
+				refuse = ""
+				if asked++; asked == 2 {
+					refuse = c.query
+				}
+			}
+			if refuse != "" {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = fmt.Fprint(w, refuse)
+				return
+			}
+			if r.URL.Path != "/graphql" {
+				_, _ = fmt.Fprintf(w, `{"sha":%q,"author":{"login":"app[bot]","id":2,"type":"Bot"},"committer":{"login":"app[bot]","id":2,"type":"Bot"},"commit":{"verification":{"verified":false,"reason":"unsigned"}}}`, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
+				return
+			}
+			var in struct{ Variables map[string]any }
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			home := map[string]any{"nameWithOwner": "example/repo"}
+			repo := map[string]any{"nameWithOwner": "example/repo"}
+			for i := 0; in.Variables[fmt.Sprintf("use%d", i)] == true; i++ {
+				n := int(in.Variables[fmt.Sprintf("n%d", i)].(float64))
+				by := map[string]any{"email": "ada", "user": map[string]any{"login": "ada", "databaseId": 1, "__typename": "User"}}
+				if n == 1 {
+					by = map[string]any{"email": "app", "user": nil}
+				}
+				page := map[string]any{"hasNextPage": false}
+				repo[fmt.Sprintf("a%d", i)] = map[string]any{"number": n, "repository": home, "comments": map[string]any{"pageInfo": page, "nodes": []any{}},
+					"head": map[string]any{"pageInfo": page, "nodes": []any{map[string]any{"commit": map[string]any{"oid": fmt.Sprintf("%040x", n), "committedDate": "2026-08-01T00:00:00Z", "signature": nil, "author": by, "committer": by}}}}}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": repo}})
+		}))
+		var numbers []int
+		for n := range 120 {
+			numbers = append(numbers, n+1)
+		}
+		got := ReadChangeActivity(&GitHubForge{Token: "fixture", BaseURL: srv.URL}, ForgeRepo{Owner: "example", Name: "repo"}, numbers)
+		srv.Close()
+		whole := 0
+		for _, read := range got {
+			if read.Err == nil && len(read.Failed) == 0 && read.Head != nil {
+				whole++
+			}
+		}
+		want := map[int]int{3: 120, 2: 50, 1: 50}[c.asked]
+		if c.rest != "" {
+			want-- // the one change whose head an app committed
+		}
+		if asked != c.asked || whole != want || len(got) != 120 {
+			t.Errorf("%s: %d queries, %d whole of %d; want %d, %d", name, asked, whole, len(got), c.asked, want)
+		}
+	}
+}

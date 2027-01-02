@@ -187,12 +187,63 @@ func TestStalledAllowanceStopsItsOwnReads(t *testing.T) {
 			t.Errorf("%s: %d stalled, %d could not be checked; after: %s", name, len(rep.Stalled), len(rep.Unassessable), standKinds(after))
 		}
 	}
-	sf := board(t)
-	sf.prs[standMain][0].author, sf.prs[standMain][0].committer = standWorker, standWorker
+	// Without REST only the changes whose head needs one commit read by itself lack an answer, and every
+	// group of the others is asked for.
+	sf := newStandForge(t)
+	for i := range 150 {
+		sf.add(standMain, func(p *standPR) {
+			p.author, p.committer = standPerson, standPerson
+			if i == 0 || i == 149 {
+				p.author, p.committer = standWorker, standWorker
+			}
+		})
+	}
 	after := limitAt(sf, "commits", 1, 403, words)
-	out, _ := sf.run(t, "--json")
-	if rep := stalledOf(t, out); after["compares"] == 0 || after["compare"]+after["commits"] != 0 || len(rep.Unassessable) == 0 || rep.Stalled[0].BehindMain < 1 {
-		t.Errorf("REST: %s\n%s", standKinds(after), out)
+	out, sent := sf.run(t, "--json")
+	rep := stalledOf(t, out)
+	if len(rep.Stalled) != 148 || len(rep.Unassessable) != 2 || rep.Unassessable[0].Number != 150 || rep.Unassessable[1].Number != 1 {
+		t.Errorf("REST: %d stalled, could not be checked: %+v", len(rep.Stalled), rep.Unassessable)
+	}
+	if after["activity"] != 2 || after["compares"] != 6 || standTotal(after) != 8 {
+		t.Errorf("REST: after: %s; in all %s", standKinds(after), standKinds(sent))
+	}
+	for _, r := range rep.Stalled {
+		if r.BehindMain != 10+r.Number {
+			t.Fatalf("REST: a distance was not read: %+v", r)
+		}
+	}
+}
+
+// Retry-After is for every read, also beside the words for an allowance and in an answer with HTTP 200.
+func TestStalledRetryAfterIsForEveryRead(t *testing.T) {
+	const words = `{"message":"API rate limit exceeded for installation ID 14291."}`
+	for name, c := range map[string]struct {
+		kind    string
+		status  int
+		errs    []any
+		stalled int
+	}{
+		"compares, 403":         {"compares", 403, nil, 60},
+		"compares, 429":         {"compares", 429, nil, 60},
+		"compares, 200":         {"compares", 0, []any{saidAllowance}, 60},
+		"the name of a pusher":  {"commits", 403, nil, 49},
+		"the second activities": {"activity", 429, nil, 50},
+	} {
+		sf := newStandForge(t)
+		for i := range 60 {
+			sf.add(standMain, func(p *standPR) {
+				p.author, p.committer = standPerson, standPerson
+				if c.kind == "commits" && i == 59 { // in the first group: the newest are asked for first
+					p.author, p.committer = standWorker, standWorker
+				}
+			})
+		}
+		sf.retryAfter = true
+		after := limitAt(sf, c.kind, map[string]int{"activity": 2}[c.kind]+map[bool]int{true: 1}[c.kind != "activity"], c.status, words, c.errs...)
+		out, sent := sf.run(t, "--json")
+		if rep := stalledOf(t, out); standTotal(after) != 0 || len(rep.Stalled) != c.stalled || len(rep.Unassessable) != 60-c.stalled {
+			t.Errorf("%s: %d stalled, %d could not be checked; after: %s; in all %s", name, len(rep.Stalled), len(rep.Unassessable), standKinds(after), standKinds(sent))
+		}
 	}
 }
 

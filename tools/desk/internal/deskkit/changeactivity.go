@@ -29,23 +29,25 @@ var errHeadByID = errors.New("the head commit is not in the shared answer")
 
 // ReadChangeActivity reads the head commit and the replies of changes: an ItemChangeActivity for each
 // number. The caller compares Head.SHA with the head it means. An error that is not ForgeLimitSpent
-// leaves that part to its own read. It is nil where the backend answers no shared query.
+// leaves that part to its own read. It is nil where the backend answers no shared query. After a limit
+// that the next query would meet too, no further group is asked for; the allowance of REST reads, met
+// where the account of a commit is read, is none of these.
 func ReadChangeActivity(f Forge, repo ForgeRepo, numbers []int) map[int]ItemRead {
 	if !CanBatchItems(f) {
 		return nil
 	}
 	out := map[int]ItemRead{}
-	var spent error
+	var stop error
 	for group := range slices.Chunk(numbers, BatchSize(ItemChangeActivity)) {
-		if spent != nil {
-			maps.Copy(out, itemFailures(group, spent))
+		if stop != nil {
+			maps.Copy(out, itemFailures(group, stop))
 			continue
 		}
 		for n, read := range ReadItems(f, repo, ItemChangeActivity, group) {
 			out[n] = read
 			for _, err := range append(slices.Collect(maps.Values(read.Failed)), read.Err) {
-				if hit, wait := LimitIn(err); wait || hit && spent == nil {
-					spent = err
+				if stopsQueries(err) {
+					stop = err
 				}
 			}
 		}
@@ -88,7 +90,8 @@ var waitForAllText = lazyRegexp(`(?i)\bsecondary rate limit|\babuse detection`)
 // LimitIn reports whether err is a limit of the forge, and whether it is the word to wait with every
 // read. That is every limit but an hourly allowance that is used up: GraphQL queries have one and REST
 // reads another, so that one is about its own kind alone. The status does not tell them apart, and
-// neither do digits in the text: GitHub says either with 403 or 429.
+// neither do digits in the text: GitHub says either with 403 or 429. An error does not hold the
+// headers of its answer; whoever has them goes by Retry-After first.
 func LimitIn(err error) (hit, wait bool) {
 	if !ForgeLimitSpent(err) {
 		return false, false
@@ -99,6 +102,14 @@ func LimitIn(err error) (hit, wait bool) {
 		words = ae.Message
 	}
 	return true, !graphQLQuotaText.MatchString(words) || waitForAllText.MatchString(words)
+}
+
+// stopsQueries reports whether err is a limit that the next GraphQL query would meet: any but the
+// allowance of the reads that are no queries.
+func stopsQueries(err error) bool {
+	hit, wait := LimitIn(err)
+	var ae *ForgeAPIError
+	return wait || hit && (!errors.As(err, &ae) || ae.Path == "/graphql")
 }
 
 // waitFirst are the errors of a GraphQL answer, the forge's word to wait with everything before all

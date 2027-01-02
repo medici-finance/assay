@@ -1988,12 +1988,16 @@ error or about another commit is read for that PR alone: one request for a commi
 one commit is read by itself for each pair of author and committer address. Nothing is kept between
 runs. On other forges each PR is read by itself.
 
-**When GitHub names a limit.** The word to wait (a secondary limit, HTTP 429, or 403 with
-`Retry-After`) is for every read: for the rest of the run nothing more is sent to that host, in
-any step and for any repository. Requests that are already under way are not called back. An
-hourly allowance that is used up stops only its own reads with that token. GraphQL queries have
-one and REST reads another, so when the one for queries is used up, the compares are still read
-by REST, one for each row; comments have no such way. A PR whose clocks were not read is
+**When GitHub names a limit.** It is either the word to wait or an hourly allowance that is used
+up. A limit that comes with a `Retry-After` header is the word to wait, whatever its words are,
+and so is a 403 with that header that names no limit. Without the header the words decide: "API
+rate limit exceeded" is the allowance, and every other limit is the word to wait, also a 429 that
+says nothing. The word to wait is for every read: for the rest of the run nothing more is sent to
+that host, in any step and for any repository. Requests that are already under way are not called
+back. An allowance stops only its own reads with that token. GraphQL queries have one and REST
+reads another. When the one for queries is used up, the compares are still read by REST, one for
+each row; comments have no such way. When the one for REST is used up, the shared queries go on,
+and only the PRs that need a REST read lack something. A PR whose clocks were not read is
 `unassessable`, and a distance that was not read is `-1`. The PR lists of all repositories are
 read first, and a run without one of them fails.
 

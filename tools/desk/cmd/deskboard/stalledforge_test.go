@@ -34,7 +34,9 @@ type standForge struct {
 	unserved []string
 	bend     func(kind string, answer map[string]any) (status int)
 	rest     func(kind, id string) (status int)
-	refusal  string // the body of an answer that bend or rest gave another status
+	// retryAfter adds that header to every answer with a limit in it.
+	retryAfter bool
+	refusal    string // the body of an answer that bend or rest gave another status
 }
 
 // standBy is an account as a commit, a comment or a change names it.
@@ -252,6 +254,9 @@ func (sf *standForge) refuseWith(w http.ResponseWriter, status int) {
 	if body == "" {
 		body = `{"message":"not today"}`
 	}
+	if sf.retryAfter {
+		w.Header().Set("Retry-After", "60")
+	}
 	w.WriteHeader(status)
 	_, _ = io.WriteString(w, body)
 }
@@ -333,6 +338,9 @@ func (sf *standForge) query(w http.ResponseWriter, r *http.Request) {
 			sf.refuseWith(w, status)
 			return
 		}
+	}
+	if whole["errors"] != nil && sf.retryAfter {
+		w.Header().Set("Retry-After", "60")
 	}
 	standSend(w, whole)
 }

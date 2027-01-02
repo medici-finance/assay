@@ -6,10 +6,13 @@ package main
 // read meets is one that the others would meet too. So the run remembers it where every request
 // passes, and answers the next ones itself, as the forge would:
 //
-//   - the word to wait (a secondary limit, HTTP 429, a 403 with Retry-After) is for every read on
-//     that host, of whatever kind, repository or token;
+//   - the word to wait is for every read on that host, of whatever kind, repository or token;
 //   - an hourly allowance that is used up is for its own reads alone: GraphQL queries have one and
 //     REST reads another, for each token. The other kind goes on.
+//
+// A limit with a Retry-After header is the word to wait, whatever else the answer says, and so is a
+// 403 with that header that names no limit. An answer without the header goes by its words: "API rate
+// limit exceeded" is the allowance, and every other limit, a 429 without words too, the word to wait.
 //
 // A request that is under way when the word comes is not called back. GitLab does not pass here.
 
@@ -111,8 +114,9 @@ func peekBody(req *http.Request, resp *http.Response) []byte {
 	return buf
 }
 
-// limitIn reports whether an answer names a limit, and whether it is the word to wait. Every error in
-// it counts, and the word to wait goes before an allowance, wherever it stands.
+// limitIn reports whether an answer names a limit, and whether it is the word to wait. Retry-After
+// decides before the words do. Every error in the answer counts, and the word to wait goes before an
+// allowance, wherever it stands.
 func limitIn(status int, h http.Header, body []byte) (hit, wait bool) {
 	type said struct{ Type, Message string }
 	var in struct {
@@ -141,9 +145,10 @@ func limitIn(status int, h http.Header, body []byte) (hit, wait bool) {
 			allowance = true
 		}
 	}
+	retryAfter := h.Get("Retry-After") != ""
 	if allowance {
-		return true, false
+		return true, retryAfter
 	}
-	told := status == http.StatusTooManyRequests || status == http.StatusForbidden && h.Get("Retry-After") != ""
+	told := status == http.StatusTooManyRequests || status == http.StatusForbidden && retryAfter
 	return told, told
 }
