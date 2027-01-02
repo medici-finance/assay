@@ -47,6 +47,24 @@ func (f *scanForge) handler(t *testing.T) http.Handler {
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
+			var request struct{ Query string }
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Errorf("decode open-change query: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			// Model an intake installation without CI-read permission (#6600).
+			if strings.Contains(request.Query, "statusCheckRollup") {
+				_, _ = w.Write([]byte(`{"data":{"repository":{"pullRequests":{"nodes":[]}}},"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration","path":["repository","pullRequests","nodes",0,"commits","nodes",0,"commit","statusCheckRollup"]}]}`))
+				return
+			}
+			for _, field := range []string{"createdAt", "headRefName"} {
+				if !strings.Contains(request.Query, field) {
+					t.Errorf("open-change query omits %s", field)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"data": map[string]any{"repository": map[string]any{"pullRequests": map[string]any{"nodes": f.changes}}},
 			})
@@ -126,6 +144,7 @@ func livePass(t *testing.T, f *scanForge) (string, error) {
 // regression: duplicate scan carrier PR per tick. A pass with no --scan-pr flags must still find
 // the open draft scan PR another session of the same App opened inside the window, and push into it.
 // regression: #9152
+// regression: #6600
 func TestRun_CoalescesAcrossSessions(t *testing.T) {
 	f := &scanForge{changes: []map[string]any{
 		// Newest first, as the forge returns them. An unrelated PR by the same App is not a scan
@@ -160,6 +179,7 @@ func TestRun_CoalescesAcrossSessions(t *testing.T) {
 // coalesce. A scan-shaped branch from another account, or a young non-scan PR by this App, leaves
 // the pass cutting a fresh PR, so the test above cannot be passing by coalescing into anything.
 // regression: #9152
+// regression: #6600
 func TestRun_ForeignScanPRIgnored(t *testing.T) {
 	f := &scanForge{changes: []map[string]any{
 		scanChange(905, "fix/something-else", "assay-issue-loop-app", "Bot", true, coalesceNow.Add(-2*time.Minute)),

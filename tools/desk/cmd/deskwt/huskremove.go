@@ -158,7 +158,7 @@ func removeHusk(guard *pathGuard, dir, rt string) (handled bool, detail string, 
 			return true, "", deskkit.Unverifiable("could not unlock the husk registration "+rt, uerr)
 		}
 	}
-	if derr := deregisterWorktrees(guard, dir, []string{rt}); derr != nil {
+	if derr := deregisterWorktrees(guard, dir, []string{rt}, []string{filepath.Base(admin)}); derr != nil {
 		if isLocked {
 			if _, relErr := runGit(dir, "worktree", "lock", "--reason", lockReason, rt); relErr != nil {
 				return true, "", deskkit.Unverifiable("could not clear the husk registration and could not restore its lock: "+derr.Error(), relErr)
@@ -207,6 +207,9 @@ func huskDetachedProof(dir string) func(head string) string {
 func huskLockOwner(guard *pathGuard, rt, reason string) (bool, string) {
 	if strings.TrimSpace(reason) == gitInitLockReason {
 		return false, `it is git's in-flight "initializing" add lock — never retired`
+	}
+	if strings.TrimSpace(reason) == notSavedLock {
+		return true, "deskwt took it because the commit was not safe, and now it is on a remote"
 	}
 	sess := sessionFromLockReason(reason)
 	if sess == "" {

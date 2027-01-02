@@ -53,10 +53,19 @@ func pushTransportGate(dir, verb string) error {
 // else keeps the simpler runGit. Same single-seam argv discipline: the argv is still an
 // explicit slice of literal verbs and validated values.
 func runGitStreams(dir string, args ...string) (stdout, stderr string, err error) {
+	return runGitCall(deskkit.ToolCall{Args: args, Dir: dir})
+}
+
+// runGitCall is the same with the environment or the command constructor of c.
+func runGitCall(c deskkit.ToolCall) (stdout, stderr string, err error) {
+	c.Name = "git"
+	if c.Start == nil {
+		c.Start = execCommand
+	}
 	// The capture and the exit-status recovery are the shared runner's (deskkit/runtool.go).
 	// The recording seam stays LOCAL — ToolCall.Start is execCommand — so the "no --force in
 	// any git argv" assertion still runs against the real constructed argv.
-	r := deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Start: execCommand})
+	r := deskkit.Run(c)
 	if r.Failed() {
 		// The message reads `git <argv> failed — git said: <stderr>`, every stderr line joined
 		// onto one line (deskkit ToolRun.Said): git prints progress such as `Preparing worktree`
@@ -69,7 +78,7 @@ func runGitStreams(dir string, args ...string) (stdout, stderr string, err error
 		// control said no". Every caller that turns a git failure into a REFUSAL does so on
 		// its own reading of the repository state, above this line — see cmdAdd's branch
 		// guard — and that reading is untouched here.
-		return r.Stdout, r.Stderr, r.Fail(deskkit.ExitUnverifiable, "git %s", deskkit.RedactRemoteArgv(args))
+		return r.Stdout, r.Stderr, r.Fail(deskkit.ExitUnverifiable, "git %s", deskkit.RedactRemoteArgv(c.Args))
 	}
 	return r.Stdout, r.Stderr, nil
 }

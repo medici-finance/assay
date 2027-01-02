@@ -1,0 +1,287 @@
+{
+  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 300s -run 'TestPruneSaves|TestEveryPrune|TestReclaim|TestUnsavable|TestLockOfUnsaved|TestNothingIsDeleted|TestPruneKeepsWorktree|TestPruneReadsGit|TestSavedCommit|TestRemovalAsks|TestRemovalBeside|TestRemovalSaves|TestRoleCleanThat|TestReviewRetirementThat|FullDisk|Meanwhile|TestRemovalOfNested|TestRemovalFinishes|TestRemovalThat|TestRemovalUnder|TestReviewRetirementFinishes|TestPruneNamesInterrupted|TestMissingBeacon|TestPruneRemovesMergedClean'",
+  "control": {
+    "name": "CONTROL: the worktree is not deleted at all",
+    "file": "cmd/deskwt/removetree.go",
+    "old": "\tundo, err := openFolders(rt, false)\n",
+    "new": "\tif rt != \"\" {\n\t\treturn nil\n\t}\n\tundo, err := openFolders(rt, false)\n"
+  },
+  "mutations": [
+    {
+      "name": "a folder of another user no longer stops the removal before it starts",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "if err := canEmptyFolder(p, fi); err != nil {",
+      "new": "if err := canEmptyFolder(p, fi); err != nil && false {"
+    },
+    {
+      "name": "a refused removal leaves the folder modes changed",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "\tif err != nil {\n\t\tundo()\n\t}\n\treturn undo, err",
+      "new": "\treturn undo, err"
+    },
+    {
+      "name": "a dry run promises a removal that the real run refuses",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\tres.skips",
+      "new": "\t\t\tif err := removalBlocked(rt); err != nil && false {\n\t\t\t\tres.skips"
+    },
+    {
+      "name": "a dead-session dry run promises a reap that the real run refuses",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\t\t\t\tif err := removalBlocked(rt); err != nil {\n",
+      "new": "\t\t\t\t\tif err := removalBlocked(rt); err != nil && false {\n"
+    },
+    {
+      "name": "a failed reap leaves the worktree without its lock",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\tif rmErr := removeWorktreeTree(guard, rt); rmErr != nil {\n\t\tif isLocked {",
+      "new": "\tif rmErr := removeWorktreeTree(guard, rt); rmErr != nil {\n\t\tif isLocked && false {"
+    },
+    {
+      "name": "review retirement starts git's delete without looking at the folders",
+      "file": "cmd/deskwt/reviewretire.go",
+      "old": "closeFolders, err := openFolders(rt, false)",
+      "new": "closeFolders, err := func() {}, error(nil)"
+    },
+    {
+      "name": "a missing roster beacon reads as a dead session",
+      "file": "cmd/deskwt/lockreclaim.go",
+      "old": "\t\t\tunknown = fmt.Sprintf(",
+      "new": "\t\t\treturn lockVerdict{true, \"no beacon\"}\n\t\t\tunknown = fmt.Sprintf("
+    },
+    {
+      "name": "a sweep says nothing about what an interrupted removal left",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\tres.warns = append(res.warns, leftoverRemovals(guard, time.Now())...)\n",
+      "new": ""
+    },
+    {
+      "name": "a read-only folder is not opened before the delete (caught only as an ordinary user)",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "if err := os.Chmod(p, mode|0o700); err != nil && ",
+      "new": "if err := error(nil); err != nil && "
+    },
+    {
+      "name": "a full disk stops every removal",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "\tcase errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT):\n",
+      "new": "\tcase errors.Is(err, syscall.ENOSPC) && false:\n"
+    },
+    {
+      "name": "a tree another process removed is reported as left whole",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "\tcase errors.Is(err, fs.ErrNotExist):\n\t\treturn nil",
+      "new": "\tcase errors.Is(err, fs.ErrNotExist) && false:\n\t\treturn nil"
+    },
+    {
+      "name": "a nested tree is renamed where no sweep looks",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "\t\ttop = guard.worktreesDir\n",
+      "new": "\t\ttop = filepath.Dir(rt)\n"
+    },
+    {
+      "name": "role-clean leaves a tree it could not remove without its lock",
+      "file": "cmd/deskwt/roleinit.go",
+      "old": "err == nil && unlockErr == nil {",
+      "new": "err == nil && unlockErr == nil && false {"
+    },
+    {
+      "name": "a failed review removal leaves the folder modes changed",
+      "file": "cmd/deskwt/reviewretire.go",
+      "old": "\t\tcloseFolders()\n",
+      "new": "\t\t_ = closeFolders\n"
+    },
+    {
+      "name": "a reclaim says nothing about sessions without a beacon",
+      "file": "cmd/deskwt/lockreclaim.go",
+      "old": "\twarns = append(warns, noBeaconWarning(noBeacon)...)\n",
+      "new": ""
+    },
+    {
+      "name": "a reap says nothing about sessions without a beacon",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\tres.warns = append(res.warns, noBeaconWarning(noBeacon)...)\n",
+      "new": ""
+    },
+    {
+      "name": "a delete that cannot be made complete starts in place (caught only as an ordinary user)",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "\tif err = renameAside(rt, aside); err != nil {\n",
+      "new": "\tif err = os.RemoveAll(rt); err != nil {\n"
+    },
+    {
+      "name": "git prunes without saving the commits first",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "saved, failed := saveCommits(guard, dir, ask, dryRun)",
+      "new": "saved, failed := saveCommits(guard, dir, nil, dryRun)"
+    },
+    {
+      "name": "a dry run writes refs",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "if len(saved) == 0 || dryRun {",
+      "new": "if len(saved) == 0 {"
+    },
+    {
+      "name": "a dry run prunes for real",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "if err != nil || dryRun || out.dropped == 0 {",
+      "new": "if err != nil || out.dropped == 0 {"
+    },
+    {
+      "name": "git prunes although the ref could not be written",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "errs[0] != nil || again[head] {",
+      "new": "errs[0] != nil || again[head] && false {"
+    },
+    {
+      "name": "git prunes although git could not say which commits are on a ref",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "\t\tif errs[i] != nil {\n\t\t\tfail(head, errs[i])",
+      "new": "\t\tif errs[i] != nil && false {\n\t\t\tfail(head, errs[i])"
+    },
+    {
+      "name": "a HEAD that cannot be read counts as naming no commit",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "\t\t\tfailed[id] = err\n\t\t}\n\t}\n\tfail := ",
+      "new": "\t\t\tcontinue\n\t\t}\n\t}\n\tfail := "
+    },
+    {
+      "name": "a commit on a local branch or a tag alone is saved as if it were on none",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "\"--not\", \"--branches\", \"--tags\", \"--remotes\",",
+      "new": "\"--not\", \"--remotes\","
+    },
+    {
+      "name": "a skipped prune ends the sweep",
+      "file": "cmd/deskwt/prune.go",
+      "old": "if errors.Is(err, errNotSaved) {",
+      "new": "if errors.Is(err, errNotSaved) && false {"
+    },
+    {
+      "name": "a lock is retired although the entry behind it holds more than a safe HEAD",
+      "file": "cmd/deskwt/prune.go",
+      "old": "entryHeld[rt] != \"\" || ",
+      "new": ""
+    },
+    {
+      "name": "the prune after a removal goes back to git alone",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "out, prErr := pruneRegistrations(guard, gitDir, entries, false)",
+      "new": "out := pruneOutcome{}\n\t_, prErr := runGit(gitDir, \"worktree\", \"prune\")"
+    },
+    {
+      "name": "the clear of stale registrations goes back to git alone",
+      "file": "cmd/deskwt/stalereg.go",
+      "old": "others, perr := pruneRegistrations(guard, dir, nil, false)",
+      "new": "_, perr := runGit(dir, \"worktree\", \"prune\")"
+    },
+    {
+      "name": "a commit that cannot be saved does not keep its entry",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "if err := lockUnsaved(admin); err != nil {",
+      "new": "if err := error(nil); err != nil {"
+    },
+    {
+      "name": "one commit git cannot judge holds every entry",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "\t\t\tif len(asks) > 1 {\n\t\t\t\terr = ask(asks[i])\n\t\t\t}\n",
+      "new": ""
+    },
+    {
+      "name": "one ref git cannot write holds every entry",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "\t\t\tif len(all) > 1 {\n",
+      "new": "\t\t\tif len(all) > 1 && false {\n"
+    },
+    {
+      "name": "the lock on a kept entry never comes off",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "\tours := entriesWeLocked(guard)\n",
+      "new": "\tours := entriesWeLocked(guard)[:0]\n"
+    },
+    {
+      "name": "a dry run does not see that git cannot write the ref",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "if err := savedRefBlocked(guard, head); err != nil {",
+      "new": "if err := savedRefBlocked(guard, head); err != nil && false {"
+    },
+    {
+      "name": "the sweep deletes worktrees although no prune can follow",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\t\t\tnoRemoval = \"left whole: \" + err.Error()\n",
+      "new": ""
+    },
+    {
+      "name": "remove deletes the worktree although no prune can follow",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "if err := secureBeforeDelete(guard, survivingGitDir(guard, dir, nil), entries); err != nil {",
+      "new": "if err := secureBeforeDelete(guard, survivingGitDir(guard, dir, nil), entries); err != nil && false {"
+    },
+    {
+      "name": "a full disk stops every delete that would make room",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "\tif diskFull(err) {\n\t\treturn nil\n\t}\n\treturn err",
+      "new": "\treturn err"
+    },
+    {
+      "name": "a full disk stops a sweep's deletes",
+      "file": "cmd/deskwt/prune.go",
+      "old": "if !diskFull(err) {",
+      "new": "if err != nil {"
+    },
+    {
+      "name": "a SHA-256 commit id is none",
+      "file": "cmd/deskwt/stalereg.go",
+      "old": "len(s) != 40 && len(s) != 64",
+      "new": "len(s) != 40"
+    },
+    {
+      "name": "the wrong one of two entries for a path counts as proven safe",
+      "file": "cmd/deskwt/savecommits.go",
+      "old": "\treturn filepath.Base(admin)\n",
+      "new": "\treturn \"tracker-twice-0\" + filepath.Base(admin)[:0]\n"
+    },
+    {
+      "name": "an unknown file in an entry does not keep it",
+      "file": "cmd/deskwt/lockedentry.go",
+      "old": "!plainEntryFiles[name] {",
+      "new": "!plainEntryFiles[name] && false {"
+    },
+    {
+      "name": "staged changes do not keep an entry",
+      "file": "cmd/deskwt/lockedentry.go",
+      "old": "exit.ExitCode() == 1 {\n\t\treturn commits, \"its entry holds staged changes\"",
+      "new": "exit.ExitCode() == 1 {\n\t\treturn commits, \"\""
+    },
+    {
+      "name": "an index git cannot read does not keep an entry",
+      "file": "cmd/deskwt/lockedentry.go",
+      "old": "\t} else if err != nil {\n\t\treturn commits, fmt.Sprintf(",
+      "new": "\t} else if err != nil && false {\n\t\treturn commits, fmt.Sprintf("
+    },
+    {
+      "name": "a commit that only the reflog names does not keep an entry",
+      "file": "cmd/deskwt/lockedentry.go",
+      "old": "case \"ORIG_HEAD\", \"logs/HEAD\":",
+      "new": "case \"ORIG_HEAD\":"
+    },
+    {
+      "name": "two entries for one path are judged as one",
+      "file": "cmd/deskwt/lockedentry.go",
+      "old": "\t\tcase 1:\n",
+      "new": "\t\tcase 1, 2:\n"
+    },
+    {
+      "name": "an entry git cannot judge is unlocked",
+      "file": "cmd/deskwt/lockedentry.go",
+      "old": "\t\tif errs[i] != nil {\n",
+      "new": "\t\tif errs[i] != nil && false {\n"
+    },
+    {
+      "name": "a dry run counts a dropped entry a second time",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\t\treturn !isLocked && err != nil\n",
+      "new": "\t\t\treturn !isLocked && err != nil && false\n"
+    }
+  ]
+}

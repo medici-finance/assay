@@ -247,7 +247,8 @@ func TestPruneDryRunIsReadOnly(t *testing.T) {
 	}
 	// And it must still SAY what it would have done — a report that declined to look
 	// would be worse than one that mutated.
-	if !strings.Contains(errout, "would remove 1") {
+	// The tree behind the stale lock is merged and clean too, so the real run removes both.
+	if !strings.Contains(errout, "would remove 2") {
 		t.Fatalf("--dry-run did not report the removal it would make; stderr:\n%s", errout)
 	}
 	if !strings.Contains(errout, "would reclaim lock on") || !strings.Contains(errout, "locks-would-reclaim 1") {
@@ -395,9 +396,9 @@ func TestPruneBatchesRemoval(t *testing.T) {
 			lists++
 		}
 	}
-	// One bookkeeping prune at Step A, one deregistration prune after the loop. Five
-	// removals must not add five more.
-	if prunes > 2 {
+	// git's dry run at Step A finds nothing to drop; the deregistration after the loop is a
+	// dry run and one prune (savecommits.go). Five removals must not add five more.
+	if prunes > 3 {
 		t.Fatalf("`git worktree prune` ran %d times for 5 removals — the removal is not batched; argv:\n%v", prunes, gitCalls(*calls))
 	}
 	// Enumeration + lock state + the one post-loop verification. The count must not grow
