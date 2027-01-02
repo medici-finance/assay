@@ -121,9 +121,7 @@ func (a *aheadRepo) each(f deskkit.Forge, fr deskkit.ForgeRepo, kind deskkit.Ite
 				answered = true
 				take(n, r)
 			case deskkit.ForgeLimitSpent(r.Err):
-				if a.spent == nil || deskkit.ForgeSaysWait(r.Err) { // the word to wait leaves no read to go on with
-					a.spent = r.Err
-				}
+				a.spent = r.Err
 			}
 		}
 		if !answered {

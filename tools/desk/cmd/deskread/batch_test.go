@@ -527,6 +527,29 @@ func TestALimitStopsOnlyWhatItCovers(t *testing.T) {
 	}
 }
 
+// The word to wait stops the items that are still to be read, whether they share a query or not.
+// regression: class forge-limit-lost
+func TestAWordToWaitStopsTheWholeRead(t *testing.T) {
+	const wait = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+	for _, kind := range []string{"issue", "issue-record", "label-events"} {
+		var sent atomic.Int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sent.Add(1)
+			refuse(w, http.StatusForbidden, wait)
+		}))
+		t.Cleanup(srv.Close)
+		ciSetup(t, &recSrv{Server: srv})
+		args := []string{kind, "--ci-workflow-token", "--max-parallel", "1", "--live"}
+		for n := 1; n <= 250; n++ {
+			args = append(args, "--issue", fmt.Sprintf("%s#%d", ciRepo, n))
+		}
+		stdout, stderr, code := runCI(t, args...)
+		if code != deskkit.ExitUnverifiable || sent.Load() != 1 || strings.Count(stdout, deskkit.ForgeLimitSpentText) < 250 {
+			t.Errorf("%s: exit %d, %d requests, %d reasons; want 1 request and 250: %.300s", kind, code, sent.Load(), strings.Count(stdout, deskkit.ForgeLimitSpentText), stderr)
+		}
+	}
+}
+
 // A group never mixes repositories, and names every item once.
 func TestItemBatches(t *testing.T) {
 	o := readOpts{target: deskkit.TargetIssue}
