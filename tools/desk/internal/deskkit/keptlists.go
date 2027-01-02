@@ -174,11 +174,18 @@ type keptKind[N any] struct {
 	settle func(n, was *N) (reads int, err error)
 }
 
+// keptFile is what each kept file says of itself, and where it is.
+type keptFile struct {
+	Schema int    `json:"schema"`
+	API    string `json:"api"`
+	Who    string `json:"who"` // whose answers these are (keptWho)
+	Repo   string `json:"repo"`
+
+	path string
+}
+
 type keptList[N any] struct {
-	Schema int       `json:"schema"`
-	API    string    `json:"api"`
-	Who    string    `json:"who"` // whose answers these are (keptWho)
-	Repo   string    `json:"repo"`
+	keptFile
 	Home   string    `json:"home"`   // the repository as the forge named it
 	RepoID string    `json:"repoId"` // and its id, which another one that takes the name does not have
 	Walked time.Time `json:"walked"` // the last whole walk; zero: there is no list
@@ -186,8 +193,6 @@ type keptList[N any] struct {
 	Rest   time.Time `json:"rest"`   // not to be used before this
 	More   bool      `json:"more"`   // Items is only the start of the list
 	Items  []N       `json:"items"`
-
-	path string
 }
 
 type keptAnswer[N any] struct {
@@ -708,6 +713,29 @@ func (h *keptList[N]) merge(k keptKind[N], n N) {
 	}
 }
 
+// keptError is an error that a GraphQL answer carries.
+type keptError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	Path    []any  `json:"path"`
+}
+
+func (e keptError) field() (name string) {
+	if len(e.Path) > 0 {
+		name, _ = e.Path[0].(string)
+	}
+	return name
+}
+
+// as is the error of the read called what. That there is no such repository is a refusal of it.
+func (e keptError) as(what string) error {
+	err := Unverifiable(what+" GraphQL error: "+e.Message, nil)
+	if e.Type == "NOT_FOUND" && e.field() == "repository" && len(e.Path) == 1 {
+		return errKeptRefused{err}
+	}
+	return err
+}
+
 // keptPage sends one request. names are what the ids that it asks for were called.
 func keptPage[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], req pager.Request, vars map[string]any, names map[string]string) (*keptAnswer[N], error) {
 	ids := slices.Sorted(maps.Keys(names))
@@ -733,26 +761,14 @@ func keptPage[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], req pager.Re
 	}
 	var w struct {
 		Data   map[string]json.RawMessage `json:"data"`
-		Errors []struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-			Path    []any  `json:"path"`
-		} `json:"errors"`
+		Errors []keptError                `json:"errors"`
 	}
 	if err := g.doJSON(http.MethodPost, "/graphql", map[string]any{"query": k.query, "variables": vars}, &w); err != nil {
 		return nil, err
 	}
 	for _, e := range w.Errors {
-		field := ""
-		if len(e.Path) > 0 {
-			field, _ = e.Path[0].(string)
-		}
-		if !strings.HasPrefix(field, "names") {
-			err := Unverifiable(k.plain+" GraphQL error: "+e.Message, nil)
-			if e.Type == "NOT_FOUND" && field == "repository" && len(e.Path) == 1 {
-				return nil, errKeptRefused{err}
-			}
-			return nil, err
+		if !strings.HasPrefix(e.field(), "names") {
+			return nil, e.as(k.plain)
 		}
 	}
 	var r *struct {
@@ -857,15 +873,24 @@ func keptDir() (string, error) {
 	return filepath.Join(dir, "kept-lists"), err
 }
 
-// A kept file is <owner>__<name>.<list>.<who>.json.gz. Neither the list nor who has a dot in it.
-func loadKept[N any](g *GitHubForge, repo ForgeRepo, name string) *keptList[N] {
+// keptFileOf is where this caller keeps a list of a repository, or nil where nothing can be kept.
+// The file is <owner>__<name>.<list>.<who>.json.gz. Neither the list nor who has a dot in it.
+func (g *GitHubForge) keptFileOf(repo ForgeRepo, list string) *keptFile {
 	dir, err := keptDir()
 	if err != nil || os.MkdirAll(dir, 0o700) != nil {
 		return nil
 	}
-	pruneKept()
-	file := strings.ToLower(repo.Owner+"__"+repo.Name) + "." + name + "." + g.keptWho() + ".json.gz"
-	return loadKeptFile(&keptList[N]{Schema: keptSchema, API: g.baseURL(), Who: g.keptWho(), Repo: strings.ToLower(repo.Slug()), path: filepath.Join(dir, file)})
+	PruneKept()
+	file := strings.ToLower(repo.Owner+"__"+repo.Name) + "." + list + "." + g.keptWho() + ".json.gz"
+	return &keptFile{Schema: keptSchema, API: g.baseURL(), Who: g.keptWho(), Repo: strings.ToLower(repo.Slug()), path: filepath.Join(dir, file)}
+}
+
+func loadKept[N any](g *GitHubForge, repo ForgeRepo, name string) *keptList[N] {
+	f := g.keptFileOf(repo, name)
+	if f == nil {
+		return nil
+	}
+	return loadKeptFile(&keptList[N]{keptFile: *f})
 }
 
 // dropKept removes all that is kept of a repository for this caller.
@@ -885,58 +910,70 @@ func dropKept(g *GitHubForge, repo ForgeRepo) {
 
 // loadKeptFile gives what is on disk for of, and an empty list where that is nothing usable.
 func loadKeptFile[N any](of *keptList[N]) *keptList[N] {
-	fresh := &keptList[N]{Schema: of.Schema, API: of.API, Who: of.Who, Repo: of.Repo, path: of.path}
-	raw, err := os.ReadFile(fresh.path)
-	if err != nil {
-		return fresh
-	}
-	z, err := gzip.NewReader(bytes.NewReader(raw))
-	if err != nil {
-		return fresh
-	}
-	if raw, err = io.ReadAll(z); err != nil { // to the checksum behind the last byte
-		return fresh
-	}
 	h := &keptList[N]{}
-	if json.Unmarshal(raw, h) != nil || h.Schema != fresh.Schema || h.API != fresh.API || h.Who != fresh.Who || h.Repo != fresh.Repo {
-		return fresh
+	if !of.read(h, &h.keptFile) {
+		return &keptList[N]{keptFile: of.keptFile}
 	}
-	h.path = fresh.path
 	return h
 }
 
-// keptDays is how long a list that nobody reads any more stays on the disk.
-const keptDays = 7 * 24 * time.Hour
+// read puts what is on disk into list, whose own keptFile is head, and reports whether all of it is
+// there, undamaged and what f is of. If not, list is not to be used.
+func (f keptFile) read(list any, head *keptFile) bool {
+	raw, err := os.ReadFile(f.path)
+	if err != nil {
+		return false
+	}
+	z, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return false
+	}
+	if raw, err = io.ReadAll(z); err != nil { // to the checksum behind the last byte
+		return false
+	}
+	if json.Unmarshal(raw, list) != nil {
+		return false
+	}
+	head.path = f.path
+	return *head == f
+}
 
-// pruneKept removes what was not used for keptDays, of every repository and every caller. Each command
+// KeptAnswerMaxAge is how long an answer that nobody reads any more stays on the disk. Private
+// repositories' text is among them.
+const KeptAnswerMaxAge = 7 * 24 * time.Hour
+
+// PruneKept removes what was not used for KeptAnswerMaxAge, of every repository and every caller. Each command
 // that reads GitHub comes by here, whatever it reads, so a list goes also where no other is kept.
-func pruneKept() {
+func PruneKept() {
 	dir, err := keptDir()
 	if err != nil {
 		return
 	}
 	all, _ := os.ReadDir(dir) // a few files, and nothing where no list was ever kept
 	for _, e := range all {
-		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > keptDays {
+		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > KeptAnswerMaxAge {
 			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
 }
 
-func (h *keptList[N]) save() error {
-	pruneKept()
+func (h *keptList[N]) save() error { return h.write(h) }
+
+// write replaces what is on disk by list, in one step, and readable by nobody else.
+func (f keptFile) write(list any) error {
+	PruneKept()
 	var buf bytes.Buffer
 	z, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err := errors.Join(json.NewEncoder(z).Encode(h), z.Close()); err != nil {
+	if err := errors.Join(json.NewEncoder(z).Encode(list), z.Close()); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(h.path), ".tmp-*") // 0600
+	tmp, err := os.CreateTemp(filepath.Dir(f.path), ".tmp-*") // 0600
 	if err != nil {
 		return err
 	}
 	_, err = tmp.Write(buf.Bytes())
 	if err = errors.Join(err, tmp.Close()); err == nil {
-		err = os.Rename(tmp.Name(), h.path)
+		err = os.Rename(tmp.Name(), f.path)
 	}
 	if err != nil {
 		return errors.Join(err, os.Remove(tmp.Name()))

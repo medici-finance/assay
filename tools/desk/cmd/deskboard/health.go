@@ -71,6 +71,9 @@ import (
 // reported as unknown (with the window size), never assumed green.
 const bhLookback = 5
 
+// The queue snapshot names as many commits as the probe walks; fewer would shorten the walk.
+var _ [deskkit.ReviewQueueBranchCommits - bhLookback]struct{}
+
 // bhPageCap is the per_page value for the check-runs read. If total_count exceeds what
 // came back, the probe reports could-not-check rather than judging a truncated list
 // (three-state rule, sub-rule 2 — truncation is a lie).
@@ -230,9 +233,23 @@ func classifyCheckRuns(runs []checkRun) (state string, failing []string, counted
 // assessRepoBranch probes one repo's default branch. It never returns an error: an
 // unreadable repo is a first-class `unknown` ROW, so one flaky read degrades exactly one
 // line of the board instead of erasing the whole thing (see the fail-closed note above).
-func assessRepoBranch(repo string) branchHealthRow {
+func assessRepoBranch(repo string) branchHealthRow { return assessRepoBranchFrom(repo, nil) }
+
+// assessRepoBranchFrom is assessRepoBranch with the branch's newest commits as this run's queue
+// snapshot named them; empty reads them. A commit the snapshot shows without any check is one
+// whose check-run read would come back empty, so the walk goes past it without the read.
+func assessRepoBranchFrom(repo string, branch []deskkit.BranchCommit) branchHealthRow {
 	row := branchHealthRow{Repo: repo}
-	shas, empty, err := fetchRecentCommits(repo)
+	var shas []string
+	bare := map[string]bool{}
+	for _, c := range branch[:min(len(branch), bhLookback)] {
+		shas = append(shas, c.SHA)
+		bare[c.SHA] = c.NoChecks
+	}
+	empty, err := false, error(nil)
+	if len(shas) == 0 {
+		shas, empty, err = fetchRecentCommits(repo)
+	}
 	if err != nil {
 		row.State = bhUnknown
 		row.Reason = "COULD-NOT-CHECK: cannot read default-branch commits — " + oneLine(err.Error())
@@ -244,6 +261,9 @@ func assessRepoBranch(repo string) branchHealthRow {
 		return row
 	}
 	for i, sha := range shas {
+		if bare[sha] {
+			continue
+		}
 		runs, truncated, ferr := fetchCheckRuns(repo, sha)
 		if ferr != nil {
 			row.State = bhUnknown
@@ -309,7 +329,10 @@ func oneLine(s string) string {
 // assessBranchHealth probes every watched repo and tallies the result. Scope is recorded
 // from the same deskkit.AllowedRepos() the rest of the board iterates, so the block
 // cannot claim coverage it does not have.
-func assessBranchHealth() branchHealthReport {
+func assessBranchHealth() branchHealthReport { return assessBranchHealthFrom(nil) }
+
+// assessBranchHealthFrom takes each repo's branch from this run's queue snapshot where it has one.
+func assessBranchHealthFrom(queues map[string]*deskkit.ReviewQueue) branchHealthReport {
 	repos := deskkit.AllowedRepos()
 	rep := branchHealthReport{Scope: repos, Lookback: bhLookback, Repos: make([]branchHealthRow, 0, len(repos))}
 	// Bounded-concurrency probe (sweep.go). assessRepoBranch never returns an error — an
@@ -317,6 +340,9 @@ func assessBranchHealth() branchHealthReport {
 	// here is by construction, and the tally below stays identical to the serial version
 	// because rep.Repos is re-sorted by rank afterward (finish order cannot leak).
 	rows, _ := sweepRepos(repos, sweepConcurrency, func(repo string) (branchHealthRow, error) {
+		if q := queues[repo]; q != nil {
+			return assessRepoBranchFrom(repo, q.Branch), nil
+		}
 		return assessRepoBranch(repo), nil
 	})
 	for _, row := range rows {

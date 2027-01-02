@@ -177,7 +177,7 @@ func applyDispatchIssueAdmission(rep *dispatchReport) {
 			if err != nil {
 				return nil, false, err
 			}
-			return deskkit.RepresentedPRRefs(f, fr)
+			return deskkit.RepresentedPRHistory(f, fr)
 		},
 		Lookup: func(repo, id string) ([]deskkit.PRRef, error) {
 			f, fr, err := forgeFor(repo)

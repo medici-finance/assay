@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
@@ -33,6 +35,7 @@ type pendingChanges struct {
 	// These observations belong to this repository's admitted forge and this
 	// selection only. A new selection drops the whole pendingChanges value.
 	files      map[pendingFileKey]pendingFileRead
+	prefetched map[deskkit.CommitPath]deskkit.CommitFile
 	receipts   map[pendingAttestationKey]pendingAttestation
 	indexed    bool
 	byBrief    map[string][]pendingCandidate
@@ -68,10 +71,17 @@ func (c *pendingChanges) file(f deskkit.Forge, repo deskkit.ForgeRepo, file, sha
 	key := pendingFileKey{repo.Slug(), sha, file}
 	read, ok := c.files[key]
 	if !ok {
-		read.content, read.err = pendingFile(f, repo, file, sha)
-		read.content = bytes.Clone(read.content)
-		if read.err == nil {
-			read.bindings, read.err = pendingBindings(f, repo, file, sha, read.content)
+		at := deskkit.CommitPath{Commit: sha, Path: file}
+		got, have := c.prefetched[at]
+		if !have {
+			got, have = deskkit.LocalCommitFile(repo, at)
+		}
+		if have {
+			read.content = got.Content
+			read.bindings, read.err = pendingBindings(file, read.content, func() (string, error) { return got.Message, nil })
+		} else if read.content, read.err = pendingFile(f, repo, file, sha); read.err == nil {
+			read.content = bytes.Clone(read.content)
+			read.bindings, read.err = pendingBindings(file, read.content, func() (string, error) { return pendingMessage(f, repo, sha) })
 		}
 		c.files[key] = read
 	}
@@ -501,11 +511,10 @@ func pendingExactSource(root string, it loopengine.Item, b deskkit.VerifierBindi
 	} else if payloadValue(it, "source_repo") != "" {
 		return "", nil, fmt.Errorf("cross-repository queue item has only a same-repository attestation")
 	}
-	currentSHA, err := pendingGit(root, "rev-parse", "HEAD")
+	current, err = deskkit.CheckoutHead(root)
 	if err != nil {
 		return "", nil, err
 	}
-	current = strings.TrimSpace(string(currentSHA))
 	exact := current == tracking
 	if b.Version == 2 {
 		exact = exact && it.TargetSHA == b.Source
@@ -545,7 +554,24 @@ func (p pendingInputs) Revision(key string) (string, bool) {
 	return p.WakeInputs.Revision(key)
 }
 
+// pendingTree is the source tree of one commit in a root. Its reads are done in this process,
+// from objects checked against their ids; git is started only for what they cannot answer.
 type pendingTree struct{ root, sha string }
+
+// pendingRepos keeps one open repository for each root of the run. Only immutable objects are
+// read through it.
+var pendingRepos sync.Map // root → func() *gitcore.Repo
+
+func (p pendingTree) repo() *gitcore.Repo {
+	open, _ := pendingRepos.LoadOrStore(p.root, sync.OnceValue(func() *gitcore.Repo {
+		r, err := gitcore.Open(p.root)
+		if err != nil {
+			return nil
+		}
+		return r
+	}))
+	return open.(func() *gitcore.Repo)()
+}
 
 func pendingGit(root string, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", append([]string{"--no-replace-objects", "--literal-pathspecs", "-C", root}, args...)...)
@@ -556,9 +582,19 @@ func (p pendingTree) ReadFile(rel string) ([]byte, error) {
 	if !pendingSHA(p.sha) {
 		return nil, fmt.Errorf("invalid source revision")
 	}
+	if r := p.repo(); r != nil {
+		if data, err := r.VerifiedFile(p.sha, rel, 0); err == nil {
+			return data, nil
+		}
+	}
 	return pendingGit(p.root, "cat-file", "blob", p.sha+":"+rel)
 }
 func (p pendingTree) PathKind(rel string) (string, error) {
+	if r := p.repo(); r != nil {
+		if kind, err := r.VerifiedKind(p.sha, rel); err == nil {
+			return kind, nil
+		}
+	}
 	out, e := pendingGit(p.root, "ls-tree", p.sha, "--", rel)
 	if e != nil {
 		return "", e
@@ -573,6 +609,11 @@ func (p pendingTree) PathKind(rel string) (string, error) {
 	return fields[1], nil
 }
 func (p pendingTree) ListFiles(rel string) ([]string, error) {
+	if r := p.repo(); r != nil {
+		if files, err := r.VerifiedFiles(p.sha, strings.TrimSuffix(rel, "/")); err == nil {
+			return files, nil
+		}
+	}
 	out, e := pendingGit(p.root, "ls-tree", "-r", "--name-only", "-z", p.sha, "--", strings.TrimSuffix(rel, "/")+"/")
 	if e != nil {
 		return nil, e
@@ -662,8 +703,7 @@ func (s *forgeIssueSource) preparePendingRepository(f deskkit.Forge, repo deskki
 	if cache.err != nil || cache.list == nil {
 		return
 	}
-	seen := map[int]bool{}
-	var numbers []int
+	var wanted []deskkit.CommitPath
 	for _, change := range cache.list.Changes {
 		if !deskkit.SameActor(change.Author.Login, verifier) {
 			continue
@@ -683,25 +723,32 @@ func (s *forgeIssueSource) preparePendingRepository(f deskkit.Forge, repo deskki
 					break
 				}
 			}
-			if !relevant {
+			if relevant {
+				wanted = append(wanted, deskkit.CommitPath{Commit: read.pr.HeadSHA, Path: file.Filename})
+			}
+		}
+	}
+	// Every file is at an exact commit, so they can be read together; one that the shared read
+	// does not prove is read by itself below.
+	cache.prefetched = deskkit.ReadCommitFiles(f, repo, wanted)
+	seen := map[int]bool{}
+	var numbers []int
+	for _, at := range wanted {
+		observed, err := cache.file(f, repo, at.Path, at.Commit)
+		if err != nil {
+			continue
+		}
+		for _, line := range observed.bindings {
+			fields := strings.Fields(line)
+			if len(fields) < 2 {
 				continue
 			}
-			observed, err := cache.file(f, repo, file.Filename, read.pr.HeadSHA)
-			if err != nil {
+			ref, err := deskkit.ParseBlockerRef(fields[1], "", "")
+			if err != nil || ref.Repo() != repo || ref.Kind == "change" || seen[ref.Number] {
 				continue
 			}
-			for _, line := range observed.bindings {
-				fields := strings.Fields(line)
-				if len(fields) < 2 {
-					continue
-				}
-				ref, err := deskkit.ParseBlockerRef(fields[1], "", "")
-				if err != nil || ref.Repo() != repo || ref.Kind == "change" || seen[ref.Number] {
-					continue
-				}
-				seen[ref.Number] = true
-				numbers = append(numbers, ref.Number)
-			}
+			seen[ref.Number] = true
+			numbers = append(numbers, ref.Number)
 		}
 	}
 	if len(numbers) == 0 {

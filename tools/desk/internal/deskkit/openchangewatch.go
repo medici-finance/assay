@@ -116,31 +116,42 @@ var ghQueuedChangesQuery = func() string {
 // forgeOpenChangesPage, a page that the forge did not finish asked again at half the size.
 func (g *GitHubForge) queuedChanges(repo ForgeRepo, rows []OpenChange) (ChosenChanges, error) {
 	out := ChosenChanges{Read: map[int]QueuedChange{}}
+	unread, err := g.chosenNodes(repo, rows, func(n ghOpenChangeNode) { out.Read[n.Number] = ghQueuedChange(n) })
+	if err != nil {
+		return ChosenChanges{}, err
+	}
+	out.Unread = unread
+	return out, nil
+}
+
+// chosenNodes hands each of the given changes that is open to found, and returns the ones the
+// forge named an error about.
+func (g *GitHubForge) chosenNodes(repo ForgeRepo, rows []OpenChange, found func(ghOpenChangeNode)) (unread []int, err error) {
 	if len(rows) == 0 {
-		return out, nil
+		return nil, nil
 	}
 	fetch := func(_ context.Context, req pager.Request) (pager.Page[OpenChange], error) {
 		at, _ := strconv.Atoi(req.Cursor)
 		page := rows[at:min(at+req.Size, len(rows))]
-		if err := g.queuedChangesPage(repo, page, &out); err != nil {
+		if err := g.queuedChangesPage(repo, page, found, &unread); err != nil {
 			return pager.Page[OpenChange]{}, err
 		}
 		next := at + len(page)
 		return pager.Page[OpenChange]{Items: page, More: next < len(rows), Next: strconv.Itoa(next)}, nil
 	}
-	_, err := pager.Walk(context.Background(), pager.Policy{
+	_, err = pager.Walk(context.Background(), pager.Policy{
 		PageSize: forgeOpenChangesPage, MinPageSize: forgeOpenChangesMinPage,
 		MaxItems: len(rows), MaxRetries: forgeOpenChangesRetries, Classify: ghReadClass,
 	}, nil, fetch)
 	if err != nil {
-		return ChosenChanges{}, ghPagedReadErr("queued-changes", err)
+		return nil, ghPagedReadErr("queued-changes", err)
 	}
-	return out, nil
+	return unread, nil
 }
 
-// queuedChangesPage sends one query and puts the open changes of its answer into out. An error
+// queuedChangesPage sends one query and hands the open changes of its answer to found. An error
 // that names a slot is about that change alone; any other is about all of them.
-func (g *GitHubForge) queuedChangesPage(repo ForgeRepo, page []OpenChange, out *ChosenChanges) error {
+func (g *GitHubForge) queuedChangesPage(repo ForgeRepo, page []OpenChange, found func(ghOpenChangeNode), unread *[]int) error {
 	vars := map[string]any{"owner": repo.Owner, "name": repo.Name}
 	at := map[string]bool{}
 	for i := range forgeOpenChangesPage {
@@ -155,11 +166,7 @@ func (g *GitHubForge) queuedChangesPage(repo ForgeRepo, page []OpenChange, out *
 		Data struct {
 			Repository map[string]json.RawMessage `json:"repository"`
 		} `json:"data"`
-		Errors []struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-			Path    []any  `json:"path"`
-		} `json:"errors"`
+		Errors []ghOpenChangesError `json:"errors"`
 	}
 	if err := g.doJSON(http.MethodPost, "/graphql", map[string]any{"query": ghQueuedChangesQuery, "variables": vars}, &wire); err != nil {
 		return err
@@ -175,7 +182,7 @@ func (g *GitHubForge) queuedChangesPage(repo ForgeRepo, page []OpenChange, out *
 			whole = append(whole, e.Message)
 			continue
 		}
-		broken[slot] = true
+		broken[slot] = broken[slot] || !e.about("files")
 	}
 	if len(whole) > 0 {
 		return Unverifiable("queued-changes GraphQL error: "+strings.Join(whole, "; "), nil)
@@ -187,7 +194,7 @@ func (g *GitHubForge) queuedChangesPage(repo ForgeRepo, page []OpenChange, out *
 		n, slot := c.Number, fmt.Sprintf("a%d", i)
 		var node *ghOpenChangeNode
 		if raw := wire.Data.Repository[slot]; broken[slot] || len(raw) == 0 {
-			out.Unread = append(out.Unread, n)
+			*unread = append(*unread, n)
 			continue
 		} else if err := json.Unmarshal(raw, &node); err != nil {
 			return Unverifiable(fmt.Sprintf("could-not-check: the answer for %s#%d does not parse", repo.Slug(), n), err)
@@ -196,7 +203,7 @@ func (g *GitHubForge) queuedChangesPage(repo ForgeRepo, page []OpenChange, out *
 			return Unverifiable(fmt.Sprintf("could-not-check: the forge answered for #%d where %s#%d was asked", node.Number, repo.Slug(), n), nil)
 		}
 		if node != nil && node.State == "OPEN" {
-			out.Read[n] = ghQueuedChange(*node)
+			found(*node)
 		}
 	}
 	return nil

@@ -9335,7 +9335,17 @@ issues sends one request more than the plain read, and so does a first read of c
 `deskread label-events` for three or more issues keeps the histories in the same place. It reads an
 issue again when its update time or its last label event has moved, and when an account, an app or a
 label in the history is not certainly still called what it was. Comments, reviews, edits and trust
-data are never kept. Deleting `kept-lists/` is always safe: the next read takes longer. GitLab
+data are never kept.
+
+`fanoutloop plan` and `deskboard dispatch` keep all pull requests of a repository there, each with its
+number, state, text and update time, to find the one for a brief or an issue. The rules above hold for
+it too, with these differences. It is held to its end and has no names to check. A first read that was
+interrupted goes on where it stopped. A whole read is one request for every 50 pull requests and two or
+three more, so 96 for 4,700, and comes once in 12 hours; a repeat in between is one request. A list that
+does not add up twice in one run is left alone for 24 hours, which that run says on stderr; until then
+the commands read the last 500 pull requests and search for older ones.
+
+Deleting `kept-lists/` is always safe: the next read takes longer. GitLab
 repositories, and jobs that read with a workflow token, keep nothing.
 
 **How stale an answer can be.** Each read goes back 20 minutes before the newest update that the last

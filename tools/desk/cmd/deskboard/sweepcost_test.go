@@ -58,6 +58,19 @@ type etagForge struct {
 	all                []string
 	conditional        int
 	unknown            []string
+	// queueFiles makes the snapshot carry each PR's file list, as GitHub does; renamed is the PR
+	// whose one file moved out of a workflow directory, which only the REST list tells.
+	queueFiles bool
+	renamed    int
+	// bareHeads is how many commits without a check stand before the checked one on main;
+	// queueBranch makes the snapshot name them all.
+	bareHeads   int
+	queueBranch bool
+	// redHead puts a commit whose check failed at the head of main; the snapshot could not read
+	// its rollup, and says so.
+	redHead bool
+	// interval is how many commits the forge counts between any two it is asked to compare.
+	interval int
 }
 
 type sweepResult struct {
@@ -178,9 +191,20 @@ func (ff *etagForge) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		body = map[string]any{"name": "tracker", "full_name": fakeRepo, "private": true, "visibility": "private"}
 	case reCommits.MatchString(r.URL.Path):
-		body = []any{map[string]any{"sha": "aaaa000000000000000000000000000000000001",
-			"commit":  map[string]any{"message": "main", "committer": map[string]any{"date": "2026-10-12T09:00:00Z"}},
-			"parents": []any{map[string]any{"sha": "aaaa000000000000000000000000000000000000"}}}}
+		commits := []any{}
+		for _, sha := range ff.mainLocked() {
+			commits = append(commits, map[string]any{"sha": sha,
+				"commit":  map[string]any{"message": "main", "committer": map[string]any{"date": "2026-10-12T09:00:00Z"}},
+				"parents": []any{map[string]any{"sha": "aaaa000000000000000000000000000000000000"}}})
+		}
+		body = commits
+	case ff.interval > 0 && strings.Contains(r.URL.Path, "/compare/"):
+		body = map[string]any{"status": "ahead", "ahead_by": ff.interval, "behind_by": 0, "total_commits": ff.interval,
+			"commits": []any{map[string]any{"sha": strings.Repeat("d", 40), "parents": []any{}}}, "files": []any{}}
+	case strings.Contains(r.URL.Path, "/commits/cccc") && reChecks.MatchString(r.URL.Path):
+		body = map[string]any{"total_count": 1, "check_runs": []any{map[string]any{"id": 2, "name": "ci", "status": "completed", "conclusion": "failure"}}}
+	case strings.Contains(r.URL.Path, "/commits/bbbb") && reChecks.MatchString(r.URL.Path):
+		body = map[string]any{"total_count": 0, "check_runs": []any{}}
 	case reChecks.MatchString(r.URL.Path):
 		body = map[string]any{"total_count": 1, "check_runs": []any{map[string]any{"id": 1, "name": "ci",
 			"status": "completed", "conclusion": "success", "started_at": "2026-10-12T09:00:00Z", "completed_at": "2026-10-12T09:05:00Z"}}}
@@ -194,7 +218,11 @@ func (ff *etagForge) serve(w http.ResponseWriter, r *http.Request) {
 		if pr, ok := ff.prLocked(n); ok && pr.base != "" && pr.base != "main" {
 			name = fmt.Sprintf("src/file%d-vs-%s.go", n, pr.base)
 		}
-		body = []any{map[string]any{"filename": name, "status": "modified"}}
+		file := map[string]any{"filename": name, "status": "modified"}
+		if n == ff.renamed {
+			file["status"], file["previous_filename"] = "renamed", ".github/workflows/ci.yml"
+		}
+		body = []any{file}
 	case rePull.MatchString(r.URL.Path):
 		n, _ := strconv.Atoi(rePull.FindStringSubmatch(r.URL.Path)[1])
 		pr, ok := ff.prLocked(n)
@@ -234,6 +262,18 @@ func (ff *etagForge) prLocked(n int) (fakePR, bool) {
 	return fakePR{}, false
 }
 
+// mainLocked is the default branch, newest first.
+func (ff *etagForge) mainLocked() []string {
+	var shas []string
+	if ff.redHead {
+		shas = append(shas, strings.Repeat("c", 40))
+	}
+	for i := range ff.bareHeads {
+		shas = append(shas, fmt.Sprintf("bbbb%036x", i))
+	}
+	return append(shas, "aaaa000000000000000000000000000000000001")
+}
+
 func (ff *etagForge) snapshotLocked() any {
 	nodes := make([]any, 0, len(ff.prs))
 	for _, p := range ff.prs {
@@ -249,7 +289,7 @@ func (ff *etagForge) snapshotLocked() any {
 				"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS",
 				"startedAt": "2026-10-12T09:40:00Z", "completedAt": "2026-10-12T09:46:00Z"})
 		}
-		nodes = append(nodes, map[string]any{
+		node := map[string]any{
 			"number": p.num, "title": fmt.Sprintf("change %d", p.num), "body": "Issue: #123",
 			"state": "OPEN", "isDraft": false, "createdAt": "2026-10-12T09:30:00Z", "lastEditedAt": nil,
 			"updatedAt": p.updated, "author": map[string]any{"login": "ada", "__typename": "User"},
@@ -265,13 +305,39 @@ func (ff *etagForge) snapshotLocked() any {
 			"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{
 				"oid": p.head, "committedDate": "2026-10-12T09:35:00Z", "statusCheckRollup": map[string]any{
 					"contexts": map[string]any{"nodes": checks}}}}}},
-		})
+		}
+		if ff.queueFiles {
+			kind := "MODIFIED"
+			if p.num == ff.renamed {
+				kind = "RENAMED"
+			}
+			node["changedFiles"] = 1
+			node["files"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": false},
+				"nodes": []any{map[string]any{"path": fmt.Sprintf("src/file%d.go", p.num), "changeType": kind}}}
+		}
+		nodes = append(nodes, node)
 	}
 	repository := map[string]any{"pullRequests": map[string]any{"nodes": nodes}}
+	if ff.queueBranch {
+		history := []any{}
+		for _, sha := range ff.mainLocked() {
+			rollup := any(map[string]any{"state": "SUCCESS"})
+			if !strings.HasPrefix(sha, "aaaa") {
+				rollup = nil
+			}
+			history = append(history, map[string]any{"oid": sha, "statusCheckRollup": rollup})
+		}
+		repository["branch"] = map[string]any{"target": map[string]any{"history": map[string]any{"nodes": history}}}
+	}
 	if ff.snapshotVisibility != nil {
 		repository["visibility"] = *ff.snapshotVisibility
 	}
-	return map[string]any{"data": map[string]any{"repository": repository}}
+	answer := map[string]any{"data": map[string]any{"repository": repository}}
+	if ff.redHead && ff.queueBranch {
+		answer["errors"] = []any{map[string]any{"message": "Something went wrong while executing your query.",
+			"path": []any{"repository", "branch", "target", "history", "nodes", 0, "statusCheckRollup"}}}
+	}
+	return answer
 }
 
 // boardRows decodes the actions JSON rows by PR number.
@@ -528,6 +594,44 @@ func TestCorruptCacheIsMiss(t *testing.T) {
 	for num, r := range want {
 		if got[num].Action != r.Action || got[num].CIPass != r.CIPass {
 			t.Fatalf("PR #%d classified %s after the cache was corrupted, %s before", num, got[num].Action, r.Action)
+		}
+	}
+}
+
+// A sweep deletes what was not used for seven days: its own cache, and the planners' kept pull
+// request lists, which no planner may run again to clear.
+func TestActionsDeletesUnusedKeptAnswers(t *testing.T) {
+	ff := newEtagForge(t, 1)
+	dir, err := deskkit.StateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(name string, days int) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("text"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		then := time.Now().AddDate(0, 0, -days)
+		if err := os.Chtimes(path, then, then); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	unused := []string{put("kept-lists/o__r.history.x.json.gz", 8), put("kept-lists/.tmp-1", 8), put("deskboard-cache/http/o__r/a.json", 8)}
+	used := []string{put("kept-lists/o__s.history.x.json.gz", 6), put("deskboard-cache/http/o__r/b.json", 6)}
+	ff.sweep(t)
+	for _, p := range unused {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s is still there after eight days", p)
+		}
+	}
+	for _, p := range used {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s is gone after six days", p)
 		}
 	}
 }

@@ -10,8 +10,8 @@
     {
       "name": "discard the live snapshot scalar and re-read metadata",
       "file": "internal/deskkit/forge_github.go",
-      "old": "Visibility:     visibility,",
-      "new": "Visibility:     visibility[:0],"
+      "old": "Visibility:     w.visibility,",
+      "new": "Visibility:     w.visibility[:0],"
     },
     {
       "name": "accept unavailable snapshot values instead of probing the forge",
@@ -21,9 +21,9 @@
     },
     {
       "name": "collapse changing live visibility to private",
-      "file": "internal/deskkit/forge_github.go",
-      "old": "visibility = strings.ToLower(out.Data.Repository.Visibility)",
-      "new": "visibility = \"private\""
+      "file": "internal/deskkit/openchangesplan.go",
+      "old": "w.visibility = strings.ToLower(out.Data.Repository.Visibility)",
+      "new": "w.visibility = \"private\""
     },
     {
       "name": "guess private when the live fallback read fails",

@@ -79,6 +79,11 @@ func TestForgeGraphQLQueriesBalanced(t *testing.T) {
 	for name, q := range map[string]string{
 		"ghOpenChangesQuery":        ghOpenChangesQuery,
 		"ghReviewQueueQuery":        ghReviewQueueQuery,
+		"ghReviewQueueLightQuery":   ghReviewQueueLightQuery,
+		"ghReviewQueueFirstQuery":   ghReviewQueueFirstQuery,
+		"ghOpenChangesFirstQuery":   ghOpenChangesFirstQuery,
+		"ghOpenIndexQuery":          ghOpenIndexQuery,
+		"ghChangeHistoryQuery":      ghChangeHistoryQuery,
 		"ghListChangesQuery":        ghListChangesQuery,
 		"PRTrustQuery":              PRTrustQuery,
 		"IssueTrustQuery":           IssueTrustQuery,
@@ -94,10 +99,10 @@ func TestForgeGraphQLQueriesBalanced(t *testing.T) {
 // TestReviewQueueQueryIsOpenChangesPlusReviews pins the one-variable claim the stream's
 // historical query-cost record rests on, with the repository visibility scalar now
 // added for actions' policy-drift observation. Apart from that scalar the snapshot
-// is EXACTLY the open-changes read plus reviews, inserted once after baseRefName.
+// is EXACTLY the open-changes read plus reviews and the change's file list, inserted once after baseRefName.
 // Nothing else may drift —
 // not the OPEN scoping, not the rollup contexts (and so not the actions:read-free shape), not
-// the page bounds. The only additional connection remains reviews; the new
+// the page bounds. The only additional connections are reviews and files; the new
 // scalar is pinned separately. The original cost record remains historical,
 // rather than a fresh measurement of this extended document.
 func TestReviewQueueQueryIsOpenChangesPlusReviews(t *testing.T) {
@@ -105,6 +110,13 @@ func TestReviewQueueQueryIsOpenChangesPlusReviews(t *testing.T) {
 		t.Fatalf("ghReviewQueueQuery carries the reviews selection %d times, want exactly 1\nquery: %s", n, ghReviewQueueQuery)
 	}
 	stripped := strings.Replace(ghReviewQueueQuery, ghReviewQueueReviewsSel+" ", "", 1)
+	if n := strings.Count(stripped, ghReviewQueueFilesSel+" "); n != 1 {
+		t.Fatalf("ghReviewQueueQuery carries the files selection %d times, want exactly 1\nquery: %s", n, ghReviewQueueQuery)
+	}
+	if want := strings.Replace(ghReviewQueueQuery, ghReviewQueueFilesSel+" ", "", 1); ghReviewQueueLightQuery != want {
+		t.Errorf("the light snapshot must differ in the file lists alone\n got: %s\nwant: %s", ghReviewQueueLightQuery, want)
+	}
+	stripped = strings.Replace(stripped, ghReviewQueueFilesSel+" ", "", 1)
 	const repositoryVisibility = `repository(owner:$owner,name:$name){visibility pullRequests(`
 	if strings.Count(ghReviewQueueQuery, "visibility") != 1 || !strings.Contains(ghReviewQueueQuery, repositoryVisibility) {
 		t.Fatalf("snapshot visibility must be one repository scalar, not a new connection or scope: %s", ghReviewQueueQuery)
@@ -113,8 +125,8 @@ func TestReviewQueueQueryIsOpenChangesPlusReviews(t *testing.T) {
 	if stripped != ghOpenChangesQuery {
 		t.Errorf("ghReviewQueueQuery minus reviews and repository visibility != ghOpenChangesQuery\n got: %s\nwant: %s", stripped, ghOpenChangesQuery)
 	}
-	if !strings.Contains(ghReviewQueueQuery, "baseRefName "+ghReviewQueueReviewsSel+" labels(") {
-		t.Errorf("reviews selection must sit between baseRefName and labels\nquery: %s", ghReviewQueueQuery)
+	if !strings.Contains(ghReviewQueueQuery, "baseRefName "+ghReviewQueueReviewsSel+" "+ghReviewQueueFilesSel+" labels(") {
+		t.Errorf("reviews and files selections must sit between baseRefName and labels\nquery: %s", ghReviewQueueQuery)
 	}
 	for _, bad := range []string{"workflowRun", "checkSuite"} {
 		if strings.Contains(ghReviewQueueQuery, bad) {

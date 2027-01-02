@@ -323,21 +323,29 @@ func pendingItemSubject(it loopengine.Item) string {
 
 // pendingBindings lists the admitted runs a file claims to report. The record of a run is
 // never edited, so its binding is in the message of the commit that landed it.
-func pendingBindings(f deskkit.Forge, repo deskkit.ForgeRepo, file, sha string, content []byte) ([]string, error) {
+func pendingBindings(file string, content []byte, message func() (string, error)) ([]string, error) {
 	if _, ok := briefstore.RecordOf(file); !ok {
 		return deskkit.VerifierEvidenceBindings(content), nil
 	}
 	if e, err := pendingEvent(file, content); err != nil || e.Kind != fact.KRun {
 		return nil, err
 	}
-	c, err := f.GetCommit(repo, sha)
+	text, err := message()
 	if err != nil {
 		return nil, err
 	}
-	if c == nil {
-		return nil, fmt.Errorf("the commit %s that carries a run was not read", sha)
+	return deskkit.VerifierEvidenceBindings([]byte("## Evidence\n" + text)), nil
+}
+
+func pendingMessage(f deskkit.Forge, repo deskkit.ForgeRepo, sha string) (string, error) {
+	c, err := f.GetCommit(repo, sha)
+	if err != nil {
+		return "", err
 	}
-	return deskkit.VerifierEvidenceBindings([]byte("## Evidence\n" + c.Message)), nil
+	if c == nil {
+		return "", fmt.Errorf("the commit %s that carries a run was not read", sha)
+	}
+	return c.Message, nil
 }
 
 func pendingEvent(file string, content []byte) (fact.Event, error) {

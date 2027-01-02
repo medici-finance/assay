@@ -2598,6 +2598,9 @@ func revisionProbe(dir string) (string, error) {
 	if dir == "" {
 		return "", errors.New("no checkout path")
 	}
+	if head, ok := localHead(dir); ok {
+		return head, nil
+	}
 	out, err := verifierGitBytes(dir, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return "", err

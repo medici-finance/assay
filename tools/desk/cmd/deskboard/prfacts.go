@@ -133,9 +133,13 @@ func (s *prFactStore) current(p prBase) (prFacts, bool) {
 	return key, true
 }
 
-// changedFiles is fetchChangedFiles with reuse: the PR's changed-file set from this sweep or
-// the previous one when the key matches, else a fresh read (stored only when complete).
+// changedFiles is fetchChangedFiles with reuse: the PR's changed-file set as this sweep's own
+// snapshot carried it, bound to the head it is classified at; else from this sweep or the
+// previous one when the key matches, else a fresh read (stored only when complete).
 func (s *prFactStore) changedFiles(repo string, p prBase) (map[string]bool, bool, error) {
+	if p.queueFiles != nil {
+		return p.queueFiles, true, nil
+	}
 	if s != nil {
 		s.mu.Lock()
 		f, ok := s.current(p)

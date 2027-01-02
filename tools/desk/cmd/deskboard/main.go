@@ -535,6 +535,10 @@ var boardWideVerbs = map[string]bool{
 // dispatch routes a subcommand to its handler, validating repo args against the fixed
 // set — a bad repo or arity is a Refused (exit 5), never a guessed default.
 func dispatch(sub string, rest []string, hdr Header, mergeNowThreshold, unreviewedThreshold time.Duration, minAgeHours int, tier string) (*Report, error) {
+	// The planners keep lists with the text of pull requests. They go after seven unused days
+	// whatever this run does next: a run that is refused or fails must not keep them for ever.
+	deskkit.PruneKept()
+
 	// #489: a board-wide verb with an empty repo set reads NOTHING, and before this
 	// guard each one reported that as a clean result at exit 0 — `policydrift`, the
 	// drift GATE, returned "no drift" without checking anything; `health` printed

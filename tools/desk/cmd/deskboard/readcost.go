@@ -69,7 +69,7 @@ const (
 	// cacheSchema versions the on-disk entry shape; any other value is a miss.
 	cacheSchema = 1
 	// cacheMaxAge prunes entries not used for this long (merged PRs' reads).
-	cacheMaxAge = 7 * 24 * time.Hour
+	cacheMaxAge = deskkit.KeptAnswerMaxAge
 )
 
 // rateFloor is the floor the next `actions` sweep enforces; run() sets it from the flag,
@@ -563,8 +563,8 @@ func touch(path string) {
 	}
 }
 
-// pruneBoardCache removes cache files not used for cacheMaxAge. Best effort: a failure
-// leaves files behind, which only costs disk.
+// pruneBoardCache removes cache files not used for cacheMaxAge. Best effort: a failure leaves files
+// behind until the next sweep.
 func pruneBoardCache(now time.Time) {
 	root, err := boardCacheDir()
 	if err != nil || root == "" {

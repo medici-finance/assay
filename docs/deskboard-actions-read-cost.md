@@ -35,3 +35,11 @@ The GitHub snapshot producer supplies the new scalar; GitLab continues to report
 The fail-first actions controls cover duplicate metadata reads and a changing live visibility behind unchanged PR facts. Additional controls retain unavailable-value fallback, failed-fallback visibility, all three enum mappings, and rejection of partial GraphQL results. The existing exact-query test retains every scope/rollup/page-bound assertion and explicitly pins the additional repository scalar; its historical query-cost record remains historical. The canonical four-mutation harness has a healthy baseline, a distinct caught control, four caught mutations, zero survivors and zero could-not-mutate results, with exact source restoration. It is a local harness, not a new CI-matrix enforcement claim.
 
 The full shared-suite aggregate and exact unchanged baseline control are reported separately in the PR; no deadline, scanner or check is changed to produce a passing result.
+
+## What the queue read carries since the file lists moved into it
+
+On GitHub the review-queue read also carries each change's file list, and the newest five commits of the default branch. A change whose list is not whole there is still read on its own: one with more than 100 files, or with a renamed or copied file, whose old path GraphQL does not give. The first request names up to 100 changes with their cursors, so the pages after the first are asked for together. A change that is named there and that no page carries is read by its number, and is left out only when the forge says that it is closed.
+
+`TestActionsReadsFileListsWithTheQueue` and `TestActionsReadsMainHealthFromTheQueue` hold the request counts against the local stand-in. Both compare the rows with those of a read per change.
+
+The interval from a reviewed commit to the head is read from a checkout on this machine when one has all of it, for a GitHub repository only and within the limits of the forge's own reads: 1,000 commits, those behind a merge counted, and fewer than 3,000 files in one commit. Past them the change is reviewed again, as it is on a machine without a checkout. `TestActionsLongIntervalIsTheSameWithACheckout` holds that.
