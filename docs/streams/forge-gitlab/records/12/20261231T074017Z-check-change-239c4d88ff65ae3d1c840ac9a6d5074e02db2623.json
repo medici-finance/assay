@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "forge-gitlab/12",
+  "at": "2026-12-31T07:40:17.945679Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "0ec2c0e9491e3646c35236cca2f513b0d591a157",
+    "new": "3acd4b1d3da34534a76dde71dcf1701618ef8d19",
+    "why": "Go stopped the tests after 5 minutes, and the suite of internal/deskkit now takes longer: 395 s in CI on 2026-12-31. The check runs the same packages and asks for the same result, with 25 minutes for Go and 30 for the check."
+  }
+}

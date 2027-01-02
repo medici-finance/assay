@@ -51,7 +51,8 @@ files:
 checks:
   - id: "1"
     class: ci
-    run: cd tools/desk && go build ./cmd/repohardenguard ./internal/deskkit && go test -count=1 -timeout 5m ./cmd/repohardenguard ./internal/deskkit
+    timeout: 30m
+    run: cd tools/desk && go build ./cmd/repohardenguard ./internal/deskkit && go test -count=1 -timeout 25m ./cmd/repohardenguard ./internal/deskkit
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: the guard and its backend build and pass their suites.
