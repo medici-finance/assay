@@ -100,8 +100,8 @@
     {
       "name": "a query that failed on every commit is not halved",
       "file": "internal/deskkit/commitread.go",
-      "old": "err == nil && len(got.broken) == len(next)",
-      "new": "false"
+      "old": "isCut || gaveUp && len(next) > commitBatchLeast",
+      "new": "isCut || gaveUp && err != nil && len(next) > commitBatchLeast"
     },
     {
       "name": "a commit that the query failed on is read from what there is of it",
