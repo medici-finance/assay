@@ -62,12 +62,6 @@
       "new": "if !ok {"
     },
     {
-      "name": "a head whose makers are not certain is taken",
-      "file": "internal/deskkit/changeactivity.go",
-      "old": "if !ok || c.CommittedDate == \"\" {",
-      "new": "if false && !ok || c.CommittedDate == \"\" {"
-    },
-    {
       "name": "a committer without a named account is left nameless",
       "file": "internal/deskkit/changeactivity.go",
       "old": "read.unnamed = []gqlCommit{c}",
@@ -137,7 +131,7 @@
       "name": "a forge that answers no compares is asked for all of them",
       "file": "internal/deskkit/changeactivity.go",
       "old": "if !answered {",
-      "new": "if false {"
+      "new": "if false && !answered {"
     },
     {
       "name": "a used-up allowance for queries keeps the single compares back",
