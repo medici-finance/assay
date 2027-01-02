@@ -1978,6 +1978,18 @@ including when the behind-main threshold is exceeded. A signal that could not be
 `close-candidate` (an unreadable compare reports `behindMain: -1`, not `0`). PR ownership
 is invisible: the desk or the human decides whether to adopt, and no loop auto-adopts.
 
+**What a run asks for.** On GitHub, three things in turn, and each only for the PRs that the one
+before it leaves open. First the PR list with its reviews. Then the head commits and the
+comments of the blocked drafts, 50 PRs in a request. Last the distance to main, for the PRs that
+get a row, 25 in a request. A shared answer counts for a PR only with that PR's number and
+repository, and only for the very head the PR was classified at. What is missing, cut off, in
+error or about another commit is read for that PR alone: one request for a commit, one for each
+100 comments, one for a compare. The shared answer does not name an app that committed a head, so
+one commit is read by itself for each pair of author and committer address. When the forge says
+that its limit is used up, nothing more is asked for: the PRs without an answer are
+`unassessable`, and a distance that was not read is `-1`. Nothing is kept between runs. On other
+forges each PR is read by itself.
+
 Cron/loop wiring is not this verb's business — desks call `deskboard stalled --json` from
 their existing loops.
 

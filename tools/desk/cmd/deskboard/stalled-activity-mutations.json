@@ -1,5 +1,5 @@
 {
-  "test": "go test -count=1 -timeout 240s -run 'TestStalled|TestCompareHeads|TestChangeActivityScope|TestReadChangeActivityStopsAtTheLimit|TestCompareAddsUp|TestReadCommitInfo' ./cmd/deskboard ./internal/deskkit",
+  "test": "go test -count=1 -timeout 240s -run 'TestStalled|TestCompareHeads|TestChangeActivity|TestReadChangeActivityStopsAtTheLimit|TestCompareAddsUp|TestReadCommitInfo' ./cmd/deskboard ./internal/deskkit",
   "control": {
     "name": "CONTROL: discard author reply activity",
     "file": "cmd/deskboard/stalled.go",
@@ -65,7 +65,7 @@
       "name": "a head whose makers are not certain is taken",
       "file": "internal/deskkit/changeactivity.go",
       "old": "if !ok || c.CommittedDate == \"\" {",
-      "new": "if c.CommittedDate == \"\" {"
+      "new": "if false && !ok || c.CommittedDate == \"\" {"
     },
     {
       "name": "a committer without a named account is left nameless",

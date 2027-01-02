@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -98,6 +99,8 @@ var (
 	standNobody = standBy{email: "nobody@example.test", none: true}
 )
 
+var standForges atomic.Int64
+
 const standMain = "example-org/main"
 
 var standRepos = []string{standMain, "example-org/one", "example-org/two", "example-org/three"}
@@ -121,6 +124,10 @@ func newStandForge(t *testing.T) *standForge {
 	}
 	deskkit.ReloadConfig()
 	forgeAPIBase = srv.URL
+	// deskkit remembers for a minute who has which address, by server and token, and a later
+	// stand-in may get the port of an earlier one.
+	token := fmt.Sprintf("test-token-%d", standForges.Add(1))
+	mintTokenFn = func(string, string) (string, string, error) { return token, "", nil }
 	return sf
 }
 

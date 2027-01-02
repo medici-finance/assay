@@ -186,3 +186,18 @@ func TestReadChangeActivityStopsAtTheLimit(t *testing.T) {
 		}
 	}
 }
+
+// A head without its date is not in the answer, and the replies beside it are.
+func TestChangeActivityHeadWithoutDate(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"data":{"repository":{"nameWithOwner":"example/repo","a0":{"number":7,"repository":{"nameWithOwner":"example/repo"},
+			"head":{"pageInfo":{"hasNextPage":false},"nodes":[{"commit":{"oid":"%040x","signature":null,"author":{"email":"a","user":{"login":"ada","databaseId":1,"__typename":"User"}},"committer":{"email":"a","user":{"login":"ada","databaseId":1,"__typename":"User"}}}}]},
+			"comments":{"pageInfo":{"hasNextPage":false},"nodes":[{"createdAt":"2026-08-01T00:00:00Z","author":null}]}}}}}`, 7)
+	}))
+	defer srv.Close()
+	got := ReadChangeActivity(&GitHubForge{Token: "fixture", BaseURL: srv.URL}, ForgeRepo{Owner: "example", Name: "repo"}, []int{7})[7]
+	if got.Err != nil || got.Head != nil || got.Failed[ItemChangeHead] == nil || got.Failed[ItemChangeReplies] != nil || len(got.Comments) != 1 {
+		t.Errorf("%+v", got)
+	}
+}
