@@ -1,0 +1,35 @@
+{
+  "test": "go test -count=1 -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms|TestManifestOfflineAccess)$' ./cmd/deskrelease",
+  "control": {
+    "name": "manifest requires two directory operands",
+    "file": "cmd/deskrelease/tarball.go",
+    "old": "len(args) != 1",
+    "new": "len(args) != 2"
+  },
+  "mutations": [
+    {
+      "name": "read the staging directory while building the help tree",
+      "file": "cmd/deskrelease/tarball.go",
+      "old": "group := &cobra.Command{",
+      "new": "_, _ = os.ReadDir(\".\")\n\tgroup := &cobra.Command{"
+    },
+    {
+      "name": "ignore an unlisted file",
+      "file": "cmd/deskrelease/tarball.go",
+      "old": "if _, ok := listed[rel]; !ok {",
+      "new": "if _, ok := listed[rel]; !ok && false {"
+    },
+    {
+      "name": "ignore a changed file",
+      "file": "cmd/deskrelease/tarball.go",
+      "old": "if digest != listed[rel] {",
+      "new": "if false && digest != listed[rel] {"
+    },
+    {
+      "name": "ignore a missing file",
+      "file": "cmd/deskrelease/tarball.go",
+      "old": "problems = append(problems, rel+\": listed but not present\")",
+      "new": "// missing file ignored"
+    }
+  ]
+}

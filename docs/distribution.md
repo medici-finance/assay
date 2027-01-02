@@ -57,8 +57,9 @@ rewrite it to match. After that it says which extracted file is which and catche
 changed or lost after extraction; it adds no authority of its own.
 
 `sha256sum -c` checks only the lines present, so it does not notice a file the manifest leaves
-out. `python3 -B -m tools.release.desk_manifest check <dir>` (from a checkout) also reports every
-file present but not listed.
+out. Run `deskrelease manifest check <dir>` to report unlisted files as well.
+From a checkout with Go installed, `python3 -B -m tools.release.desk_manifest check <dir>`
+builds and runs the same command.
 
 Per-artifact tags (`statusgen/v0.8.2`, `desk-tools/v0.2.6`) are how the source repo cuts individual
 tools; they are **not** upgrade targets. An adopter moves the whole umbrella, never a single

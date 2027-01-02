@@ -97,6 +97,13 @@ func execIn(t *testing.T, bin, dir string, env []string, args ...string) binRun 
 // added later — one that takes its argv raw included — is held to the same rule.
 func helpForms() [][]string {
 	forms := clicontract.HelpForms("cut")
+	forms = append(forms, []string{"manifest", "help"}, []string{"manifest", "--version"})
+	for _, verb := range []string{"write", "check"} {
+		forms = append(forms, []string{"help", "manifest", verb},
+			[]string{"manifest", "help", verb}, []string{"manifest", verb, "--version"},
+			[]string{"manifest", verb, "-h"}, []string{"manifest", verb, "--help"},
+			[]string{"manifest", verb, ".", "--help"}, []string{"manifest", verb, ".", "--version"})
+	}
 	for _, c := range newTree(io.Discard, io.Discard, nil, nil).Commands() {
 		if c.Name() != "cut" {
 			forms = append(forms, []string{"help", c.Name()}, []string{c.Name(), "-h"}, []string{c.Name(), "--help"})
@@ -220,6 +227,66 @@ func TestCLIHelpOffline(t *testing.T) {
 // file only — and the migration must not give it one: every word after `cut` reaches the cut
 // parser verbatim, and no environment variable stands in for argv.
 func TestCLIConfigFlow(t *testing.T) {
+	// No manifest keys. A directory is required even with an environment
+	// value, and an explicit directory always wins, including over empty.
+	t.Run("manifest-argv-only", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			env  *string
+		}{
+			{"unset", nil},
+			{"empty", clicontract.Opt("")},
+			{"other", clicontract.Opt(t.TempDir())},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				for _, key := range []string{"DESKRELEASE_MANIFEST_DIR", "DESK_MANIFEST_DIR"} {
+					t.Setenv(key, "")
+					if tc.env == nil {
+						if err := os.Unsetenv(key); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						t.Setenv(key, *tc.env)
+					}
+				}
+				r := record(t)
+				dir := t.TempDir()
+				if err := os.WriteFile(filepath.Join(dir, "tool"), []byte("original"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				for _, verb := range []string{"write", "check"} {
+					if code, _, _ := r.exec("manifest", verb); code != 2 {
+						t.Errorf("%s without a directory: exit %d, want 2", verb, code)
+					}
+					if code, out, stderr := r.exec("manifest", verb, dir); code != 0 || !strings.Contains(out, dir) || stderr != "" {
+						t.Fatalf("%s: exit %d stdout %q stderr %q, want success for %q", verb, code, out, stderr, dir)
+					}
+				}
+			})
+		}
+	})
+	t.Run("manifest-path-values", func(t *testing.T) {
+		prev := manifestFn
+		t.Cleanup(func() { manifestFn = prev })
+		r := record(t)
+		for _, verb := range []string{"write", "check"} {
+			for _, pv := range clicontract.PathValues {
+				var gotVerb, gotDir string
+				manifestFn = func(action, dir string, _, _ io.Writer) int {
+					gotVerb, gotDir = action, dir
+					return 0
+				}
+				argv := []string{"manifest", verb}
+				if strings.HasPrefix(pv.Value, "-") {
+					argv = append(argv, "--")
+				}
+				code, _, stderr := r.exec(append(argv, pv.Value)...)
+				if code != 0 || gotVerb != verb || gotDir != pv.Value || r.pres != 0 {
+					t.Errorf("%s %s: exit %d, got %q %q, want %q %q without startup: %s", verb, pv.Name, code, gotVerb, gotDir, verb, pv.Value, stderr)
+				}
+			}
+		}
+	})
 	t.Run("spellings-and-values", func(t *testing.T) {
 		words := []string{goodTag}
 		for _, pv := range clicontract.PathValues {
@@ -276,6 +343,60 @@ func TestCLIConfigFlow(t *testing.T) {
 // one cut parser, which still refuses (5, audited, nothing minted, no API call) every word it does
 // not recognise, while an unknown verb or root flag stays a usage error (2).
 func TestCLILegacyForms(t *testing.T) {
+	t.Run("manifest", func(t *testing.T) {
+		r := record(t)
+		dir := filepath.Join(t.TempDir(), "stage dir")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		put := func(name, content string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put("a", "original")
+		put("b", "original")
+		before := snapshotTree(dir)
+		t.Setenv("DESK_TOOLS_DISABLED", "1")
+		for _, args := range [][]string{
+			{"manifest"}, {"manifest", "unknown", dir},
+			{"--perf-role", "tester", "manifest", "write"},
+			{"--perf-role=tester", "manifest", "unknown", dir},
+			{"manifest", "check", "--perf-role", "tester"},
+			{"manifest", "write"}, {"manifest", "write", dir, "extra"},
+			{"manifest", "check"}, {"manifest", "check", dir, "extra"},
+		} {
+			if code, out, stderr := r.exec(args...); code != 2 || out != "" || stderr != "usage: desk_manifest write|check <dir>\n" {
+				t.Errorf("%q: exit %d stdout %q stderr %q, want usage error", args, code, out, stderr)
+			}
+		}
+		if code, _, stderr := r.exec("manifest", "check", "--allow-unlisted", dir); code != 2 || !strings.Contains(stderr, "unknown flag") {
+			t.Errorf("unexpected flag accepted or misdiagnosed: exit %d stderr %q", code, stderr)
+		}
+		if r.pres != 0 || len(r.h.auditLines(t)) != 0 || snapshotTree(dir) != before {
+			t.Fatal("invalid arguments ran startup, wrote an audit entry or changed the staging directory")
+		}
+		target := filepath.Join(dir, "MANIFEST.sha256")
+		if code, out, stderr := r.exec("manifest", "write", dir); code != 0 || out != "desk_manifest: wrote "+target+" (2 files)\n" || stderr != "" {
+			t.Fatalf("write: exit %d stdout %q stderr %q", code, out, stderr)
+		}
+		if code, out, stderr := r.exec("manifest", "check", dir); code != 0 || out != "desk_manifest: "+dir+": every file matches MANIFEST.sha256\n" || stderr != "" {
+			t.Fatalf("check: exit %d stdout %q stderr %q", code, out, stderr)
+		}
+		put("a", "changed")
+		if err := os.Remove(filepath.Join(dir, "b")); err != nil {
+			t.Fatal(err)
+		}
+		put("c", "extra")
+		t.Setenv("DESKRELEASE_MANIFEST_ALLOW_UNLISTED", "1")
+		want := "desk_manifest: a: sha256 does not match the manifest\n" +
+			"desk_manifest: b: listed but not present\n" +
+			"desk_manifest: c: present but not listed\n"
+		if code, out, stderr := r.exec("manifest", "check", dir); code != 1 || out != "" || stderr != want {
+			t.Errorf("check: exit %d stdout %q stderr %q, want exit 1 and %q", code, out, stderr, want)
+		}
+	})
 	t.Run("consumer-forms", func(t *testing.T) {
 		for _, argv := range [][]string{{"cut", goodTag}, {"cut", goodTag, "--dry-run"}, {"cut", "--dry-run", goodTag}} {
 			r := record(t)
@@ -391,7 +512,7 @@ func TestCLILegacyForms(t *testing.T) {
 	// regression: an unknown verb or root flag exited 2 before Guard ran, so a disabled suite
 	// no longer refused (3) or audited it. The hand-rolled dispatcher ran Guard first.
 	t.Run("usage-errors-under-kill-switch", func(t *testing.T) {
-		for _, args := range [][]string{{"delete", goodTag}, {"--bogus"}, {"version", "extra"}, {"__complete", "cut", ""}} {
+		for _, args := range [][]string{{"delete", goodTag}, {"--perf-role", "manifest", "delete"}, {"--bogus"}, {"version", "extra"}, {"__complete", "cut", ""}} {
 			r := record(t)
 			t.Setenv("DESK_TOOLS_DISABLED", "1")
 			code, out, stderr := r.exec(args...)
