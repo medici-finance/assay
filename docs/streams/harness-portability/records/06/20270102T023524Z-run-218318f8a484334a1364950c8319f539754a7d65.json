@@ -1,0 +1,116 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "harness-portability/06",
+  "at": "2027-01-02T02:35:24Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "21f892fadc715bc92cb304d49d710c2e9d86dba1",
+  "basis": "recorded",
+  "run": {
+    "tree": "45923e4a004940ebc302939c213a46b12b365289",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "23557191830722f21b9656850f1ac3483ec72882",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "2",
+        "hash": "4901a0445cd2436f19f9b6a99a10f97b28e3b80f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a17fcf0a2f50e2d495e4f90ce263410edc183add6c62699a2facbccf60410f74",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "3",
+        "hash": "2c7366640766f0f456d1bf5b432ed0093a7d7783",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "3a",
+        "hash": "bd9b4d0a444620079bde0ffffef9289ee3324ea5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5647d681e01197078f559c16b38bac97b9037a203025298087ea64c99f96f349",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "4",
+        "hash": "34e4f348278a961a8d5c8b0b23872026a32ab3b3",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:105770ad34a73f811a53d1d9e57d7fd451bd72c530403a336303faceb74ccc09",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "5",
+        "hash": "8fd0b3f22cc873a8fbf4873f60147c2029ce9b48",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "6",
+        "hash": "e2b5e147a80b3e3edf13d397a3c2e37247e294e6",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:de713e726d9d2ee55c604475b110888ae9fce42fc70676c4ac7fa97f12191cf6",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "7",
+        "hash": "8a719af727da2ae77416bc4c2907f5db19eb387f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "7a",
+        "hash": "80baf2a60b9279477fe83abf7baa384c3e2051e3",
+        "result": "pass",
+        "exit": 1,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "8",
+        "hash": "3fe74f00dce26b25bad8d44c3088c55d6190169b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ad2898d987fa6b63b4a3bedbba26aac9d842f5ec167d6c9ffaff9c466483fade",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "Q1",
+        "hash": "afd6f231c6b128609220028a6cc97c0cea108722",
+        "result": "pass",
+        "answer": {
+          "asked": "945e48e4d03eb11d84e98cd4c179e07323dc7145",
+          "path": "docs/research/codex-harness-capabilities.md",
+          "lines": "161-164",
+          "reason": "Section 3.10 is corrected: line 161 gives codex plugin marketplace add, codex plugin add and codex plugin list, and says the /plugin commands are Claude Code's. They match docs/adopting-assay.md 2098-2104 and the 2026-09-12 smoke run, where each exited 0. Line 164 names the same commands. packaging.md excludes no skill."
+        }
+      }
+    ],
+    "started": "2027-01-02T02:32:56Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.113",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

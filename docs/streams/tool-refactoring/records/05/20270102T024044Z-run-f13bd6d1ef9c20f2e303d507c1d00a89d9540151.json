@@ -1,0 +1,61 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "tool-refactoring/05",
+  "at": "2027-01-02T02:40:44Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "21f892fadc715bc92cb304d49d710c2e9d86dba1",
+  "basis": "recorded",
+  "run": {
+    "tree": "45923e4a004940ebc302939c213a46b12b365289",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "125722c51902d7beacb1e5670c4874cb5183f6bd",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:94c7964db1549b6e6621ddb3e1c33c07a45d440a65a19ef40fa3886cec4f8576",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "fa57bbc62ced6fa13582eb3a516aa41d18d77910",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:202d99311261e5aed9f816683fb71f20d6e750f3bfbacbec77546fc47459a10a",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "56ce0b17777284162dbf7eb3bb179b7aec4f6a12",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5c46dd8210c3dd7d732d7af63e91556455fba1a1856d7bbf3c941a11052943f0",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "9adee58718240856fd39427034d73c7ac2d629cd",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:af5369f1fb9519b323b9e3463ff32c06d2bd332851057c34111d68fb4e835357",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      }
+    ],
+    "started": "2027-01-02T02:37:23Z",
+    "verdict": "pass",
+    "base_commit": "0e5d78dae6dfbfea84d4ea66c356d498d2428329",
+    "tool": "statusgen v1.0.113",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
