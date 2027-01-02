@@ -22,8 +22,14 @@
     {
       "name": "a failed batched read is taken as nothing to prove",
       "file": "cmd/deskwt/branchproof.go",
-      "old": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, err := readBranchGraph(dir, sc.mainTip, tips)\n\tif err != nil {\n\t\treturn p\n\t}",
-      "new": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, _ := readBranchGraph(dir, sc.mainTip, tips)"
+      "old": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, main, err := readBranchGraph(dir, sc.mainTip, tips)\n\tif err != nil {\n\t\treturn p\n\t}",
+      "new": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, main, _ := readBranchGraph(dir, sc.mainTip, tips)"
+    },
+    {
+      "name": "the mainline is the sweep's own walk, which knows no graft, replace ref or shallow boundary",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": "\t\tp.graph, p.main, p.store = graph, main, store",
+      "new": "\t\tp.graph, p.main, p.store = graph, append(main[:0:0], slices.Sorted(maps.Keys(sc.mainAncestors))...), store"
     },
     {
       "name": "a batch goes on the holder set read before its refs were locked",

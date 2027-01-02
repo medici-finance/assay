@@ -3439,7 +3439,9 @@ inventory and lists every observable change.
      its content is provably on `refs/remotes/origin/main`: its tip is an ancestor of the
      mainline (a fresh, never-used handle is exactly this shape — tip == fork point), or
      every unique commit's **patch-id** is already in the mainline's history (the
-     squash-merge case). A commit's patch-id is worked out once and kept in the user's
+     squash-merge case). That history is the one git shows: a commit that a graft, a replace
+     ref or a shallow boundary takes out of it does not count as landed for this second
+     proof. A commit's patch-id is worked out once and kept in the user's
      cache directory, so a sweep diffs only commits no earlier sweep saw, however many
      branches there are. A kept patch-id can hold a branch but never deletes one: before a
      branch goes on a kept answer, its commits and the mainline commits they match are

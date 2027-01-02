@@ -21,8 +21,11 @@ import (
 // unmerged branch on every sweep, and the mainline side re-diffed the whole history on every
 // sweep. A commit's diff never changes, so a sweep with nothing new has nothing to diff.
 //
-//   - branchGraph is one `git rev-list --parents` over every candidate at once; each branch's
-//     own commits are read off it in memory.
+//   - branchGraph is one `git rev-list --parents` over the mainline and every candidate at once;
+//     which commits are the mainline's and which are each branch's own is read off it in memory.
+//     Both sides come from that one answer of git's, because a graft, a replace ref or a shallow
+//     boundary can take a commit out of the history git shows, and sweepCtx's own walk of the
+//     mainline knows none of them: a patch found only there is not on the mainline.
 //   - patchStore keeps commit -> patch-id between sweeps (deskkit's kept files). Only commits
 //     it has not seen are diffed.
 //
@@ -136,18 +139,38 @@ func patchIDsOf(dir string, commits []string) (map[string]string, error) {
 // branchGraph holds the commits ahead of the mainline on any candidate, with their parents.
 type branchGraph map[string][]string
 
-func readBranchGraph(dir, mainTip string, tips []string) (branchGraph, error) {
-	r, err := revList(dir, "^"+mainTip+"\n"+strings.Join(tips, "\n")+"\n", "--parents", "--stdin")
+// readBranchGraph also returns the mainline's own commits, in git's order, newest first.
+func readBranchGraph(dir, mainTip string, tips []string) (g branchGraph, mainline []string, err error) {
+	out, err := revList(dir, mainTip+"\n"+strings.Join(tips, "\n")+"\n", "--parents", "--stdin")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	g := branchGraph{}
-	for line := range strings.Lines(r) {
+	g = branchGraph{}
+	var order []string
+	for line := range strings.Lines(out) {
 		if f := strings.Fields(line); len(f) > 0 {
 			g[f[0]] = f[1:]
+			order = append(order, f[0])
 		}
 	}
-	return g, nil
+	onMain := map[string]bool{mainTip: true}
+	for todo := []string{mainTip}; len(todo) > 0; {
+		c := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, p := range g[c] {
+			if !onMain[p] {
+				onMain[p] = true
+				todo = append(todo, p)
+			}
+		}
+	}
+	for _, c := range order {
+		if onMain[c] {
+			mainline = append(mainline, c)
+			delete(g, c)
+		}
+	}
+	return g, mainline, nil
 }
 
 // allObjects reports whether the repository has every object of the mainline and the tips. A diff
@@ -192,6 +215,7 @@ type cherryProofs struct {
 	dir   string
 	sc    *sweepCtx
 	graph branchGraph
+	main  []string // the mainline's commits as the graph's read gave them, newest first
 	store *patchStore
 
 	landed    map[string]string // patch-id -> a mainline commit carrying it
@@ -205,7 +229,7 @@ func newCherryProofs(sc *sweepCtx, dir string, tips []string) *cherryProofs {
 	if len(tips) == 0 {
 		return p
 	}
-	graph, err := readBranchGraph(dir, sc.mainTip, tips)
+	graph, main, err := readBranchGraph(dir, sc.mainTip, tips)
 	if err != nil {
 		return p
 	}
@@ -222,7 +246,7 @@ func newCherryProofs(sc *sweepCtx, dir string, tips []string) *cherryProofs {
 		return p
 	}
 	if store.fill(dir, slices.Compact(commits)) == nil {
-		p.graph, p.store = graph, store
+		p.graph, p.main, p.store = graph, main, store
 	}
 	return p
 }
@@ -263,11 +287,11 @@ func (p *cherryProofs) mainline(dir string) (map[string]string, error) {
 		}
 		return p.landed, p.landedErr
 	}
-	if p.landedErr = p.store.fill(dir, p.sc.mainOrder); p.landedErr != nil {
+	if p.landedErr = p.store.fill(dir, p.main); p.landedErr != nil {
 		return nil, p.landedErr
 	}
-	p.landed = make(map[string]string, len(p.sc.mainOrder))
-	for _, c := range p.sc.mainOrder {
+	p.landed = make(map[string]string, len(p.main))
+	for _, c := range p.main {
 		if id := p.store.ids[c]; id != "" {
 			p.landed[id] = c
 		}
@@ -314,8 +338,7 @@ func (p *cherryProofs) reprove(tips []string) (failed map[string]string) {
 		}
 		for _, c := range nonMerge {
 			witness := p.landed[p.store.ids[c]]
-			_, onMain := p.sc.mainAncestors[witness]
-			if why == "" && (live[c] == "" || !onMain || live[witness] != live[c]) {
+			if why == "" && (live[c] == "" || live[witness] != live[c]) {
 				why = fmt.Sprintf("commit %s no longer matches the mainline commit kept for it", shortSHA(c))
 			}
 		}
@@ -337,9 +360,12 @@ func (p *cherryProofs) save() {
 	if p.store == nil {
 		return
 	}
+	live := make(map[string]bool, len(p.main))
+	for _, c := range p.main {
+		live[c] = true
+	}
 	p.store.save(func(commit string) bool {
-		_, onMain := p.sc.mainAncestors[commit]
 		_, ahead := p.graph[commit]
-		return onMain || ahead
+		return live[commit] || ahead
 	})
 }

@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/cachetest"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // proofFixture is a repository whose mainline has moved on and whose local branches cover every
@@ -18,7 +21,7 @@ func proofFixture(t *testing.T, n int) (work string, calls *[][]string) {
 	t.Helper()
 	work = newRepo(t)
 	calls = withEnv(t, work)
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	cachetest.Fresh(t)
 	base := mustGit(t, work, "rev-parse", "HEAD")
 	commit := func(file, content string) {
 		writeFile(t, filepath.Join(work, file), content)
@@ -126,54 +129,11 @@ func TestBranchGCDiffsEachCommitOnce(t *testing.T) {
 	}
 }
 
-// TestBranchGCBatchedReadsMatchPerBranchReads compares the two ways of asking, branch by branch.
+// TestBranchGCBatchedReadsMatchPerBranchReads compares the two ways of asking over every class of
+// branch; TestBranchGCReadsTheHistoryGitShows does so where git shows a cut history.
 func TestBranchGCBatchedReadsMatchPerBranchReads(t *testing.T) {
 	work, _ := proofFixture(t, 3)
-	branches, err := listLocalBranches(work)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sc := newSweepCtx(work)
-	var tips []string
-	for _, b := range branches {
-		if _, ok := sc.mainAncestors[b.sha]; !ok {
-			tips = append(tips, b.sha)
-		}
-	}
-	p := newCherryProofs(sc, work, tips)
-	if p.store == nil {
-		t.Fatal("the batched reads failed")
-	}
-	for _, tip := range tips {
-		wantCommits, wantMerge, err := branchCommitsAhead(work, tip)
-		if err != nil {
-			t.Fatal(err)
-		}
-		commits, merge, _ := p.commitsAhead(work, tip)
-		slices.Sort(wantCommits)
-		slices.Sort(commits)
-		if merge != wantMerge || !slices.Equal(commits, wantCommits) {
-			t.Errorf("%s: ahead %v merge %v, want %v %v", tip, commits, merge, wantCommits, wantMerge)
-		}
-		if merge {
-			continue
-		}
-		wantIDs, err := patchIDsForRange(work, mainlineRef+".."+tip)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ids, _ := p.branchIDs(work, tip, commits); !maps.Equal(ids, wantIDs) {
-			t.Errorf("%s: patch-ids %v, want %v", tip, ids, wantIDs)
-		}
-	}
-	wantMain, err := patchIDsForRange(work, mainlineRef)
-	if err != nil {
-		t.Fatal(err)
-	}
-	landed, err := p.mainline(work)
-	if err != nil || !slices.Equal(slices.Sorted(maps.Keys(landed)), slices.Sorted(maps.Keys(wantMain))) {
-		t.Errorf("mainline patch-ids %v (%v), want %v", landed, err, wantMain)
-	}
+	compareReads(t, work)
 }
 
 // TestBranchGCKeptAnswerNeverDeletes plants a well-formed store that calls every unmerged
@@ -436,7 +396,7 @@ func TestBranchGCAttributesOfANamedTree(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			work := newRepo(t)
 			withEnv(t, work)
-			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			cachetest.Fresh(t)
 			mustGit(t, work, "checkout", "-q", "-b", "plain")
 			mustGit(t, work, "commit", "--allow-empty", "-m", "no attributes")
 			mustGit(t, work, "checkout", "-q", "-b", "marked")
@@ -511,7 +471,7 @@ func TestBranchGCMissingObjectIsNotAnswered(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept := gcLocalBranches(newSweepCtx(work), work, true)
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	cachetest.Fresh(t)
 	fresh := gcLocalBranches(newSweepCtx(work), work, true)
 	if kept.cherry != 0 || kept.merged != 2 || len(kept.warns) != 1 || !strings.Contains(kept.warns[0], "could-not-check: the mainline patch-id set could not be built") {
 		t.Errorf("with an object missing: %d cherry-clean, %d merged, warnings %v; want 0, 2 and could-not-check", kept.cherry, kept.merged, kept.warns)
@@ -539,7 +499,7 @@ func TestBranchGCReadsALogInAnotherEncoding(t *testing.T) {
 func TestBranchGCKeptAnswerOutlivesGrowth(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	cachetest.Fresh(t)
 	mustGit(t, work, "checkout", "-q", "-b", "topic")
 	writeFile(t, filepath.Join(work, "pic"), "\x00\x01")
 	mustGit(t, work, "add", "pic")
@@ -574,7 +534,7 @@ func TestBranchGCKeptAnswerOutlivesGrowth(t *testing.T) {
 func TestBranchGCAttributesOfAFolderAppear(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	cachetest.Fresh(t)
 	mustGit(t, work, "checkout", "-q", "-b", "topic")
 	writeFile(t, filepath.Join(work, "gen", "lock.txt"), "one\ntwo\n")
 	mustGit(t, work, "add", "gen")
@@ -623,7 +583,10 @@ func everyFile(t *testing.T, root string) map[string]string {
 // whether or not it worked out something new.
 func TestBranchGCDryRunWritesNothing(t *testing.T) {
 	work, calls := proofFixture(t, 2)
-	cache := os.Getenv("XDG_CACHE_HOME")
+	cache := cachetest.Fresh(t) // where the sweep keeps its answers: Fresh has checked that it is this test's
+	if path := deskkit.KeptPath("patch-ids"); !cachetest.Within(cache, path) {
+		t.Fatalf("answers are kept in %q, outside %s", path, cache)
+	}
 	dryRun := func(when string) {
 		t.Helper()
 		cached, repo := everyFile(t, cache), everyFile(t, work)
