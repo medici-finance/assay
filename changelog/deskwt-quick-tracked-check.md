@@ -12,7 +12,8 @@
   `con` or one with a line break: that was a worktree that could not be checked. One with a
   folder that cannot be listed is still kept, but the reason can read differently: a changed file
   is named first, and an untracked folder is reported by the check for files that are kept nowhere
-  else.
+  else. A clean worktree, or the registration of one that is gone, is now kept when its index
+  has a wrong checksum: git does not look at that checksum, and the index may be damaged.
 - The checks that ask about tracked files only in `cellctl`, `deskpr` and `deskevidence` get the same
   answers the same way.
 - `deskwt prune` opens each pack file of the repository once per sweep and keeps one copy of its

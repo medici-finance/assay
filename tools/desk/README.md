@@ -3747,6 +3747,8 @@ and deletes in one step.
   list changes where there are none: a dry run may then say the tree would be removed, and the live
   run keeps it.
 - **An inventory that fails, warns or is cut short** keeps it, as `could-not-check`.
+  So does an index with a wrong checksum, which git itself does not look at. Zeros in its place, as
+  `index.skipHash` writes them, are no fault.
   `status.showUntrackedFiles`, `core.fsmonitor` and `core.untrackedCache` cannot hide a file,
   nor `core.ignorecase` a file, nor `core.trustctime` or `core.checkStat` an edit.
 - **A worktree whose own configuration could name a program** keeps it, unread. `git status` runs
