@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/40",
+  "at": "2027-01-02T03:22:17Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "d3e4686e0692748fd03c98b2f70333f8ae439783",
+  "basis": "recorded",
+  "run": {
+    "tree": "b26ccffb643ba0e55b8d1ff51e6c10116f9627e4",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "300aa2bfa82f2122cf2ca73ea761b6c528d8f818",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:eaf2dc62e1cd582a52ce135fddaa34edf267ffd0668a3c8ffd4e30be2a975dba",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "b79888c5f905706526a9468105c4c3bd7aca3254",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f92ea9ac30427cf1858ed7e44bccf8614d8559b4965b65d70eb079ba2e7a25b2",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "1b4e370468103cc795fb69b955ab5afb6ceaff95",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:9edc618bb58363094aab2f99d3c26368fbc76599f123757dc49a95198bc69b2f",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      }
+    ],
+    "started": "2027-01-02T03:13:04Z",
+    "verdict": "pass",
+    "base_commit": "3e24567bbc4e1c53c508e4f74d8ad04d3364d494",
+    "tool": "statusgen v1.0.113",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
