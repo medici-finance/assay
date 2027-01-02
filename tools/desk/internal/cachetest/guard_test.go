@@ -130,12 +130,15 @@ func (u uses) reaching(target name) map[name]bool {
 	return got
 }
 
-var builtCommand = regexp.MustCompile(`^(?:\./cmd|\.\.|.*/cmd)/([a-z0-9-]+)$`)
+var (
+	builtCommand = regexp.MustCompile(`^(?:\./cmd|\.\.|.*/cmd)/([a-z0-9-]+)$`)
+	anyCommand   = regexp.MustCompile(`^\./cmd/(?:\.\.\.)?$`) // all of them, or one whose name is put behind it
+)
 
 // unisolated is every package whose tests can reach the user cache directory and whose TestMain does
 // not come to isolate: one that mentions what reaches it, or that builds a command whose main does.
 // It also returns all packages that can, so that a scan which matches nothing shows. What a test
-// reaches through an interface, or in a command that it names otherwise, is not seen.
+// reaches through an interface, or in a command that it names in another way, is not seen.
 func (u uses) unisolated(isolate name) (missing, all []string) {
 	reach, safe := u.reaching(name{"os", "UserCacheDir"}), u.reaching(isolate)
 	can := map[string]bool{}
@@ -145,12 +148,12 @@ func (u uses) unisolated(isolate name) (missing, all []string) {
 	for pkg := range u.tests {
 		builds := slices.ContainsFunc(u.strings[pkg], func(s string) bool {
 			m := builtCommand.FindStringSubmatch(s)
-			return m != nil && reach[name{u.module + "/cmd/" + m[1], "main"}]
+			return anyCommand.MatchString(s) || m != nil && reach[name{u.module + "/cmd/" + m[1], "main"}]
 		})
 		if pkg == isolate.pkg || !can[pkg] && !builds {
 			continue
 		}
-		rel := strings.TrimPrefix(strings.TrimPrefix(pkg, u.module), "/")
+		rel := "." + strings.TrimPrefix(pkg, u.module)
 		all = append(all, rel)
 		if !safe[name{pkg, "TestMain"}] {
 			missing = append(missing, rel)
@@ -170,7 +173,7 @@ func TestCacheTestsAreIsolated(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing, all := u.unisolated(name{module + "/internal/cachetest", "Isolate"})
-	for _, want := range []string{"cmd/deskwt", "cmd/deskclaim", "cmd/cellctl", "internal/deskkit"} {
+	for _, want := range []string{"./cmd/deskwt", "./cmd/deskclaim", "./cmd/cellctl", "./internal/deskkit"} {
 		if !slices.Contains(all, want) {
 			t.Errorf("the scan does not find %s, whose tests reach the cache directory; it finds %v", want, all)
 		}
@@ -194,6 +197,7 @@ func TestIsolationGuardControl(t *testing.T) {
 		"calls/a_test.go":     `import k "example.com/m/kit"; func TestA() { k.Check() }`,
 		"builds/a_test.go":    `func TestA() { build("../tool") }; func TestMain() {}`,
 		"builds2/a_test.go":   `func TestA() { build("./cmd/tool") }; func unused() { cachetest.Isolate("") }; func TestMain() {}`,
+		"joins/a_test.go":     `func TestA() { build("./cmd/" + name) }; func TestMain() {}`,
 		"names/a_test.go":     `func TestA() { build("../quiet", "../../cmd", "tool") }`,
 		"untested/a.go":       `import "example.com/m/kit"; func A() { kit.Check() }`,
 	} {
@@ -204,7 +208,7 @@ func TestIsolationGuardControl(t *testing.T) {
 		u.add(path.Join(m, path.Dir(file)), f, strings.HasSuffix(file, "_test.go"))
 	}
 	missing, all := u.unisolated(name{m + "/cachetest", "Isolate"})
-	if got := strings.Join(missing, " "); got != "builds builds2 calls" || len(all) != 4 || !slices.Contains(all, "cmd/tool") {
-		t.Errorf("the guard names %q of %v, want builds builds2 calls of those and cmd/tool", got, all)
+	if got := strings.Join(missing, " "); got != "./builds ./builds2 ./calls ./joins" || len(all) != 5 || !slices.Contains(all, "./cmd/tool") {
+		t.Errorf("the guard names %q of %v, want builds builds2 calls joins of those and cmd/tool", got, all)
 	}
 }
