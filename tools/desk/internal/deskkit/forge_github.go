@@ -185,10 +185,10 @@ type ForgeAPIError struct {
 	// path. It does not change Error()'s text — it exists for IsForgeRateLimited, so a poller
 	// that trips a limit can stop the cycle instead of compounding it with the remaining reads.
 	RateLimited bool
-	// LimitHeader names the header with which GitHub said that a 403 or 429 is a limit: Retry-After, or
-	// X-RateLimit-Remaining where that is 0. ForgeLimitSpent reads it, so that a read of many items
-	// stops. RateLimited and IsForgeRateLimited do not, as they decide what the scripts can see.
-	LimitHeader string
+	// RetryAfter is true when a GitHub answer has that header, and NoneLeft when its X-RateLimit-Remaining
+	// is 0. ForgeLimitSpent takes a 403 or 429 with either for a limit, so that a read of many items
+	// stops. IsForgeRateLimited reads neither, as it decides what the scripts can see.
+	RetryAfter, NoneLeft bool
 	// DiffTooLarge is true only for GitHub's refusal to render a whole diff past its own limits:
 	// a 406 whose errors[] names the code too_large. ChangeDiff sets it, and puts the forge's
 	// sentence in Body, so every caller's diagnostic names the limit. See IsForgeDiffTooLarge.
@@ -254,23 +254,6 @@ var GhRateLimitSignature = lazyRegexp(`(?i)secondary rate limit|(http )?429|too 
 // the scripts cannot see must not stop a cycle they would have continued (#1640 review F1).
 func ghHTTPErrorRateLimited(he *ghapi.HTTPError) bool {
 	return GhRateLimitSignature.MatchString(fmt.Sprintf("HTTP %d: %s", he.StatusCode, he.Message))
-}
-
-const (
-	headerRetryAfter = "Retry-After"
-	headerRemaining  = "X-RateLimit-Remaining"
-)
-
-// ghLimitHeader is ForgeAPIError.LimitHeader for a non-2xx answer.
-func ghLimitHeader(he *ghapi.HTTPError) string {
-	switch {
-	case he.StatusCode != http.StatusForbidden && he.StatusCode != http.StatusTooManyRequests:
-	case he.Headers.Get(headerRetryAfter) != "":
-		return headerRetryAfter
-	case he.Headers.Get(headerRemaining) == "0":
-		return headerRemaining
-	}
-	return ""
 }
 
 // ErrForgeEmptyRepo is the canonical, backend-NEUTRAL signal that the forge has positively
@@ -402,7 +385,7 @@ func (g *GitHubForge) requestJSON(method, path string, in any) (*http.Response, 
 		var he *ghapi.HTTPError
 		if errors.As(rerr, &he) {
 			return nil, nil, &ForgeAPIError{Status: he.StatusCode, Method: method, Path: path,
-				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he), LimitHeader: ghLimitHeader(he)}
+				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he), RetryAfter: he.Headers.Get("Retry-After") != "", NoneLeft: he.Headers.Get("X-RateLimit-Remaining") == "0"}
 		}
 		return nil, nil, Unverifiable(fmt.Sprintf("%s %s failed", method, path), rerr)
 	}
@@ -4128,7 +4111,7 @@ func (g *GitHubForge) runLog(repo ForgeRepo, run RunRef, lim runLogBounds) ([]Ru
 		var he *ghapi.HTTPError
 		if errors.As(rerr, &he) {
 			return nil, &ForgeAPIError{Status: he.StatusCode, Method: http.MethodGet, Path: path,
-				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he), LimitHeader: ghLimitHeader(he)}
+				Message: he.Message, RateLimited: ghHTTPErrorRateLimited(he), RetryAfter: he.Headers.Get("Retry-After") != "", NoneLeft: he.Headers.Get("X-RateLimit-Remaining") == "0"}
 		}
 		return nil, Unverifiable(fmt.Sprintf("GET %s failed", path), redactURLQuery(rerr))
 	}

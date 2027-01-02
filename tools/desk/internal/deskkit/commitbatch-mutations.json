@@ -196,7 +196,7 @@
     {
       "name": "a header is no limit",
       "file": "internal/deskkit/itembatch.go",
-      "old": "errors.As(err, &ae) && ae.LimitHeader != \"\" || limitInWords(err)",
+      "old": "errors.As(err, &ae) && ae.limitByHeader() || limitInWords(err)",
       "new": "false && errors.As(err, &ae) || limitInWords(err)"
     },
     {
@@ -208,20 +208,26 @@
     {
       "name": "nothing remaining is not about the points",
       "file": "internal/deskkit/itembatch.go",
-      "old": "(ae.LimitHeader == headerRemaining || graphQLQuotaText.MatchString(ae.Message))",
+      "old": "(ae.limitByHeader() && !ae.RetryAfter || graphQLQuotaText.MatchString(ae.Message))",
       "new": "graphQLQuotaText.MatchString(ae.Message)"
     },
     {
       "name": "a header counts with every status",
-      "file": "internal/deskkit/forge_github.go",
-      "old": "case he.StatusCode != http.StatusForbidden && he.StatusCode != http.StatusTooManyRequests:",
-      "new": "case he.StatusCode == 0:"
+      "file": "internal/deskkit/itembatch.go",
+      "old": "(e.Status == http.StatusForbidden || e.Status == http.StatusTooManyRequests) && (",
+      "new": "("
     },
     {
       "name": "a forge that answers nothing is asked to the end",
       "file": "internal/deskkit/commitread.go",
       "old": "lost += len(next)",
       "new": "lost = 0"
+    },
+    {
+      "name": "a word to wait is only about the points",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "ae.limitByHeader() && !ae.RetryAfter",
+      "new": "ae.limitByHeader()"
     }
   ]
 }

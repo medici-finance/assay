@@ -299,7 +299,11 @@ var rateLimitText = lazyRegexp(`(?i:\brate limit|too many requests|abuse detecti
 // A header of GitHub that says so counts as well.
 func ForgeLimitSpent(err error) bool {
 	var ae *ForgeAPIError
-	return errors.As(err, &ae) && ae.LimitHeader != "" || limitInWords(err)
+	return errors.As(err, &ae) && ae.limitByHeader() || limitInWords(err)
+}
+
+func (e *ForgeAPIError) limitByHeader() bool {
+	return (e.Status == http.StatusForbidden || e.Status == http.StatusTooManyRequests) && (e.RetryAfter || e.NoneLeft)
 }
 
 // limitInWords is ForgeLimitSpent without the headers.
@@ -320,7 +324,7 @@ func GraphQLQuotaSpent(err error) bool {
 	}
 	var ae *ForgeAPIError
 	if errors.As(err, &ae) {
-		return ae.Path == "/graphql" && (ae.LimitHeader == headerRemaining || graphQLQuotaText.MatchString(ae.Message))
+		return ae.Path == "/graphql" && (ae.limitByHeader() && !ae.RetryAfter || graphQLQuotaText.MatchString(ae.Message))
 	}
 	return graphQLQuotaText.MatchString(err.Error())
 }
