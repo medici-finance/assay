@@ -1,6 +1,7 @@
 package deskkit
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,6 +92,7 @@ func (g *GitHubForge) readCommits(repo ForgeRepo, shas []string, parallel int) [
 	if g.onlyRepo != "" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {
 		return commitFailures(shas, Refused("this read serves only "+g.onlyRepo+"; "+repo.Slug()+" is another repository"))
 	}
+	g = g.stopping(&LimitStop{Any: true})
 	if len(shas) < 2 {
 		return readEachCommit(repo, shas, parallel, nil, func(i int) CommitRead { return g.readCommit(repo, shas[i], nil, false) })
 	}
@@ -108,9 +110,12 @@ func (g *GitHubForge) readCommits(repo ForgeRepo, shas []string, parallel int) [
 		left, at = append(left, sha), append(at, i)
 	}
 	for k, read := range readEachCommit(repo, left, parallel, spent, func(k int) CommitRead {
-		forgeAlone.Add(1)
 		known, have := changes[left[k]]
-		return g.readCommit(repo, left[k], known, have)
+		one := g.readCommit(repo, left[k], known, have)
+		if !notSent(one.Err) {
+			forgeAlone.Add(1)
+		}
+		return one
 	}) {
 		out[at[k]] = read
 	}
@@ -118,10 +123,11 @@ func (g *GitHubForge) readCommits(repo ForgeRepo, shas []string, parallel int) [
 }
 
 // commitBatches asks for commits in shared queries. What it does not give whole is left out, so its
-// own read asks again; the error is a used-up limit only. A query that the forge does not finish, or
-// whose answer may be cut, is asked again for half as many, and so is all that comes after it. After
-// commitBatchSize commits in a row without an answer the rest is not tried. The size doubles where the
-// forge was quick and twice as many commits would have fitted, and never to one that it gave up.
+// own read asks again; the error is a used-up limit only, and what was answered before it is given. A
+// query that the forge does not finish, or whose answer may be cut, is asked again for half as many, and
+// so is all that comes after it. After commitBatchSize commits in a row without an answer the rest is not
+// tried. The size doubles where the forge was quick and twice as many commits would have fitted, and never
+// to one that it gave up.
 func (g *GitHubForge) commitBatches(repo ForgeRepo, shas []string) (changes map[string][]CommitChange, by map[string]CommitAccounts, spent error) {
 	changes = map[string][]CommitChange{}
 	var found []gqlCommit
@@ -142,7 +148,8 @@ func (g *GitHubForge) commitBatches(repo ForgeRepo, shas []string) (changes map[
 		began := g.clock()
 		got, err := g.commitBatch(repo, next)
 		if ForgeLimitSpent(err) {
-			return changes, nil, err
+			spent = err
+			break
 		}
 		var again errAsk
 		isCut := err == nil && got.nodes >= changesSafe && half > 0
@@ -177,8 +184,8 @@ func (g *GitHubForge) commitBatches(repo ForgeRepo, shas []string) (changes map[
 			}
 		}
 	}
-	by, spent = g.commitAccounts(repo, found, openers)
-	return changes, by, spent
+	by, limit := g.commitAccounts(repo, found, openers)
+	return changes, by, cmp.Or(spent, limit)
 }
 
 // readEachCommit runs read for each of shas and asks no more once the forge's limit is spent.

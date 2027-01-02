@@ -1270,6 +1270,10 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 		slots[i].res = res
 	}
 	kept := keptHistories(kind, o)
+	stops := map[string]*deskkit.LimitStop{} // by repository, as another one can have a credential of its own
+	for _, it := range o.items {
+		stops[it.Repo] = &deskkit.LimitStop{Any: kind == "change-commits"}
+	}
 	sem := make(chan struct{}, o.maxParallel)
 	var wg sync.WaitGroup
 	for _, batch := range itemBatches(kind, o) {
@@ -1281,7 +1285,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 			shared, ok := sharedKinds[itemRoute{kind, o.target}]
 			if !ok {
 				i := batch[0]
-				res, err := readItem(kind, o.items[i], o, kept[o.items[i].Repo])
+				res, err := readItem(kind, o.items[i], o, kept[o.items[i].Repo], stops[o.items[i].Repo])
 				put(i, res, err)
 				return
 			}
@@ -1296,7 +1300,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 				}
 				return
 			}
-			read := deskkit.ReadItems(f, fr, shared, nums)
+			read := deskkit.ReadItems(deskkit.StopAtLimit(f, stops[o.items[batch[0]].Repo]), fr, shared, nums)
 			for _, i := range batch {
 				res, err := renderItem(kind, o.items[i], read[o.items[i].Number])
 				put(i, res, err)
@@ -1391,11 +1395,12 @@ func itemBatches(kind string, o readOpts) (out [][]int) {
 // readItem is ONE enumerated operation per kind (change-files: the file list plus the change's
 // own count it is reconciled against). No client-side filtering: a read failure is an error (→
 // partial), never an empty answer — and never a retry under another target.
-func readItem(kind string, tgt issueTarget, o readOpts, kept *deskkit.KeptLabels) (*ItemResult, error) {
+func readItem(kind string, tgt issueTarget, o readOpts, kept *deskkit.KeptLabels, stop *deskkit.LimitStop) (*ItemResult, error) {
 	f, fr, err := forgeForRun(tgt.Repo, o)
 	if err != nil {
 		return nil, err
 	}
+	f = deskkit.StopAtLimit(f, stop)
 	res := &ItemResult{Repo: tgt.Repo, Number: tgt.Number}
 	switch kind {
 	case "label-events":

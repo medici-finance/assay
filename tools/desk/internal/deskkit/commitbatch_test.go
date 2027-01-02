@@ -37,11 +37,15 @@ type commitHost struct {
 	gives   int           // the forge gives a query up that asks for more commits; 0: none
 	takes   time.Duration // that a query takes
 	fails   func(asked, slot int) bool
-	alone   func(sha string, own map[string]any) int // changes a commit's own read, or gives an error status
-	limit   [2]string                                // the header that says that a 403 is a limit; none: its words do
-	refuses bool                                     // the repository is not shown to this caller
-	queries []int                                    // how many commits each query asked for
-	reads   map[string]int                           // own reads by path
+	alone   func(sha string, own map[string]any) int      // changes a commit's own read, or gives an error status
+	limit   [2]string                                     // the header that says that a 403 is a limit; none: its words do
+	refuses bool                                          // the repository is not shown to this caller
+	before  func(http.ResponseWriter, *http.Request) bool // answers a request in place of the forge
+	gave    map[string]bool                               // the commits that an answer to a query held whole
+	settled map[string]bool                               // the addresses that an own read named an account for
+	holds   map[int][]string                              // the commits of a change
+	queries []int                                         // how many commits each query asked for
+	reads   map[string]int                                // own reads by path
 }
 
 const byForge = "noreply@github.com"
@@ -67,7 +71,7 @@ func (h *commitHost) another() {
 	commitNames.Lock()
 	defer commitNames.Unlock()
 	clear(commitNames.of)
-	h.queries, h.reads = nil, map[string]int{}
+	h.queries, h.reads, h.gave, h.settled = nil, map[string]int{}, map[string]bool{}, map[string]bool{}
 }
 
 // add puts n commits in, each held by one change that the worker opened, and gives their names.
@@ -85,6 +89,9 @@ func (h *commitHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
+	if h.before != nil && h.before(w, r) {
+		return
+	}
 	if h.refuses {
 		hubError(w, http.StatusNotFound, "Not Found")
 		return
@@ -94,6 +101,9 @@ func (h *commitHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reads[r.URL.Path]++
+	if h.ofChange(w, r) {
+		return
+	}
 	sha, list := strings.CutSuffix(r.URL.Path[strings.LastIndex(r.URL.Path, "/commits/")+len("/commits/"):], "/pulls")
 	c := h.commits[sha]
 	if c == nil {
@@ -133,6 +143,7 @@ func (h *commitHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	h.settled[c.author], h.settled[c.committer] = true, true
 	_ = json.NewEncoder(w).Encode(own)
 }
 
@@ -144,6 +155,10 @@ func hubError(w http.ResponseWriter, status int, why string) {
 func (h *commitHost) query(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Variables map[string]any }
 	_ = json.NewDecoder(r.Body).Decode(&in)
+	if in.Variables["n0"] != nil {
+		h.changeQuery(w, in.Variables)
+		return
+	}
 	var asked []string
 	for i := 0; in.Variables[fmt.Sprintf("use%d", i)] == true; i++ {
 		asked = append(asked, in.Variables[fmt.Sprintf("o%d", i)].(string))
@@ -156,17 +171,7 @@ func (h *commitHost) query(w http.ResponseWriter, r *http.Request) {
 	if h.drops > 0 && len(asked) > h.drops {
 		panic(http.ErrAbortHandler)
 	}
-	by := func(address string) any {
-		var user any
-		if a := h.who[address]; a.ID != 0 && address != byForge {
-			if h.slug {
-				a.Login = strings.TrimSuffix(a.Login, "[bot]")
-			}
-			user = map[string]any{"login": a.Login, "databaseId": a.ID, "__typename": "User"}
-		}
-		return map[string]any{"email": address, "user": user}
-	}
-	all, failed, left := map[string]any{"nameWithOwner": "o/r"}, []any{}, h.most
+	all, failed, left, whole := map[string]any{"nameWithOwner": "o/r"}, []any{}, h.most, map[string]bool{}
 	for i, sha := range asked {
 		slot, c := fmt.Sprintf("a%d", i), h.commits[sha]
 		if all[slot] = nil; c == nil {
@@ -181,14 +186,38 @@ func (h *commitHost) query(w http.ResponseWriter, r *http.Request) {
 			nodes = append(nodes, map[string]any{"number": ch.Number, "merged": true, "mergeCommit": map[string]any{"oid": ch.MergeCommitSHA}, "baseRepository": map[string]any{"nameWithOwner": "o/r"},
 				"author": map[string]any{"login": strings.TrimSuffix(ch.Author.Login, "[bot]"), "databaseId": ch.Author.ID, "__typename": ch.Author.Type}})
 		}
-		var signature any
-		if c.verified && (h.fails == nil || !h.fails(len(asked), i)) {
-			signature = map[string]any{"isValid": true, "state": "VALID"}
+		one := h.commitNode(sha)
+		if whole[sha] = true; h.fails != nil && h.fails(len(asked), i) {
+			one["signature"], whole[sha] = nil, false
 		}
-		all[slot] = map[string]any{"oid": sha, "authoredDate": "2026-09-01T00:00:00Z", "signature": signature, "author": by(c.author), "committer": by(c.committer),
-			"associatedPullRequests": map[string]any{"pageInfo": map[string]any{"hasNextPage": len(nodes) == 100 && len(c.changes) > 100}, "nodes": nodes}}
+		one["associatedPullRequests"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": len(nodes) == 100 && len(c.changes) > 100}, "nodes": nodes}
+		all[slot] = one
+	}
+	if h.most-left < changesSafe { // else the answer is not believed
+		maps.DeleteFunc(whole, func(_ string, is bool) bool { return !is })
+		maps.Copy(h.gave, whole)
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": all}, "errors": failed})
+}
+
+// commitNode is a commit in the words of a shared query.
+func (h *commitHost) commitNode(sha string) map[string]any {
+	by := func(address string) any {
+		var user any
+		if a := h.who[address]; a.ID != 0 && address != byForge {
+			if h.slug {
+				a.Login = strings.TrimSuffix(a.Login, "[bot]")
+			}
+			user = map[string]any{"login": a.Login, "databaseId": a.ID, "__typename": "User"}
+		}
+		return map[string]any{"email": address, "user": user}
+	}
+	c := h.commits[sha]
+	out := map[string]any{"oid": sha, "authoredDate": "2026-09-01T00:00:00Z", "signature": nil, "author": by(c.author), "committer": by(c.committer)}
+	if c.verified {
+		out["signature"] = map[string]any{"isValid": true, "state": "VALID"}
+	}
+	return out
 }
 
 // truth is what a commit's own read says of it now.

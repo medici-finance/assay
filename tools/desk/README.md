@@ -9364,8 +9364,11 @@ part is asked for again in a smaller one. An answer with 250 or more pull reques
 GitHub failed on included, is not believed: GitHub may cut that list short without saying so, as it does
 with label events. It is asked for again in halves, and the run goes on with as many commits as fitted.
 
-When GitHub says that a limit is used up, nothing more is sent. The commits whose accounts are known by then
-are answered, and the others are named with the reason.
+When GitHub says that a limit is used up, `deskread commit` and `change-commits` send nothing more: no other
+query, no half or part of one, no own read for an account or an item. Requests that are under way end. Every
+commit or change that the answers before it gave whole is answered, and the others are named with the reason.
+The other kinds of `deskread` stop in the same way for one repository. But when only the hourly quota of
+queries, or of other reads, is used up, they still send what the other quota pays for.
 
 No field of a commit is kept, because `statusgen` decides with each of them who made or approved something:
 

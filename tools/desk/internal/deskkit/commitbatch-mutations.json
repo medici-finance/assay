@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ ./cmd/deskread -count=1 -timeout 120s -run '^(TestCommitsOfAppsAreReadTogether|TestAnAppIsNoPersonInASharedAnswer|TestAnOpenerLendsItsNameOnlyToItsOwnLogin|TestEveryChangeOfAnAnswerCounts|TestManyChangesTakeNoQueryForEachCommit|TestAQueryThatWasNotSentIsNotHalved|TestALimitThatOnlyAHeaderNames|TestARefusalDropsWhatIsKept|TestAKeptReadStopsWhereTheForgeRefuses|TestPersonsTakeNoReadOfTheirOwn|TestOneCommitThatDoesNotAgreeSpeaksForItself|TestChangesThatOneAnswerLeavesOutAreAskedForAgain|TestTheRestOfAQueryIsAskedForTogether|TestTheSizeOfAQueryFollowsTheForge|TestALimitInTheReadOfAnAccountEndsTheRun|TestARefusedReadAnswersNothing|TestTheAccountsOfTwoAddressesAreReadOnce|TestTheReadOfOneCommitHoldsUpNoOther|TestCommitKind|TestCommitsShareTheReadOfTheirAccounts)$'",
+  "test": "go test ./internal/deskkit/ ./cmd/deskread -count=1 -timeout 120s -run '^(TestCommitsOfAppsAreReadTogether|TestAnAppIsNoPersonInASharedAnswer|TestAnOpenerLendsItsNameOnlyToItsOwnLogin|TestEveryChangeOfAnAnswerCounts|TestManyChangesTakeNoQueryForEachCommit|TestAQueryThatWasNotSentIsNotHalved|TestALimitThatOnlyAHeaderNames|TestARefusalDropsWhatIsKept|TestAKeptReadStopsWhereTheForgeRefuses|TestNothingIsSentAfterALimit|TestALimitLeavesWhatWasAnsweredBefore|TestALimitStopsWhatItIsFor|TestARequestThatWasNotSentForgetsNothing|TestManyItemsStopTogether|TestARunStopsAtTheLimitOfOneGroup|TestPersonsTakeNoReadOfTheirOwn|TestOneCommitThatDoesNotAgreeSpeaksForItself|TestChangesThatOneAnswerLeavesOutAreAskedForAgain|TestTheRestOfAQueryIsAskedForTogether|TestTheSizeOfAQueryFollowsTheForge|TestALimitInTheReadOfAnAccountEndsTheRun|TestARefusedReadAnswersNothing|TestTheAccountsOfTwoAddressesAreReadOnce|TestTheReadOfOneCommitHoldsUpNoOther|TestCommitKind|TestCommitsShareTheReadOfTheirAccounts)$'",
   "control": {
     "name": "CONTROL: no account is ever settled",
     "file": "internal/deskkit/commitnames.go",
@@ -54,12 +54,6 @@
       "file": "internal/deskkit/commitnames.go",
       "old": "const commitTries = 3",
       "new": "const commitTries = 1"
-    },
-    {
-      "name": "a used-up limit is one more failed read",
-      "file": "internal/deskkit/commitnames.go",
-      "old": "spent = own.Err // what is known by now is given all the same",
-      "new": "tried[key]++"
     },
     {
       "name": "the verdict does not count for an address",
@@ -208,7 +202,7 @@
     {
       "name": "nothing remaining is not about the points",
       "file": "internal/deskkit/itembatch.go",
-      "old": "(ae.limitByHeader() && !ae.RetryAfter || graphQLQuotaText.MatchString(ae.Message))",
+      "old": "ae.limitByHeader() && !ae.RetryAfter || graphQLQuotaText.MatchString(ae.Message)",
       "new": "graphQLQuotaText.MatchString(ae.Message)"
     },
     {
@@ -228,6 +222,90 @@
       "file": "internal/deskkit/itembatch.go",
       "old": "ae.limitByHeader() && !ae.RetryAfter",
       "new": "ae.limitByHeader()"
+    },
+    {
+      "name": "a limit in a later query drops what was answered",
+      "file": "internal/deskkit/commitread.go",
+      "old": "\t\t\tspent = err\n\t\t\tbreak\n",
+      "new": "\t\t\treturn changes, nil, err\n"
+    },
+    {
+      "name": "requests go on after a limit",
+      "file": "internal/deskkit/limitstop.go",
+      "old": "met = cmp.Or(s.all, met); met == nil {",
+      "new": "met = cmp.Or(s.all, met); met == nil || true {"
+    },
+    {
+      "name": "a limit among the errors of an answer stops nothing",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\t\t\tg.stop.noteAnswer(path, raw)\n",
+      "new": ""
+    },
+    {
+      "name": "a limit that is the whole answer stops nothing",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\t\t\t\tg.stop.note(path, aerr)\n",
+      "new": ""
+    },
+    {
+      "name": "a 403 or 429 stops nothing",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\t\t\tg.stop.note(path, ae)\n",
+      "new": ""
+    },
+    {
+      "name": "after the hour of queries the accounts of changes are still read",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "Any: kind == ItemChangeCommits",
+      "new": "Any: false"
+    },
+    {
+      "name": "the reads of commits share no stop",
+      "file": "internal/deskkit/commitread.go",
+      "old": "\tg = g.stopping(&LimitStop{Any: true})\n\tif len(shas) < 2",
+      "new": "\tif len(shas) < 2"
+    },
+    {
+      "name": "the word to wait is for one kind of request only",
+      "file": "internal/deskkit/limitstop.go",
+      "old": "case s.Any || !hourlyQuotaSpent(err):",
+      "new": "case s.Any:"
+    },
+    {
+      "name": "a request that was not sent is taken for a refusal",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "!notSent(err) && (",
+      "new": "("
+    },
+    {
+      "name": "each group of a run stops for itself",
+      "file": "cmd/deskread/main.go",
+      "old": "deskkit.StopAtLimit(f, stops[o.items[batch[0]].Repo])",
+      "new": "f"
+    },
+    {
+      "name": "each single item of a run stops for itself",
+      "file": "cmd/deskread/main.go",
+      "old": "\tf = deskkit.StopAtLimit(f, stop)\n",
+      "new": "\t_ = stop\n"
+    },
+    {
+      "name": "each part of many items stops for itself",
+      "file": "internal/deskkit/manyitems.go",
+      "old": "\tf = StopAtLimit(f, &LimitStop{Any: kind == ItemChangeCommits})\n",
+      "new": ""
+    },
+    {
+      "name": "the check of writes hides the stop",
+      "file": "internal/deskkit/limitstop.go",
+      "old": "w.Forge = StopAtLimit(v.Forge, stop)",
+      "new": "w.Forge = v.Forge"
+    },
+    {
+      "name": "a read that was not sent is counted",
+      "file": "internal/deskkit/commitnames.go",
+      "old": "if !notSent(one.Err) {",
+      "new": "if true {"
     }
   ]
 }

@@ -10,7 +10,7 @@ import (
 const manyItemsWidth = 2
 
 // ReadManyItems is ReadItems for any count of items: it sends a query for each size of them (at
-// most BatchSize), a few at a time.
+// most BatchSize), a few at a time. What a limit that one of them meets is for, the others do not send.
 func ReadManyItems(f Forge, repo ForgeRepo, kind ItemKind, numbers []int, size int) map[int]ItemRead {
 	width := 1
 	if g, ok := backendOf(f).(*GitHubForge); ok {
@@ -19,6 +19,7 @@ func ReadManyItems(f Forge, repo ForgeRepo, kind ItemKind, numbers []int, size i
 			width = manyItemsWidth
 		}
 	}
+	f = StopAtLimit(f, &LimitStop{Any: kind == ItemChangeCommits})
 	out := map[int]ItemRead{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup

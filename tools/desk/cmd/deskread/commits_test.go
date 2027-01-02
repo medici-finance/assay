@@ -380,3 +380,39 @@ func TestCommitAddressing(t *testing.T) {
 		}
 	}
 }
+
+// The groups and the items of one run stop together at a limit, and each says so.
+func TestARunStopsAtTheLimitOfOneGroup(t *testing.T) {
+	sent := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sent++
+		w.Header().Set("Retry-After", "60")
+		refuse(w, http.StatusForbidden, "Forbidden")
+	}))
+	defer srv.Close()
+	for kind, flag := range map[string]string{"change-commits": "--change", "change-record": "--change", "label-events": "--issue", "change-files": "--change"} {
+		sent = 0
+		defer stubForges(t, map[string]deskkit.Forge{ciRepo: &deskkit.GitHubForge{Token: "t", BaseURL: srv.URL}}, nil)()
+		args := []string{kind, "--max-parallel", "1"}
+		for n := 1; n <= 130; n++ {
+			args = append(args, flag, fmt.Sprintf("%s#%d", ciRepo, n))
+		}
+		if kind == "label-events" {
+			args = append(args, "--live")
+		}
+		var out, errs bytes.Buffer
+		code := run(args, &out, &errs)
+		var env ItemEnvelope
+		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+			t.Fatal(kind, err, errs.String())
+		}
+		if code != deskkit.ExitUnverifiable || sent != 1 || len(env.Partial) != 130 {
+			t.Errorf("%s: exit %d, %d requests, %d not read", kind, code, sent, len(env.Partial))
+		}
+		for _, p := range env.Partial {
+			if !strings.Contains(p.Reason, deskkit.ForgeLimitSpentText) {
+				t.Errorf("%s: #%d: %s", kind, p.Number, p.Reason)
+			}
+		}
+	}
+}

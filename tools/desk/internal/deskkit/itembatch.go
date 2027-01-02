@@ -319,12 +319,19 @@ var graphQLQuotaText = lazyRegexp(`(?i)API rate limit (?:already )?exceeded`)
 // REST has a quota of its own, so its reads may go on. A secondary limit is about both, and so is any
 // limit that is not certainly this one.
 func GraphQLQuotaSpent(err error) bool {
+	var ae *ForgeAPIError
+	return hourlyQuotaSpent(err) && (!errors.As(err, &ae) || ae.Path == "/graphql")
+}
+
+// hourlyQuotaSpent reports whether err certainly says that the quota for the hour is used up, of the
+// kind of read that met it.
+func hourlyQuotaSpent(err error) bool {
 	if err == nil || IsForgeRateLimited(err) {
 		return false
 	}
 	var ae *ForgeAPIError
 	if errors.As(err, &ae) {
-		return ae.Path == "/graphql" && (ae.limitByHeader() && !ae.RetryAfter || graphQLQuotaText.MatchString(ae.Message))
+		return ae.limitByHeader() && !ae.RetryAfter || graphQLQuotaText.MatchString(ae.Message)
 	}
 	return graphQLQuotaText.MatchString(err.Error())
 }
@@ -341,8 +348,11 @@ func (e errAlone) Unwrap() error { return e.error }
 
 // readAlone is the own read of an item that a shared answer did not give whole.
 func (g *GitHubForge) readAlone(repo ForgeRepo, kind ItemKind, n int) ItemRead {
-	forgeAlone.Add(1)
-	return ReadItem(g, repo, kind, n)
+	one := ReadItem(g, repo, kind, n)
+	if !notSent(one.Err) {
+		forgeAlone.Add(1)
+	}
+	return one
 }
 
 // itemBatch halves a request that the forge could not finish, down to single reads, so an item that
@@ -354,6 +364,7 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 	if g.onlyRepo != "" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {
 		return itemFailures(numbers, Refused("this read serves only "+g.onlyRepo+"; "+repo.Slug()+" is another repository"))
 	}
+	g = g.stopping(&LimitStop{Any: kind == ItemChangeCommits})
 	out := map[int]ItemRead{}
 	answered := false
 	alone := func(numbers []int) {
@@ -417,7 +428,7 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 }
 
 // nameCommits finds the accounts of the commits that a shared answer listed. A change with a commit
-// whose accounts were not found is read by itself.
+// whose accounts were not found is read by itself, and after a limit no request is sent for either.
 func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]ItemRead) {
 	var all []gqlCommit
 	for _, n := range slices.Sorted(maps.Keys(out)) {
@@ -443,9 +454,8 @@ func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]Ite
 		case spent != nil:
 			read = ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", kind, repo.Slug(), n, ForgeLimitSpentText), spent)}
 		default:
-			if read = g.readAlone(repo, kind, n); spent == nil {
-				spent = read.spent()
-			}
+			read = g.readAlone(repo, kind, n)
+			spent = read.spent()
 		}
 		out[n] = read
 	}

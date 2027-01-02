@@ -57,8 +57,9 @@ func (k commitKey) String() string {
 
 // commitAccounts gives the accounts of commits, by SHA. known are accounts by their number, in the form
 // of the forge's own reads. A commit whose accounts are not certain is left out; the error is a used-up
-// limit only.
+// limit only. Nothing is read once one was met, here or before, and what is known by then is given.
 func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, known map[int64]Account) (out map[string]CommitAccounts, spent error) {
+	g = g.stopping(&LimitStop{Any: true})
 	type open struct {
 		CommitAccounts
 		keys [2]commitKey // of the author and of the committer
@@ -85,7 +86,7 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, known 
 	tried, doubt := map[commitKey]int{}, map[commitKey]bool{}
 	for _, o := range all {
 		for _, key := range o.keys {
-			if _, ok := named[key]; spent != nil || ok || o.sure || tried[key] >= commitTries {
+			if _, ok := named[key]; ok || o.sure || tried[key] >= commitTries {
 				continue
 			}
 			who, own := g.commitNamed(repo, key, o.SHA, key == o.keys[0])
@@ -93,7 +94,7 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, known 
 			case own == nil:
 				named[key] = who
 			case ForgeLimitSpent(own.Err):
-				spent = own.Err // what is known by now is given all the same
+				spent = own.Err
 			case own.Err != nil:
 				tried[key]++
 			default: // it settles the other side as well
@@ -165,9 +166,11 @@ func (g *GitHubForge) commitNamed(repo ForgeRepo, key commitKey, sha string, aut
 	if time.Since(known.at) < commitNamesFor {
 		return known.Account, nil
 	}
-	forgeAlone.Add(1)
 	began := time.Now()
 	one := g.readCommit(repo, sha, nil, true)
+	if !notSent(one.Err) {
+		forgeAlone.Add(1)
+	}
 	if one.Err != nil {
 		return who, &one
 	}
