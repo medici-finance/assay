@@ -717,7 +717,7 @@ At runtime the tools read/write, under `~/.config/assay/`:
   `perf/<YYYY-MM-DD>.jsonl` day files kept 7 UTC days and pruned on write, plus
   `perf/install-id`. Separate from the audit ledger by design — see
   [Local performance history](#local-performance-history--deskperf).
-- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`,
+- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`, `deskpost`,
   `deskpr`, `deskfile`, `deskclose` and `deskreply` commands may have in flight together
   (8, half of `ASSAY_TOKEN_CONCURRENCY_TRIP`). A command that finds none free reads one
   request at a time, and never waits for one. The locks end with their process, so the
@@ -3356,7 +3356,30 @@ inventory and lists every observable change.
   **E2BIG** (one deny-path per registered worktree) and the #742 writeguard mis-classifies
   top-level worktrees as the shared checkout. It runs these steps:
   1. **Step A (always safe):** `git worktree prune` — drops admin entries whose directories
-     are already gone (pure bookkeeping, no working tree touched). Unconditional within the
+     are already gone (pure bookkeeping, no working tree touched). Before it, as before every
+     repo-wide prune in deskwt, the HEAD commit of such an entry, when it is on no branch, tag
+     or remote, gets the ref `refs/assay/saved-worktrees/<commit>`. Nothing else in the entry
+     is saved: its reflog with any commits that were reset away, its index, an interrupted
+     rebase, merge or bisect, and the refs under `refs/worktree/`. No push or fetch touches these refs by default, the branch
+     GC leaves them alone, and such a commit does not count as pushed. While there are any, the
+     sweep prints one line with their number and the commands that list, take up and delete
+     them. An entry whose commit cannot be saved (its history is damaged, or git cannot
+     write the ref) stays, and nothing else waits for it: the sweep puts
+     git's own lock on that entry, with a reason that starts with `deskwt:`, names it with the
+     cause in a warning, counts it as held and locked-held, and prunes the others. The next
+     prune that can save the commit takes the lock off and drops the entry. `remove` and
+     `role-clean` do the same for the entries beside their own, and succeed. If the entry
+     cannot be locked either, that prune does not run and nothing is deleted in that run
+     (`remove` exits 6 with the tree whole, a sweep holds every candidate and goes on with the
+     rest); only a full disk does not stop the deletes, since they make the room. A dry run
+     gives the same counts, except that it cannot foresee a write that fails for a cause it
+     cannot see in the files, such as a full disk, and that the branch GC still counts the branch
+     of a worktree it would prune or remove as held. Limits: an entry whose HEAD file is empty or
+     garbled names no commit and is dropped; a kill between the two steps of that lock leaves
+     one without a reason, which only `git worktree unlock` takes off; git counts a folder it cannot reach
+     as gone, so a worktree on an unmounted disk or below an unreadable folder is pruned too
+     unless it is locked (its HEAD commit is saved, its staged edits are not); and `deskmerge`
+     runs a repo-wide `git worktree prune` of its own that saves nothing. Unconditional within the
      worktree arms: no flag turns it on or off there. (`--branches-only` runs the branch GC
      alone, skipping every worktree arm including this one.)
   2. **Step A1 (always safe):** the **stale-registration sweep** — handles admin entries
@@ -3369,8 +3392,10 @@ inventory and lists every observable change.
      gates: the **scope gates** every arm enforces (never the shared checkout, never the
      current worktree, never outside the sanctioned prefixes); a **content proof** read
      from the admin dir's HEAD — a valid branch target that positively resolves to a commit, or a
-     detached commit already on `refs/remotes/origin/main`, else HELD (clearing would
-     strand possibly-unpushed commits), and a content-held husk is also excluded from the
+     detached commit on a branch, a tag or a remote-tracking ref (or saved as in Step A), else
+     HELD (clearing would strand possibly-unpushed commits), and nothing else in the entry that
+     would be lost ([below](#--reclaim-stale-locks--giving-the-lock-a-lifecycle)); a
+     content-held husk is also excluded from the
      lock-reclaim pass so the post-reclaim prune cannot drop it; and the **lock rule** —
      the default sweep NEVER retires a lock, so a locked husk clears only when
      `--reclaim-stale-locks` has proven its lock stale this same sweep (git's own
@@ -3440,6 +3465,16 @@ inventory and lists every observable change.
      gated on its lease set re-read under its own lock at act time. The pass is silent
      when every cache is within policy; the summary gains a cache segment only when it
      reclaimed, reaped, or found pressure it could not clear.
+
+A removal finishes or leaves the worktree whole and registered, in `prune`, `remove`,
+`role-clean` and review retirement alike. Before anything is deleted, folders without write
+permission (a Go module cache has them) are made writable; one that belongs to another user
+stops the removal and is named, in a dry run too. The worktree is then renamed to a
+`.deskwt-removing-*` folder at the top of the worktree folders and deleted there. If the delete
+itself is cut off, that folder is what is left, and a later sweep names it for deletion by hand.
+When that rename fails, as for a worktree on another file system, the folder is next to the
+worktree instead, and a sweep does not find it inside a subfolder.
+When the disk is too full even for the rename, the worktree is deleted where it is.
 
 Every sweep prints one summary line with four counts — **pruned** (bookkeeping entries
 dropped), **removed**, **held** (with **locked-held** broken out), and **locks-reclaimed** —
@@ -3574,18 +3609,29 @@ deliberately weak:
 - It only **unlocks**. It removes nothing. Every gate in Step B then runs on the unlocked
   worktree unchanged — dirty / unpushed / unmerged / fresh-at-tip are still LEFT — so a
   reclaim can never lose work.
+- It leaves the lock on a worktree whose `.git` file or folder is gone, unless the entry holds
+  nothing beyond a HEAD that is safe elsewhere, because the prune after the unlock would drop
+  the entry. An unpushed HEAD, a commit that only the entry's reflog names, an interrupted
+  rebase, merge or bisect, a ref under `refs/worktree/`, staged changes, a submodule's
+  repository and any file it does not know all keep it. So does an entry it cannot read, and
+  a path that two entries name. The sweep prints the reason and the way back: `git worktree
+  repair`, after making the folder again if that is gone.
 - It acts only on worktrees under the sanctioned prefixes; never the shared checkout, never
   the current worktree.
 - It acts on **evidence**, in this order:
   1. **Session death (preferred).** The lock reason carries a `session=<id>` stamp; that id
      is looked up in the roster beacons the desk already keeps
      (`<StateDir()>/roster/<session>.json`, re-stamped with `updated` while the session
-     lives). No beacon, or a beacon that stopped being re-stamped for an hour, is positive
+     lives). A beacon that stopped being re-stamped for an hour is positive
      evidence the session is gone. A beacon inside the window is positive evidence it is
-     **alive**, and a live session's lock is held even past its TTL.
+     **alive**, and a live session's lock is held even past its TTL. **No** beacon is
+     could-not-check: the roster read is the caller's own HOME's, the lock does not say which
+     HOME its session uses, and some sessions write none. Such a lock is held until its beacon
+     is found stale or `--lock-ttl` judges it, and the sweep says how many there are.
   2. **Age (`--lock-ttl`, default `0` = disabled).** Git keeps exactly one timestamp for a
      lock — the mtime of the `locked` file in the worktree's admin directory. Older than the
-     TTL ⇒ stale. This is the fallback for locks that name no session. `--lock-ttl` without
+     TTL ⇒ stale. This is the fallback for locks that name no session, or one without a
+     beacon here. `--lock-ttl` without
      `--reclaim-stale-locks` is **refused** rather than silently inert.
 - Anything else is held: an unreadable roster, an unparseable beacon timestamp, a missing
   admin file. None of them are evidence of death, so none of them reclaim a lock.
@@ -6326,6 +6372,66 @@ budget per run, so a refusal never waits twice: a run whose write-window lock (o
 lock) stayed busy makes a single attempt at the audit lock for its refusal row and, failing
 that, appends it unlocked. `TestAuditWaitIsBounded` and `TestPrepRefusalWaitsOnce` pin the
 upper bound.
+
+**`deskpost` and `deskrelease` hold it for the write only, too.** Both used to hold the lock
+across every forge call, so commands on one host ran one behind the other and, past about eleven
+`deskpost ready` at once, gave up with exit 6. Now each runs in two steps
+(`cmd/deskpost/writeflow.go`, `cmd/deskrelease/writeflow.go`):
+
+1. *Prepare, without the lock.* The verb's checks run on reads issued side by side
+   (`cmd/deskpost/evidence.go`). Nothing is written. The checks keep their order, so the refusal
+   reported is the same one when several apply. A run whose budget is already spent skips this
+   step and makes no request.
+2. *Land, under the lock.* Ledger read, budget check, duplicate check, last reads, the write (for
+   `ready`, also the post-flip merge check), the audit append. The same verb body runs again here,
+   on the ledger as it is now.
+
+Both steps read the whole ledger, and the second sees every row written by then
+(`deskkit.LedgerReader`). It parses only what it cannot prove unchanged: the live file's earlier
+lines are kept if their bytes still have the same SHA-256, a closed segment if it is the same file
+with the same size, modification time and change time and had been left alone for a minute before it
+was first read. Anything else, and every closed segment on a platform without change times
+(Windows), is parsed again.
+
+What preparation found is used under the lock only if nobody was in the way. A run that found the
+lock busy, or finds a new ledger row for its change, makes every forge read again under the lock and
+decides again (`attempt.refresh`; a `--dry-run` only as said below), so a head that moved meanwhile gets a fresh decision
+(`TestQueuedReadyDecidesOnWhatIsThereNow`), and so does a refusal: the approval that was missing
+may be what the run ahead posted (`TestQueuedRefusalIsDecidedAgain`). A login that failed before the
+wait is tried again as well (`TestQueuedRunLogsInAgainAfterAFailedLogin`). A login that worked is
+handled per forge. The GitLab token is read from its file again, for the reads and the write alike,
+because `desktoken` ends the old one whenever it makes a new one
+(`TestQueuedGitLabRunWritesWithTheNewToken`); without a usable file the run refuses. On GitHub the
+run keeps the token it has, so a login that is down after the wait does not stop it
+(`TestQueuedGitHubRunKeepsItsLogin`).
+
+**The last reads start when every other read has answered.** Reads side by side are not all as old
+as each other, so what a run decides on last is never in the same batch as the rest, whether it
+waited for the lock or not (`TestLastReadsStartAfterEveryOtherRead`). `ready` asks for the comments
+after its checks, and then for the change and its reviews; `review` ends with the change and its
+reviews, and `comment --head` with the change. If the change is the slower of the last two, the
+reviews are read once more. This costs a request's time or two per run under the lock. Putting
+these reads back into the batch flips a change whose head moved, or that got a hold, while its CI
+was being read.
+
+The outbound-write check of the caller's text is decided once per attempt, so the house callout is
+asked once for it however often the body runs. Its notices, messages and audit rows are written by
+the pass under the lock (`deskkit.DecideOutbound`): a refusal by the callout is one
+`outbound_callout` row, as the circuit breaker counts them (`TestCalloutRefusalIsReportedOnce`), and
+a run that gives up on the lock leaves only its own row. The text that goes out is checked again at
+the write.
+
+A `--dry-run` makes no request under the lock, unless its answer is more than five seconds old by
+the time it gets the lock or its change has a new ledger row.
+
+While it prepares, `deskpost` takes the requests it sends beside its first from the host's shared
+places (`forge-reads/`, 8 of them), like the other commands that read ahead, so all of them stay
+under GitHub's limit of 100 simultaneous requests on one token. With none free it reads one request
+at a time; it is not refused. The run that holds the audit lock asks for no place, because every
+other writer waits for it: it has at most 12 requests open (`TestReadsWithoutAFreePlace`). With C
+commands running that is C + 18 requests at most. The advisory size and surface labels are
+applied after the audit row is written and the lock is released
+(`deskpost-labels-N.lock` keeps two runs on one change apart).
 
 Two details are load-bearing and easy to undo:
 

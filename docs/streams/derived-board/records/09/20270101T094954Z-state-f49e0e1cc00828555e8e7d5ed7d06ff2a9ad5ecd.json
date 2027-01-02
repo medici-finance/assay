@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "derived-board/09",
+  "at": "2027-01-01T09:49:54.962973Z",
+  "by": {
+    "login": "assay-issue-loop-app[bot]",
+    "uid": 306484374,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "state": {
+    "to": "withdrawn",
+    "from": "todo",
+    "why": "statusgen was rebuilt: its reconcile asks for at most the 500 merged pull requests that changed last, which is the bound this brief wanted, and the ledger that it would read is not built (derived-board/08 is withdrawn)"
+  }
+}

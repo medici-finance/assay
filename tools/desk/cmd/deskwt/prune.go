@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -37,11 +41,13 @@ type pruneResult struct {
 	reclaimed  []reclaimEntry // locks retired this sweep (only with --reclaim-stale-locks)
 	warns      []string       // things the sweep could not do, said out loud
 
+	savedLine string // the saved commits of lost worktrees, "" for none (savecommits.go)
+
 	// staleRegs are the registrations the STALE-REGISTRATION pass cleared (stalereg.go):
 	// worktree directory present but its .git gitdir file gone. Clearing deletes the
 	// admin dir (.git/worktrees/<id>/), so it happens only behind the pass's three gates:
 	// the scope gates every arm enforces, an admin-HEAD proof that its target remains retained
-	// (a positively resolving branch, or on the remote mainline), and — for a locked husk — a lock the
+	// (a positively resolving branch, or a detached commit with a ref, lockedentry.go), and — for a locked husk — a lock the
 	// reclaim pass retired THIS sweep. The directory is always left on disk, untouched.
 	staleRegs []staleRegEntry
 
@@ -131,8 +137,8 @@ type pruneOpts struct {
 //	  a lock makes `git worktree prune` keep forever. It runs the same scope gates as
 //	  every other arm (never the shared checkout, never the current worktree, never
 //	  outside the sanctioned prefixes), and clears a registration only when its admin
-//	  HEAD target is retained (a positively resolving branch, or a detached commit already
-//	  on refs/remotes/origin/main) AND it is not locked — the default sweep never
+//	  HEAD target is retained (a positively resolving branch, or a detached commit that has a
+//	  ref, and nothing else in the entry, lockedentry.go) AND it is not locked — the default sweep never
 //	  retires a lock; a locked husk clears only when --reclaim-stale-locks has proven
 //	  the lock stale this sweep. The directory is always left on disk, untouched. Each
 //	  cleared entry prints its own line, and the summary gains a
@@ -533,6 +539,9 @@ func renderSweepDetail(w io.Writer, res pruneResult) {
 	// The cache pass's per-root rows: the orphaned roots a live sweep reaped (named, never
 	// counted into silence), and the dry-run would-act plan.
 	renderCacheDetail(w, res.cache)
+	if res.savedLine != "" {
+		_, _ = fmt.Fprintln(w, "  "+res.savedLine)
+	}
 	for _, warn := range res.warns {
 		fmt.Fprintf(w, "  warning: %s\n", warn)
 	}
@@ -839,11 +848,39 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// stderr and drops nothing. Before this, Step A ran unconditionally and the dry-run
 	// check sat a hundred lines further down inside the candidate loop, so `prune
 	// --dry-run` mutated .git/worktrees/ before it reported anything.
-	dropped, aErr := bookkeepingPrune(dir, opts.dryRun)
-	if aErr != nil {
+	//
+	// A commit that only a dropped entry names gets a ref first (savecommits.go). An entry whose
+	// commit cannot get one is locked and named, and the others are dropped. If it cannot be
+	// locked either, no entry can be dropped this sweep, so nothing is deleted whose entry would
+	// then be left over: noRemoval says why. A full disk is the exception (secureBeforeDelete).
+	var saved []string
+	keptPaths := map[string]bool{}
+	noRemoval := ""
+	note := func(out pruneOutcome) {
+		saved = append(saved, out.saved...)
+		res.bookkept += out.dropped
+		for _, k := range out.kept {
+			if warn := k.String(); !slices.Contains(res.warns, warn) {
+				res.warns = append(res.warns, warn)
+			}
+			keptPaths[k.path] = true
+		}
+	}
+	bookkeep := func() error {
+		out, err := pruneRegistrations(guard, dir, nil, opts.dryRun)
+		note(out)
+		if errors.Is(err, errNotSaved) {
+			res.warns = append(res.warns, err.Error())
+			if !diskFull(err) {
+				noRemoval = "left whole: " + err.Error()
+			}
+			return nil
+		}
+		return err
+	}
+	if aErr := bookkeep(); aErr != nil {
 		return res, deskkit.Unverifiable("git worktree prune (bookkeeping) failed", aErr)
 	}
-	res.bookkept = dropped
 
 	// Enumerate AFTER the bookkeeping prune so already-gone entries are not iterated —
 	// but BEFORE the reclaim pass, because Step A1's content judgements (below) must feed
@@ -865,10 +902,25 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		return res, lkErr
 	}
 
+	// A dry run goes on from what Step A would have left: the entries it would lock or unlock, and
+	// without those git would drop, whose .git file is not there.
+	dropPlanned := func() {
+		roots = slices.DeleteFunc(roots, func(rt string) bool {
+			_, isLocked := locked[rt]
+			_, err := os.Lstat(filepath.Join(rt, ".git"))
+			return !isLocked && err != nil
+		})
+	}
+	if opts.dryRun {
+		maps.DeleteFunc(locked, func(_, reason string) bool { return reason == notSavedLock })
+		for rt := range keptPaths {
+			locked[rt] = notSavedLock
+		}
+		dropPlanned()
+	}
+
 	// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of
-	// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass for the same
-	// reason the enumeration is: Step A1's content gate answers "is this husk's detached
-	// HEAD on the mainline" from this set.
+	// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass.
 	sc := newSweepCtx(dir)
 	if sc.mainAncestors == nil {
 		res.warns = append(res.warns,
@@ -879,8 +931,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// Step A1, phase 1 — stale-registration CONTENT judgements (stalereg.go; pure reads,
 	// no mutation): the directory EXISTS but its .git gitdir file is GONE. Clearing the
 	// registration deletes the admin dir (.git/worktrees/<id>/ — HEAD, index, reflog), so
-	// a husk whose admin HEAD is DETACHED and not on the mainline is HELD: clearing it
-	// would strand possibly-unpushed commits. The sweep's scope gates (shared checkout,
+	// a husk whose admin HEAD cannot be read or resolved is HELD. The sweep's scope gates (shared checkout,
 	// current worktree, sanctioned prefixes) apply exactly as in every other arm.
 	staleVerdicts := judgeStaleRegistrations(guard, sc, cwd, roots, locked)
 
@@ -890,9 +941,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// admin entry of a LOCKED worktree — those entries are exactly the ones a permanent lock
 	// makes immortal, and they only become droppable once the lock is gone.
 	//
-	// The exclusion is Step A1's content-held LOCKED husks: unlocking one would feed it to
-	// that second bookkeeping prune, which drops the registration (and, for a detached
-	// HEAD, the last ref to its commits) the content gate just held.
+	// The exclusion is Step A1's content-held LOCKED husks, and every broken entry that holds more
+	// than a HEAD that is safe elsewhere (lockedentry.go): unlocking one would feed it to that
+	// second bookkeeping prune, which drops the registration the content gate just held.
 	//
 	// Under --dry-run this pass REPORTS what it would unlock and unlocks nothing: a dry run
 	// that silently retired locks would be a worse surprise than one that silently pruned
@@ -901,14 +952,21 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// is read once per sweep. A failed read is kept, not returned: the sweep continues and
 	// every tree it cannot map is held below, never judged idle or free of a review handoff.
 	admins, adminsErr := guard.worktreeAdminDirs()
+	var entryHeld map[string]string
 	if opts.reclaimStaleLocks {
+		entryHeld = brokenLockedHolds(guard, dir, cwd, locked)
+		for i, v := range staleVerdicts {
+			if why := entryHeld[v.entry.path]; why != "" {
+				staleVerdicts[i].holdReason = why
+			}
+		}
 		except := staleRegHeldLocked(staleVerdicts)
 		if except == nil {
 			except = map[string]bool{}
 		}
 		for rt := range locked {
 			// With no readable registry, any lock may belong to a pending review.
-			if adminsErr != nil || hasReviewReceipt(admins[rt]) {
+			if adminsErr != nil || admins[rt] == "" || entryHeld[rt] != "" || hasReviewReceipt(admins[rt]) {
 				except[rt] = true
 			}
 		}
@@ -934,8 +992,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	for _, r := range res.reclaimed {
 		reclaimedLocks[r.path] = r.reason
 	}
-	staleCleared, staleHeld, staleWarns, staleErr := clearStaleRegistrations(guard, dir, staleVerdicts, reclaimedLocks, opts.dryRun)
+	staleCleared, staleHeld, staleWarns, others, staleErr := clearStaleRegistrations(guard, dir, staleVerdicts, reclaimedLocks, opts.dryRun)
 	res.staleRegs = staleCleared
+	note(others)
 	res.skips = append(res.skips, staleHeld...)
 	res.warns = append(res.warns, staleWarns...)
 	if staleErr != nil {
@@ -951,11 +1010,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// Clear husks behind their rollback boundary before any later bookkeeping or
 	// inventory read can fail. A failed clear has restored its lock by this point.
 	if len(res.reclaimed) > 0 && !opts.dryRun {
-		second, sErr := bookkeepingPrune(dir, false)
-		if sErr != nil {
+		if sErr := bookkeep(); sErr != nil {
 			return res, deskkit.Unverifiable("git worktree prune (bookkeeping, after lock reclaim) failed", sErr)
 		}
-		res.bookkept += second
 		// The reclaim changed the state both views were read from: locks it retired
 		// are gone, and the prune above may have dropped newly-droppable entries.
 		// Re-read so the candidate loop judges the registration as it STANDS, never
@@ -969,6 +1026,18 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			return res, lkErr
 		}
 	}
+	if opts.dryRun && len(res.reclaimed) > 0 {
+		for _, r := range res.reclaimed {
+			delete(locked, r.path)
+		}
+		before := len(roots)
+		dropPlanned()
+		res.bookkept += before - len(roots) - len(res.staleRegs) // those are counted as cleared
+	}
+
+	slices.Sort(saved)
+	res.savedLine = savedCommitsLine(dir, len(slices.Compact(saved)), opts.dryRun)
+	res.warns = append(res.warns, leftoverRemovals(guard, time.Now())...)
 
 	// The sweep's clock, read once: the fresh-worktree safety window's age test and the
 	// activity gate's.
@@ -983,6 +1052,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// pendingRemoved collects the trees deleted in this loop. Their admin entries are
 	// dropped ONCE after the loop (see the batched deregistration below), not per removal.
 	var pendingRemoved []string
+	// pendingEntries are the ids of those admin entries: a second entry can name the same path.
+	var pendingEntries []string
 	// removedPaths is the sweep's removals (and, under --dry-run, its would-removals) from
 	// BOTH arms, for the cache pressure pass's orphan reap (Step D): a marked cache root
 	// whose trust domain binds it to one of these paths lost its owner this sweep.
@@ -1014,6 +1085,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 	}
 
+	noBeacon := 0
 	for _, rt := range roots {
 		// Stale registrations — cleared AND held alike — are Step A1's, already reported
 		// there; the candidate loop has nothing left to ask of them (their tree cannot be
@@ -1038,7 +1110,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		admHold := ""
 		idleHold := ""
 		if !protected {
-			idleHold = activityHold(admins, adminsErr, rt, opts.minIdle, sweepNow)
+			if idleHold = noRemoval; idleHold == "" {
+				idleHold = activityHold(admins, adminsErr, rt, opts.minIdle, sweepNow)
+			}
 			if admErr != nil {
 				admHold = "could-not-check: verifier admissions: " + errText(admErr)
 			} else {
@@ -1109,6 +1183,13 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 				// --dry-run stops here exactly as the ordinary arm does: count the
 				// would-be reap, record the plan row, delete nothing and unlock nothing.
 				if opts.dryRun {
+					if err := removalBlocked(rt); err != nil {
+						v.reap = false
+						v.reason += "; reap failed: " + errText(err)
+						res.plan = append(res.plan, v)
+						res.skips = append(res.skips, skipEntry{rt, "dead-session reap failed: " + errText(err)})
+						continue
+					}
 					res.reaped++
 					res.plan = append(res.plan, v)
 					removedPaths = append(removedPaths, rt)
@@ -1118,7 +1199,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 					res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
 					continue
 				}
-				branch, rerr := reapWorktree(sc, dir, rt, isLocked)
+				entry := entryOf(guard, rt)
+				branch, rerr := reapWorktree(guard, sc, dir, rt, reason, isLocked)
 				if rerr != nil {
 					v.reap = false
 					v.reason += "; reap failed: " + errText(rerr)
@@ -1132,13 +1214,16 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 				if branch != "" {
 					pendingBranch[rt] = branch
 				}
-				pendingRemoved = append(pendingRemoved, rt)
+				pendingRemoved, pendingEntries = append(pendingRemoved, rt), append(pendingEntries, entry)
 				continue
 			}
 			// A KEEP is recorded and the worktree falls through to the ordinary arm,
 			// which may still clear it under the merge rule. The reap arm only ever ADDS
 			// removals; it takes none away.
 			res.plan = append(res.plan, v)
+			if strings.HasPrefix(v.reason, "held: "+noBeaconWhy) {
+				noBeacon++
+			}
 			if v.loose != "" {
 				// The ordinary arm removes no such tree either, and would report an unmerged
 				// one without naming the files. The plan is printed only by a dry run.
@@ -1153,7 +1238,11 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// Lock gate FIRST: a locked worktree is never deleted, whatever its content state
 		// says (a live agent's worktree was spared here only by luck of a content heuristic).
 		if isLocked {
-			res.skips = append(res.skips, skipEntry{rt, lockedReason(reason)})
+			why := lockedReason(reason)
+			if held := entryHeld[rt]; held != "" {
+				why += ": " + held
+			}
+			res.skips = append(res.skips, skipEntry{rt, why})
 			res.lockedHeld++
 			continue
 		}
@@ -1283,6 +1372,10 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// into origin/main.
 		// --dry-run stops here: count it as a would-remove, delete nothing.
 		if opts.dryRun {
+			if err := removalBlocked(rt); err != nil {
+				res.skips = append(res.skips, skipEntry{rt, "removal failed: " + err.Error()})
+				continue
+			}
 			res.removed++
 			removedPaths = append(removedPaths, rt)
 			continue
@@ -1314,27 +1407,31 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			res.skips = append(res.skips, skipEntry{rt, "changed during the sweep: " + hold})
 			continue
 		}
-		if rmErr := removeWorktreeTree(rt); rmErr != nil {
+		entry := entryOf(guard, rt)
+		if rmErr := removeWorktreeTree(guard, rt); rmErr != nil {
 			res.skips = append(res.skips, skipEntry{rt, "removal failed: " + rmErr.Error()})
 			continue
 		}
-		pendingRemoved = append(pendingRemoved, rt)
+		pendingRemoved, pendingEntries = append(pendingRemoved, rt), append(pendingEntries, entry)
 	}
+
+	res.warns = append(res.warns, noBeaconWarning(noBeacon)...)
 
 	// ONE deregistration pass for every tree deleted above. A path still registered after
 	// it is DEMOTED — it does not count as removed, and it is named in a warning — so the
 	// batching changes how many git invocations run, never the per-path verdict.
 	if len(pendingRemoved) > 0 {
-		stranded, sErr := strandedAfterDeregister(guard, dir, pendingRemoved)
+		stranded, sErr := strandedAfterDeregister(guard, dir, pendingRemoved, pendingEntries)
+		strandedSet := make(map[string]bool, len(pendingRemoved))
 		if sErr != nil {
 			// The deregistration itself could not be run or read. Every deleted tree is
 			// therefore UNVERIFIED: report them as such rather than counting them removed.
+			// The rest of the sweep does not depend on it.
 			for _, rt := range pendingRemoved {
+				strandedSet[rt] = true
 				res.skips = append(res.skips, skipEntry{rt, "removed from disk but deregistration unverifiable: " + sErr.Error()})
 			}
-			return res, nil
 		}
-		strandedSet := make(map[string]bool, len(stranded))
 		for _, rt := range stranded {
 			strandedSet[rt] = true
 			res.warns = append(res.warns,
@@ -1420,8 +1517,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 // nothing reads the tree again, and holding a repo handle on a deleted path is a footgun.
 //
 // The loose-file check is asked once more after that and before the unlock, so a tree that
-// gained a file since it was judged is kept with its lock.
-func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
+// gained a file since it was judged is kept with its lock. A removal that fails leaves the
+// tree whole, so its lock comes back with it.
+func reapWorktree(guard *pathGuard, sc *sweepCtx, dir, rt, lockReason string, isLocked bool) (string, error) {
 	// A branch that cannot be resolved is not a reason to abandon the reap — the worktree
 	// itself is what wedges the queue. The unresolvable branch is reported as a warning by
 	// the caller only if a DELETE fails; an unreadable one simply yields "" and is left.
@@ -1442,7 +1540,12 @@ func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
 	}
 
 	delete(sc.repos, rt)
-	if rmErr := removeWorktreeTree(rt); rmErr != nil {
+	if rmErr := removeWorktreeTree(guard, rt); rmErr != nil {
+		if isLocked {
+			if err := worktreeLockFn(dir, lockReason, rt); err != nil {
+				return "", deskkit.Unverifiable("could not restore the lock of "+rt+" after: "+rmErr.Error(), err)
+			}
+		}
 		return "", rmErr
 	}
 	return branch, nil
@@ -1601,16 +1704,19 @@ func mustAbsOrRaw(p string) string {
 	return p
 }
 
+// prunedEntry is one line of `git worktree prune --verbose`: the entry's name under worktrees/.
+var prunedEntry = regexp.MustCompile(`worktrees/([^:\n]+): `)
+
 // bookkeepingPrune runs the always-safe Step A — `git worktree prune --verbose`, which drops
 // admin entries whose working directories are already gone and touches no working tree — and
-// returns how many entries it dropped.
+// returns the names of the entries it dropped.
 //
-// The count is read from git's stderr as well as its stdout, and that is the whole point of
+// They are read from git's stderr as well as its stdout, and that is the whole point of
 // the helper: `git worktree prune --verbose` prints its per-entry report on STDERR, so a
 // caller reading stdout alone counts zero however many entries it just dropped. The summary
 // line is what tells an operator whether a sweep is draining the repo or spinning, so a
 // structurally-always-zero count is worse than no count at all.
-func bookkeepingPrune(dir string, dryRun bool) (int, error) {
+func bookkeepingPrune(dir string, dryRun bool) ([]string, error) {
 	argv := []string{"worktree", "prune", "--verbose"}
 	if dryRun {
 		// git's OWN dry run: it reports every entry it would drop, on the same stream,
@@ -1618,21 +1724,16 @@ func bookkeepingPrune(dir string, dryRun bool) (int, error) {
 		// reimplementing the entry-danglingness test.
 		argv = append(argv, "--dry-run")
 	}
-	stdout, stderr, err := runGitStreams(dir, argv...)
+	// The C locale: a translated report has another colon.
+	stdout, stderr, err := runGitCall(deskkit.ToolCall{Args: argv, Dir: dir, Env: append(os.Environ(), "LC_ALL=C")})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return countNonEmptyLines(stdout) + countNonEmptyLines(stderr), nil
-}
-
-func countNonEmptyLines(s string) int {
-	n := 0
-	for _, line := range strings.Split(s, "\n") {
-		if strings.TrimSpace(line) != "" {
-			n++
-		}
+	var ids []string
+	for _, m := range prunedEntry.FindAllStringSubmatch(stdout+"\n"+stderr, -1) {
+		ids = append(ids, m[1])
 	}
-	return n
+	return ids, nil
 }
 
 func plural(n int, one, many string) string {

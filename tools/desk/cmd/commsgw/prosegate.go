@@ -183,8 +183,8 @@ func (pg *ProseGate) Screen(ctx context.Context, env *comms.Envelope) ProseVerdi
 // payload). It reports whether the send may proceed: deliver is true ONLY for
 // clean-send. The returned error is the quarantine outcome (always carrying
 // ErrQuarantined once the held write itself succeeded), so a caller can log the
-// hold; the message is safe (held, never dropped) whether or not that error is
-// nil.
+// hold. An error that is not ErrQuarantined means the held write failed: the
+// message is neither held nor sent.
 func (pg *ProseGate) Gate(ctx context.Context, env *comms.Envelope, now time.Time) (verdict ProseVerdict, deliver bool, err error) {
 	verdict = pg.Screen(ctx, env)
 	if verdict == VerdictCleanSend {

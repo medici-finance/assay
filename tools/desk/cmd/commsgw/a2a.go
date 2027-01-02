@@ -81,6 +81,9 @@ func (g GatewayAgent) send(ctx context.Context, raw []byte, now time.Time) (*con
 	if err != nil {
 		return res.Env, err
 	}
+	if res.HoldErr != nil {
+		return res.Env, holdFailure(res.Env.ID, res.HoldErr)
+	}
 	if res.Stage != contract.StageAccepted {
 		return res.Env, fmt.Errorf("commsgw: peer ingress did not accept message %s (stage %s)", res.Env.ID, res.Stage)
 	}

@@ -17,7 +17,7 @@
         "containers": [
           {
             "name": "the-desk",
-            "image": "ghcr.io/medici-finance/assay/the-desk:v1.0.112@sha256:f3ea89dea31cf91e57a56bfbc025338a28f44a1a0f1cbed249d0e2bd85813fe6",
+            "image": "ghcr.io/medici-finance/assay/the-desk:v1.0.113@sha256:4ee9b4a53bc6963b495a5e92275795407bca10db5e16a46a6643e65e718f3078",
             "args": [
               "/usr/local/bin/desk-session"
             ],
@@ -82,7 +82,7 @@
         "containers": [
           {
             "name": "intake-desk",
-            "image": "ghcr.io/medici-finance/assay/intake-desk:v1.0.112@sha256:f963a304a5c8431d2c9140804f7793600c669e0c623d6740faa58e4811282348",
+            "image": "ghcr.io/medici-finance/assay/intake-desk:v1.0.113@sha256:1a8b93ca079e64b32e22bf1e73ba254bff276853f6d789e40bf8a19d0a5eac07",
             "args": [
               "/usr/local/bin/desk-session"
             ],
@@ -147,7 +147,7 @@
         "containers": [
           {
             "name": "worker-desk",
-            "image": "ghcr.io/medici-finance/assay/worker-desk:v1.0.112@sha256:cc66bc02de3f3bed93442f9896f16413ece8e8a926a3d5ab65542256131f7f67",
+            "image": "ghcr.io/medici-finance/assay/worker-desk:v1.0.113@sha256:7ca2ddd559d61c37888c3698d3a02368f9336b9c394b83b0419361ce79cc080a",
             "args": [
               "/usr/local/bin/desk-session"
             ],
@@ -212,7 +212,7 @@
         "containers": [
           {
             "name": "pr-review-desk",
-            "image": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.112@sha256:b0ffd47926bcf06dc45c77a682d9d3f7fa4c101d84381fca163055a2aee776ff",
+            "image": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.113@sha256:d805655952ea7de575d992a69b56674af353ee0c45c63a072751035769279b75",
             "args": [
               "/usr/local/bin/desk-session"
             ],
@@ -277,7 +277,7 @@
         "containers": [
           {
             "name": "verify-desk",
-            "image": "ghcr.io/medici-finance/assay/verify-desk:v1.0.112@sha256:17e2a02185f24f490716657c6931dafe03f7ab86713a06980e80c7c12a5d7967",
+            "image": "ghcr.io/medici-finance/assay/verify-desk:v1.0.113@sha256:bd1a00ff3a7c063d302171300e67156b3893f7f60240df5c95ed89b14a4568c2",
             "args": [
               "/usr/local/bin/desk-session"
             ],
