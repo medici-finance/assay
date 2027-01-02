@@ -8,4 +8,7 @@
 ### Fixed
 - `deskboard stalled` no longer lists a pull request as `unassessable` because a shared answer about
   its comments failed or lacked it. It reads that pull request by itself first.
+- When GitHub tells `deskboard stalled` to wait (a secondary limit), the run sends nothing more, for no
+  repository; the pull requests that were not read say so. An hourly limit that is used up for GraphQL
+  queries alone leaves the REST reads to go on.
 - A head commit's push date is read with one request in `deskboard actions` too, where it is needed.

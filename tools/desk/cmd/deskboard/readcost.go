@@ -87,7 +87,9 @@ var boardCacheDir = func() (string, error) {
 	return filepath.Join(dir, "deskboard-cache"), nil
 }
 
-func init() {
+func init() { installBoardTransport() }
+
+func installBoardTransport() {
 	deskkit.SetGitHubTransport(func(base http.RoundTripper) http.RoundTripper {
 		return &boardTransport{base: base}
 	})
@@ -356,6 +358,9 @@ func (t *boardTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := boardMeter.refusal(); err != nil {
 		return nil, err
 	}
+	if resp := boardLimits.answer(req); resp != nil {
+		return resp, nil
+	}
 	class := endpointClass(req.URL.Path)
 	cacheable := req.Method == http.MethodGet && req.Header.Get("If-None-Match") == "" &&
 		req.Header.Get("If-Modified-Since") == "" && req.Header.Get("Range") == ""
@@ -383,6 +388,7 @@ func (t *boardTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	boardMeter.observe(resp.Header)
+	boardLimits.hear(req, resp)
 	if resp.StatusCode == http.StatusNotModified && entry != nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()

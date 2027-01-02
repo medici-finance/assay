@@ -43,8 +43,10 @@ func ReadChangeActivity(f Forge, repo ForgeRepo, numbers []int) map[int]ItemRead
 		}
 		for n, read := range ReadItems(f, repo, ItemChangeActivity, group) {
 			out[n] = read
-			if err := read.spent(); err != nil {
-				spent = err
+			for _, err := range append(slices.Collect(maps.Values(read.Failed)), read.Err) {
+				if hit, wait := LimitIn(err); wait || hit && spent == nil {
+					spent = err
+				}
 			}
 		}
 	}
@@ -69,6 +71,64 @@ func itemReadHead(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 		read.unnamed = []gqlCommit{c}
 	}
 	return read, true
+}
+
+// forgeCommentsPage is how many comments the shared read asks for.
+const forgeCommentsPage = 100
+
+// itemReadReplies takes no page that is longer than the one asked for: what it holds is not known.
+func itemReadReplies(repo ForgeRepo, n int, raw json.RawMessage) (ItemRead, bool) {
+	read, whole := itemReadComments(repo, n, raw)
+	return read, whole && len(read.Comments) <= forgeCommentsPage
+}
+
+// waitForAllText is the forge's word to wait with every read, also where the same text names an allowance.
+var waitForAllText = lazyRegexp(`(?i)\bsecondary rate limit|\babuse detection`)
+
+// LimitIn reports whether err is a limit of the forge, and whether it is the word to wait with every
+// read. That is every limit but an hourly allowance that is used up: GraphQL queries have one and REST
+// reads another, so that one is about its own kind alone. The status does not tell them apart, and
+// neither do digits in the text: GitHub says either with 403 or 429.
+func LimitIn(err error) (hit, wait bool) {
+	if !ForgeLimitSpent(err) {
+		return false, false
+	}
+	words := err.Error()
+	var ae *ForgeAPIError
+	if errors.As(err, &ae) {
+		words = ae.Message
+	}
+	return true, !graphQLQuotaText.MatchString(words) || waitForAllText.MatchString(words)
+}
+
+// limitsFirst are the errors of a GraphQL answer, the forge's limits before all others and its word to
+// wait with everything before an allowance that is used up. An answer can say both, in any order, and
+// who reads the first limit alone must not take it for the allowance, which leaves REST reads to go on.
+type limitsFirst []answerProblem
+
+type answerProblem struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	Path    []any  `json:"path"`
+}
+
+func (l *limitsFirst) UnmarshalJSON(raw []byte) error {
+	var errs []answerProblem
+	if err := json.Unmarshal(raw, &errs); err != nil {
+		return err
+	}
+	rank := func(e answerProblem) int {
+		switch hit, wait := LimitIn(errors.New(strings.TrimSpace(e.Type + " " + e.Message))); {
+		case wait:
+			return 0
+		case hit:
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(errs, func(a, b answerProblem) int { return rank(a) - rank(b) })
+	*l = errs
+	return nil
 }
 
 // nameHead fills in who committed Head, or takes Head out when that was not found.
@@ -134,7 +194,7 @@ var compareHeadsQuery = func() string {
 // head's SHA. The forge compares branches here and says which commit it found at each: one that is
 // not the caller's (a push since, a branch of the same name in a fork) is not in the answer, and
 // neither is anything else that is not certain. For those the caller asks CompareRefs, but not after
-// an error: a limit is used up then, which those reads would meet as well.
+// an error: that is the forge's word to wait, which is for those reads as well.
 func CompareHeads(f Forge, repo ForgeRepo, base string, heads []BranchHead) (map[string]RefComparison, error) {
 	switch v := f.(type) {
 	case *outboundForge:
@@ -160,14 +220,15 @@ func (g *GitHubForge) compareHeads(repo ForgeRepo, base string, heads []BranchHe
 			next := queue[0]
 			queue = queue[1:]
 			err := g.compareHeadsGroup(repo, base, next, out)
+			hit, wait := LimitIn(err)
 			var again errAsk
 			switch {
 			case err == nil:
 				answered = true
-			case GraphQLQuotaSpent(err):
-				return out, nil // CompareRefs has an allowance of its own
-			case ForgeLimitSpent(err):
+			case wait:
 				return out, err
+			case hit:
+				return out, nil // CompareRefs has an allowance of its own
 			case errors.As(err, &again) && len(next) > compareHeadsPage/4:
 				queue = append(queue, next[:len(next)/2], next[len(next)/2:])
 			}
@@ -200,11 +261,7 @@ func (g *GitHubForge) compareHeadsGroup(repo ForgeRepo, base string, heads []Bra
 				}
 			} `json:"repository"`
 		} `json:"data"`
-		Errors []struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-			Path    []any  `json:"path"`
-		} `json:"errors"`
+		Errors limitsFirst `json:"errors"`
 	}
 	if err := g.doJSON(http.MethodPost, "/graphql", map[string]any{"query": compareHeadsQuery, "variables": vars}, &wire); err != nil {
 		if !ForgeLimitSpent(err) && (ghReadClass(err) == pager.Transient || IsForgeBodyOverCap(err)) {

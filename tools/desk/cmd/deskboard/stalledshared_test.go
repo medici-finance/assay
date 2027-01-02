@@ -152,6 +152,15 @@ func TestStalledReadsAloneWhatASharedAnswerDoesNotProve(t *testing.T) {
 		}, map[string]int{"comments": 1}},
 		"comments of null":       {"activity", func(w map[string]any) int { slotOf(w, "a1")["comments"] = nil; return 0 }, map[string]int{"comments": 1}},
 		"comments without nodes": {"activity", func(w map[string]any) int { slotOf(w, "a1")["comments"].(map[string]any)["nodes"] = nil; return 0 }, map[string]int{"comments": 1}},
+		"more comments than asked for": {"activity", func(w map[string]any) int {
+			reply := map[string]any{"createdAt": "2099-01-01T00:00:00Z", "author": standWorker.actor()}
+			nodes := make([]any, 101)
+			for i := range nodes {
+				nodes[i] = reply
+			}
+			slotOf(w, "a0")["comments"].(map[string]any)["nodes"] = nodes
+			return 0
+		}, map[string]int{"comments": 1}},
 		"a comment of null": {"activity", func(w map[string]any) int {
 			slotOf(w, "a1")["comments"].(map[string]any)["nodes"] = []any{nil}
 			return 0
@@ -365,10 +374,15 @@ func TestStalledLongLists(t *testing.T) {
 		p.comments = append(p.comments, standComment{standWorker, sf.now.Add(-time.Hour)}) // on the second page
 	})
 	sf.add(standMain, func(p *standPR) { p.longReviews = true })
+	sf.add(standMain, func(p *standPR) { // one page, and full
+		for range 100 {
+			p.comments = append(p.comments, standComment{standWorker, sf.now.Add(-100 * time.Hour)})
+		}
+	})
 	sf.add(standMain, nil)
 	want, _ := sf.alone(t, "--json")
 	got, sent := sf.run(t, "--json")
-	if got != want || strings.Count(got, `"headSHA"`) != 2 {
+	if got != want || strings.Count(got, `"headSHA"`) != 3 {
 		t.Fatalf("%s\n%s", standDiff(got, want), got)
 	}
 	if sent["reviews"] != 1 || sent["comments"] != 2 {

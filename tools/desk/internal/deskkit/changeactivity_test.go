@@ -2,6 +2,7 @@ package deskkit
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -111,6 +112,21 @@ func TestChangeActivityScope(t *testing.T) {
 			t.Errorf("another repository: #%d %+v", n, read)
 		}
 	}
+	many := make([]int, BatchSize(ItemChangeActivity)+1)
+	for i := range many {
+		many[i] = i + 1
+	}
+	for _, numbers := range [][]int{many, {0, 1}, {-1, 1}, {1, 1 << 31}} {
+		if got := ReadItems(g, repo, ItemChangeActivity, numbers); len(got) != len(numbers) {
+			t.Errorf("%d numbers, %d answers", len(numbers), len(got))
+		} else {
+			for n, read := range got {
+				if read.Err == nil {
+					t.Errorf("%d numbers: #%d was read", len(numbers), n)
+				}
+			}
+		}
+	}
 	if len(*asked) != 0 {
 		t.Errorf("asked %v", *asked)
 	}
@@ -199,5 +215,55 @@ func TestChangeActivityHeadWithoutDate(t *testing.T) {
 	got := ReadChangeActivity(&GitHubForge{Token: "fixture", BaseURL: srv.URL}, ForgeRepo{Owner: "example", Name: "repo"}, []int{7})[7]
 	if got.Err != nil || got.Head != nil || got.Failed[ItemChangeHead] == nil || got.Failed[ItemChangeReplies] != nil || len(got.Comments) != 1 {
 		t.Errorf("%+v", got)
+	}
+}
+
+// What a limit says is in its words, not in its status or in digits of a name.
+func TestLimitIn(t *testing.T) {
+	const allowance = "API rate limit exceeded for installation ID 14291."
+	for _, c := range []struct {
+		err       error
+		hit, wait bool
+	}{
+		{nil, false, false},
+		{errors.New("unavailable"), false, false},
+		{errors.New(allowance), true, false},
+		{errors.New("RATE_LIMITED " + allowance), true, false},
+		{errors.New("RATE_LIMITED"), true, true},
+		{errors.New("You have exceeded a secondary rate limit."), true, true},
+		{errors.New("abuse detection mechanism"), true, true},
+		{&ForgeAPIError{Status: 403, Path: "/graphql", Message: allowance, RateLimited: true}, true, false},
+		{&ForgeAPIError{Status: 429, Path: "/x", Message: allowance}, true, false},
+		{&ForgeAPIError{Status: 429, Path: "/x"}, true, true},
+		{&ForgeAPIError{Status: 403, Path: "/x", Message: allowance + "\nsecondary rate limit"}, true, true},
+		{&ForgeAPIError{Status: 403, Path: "/x", Message: "denied"}, false, false},
+	} {
+		if hit, wait := LimitIn(c.err); hit != c.hit || wait != c.wait {
+			t.Errorf("%v: %v, %v", c.err, hit, wait)
+		}
+	}
+}
+
+// Every error of an answer counts, and the word to wait goes before an allowance, in both orders.
+func TestChangeActivityHearsTheWordToWait(t *testing.T) {
+	const allowance, wait = `{"type":"RATE_LIMITED","message":"API rate limit exceeded."}`, `{"message":"You have exceeded a secondary rate limit."}`
+	repo := ForgeRepo{Owner: "example", Name: "repo"}
+	for errs, want := range map[string]bool{
+		allowance + "," + wait: true, wait + "," + allowance: true, `{"message":"unavailable"},` + wait: true, allowance: false,
+	} {
+		g, asked := headsForge(t, func(int) (int, string) { return 200, `{"data":{"repository":null},"errors":[` + errs + `]}` })
+		if _, err := CompareHeads(g, repo, "main", someHeads(60)); (err != nil) != want || len(*asked) != 1 {
+			t.Errorf("compares, %s: %v, asked %v", errs, err, *asked)
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{"data":{"repository":null},"errors":[`+errs+`]}`)
+		}))
+		for n, read := range ReadChangeActivity(&GitHubForge{Token: "fixture", BaseURL: srv.URL}, repo, []int{1, 2}) {
+			if hit, got := LimitIn(read.Err); !hit || got != want {
+				t.Errorf("activity, %s: #%d %v", errs, n, read.Err)
+			}
+		}
+		srv.Close()
 	}
 }

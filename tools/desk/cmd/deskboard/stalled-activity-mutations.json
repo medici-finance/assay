@@ -1,5 +1,5 @@
 {
-  "test": "go test -count=1 -timeout 240s -run 'TestStalled|TestCompareHeads|TestChangeActivity|TestReadChangeActivityStopsAtTheLimit|TestCompareAddsUp|TestReadCommitInfo' ./cmd/deskboard ./internal/deskkit",
+  "test": "go test -count=1 -timeout 240s -run 'TestStalled|TestRunLimits|TestLimitIn|TestCompareHeads|TestChangeActivity|TestReadChangeActivityStopsAtTheLimit|TestCompareAddsUp|TestReadCommitInfo' ./cmd/deskboard ./internal/deskkit",
   "control": {
     "name": "CONTROL: discard author reply activity",
     "file": "cmd/deskboard/stalled.go",
@@ -82,8 +82,8 @@
     {
       "name": "the next group is asked for after the limit is used up",
       "file": "internal/deskkit/changeactivity.go",
-      "old": "\t\t\t\tspent = err\n",
-      "new": "\t\t\t\t_ = err\n"
+      "old": "\t\t\t\t\tspent = err\n",
+      "new": "\t\t\t\t\t_ = err\n"
     },
     {
       "name": "another commit answers for the one asked for",
@@ -136,8 +136,8 @@
     {
       "name": "a used-up allowance for queries keeps the single compares back",
       "file": "internal/deskkit/changeactivity.go",
-      "old": "case GraphQLQuotaSpent(err):",
-      "new": "case false:"
+      "old": "\t\t\tcase hit:\n\t\t\t\treturn out, nil",
+      "new": "\t\t\tcase hit:\n\t\t\t\treturn out, err"
     },
     {
       "name": "compares are asked for outside the admitted repository",
@@ -150,6 +150,102 @@
       "file": "internal/deskkit/itembatch.go",
       "old": "\tif !more {\n\t\tif read, whole := k.read(repo, n, raw); whole {",
       "new": "\tif !more || part == ItemChangeReplies {\n\t\tif read, whole := k.read(repo, n, raw); whole {"
+    },
+    {
+      "name": "a comparison that is ahead may be behind too",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "return ahead > 0 && behind == 0",
+      "new": "return ahead > 0"
+    },
+    {
+      "name": "more comments than were asked for are taken",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "whole && len(read.Comments) <= forgeCommentsPage",
+      "new": "whole"
+    },
+    {
+      "name": "the first limit of an answer hides the word to wait",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "\t\tcase wait:\n\t\t\treturn 0\n",
+      "new": "\t\tcase wait:\n\t\t\treturn 1\n"
+    },
+    {
+      "name": "a limit does not go before other errors",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "\t\tcase hit:\n\t\t\treturn 1\n\t\t}\n\t\treturn 2",
+      "new": "\t\tcase hit:\n\t\t\treturn 1\n\t\t}\n\t\treturn 0"
+    },
+    {
+      "name": "the word to wait counts as an allowance where both stand",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": " || waitForAllText.MatchString(words)",
+      "new": ""
+    },
+    {
+      "name": "the word to wait leaves the single compares to go on",
+      "file": "internal/deskkit/changeactivity.go",
+      "old": "\t\t\tcase wait:\n\t\t\t\treturn out, err",
+      "new": "\t\t\tcase wait:\n\t\t\t\treturn out, nil"
+    },
+    {
+      "name": "nothing that was heard is kept",
+      "file": "cmd/deskboard/readcost.go",
+      "old": "\tboardLimits.hear(req, resp)\n",
+      "new": ""
+    },
+    {
+      "name": "a limit of the last run stops the next one",
+      "file": "cmd/deskboard/runlimits.go",
+      "old": "l.armed, l.wait, l.spent = armed, map[string]bool{}, map[string]bool{}",
+      "new": "l.armed = armed\n\tif l.wait == nil {\n\t\tl.wait, l.spent = map[string]bool{}, map[string]bool{}\n\t}"
+    },
+    {
+      "name": "the word to wait is for its own kind of reads alone",
+      "file": "cmd/deskboard/runlimits.go",
+      "old": "\t\tl.wait[req.URL.Host] = true\n",
+      "new": "\t\tl.spent[allowanceOf(req)] = true\n"
+    },
+    {
+      "name": "an allowance stops every read",
+      "file": "cmd/deskboard/runlimits.go",
+      "old": "\t\tl.spent[allowanceOf(req)] = true\n",
+      "new": "\t\tl.wait[req.URL.Host] = true\n"
+    },
+    {
+      "name": "the words for an allowance are not kept",
+      "file": "cmd/deskboard/runlimits.go",
+      "old": "\tcase l.spent[allowanceOf(req)]:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "a limit in an answer with HTTP 200 is not heard",
+      "file": "cmd/deskboard/runlimits.go",
+      "old": "(resp.StatusCode != http.StatusOK || req.URL.Path != \"/graphql\")",
+      "new": "true"
+    },
+    {
+      "name": "only the first error of an answer is heard",
+      "file": "cmd/deskboard/runlimits.go",
+      "old": "for _, e := range all {",
+      "new": "for _, e := range all[:min(2, len(all))] {"
+    },
+    {
+      "name": "HTTP 429 without words is no word to wait",
+      "file": "cmd/deskboard/runlimits.go",
+      "old": "status == http.StatusTooManyRequests || status",
+      "new": "status"
+    },
+    {
+      "name": "Retry-After is not heard",
+      "file": "cmd/deskboard/runlimits.go",
+      "old": " || status == http.StatusForbidden && h.Get(\"Retry-After\") != \"\"",
+      "new": ""
+    },
+    {
+      "name": "the limits of a run are not armed",
+      "file": "cmd/deskboard/stalled.go",
+      "old": "\tboardLimits.begin()\n",
+      "new": ""
     }
   ]
 }

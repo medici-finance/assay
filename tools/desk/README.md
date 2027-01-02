@@ -1985,10 +1985,17 @@ get a row, 25 in a request. A shared answer counts for a PR only with that PR's 
 repository, and only for the very head the PR was classified at. What is missing, cut off, in
 error or about another commit is read for that PR alone: one request for a commit, one for each
 100 comments, one for a compare. The shared answer does not name an app that committed a head, so
-one commit is read by itself for each pair of author and committer address. When the forge says
-that its limit is used up, nothing more is asked for: the PRs without an answer are
-`unassessable`, and a distance that was not read is `-1`. Nothing is kept between runs. On other
-forges each PR is read by itself.
+one commit is read by itself for each pair of author and committer address. Nothing is kept between
+runs. On other forges each PR is read by itself.
+
+**When GitHub names a limit.** The word to wait (a secondary limit, HTTP 429, or 403 with
+`Retry-After`) is for every read: for the rest of the run nothing more is sent to that host, in
+any step and for any repository. Requests that are already under way are not called back. An
+hourly allowance that is used up stops only its own reads with that token. GraphQL queries have
+one and REST reads another, so when the one for queries is used up, the compares are still read
+by REST, one for each row; comments have no such way. A PR whose clocks were not read is
+`unassessable`, and a distance that was not read is `-1`. The PR lists of all repositories are
+read first, and a run without one of them fails.
 
 Cron/loop wiring is not this verb's business — desks call `deskboard stalled --json` from
 their existing loops.

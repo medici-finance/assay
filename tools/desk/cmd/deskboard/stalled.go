@@ -158,9 +158,25 @@ func cmdStalled(hdr Header, minAgeHours int) (*Report, error) {
 		now: now, minAge: minAge, reviewerLogin: reviewerLogin,
 		briefStatus: briefStatus, knownBriefs: knownBriefs,
 	}
+	//
+	// Every repo's queue is read before any PR is looked into. A limit that the later reads meet
+	// stops what is still to be sent, for all repos (runlimits.go); then it costs rows, which say
+	// so, and not the run, which fails without one of the queues.
+	boardLimits.begin()
+	defer boardLimits.end()
 	repos := deskkit.AllowedRepos()
+	queues, qerr := sweepRepos(repos, boardSweepLimit, readReviewQueue)
+	if qerr != nil {
+		// Whole-repo enumeration failure: fail-closed (exit 6). "No stalled drafts in
+		// repo X" cannot be claimed when repo X's open PRs could not be read (#236).
+		return nil, qerr
+	}
+	queueOf := make(map[string]*deskkit.ReviewQueue, len(repos))
+	for i, repo := range repos {
+		queueOf[repo] = queues[i]
+	}
 	partials, serr := sweepRepos(repos, boardSweepLimit, func(repo string) (stalledPartial, error) {
-		return sweepStalledRepo(repo, sctx)
+		return sweepStalledRepo(repo, queueOf[repo], sctx), nil
 	})
 	if serr != nil {
 		return nil, serr
@@ -583,17 +599,11 @@ type stalledPartial struct {
 	truncated bool
 }
 
-// sweepStalledRepo is one repo's worth of the stalled sweep. A failure to enumerate the
-// repo's open PRs is returned as an error and therefore fails the whole run (#236); a
-// per-PR failure never is.
-func sweepStalledRepo(repo string, c stalledCtx) (stalledPartial, error) {
+// sweepStalledRepo is one repo's worth of the stalled sweep, over the open PRs of its queue. What
+// cannot be read of a PR is a labelled row, never an error of the run.
+func sweepStalledRepo(repo string, queue *deskkit.ReviewQueue, c stalledCtx) stalledPartial {
 	var part stalledPartial
-	prs, reviews, truncated, _, err := fetchReviewQueue(repo)
-	if err != nil {
-		// Whole-repo enumeration failure: fail-closed (exit 6). "No stalled drafts in
-		// repo X" cannot be claimed when repo X's open PRs could not be read (#236).
-		return stalledPartial{}, err
-	}
+	prs, reviews, truncated := boardQueue(repo, queue)
 	if truncated {
 		// Past the ceiling: some open PRs in this repo were never enumerated, so a clean
 		// board for it means "nothing stalled among the ones we saw", not "nothing
@@ -625,7 +635,7 @@ func sweepStalledRepo(repo string, c stalledCtx) (stalledPartial, error) {
 	for _, r := range rows {
 		part.outcomes = append(part.outcomes, r.outcome)
 	}
-	return part, nil
+	return part
 }
 
 // stalledPR is one PR on its way through the sweep.

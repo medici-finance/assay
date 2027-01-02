@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +34,7 @@ type standForge struct {
 	unserved []string
 	bend     func(kind string, answer map[string]any) (status int)
 	rest     func(kind, id string) (status int)
+	refusal  string // the body of an answer that bend or rest gave another status
 }
 
 // standBy is an account as a commit, a comment or a change names it.
@@ -212,7 +214,7 @@ func (sf *standForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	sf.mu.Unlock()
 	if rest != nil {
 		if status := rest(kind, id); status != 0 {
-			http.Error(w, `{"message":"not today"}`, status)
+			sf.refuseWith(w, status)
 			return
 		}
 	}
@@ -243,6 +245,15 @@ func (sf *standForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		sf.refuse(w, r.URL.Path)
 	}
+}
+
+func (sf *standForge) refuseWith(w http.ResponseWriter, status int) {
+	body := sf.refusal
+	if body == "" {
+		body = `{"message":"not today"}`
+	}
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body)
 }
 
 func (sf *standForge) refuse(w http.ResponseWriter, what string) {
@@ -319,7 +330,7 @@ func (sf *standForge) query(w http.ResponseWriter, r *http.Request) {
 	whole := map[string]any{"data": map[string]any{"repository": answer}}
 	if bend != nil {
 		if status := bend(kind, whole); status != 0 {
-			http.Error(w, `{"message":"not today"}`, status)
+			sf.refuseWith(w, status)
 			return
 		}
 	}
