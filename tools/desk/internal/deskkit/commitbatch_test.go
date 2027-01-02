@@ -280,11 +280,12 @@ func TestAnAppIsNoPersonInASharedAnswer(t *testing.T) {
 func TestAnOpenerLendsItsNameOnlyToItsOwnLogin(t *testing.T) {
 	h := newCommitHost(t)
 	h.who["copilot@example.test"] = Account{Login: "Copilot", ID: 8, Type: "Bot"}
-	shas := h.add(5, "copilot@example.test", byForge, true)
-	for _, sha := range shas {
+	shas := h.add(1, "1+worker[bot]@example.test", byForge, true) // its own read settles who byForge is
+	for _, sha := range h.add(5, "copilot@example.test", byForge, true) {
+		shas = append(shas, sha)
 		h.commits[sha].changes[0].Author = Account{Login: "copilot-agent[bot]", ID: 8, Type: "Bot"}
 	}
-	if queries, reads := h.check(t, shas); queries != 1 || reads != 1 {
+	if queries, reads := h.check(t, shas); queries != 1 || reads != 2 {
 		t.Errorf("%d queries and %d reads", queries, reads)
 	}
 }
