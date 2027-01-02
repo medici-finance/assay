@@ -1,0 +1,57 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "apps-installer/05",
+  "at": "2026-12-31T16:11:06Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "7a2009e751e7c3bf3cdfb4ec40ab2b2705ee2285",
+  "basis": "recorded",
+  "run": {
+    "tree": "64c4b69fb942f2834f7d51c7058bc0415d39137e",
+    "checks": [
+      {
+        "id": "2",
+        "hash": "8384dfba4237ed9a4b9e7cbc1b733d44804a290a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:2fd03f0317c68b75829168b850776f2c2766f0426ef56a351e7657de861eff2b"
+      },
+      {
+        "id": "3",
+        "hash": "478fb090ddca567488af67066a6acf3489c818cc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:2fd03f0317c68b75829168b850776f2c2766f0426ef56a351e7657de861eff2b"
+      },
+      {
+        "id": "4",
+        "hash": "8e5531ea54c3ed672681e25f045cc5a20f6240fc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:2fd03f0317c68b75829168b850776f2c2766f0426ef56a351e7657de861eff2b"
+      },
+      {
+        "id": "10",
+        "hash": "f360cf78242a6a55f39209c1517d1fcff3317672",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:0df1ec1ad9870642c518c15224b43e87c50028cdcd5bfe4d60c39a13d10f7bbf",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:2fd03f0317c68b75829168b850776f2c2766f0426ef56a351e7657de861eff2b"
+      }
+    ],
+    "started": "2026-12-31T15:54:17Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "any",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
