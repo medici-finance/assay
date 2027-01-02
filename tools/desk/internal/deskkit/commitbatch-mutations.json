@@ -273,9 +273,9 @@
     },
     {
       "name": "a request that was not sent is taken for a refusal",
-      "file": "internal/deskkit/keptlists.go",
-      "old": "!notSent(err) && (",
-      "new": "("
+      "file": "internal/deskkit/limitstop.go",
+      "old": "ForgeLimitSpentText+\", so \"+method",
+      "new": "\"after a refusal \"+method"
     },
     {
       "name": "each group of a run stops for itself",

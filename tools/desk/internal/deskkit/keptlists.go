@@ -487,11 +487,11 @@ func (k keptKind[N]) tries(walked bool) func(error) pager.Class {
 }
 
 // keptRefusal reports whether err says that this caller may not read the repository. A 403 that only a
-// header calls a limit can be one too, for the last request of the hour, so what is kept goes then. A
-// request that was not sent was not refused.
+// header calls a limit can be one too, for the last request of the hour, so what is kept goes then. The
+// error of a request that was not sent says in words that it is a limit.
 func keptRefusal(err error) bool {
 	var refused errKeptRefused
-	return errors.As(err, &refused) || !notSent(err) && (IsForgeNotFound(err) || IsForgeForbidden(err)) && !limitInWords(err)
+	return errors.As(err, &refused) || (IsForgeNotFound(err) || IsForgeForbidden(err)) && !limitInWords(err)
 }
 
 // keptRepoPath is a repository, or one of its lists: a refusal of such a path is about the repository,
