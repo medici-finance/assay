@@ -40,8 +40,8 @@
     {
       "name": "drop the stalled sweep's per-repo fail-closed propagation (#236: a clean board for a repo whose PRs were never read)",
       "file": "cmd/deskboard/stalled.go",
-      "old": "\t\treturn stalledPartial{}, err",
-      "new": "\t\treturn stalledPartial{}, nil"
+      "old": "\tqueues, qerr := sweepRepos(repos, boardSweepLimit, readReviewQueue)",
+      "new": "\tqueues, qerr := sweepRepos(repos, boardSweepLimit, func(repo string) (*deskkit.ReviewQueue, error) {\n\t\tif q, err := readReviewQueue(repo); err == nil {\n\t\t\treturn q, nil\n\t\t}\n\t\treturn &deskkit.ReviewQueue{}, nil\n\t})"
     },
     {
       "name": "make the policy-drift probe fail-closed (an unreadable repo's metadata kills the desk's primary read)",
