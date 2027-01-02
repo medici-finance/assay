@@ -1,0 +1,179 @@
+{
+  "test": "go test ./cmd/deskwt/ -count=1 -run 'TestBranchGC|TestPruneBranchGC'",
+  "control": {
+    "name": "CONTROL — a kept answer deletes: the proof is not repeated before the delete",
+    "file": "cmd/deskwt/branchgc.go",
+    "old": "unproven := proofs.reprove(tips)",
+    "new": "unproven := map[string]string{}"
+  },
+  "mutations": [
+    {
+      "name": "the repeated proof does not compare the two diffs",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": " || live[witness] != live[c])",
+      "new": " || live[witness] == \"\")"
+    },
+    {
+      "name": "a merge ahead of the mainline is walked past instead of holding the branch",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": "\t\t\thasMerge = true\n",
+      "new": ""
+    },
+    {
+      "name": "a failed batched read is taken as nothing to prove",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, main, err := readBranchGraph(dir, sc.mainTip, tips)\n\tif err != nil {\n\t\treturn p\n\t}",
+      "new": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, main, _ := readBranchGraph(dir, sc.mainTip, tips)"
+    },
+    {
+      "name": "the mainline is the sweep's own walk, which knows no graft, replace ref or shallow boundary",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": "\t\tp.graph, p.main, p.store = graph, main, store",
+      "new": "\t\tp.graph, p.main, p.store = graph, append(main[:0:0], slices.Sorted(maps.Keys(sc.mainAncestors))...), store"
+    },
+    {
+      "name": "a batch goes on the holder set read before its refs were locked",
+      "file": "cmd/deskwt/branchdelete.go",
+      "old": "\tdone := say(\"start\\n\", \"start: ok\") && say(deletes.String()+\"prepare\\n\", \"prepare: ok\") &&\n\t\tnoneHeld(dir, branches) && say(",
+      "new": "\tdone := noneHeld(dir, branches) && say(\"start\\n\", \"start: ok\") && say(deletes.String()+\"prepare\\n\", \"prepare: ok\") &&\n\t\tsay("
+    },
+    {
+      "name": "a batch goes without a holder read",
+      "file": "cmd/deskwt/branchdelete.go",
+      "old": "\t\tnoneHeld(dir, branches) && say(",
+      "new": "\t\tsay("
+    },
+    {
+      "name": "holders that could not be read are taken as none",
+      "file": "cmd/deskwt/branchdelete.go",
+      "old": "\treturn err == nil\n}",
+      "new": "\treturn err == nil || true\n}"
+    },
+    {
+      "name": "a batch git refuses is given up whole (one moved branch keeps all the others)",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\t\t\t} else {\n\t\t\t\tremoveOne(b)\n\t\t\t}",
+      "new": "\t\t\t}"
+    },
+    {
+      "name": "a symbolic branch goes in the batch with its target",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\t\tif b.symbolic {",
+      "new": "\t\tif false && b.symbolic {"
+    },
+    {
+      "name": "a kept store outlives a change of the diff settings",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\t\t\tid = append(id, kv)\n",
+      "new": "\t\t\t_ = kv\n"
+    },
+    {
+      "name": "a pager's colours are not part of the store's identity",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "pager != \"\" {",
+      "new": "false && pager != \"\" {"
+    },
+    {
+      "name": "only the settings known to shape a diff count",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"assay.\"}",
+      "new": "\"assay.\", \"color.\", \"submodule.\", \"i18n.\"}"
+    },
+    {
+      "name": "an answer is kept although submodules' own checkouts shape it",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "ok && v != \"short\" {",
+      "new": "false && ok && v != \"short\" {"
+    },
+    {
+      "name": "an answer is kept although attr.tree names a tree that can move",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\t\tif strings.HasPrefix(kv, \"attr.tree\\n\") {",
+      "new": "\t\tif false && strings.HasPrefix(kv, \"attr.tree\\n\") {"
+    },
+    {
+      "name": "an answer is kept although a variable names what can change",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\t\tif os.Getenv(name) != \"\" {",
+      "new": "\t\tif false && os.Getenv(name) != \"\" {"
+    },
+    {
+      "name": "HEAD moves unseen under a replacement",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\t\tid = append(id, head)\n",
+      "new": "\t\t_ = head\n"
+    },
+    {
+      "name": "a missing object is not looked for before kept answers are used",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": "if len(store.kept) > 0 && !allObjects(",
+      "new": "if false && !allObjects("
+    },
+    {
+      "name": "the log is read in whatever encoding the settings name",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\"--encoding=UTF-8\", ",
+      "new": ""
+    },
+    {
+      "name": "an answer is kept although only git can tell which attributes file is meant",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"~%:\") == 0 {",
+      "new": "\"~%:\") == 99 {"
+    },
+    {
+      "name": "a repository nested in the checkout is passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\".gitmodules\", \"**/\")",
+      "new": "\".gitmodules\")"
+    },
+    {
+      "name": "a worktree that deskwt put inside the checkout ends the keeping",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "if strings.HasPrefix(entry, nestedWorktrees) {",
+      "new": "if false && strings.HasPrefix(entry, nestedWorktrees) {"
+    },
+    {
+      "name": "a kept answer rests on shortened blob names",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\"-p\", \"--full-index\", ",
+      "new": "\"-p\", "
+    },
+    {
+      "name": "attributes of a folder that is not tracked are passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"ls-files\", \"-s\", \"-o\", \"-z\"",
+      "new": "\"ls-files\", \"-s\", \"-z\""
+    },
+    {
+      "name": "attributes that only the index holds are passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "id, name = append(id, entry), tracked",
+      "new": "name = tracked"
+    },
+    {
+      "name": ".gitmodules is passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"**/.gitattributes\", \".gitmodules\", ",
+      "new": "\"**/.gitattributes\", "
+    },
+    {
+      "name": "the committed .gitmodules is passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\tid = append(id, modules)\n",
+      "new": "\t_ = modules\n"
+    },
+    {
+      "name": "only the root's attributes are looked at",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"**/.gitattributes\", ",
+      "new": "\".gitattributes\", "
+    },
+    {
+      "name": "a dry run writes the store of kept answers",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "if !dryRun { // a dry run reads what was kept and writes nothing",
+      "new": "if true {"
+    }
+  ]
+}

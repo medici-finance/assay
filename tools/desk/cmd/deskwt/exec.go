@@ -37,13 +37,30 @@ func runGit(dir string, args ...string) (string, error) {
 func pushTransportGate(dir, verb string) error {
 	return deskkit.CheckPushTransport(deskkit.PushTransportInput{
 		Tool: "deskwt", Verb: verb, Dir: dir, Remote: "origin",
-		ConfigZ: func() (string, error) { return runGit(dir, "config", "--list", "-z") },
+		ConfigZ: func() (string, error) { return gitConfigZ(dir) },
 		// git's own resolution of the push URL, url.<base>.insteadOf / pushInsteadOf rewrites
 		// applied, read from local config only (no remote contacted): the gate decides from
 		// what git WILL push to, not from the configured string (#884).
 		PushURLs: func() (string, error) { return runGit(dir, "remote", "get-url", "--push", "--all", "origin") },
 		Stderr:   os.Stderr,
 	})
+}
+
+// gitConfigZ is every setting git sees in dir, NUL-separated.
+func gitConfigZ(dir string) (string, error) { return runGit(dir, "config", "--list", "-z") }
+
+// forEachRef lists the refs under the patterns, one line each, as format spells them.
+func forEachRef(dir, format string, patterns ...string) (string, error) {
+	return runGit(dir, append([]string{"for-each-ref", "--format=" + format}, patterns...)...)
+}
+
+// worktreeList is `git worktree list --porcelain`.
+func worktreeList(dir string) (string, error) { return runGit(dir, "worktree", "list", "--porcelain") }
+
+// revList is `git rev-list`, with the revisions on stdin when stdin is not empty.
+func revList(dir, stdin string, args ...string) (string, error) {
+	out, _, err := runGitStdin(dir, stdin, append([]string{"rev-list"}, args...)...)
+	return out, err
 }
 
 // runGitStreams is runGit with the STDERR text handed back on success too. Some git verbs
@@ -54,6 +71,12 @@ func pushTransportGate(dir, verb string) error {
 // explicit slice of literal verbs and validated values.
 func runGitStreams(dir string, args ...string) (stdout, stderr string, err error) {
 	return runGitCall(deskkit.ToolCall{Args: args, Dir: dir})
+}
+
+// runGitStdin is runGitStreams for a command that takes its revisions or its ref updates on
+// stdin: thousands of them do not fit an argv.
+func runGitStdin(dir, stdin string, args ...string) (stdout, stderr string, err error) {
+	return runGitCall(deskkit.ToolCall{Args: args, Dir: dir, Stdin: stdin})
 }
 
 // runGitCall is the same with the environment or the command constructor of c.

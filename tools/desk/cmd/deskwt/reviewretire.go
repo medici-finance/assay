@@ -220,7 +220,7 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 		// tracked files through whatever clean filter that configuration names. Pinning keys
 		// one by one cannot close that set, so hold unless it carries only data-only keys and
 		// the transport keys exactly as deskwt provisioned them.
-		if why := reviewConfigHold(dir, rt, admin); why != "" {
+		if why := reviewConfigHold(sc, dir, rt, admin); why != "" {
 			return why
 		}
 		// Git is given the directories confirmed here and follows no link of the checkout's.
@@ -270,7 +270,9 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 		}
 		return ""
 	}
-	if _, err := deskkit.RunHook(deskkit.HookBeforeRemove, deskkit.HookEnv{RunKey: r.Key, Worktree: rt, Repo: r.Repo}); err != nil {
+	_, err = runLifecycleHook(deskkit.HookBeforeRemove, deskkit.HookEnv{RunKey: r.Key, Worktree: rt, Repo: r.Repo})
+	sc.forgetTransports() // the hook may have changed the base's config
+	if err != nil {
 		return "before_remove: " + err.Error()
 	}
 	if why := claimStillFree(dir, claim.remote, r.Key); why != "" {
@@ -286,7 +288,7 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 	if why := verify(); why != "" {
 		return why
 	}
-	restore, why := setAsideReviewConfig(dir, rt, admin)
+	restore, why := setAsideReviewConfig(sc, dir, rt, admin)
 	if why != "" {
 		return why
 	}

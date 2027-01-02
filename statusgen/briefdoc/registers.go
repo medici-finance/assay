@@ -40,6 +40,12 @@ func IsRegisterIndex(raw []byte) bool {
 	if err != nil {
 		return true
 	}
+	return !StreamFrontmatter(block)
+}
+
+// StreamFrontmatter reports whether a frontmatter block (as Split returns it) reads as the
+// stream shape. A page carrying such a block is never a register index, whatever its prose.
+func StreamFrontmatter(block string) bool {
 	var fields StreamFields
-	return yaml.Unmarshal([]byte(block), &fields) != nil
+	return yaml.Unmarshal([]byte(block), &fields) == nil
 }

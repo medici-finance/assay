@@ -27,7 +27,7 @@ type provisionedTransport struct {
 // expectedRoleTransport derives provisionedTransport from the checkout base dir with the same
 // inputs wireRoleTransport used: origin's resolved fetch URL and the base's repository slug.
 // A base whose view cannot be read, or differs from what provisioning saw, yields values that
-// do not match, so the checkout is held.
+// do not match, so the checkout is held. A sweep asks through sc.roleTransport, once per base.
 func expectedRoleTransport(dir string) (provisionedTransport, error) {
 	fetch, err := originURLs(dir, false)
 	if err != nil {
@@ -44,7 +44,7 @@ func expectedRoleTransport(dir string) (provisionedTransport, error) {
 	if !networked {
 		return p, nil
 	}
-	repo, err := currentRepo(dir)
+	_, repo, err := readOrigin(dir)
 	if err != nil {
 		return provisionedTransport{}, err
 	}
@@ -79,11 +79,11 @@ func inheritedHelper(vals, own []string) bool {
 // reviewConfigHold names the first config.worktree key of a review checkout that is neither
 // data-only (reviewhome.DataOnlyWorktreeKey) nor exactly as deskwt provisioned it for a
 // checkout cut from dir. A missing file holds nothing; one that cannot be read holds.
-func reviewConfigHold(dir, rt, admin string) string {
-	return reviewConfigFileHold(dir, rt, filepath.Join(admin, "config.worktree"))
+func reviewConfigHold(sc *sweepCtx, dir, rt, admin string) string {
+	return reviewConfigFileHold(sc, dir, rt, filepath.Join(admin, "config.worktree"))
 }
 
-func reviewConfigFileHold(dir, rt, path string) string {
+func reviewConfigFileHold(sc *sweepCtx, dir, rt, path string) string {
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		return ""
 	} else if err != nil {
@@ -119,7 +119,7 @@ func reviewConfigFileHold(dir, rt, path string) string {
 			continue
 		}
 		if want == nil {
-			p, err := expectedRoleTransport(dir)
+			p, err := sc.roleTransport(dir)
 			if err != nil {
 				return "per-worktree configuration sets " + strconv.Quote(name) +
 					" and the transport deskwt provisions from this checkout base cannot be derived: " + err.Error()
@@ -147,7 +147,7 @@ func reviewConfigFileHold(dir, rt, path string) string {
 // setAsideReviewConfig moves a verified config.worktree out of Git's reach just before the
 // removal and checks the moved copy again. It returns a restore function for a removal that
 // fails, or a reason to hold. A missing file needs nothing set aside.
-func setAsideReviewConfig(dir, rt, admin string) (restore func(), why string) {
+func setAsideReviewConfig(sc *sweepCtx, dir, rt, admin string) (restore func(), why string) {
 	path := filepath.Join(admin, "config.worktree")
 	aside := filepath.Join(admin, "assay-config.worktree.retiring")
 	if err := os.Rename(path, aside); errors.Is(err, fs.ErrNotExist) {
@@ -155,8 +155,9 @@ func setAsideReviewConfig(dir, rt, admin string) (restore func(), why string) {
 	} else if err != nil {
 		return nil, "cannot set aside per-worktree configuration before removal"
 	}
+	sc.forgetTransports()                           // the last check before the removal takes nothing from an earlier one
 	restore = func() { _ = os.Rename(aside, path) } // a failed restore leaves the checkout held: its stamp is gone
-	if why := reviewConfigFileHold(dir, rt, aside); why != "" {
+	if why := reviewConfigFileHold(sc, dir, rt, aside); why != "" {
 		restore()
 		return nil, why
 	}

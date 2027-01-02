@@ -274,6 +274,10 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 	// resolved after that mint, so every reference preparation took follows; and it moves
 	// the statusgen children onto the credential.
 	landing := fg
+	if ac.reads == nil {
+		ac.reads = newBoardReads()
+	}
+	shareBoardReads(ac.reads, landing, fresh)
 	ac.renew = func() error {
 		credential, err := mintTokenFn(repoSlug)
 		if err != nil {
@@ -1326,6 +1330,7 @@ type auditCtx struct {
 	rechecks      []func() error  // preparation reads re-validated in the write window (addRecheck)
 	rechecked     bool            // the rechecks ran (once per run)
 	freshForge    deskkit.Forge   // the landing's forge WITHOUT the publication snapshot, for re-reads
+	reads         *boardReads     // the board reads of this run, shared by its entries (boardread.go)
 	renew         func() error    // mints again and moves the landing onto it (admitLanding, #9484)
 }
 

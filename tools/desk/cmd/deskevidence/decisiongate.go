@@ -245,14 +245,14 @@ var decisionGateTreeFn = deskkit.ReadTreeListing
 // path whose entry differs (added, removed, or a different object or mode) is returned as a
 // changed file. A rename is a removal plus an addition, which the board read stages the same
 // way. Any listing that cannot be shown complete is could-not-check.
-func decisionGateBoardTreeDiff(fg deskkit.Forge, fr deskkit.ForgeRepo, head, tip string) ([]deskkit.ChangedFile, error) {
+func decisionGateBoardTreeDiff(reads *boardReads, fg deskkit.Forge, fr deskkit.ForgeRepo, head, tip string) ([]deskkit.ChangedFile, error) {
 	var files []deskkit.ChangedFile
 	for _, dir := range decisionGateBoardDirs {
-		was, err := decisionGateTreeFn(fg, fr, head, dir)
+		was, err := reads.tree(fg, fr, head, dir)
 		if err != nil {
 			return nil, err
 		}
-		now, err := decisionGateTreeFn(fg, fr, tip, dir)
+		now, err := reads.tree(fg, fr, tip, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -317,10 +317,11 @@ func decisionGateBranchBoard(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branc
 	}
 	branch = strings.TrimPrefix(branch, "refs/heads/")
 	fg = readsOf(fg)
+	reads := boardReadsOf(fg) // what this run already read at a full commit id (boardread.go)
 	// The branch tip is resolved ONCE, and both the compare and every read below are made
 	// at that commit, so a push to the branch between them cannot pair one tip's file list
 	// with another tip's bytes.
-	tipCommit, err := fg.GetCommit(fr, branch)
+	tipCommit, err := reads.tip(fg, fr, branch)
 	if err != nil || tipCommit == nil || strings.TrimSpace(tipCommit.SHA) == "" {
 		return nil, deskkit.Unverifiable(fmt.Sprintf("cannot resolve the tip of %s on %s, so the board the write lands on cannot be judged (decision-gate hold, lifecycle-v1 §4.5)", branch, fr.Slug()), err)
 	}
@@ -334,7 +335,7 @@ func decisionGateBranchBoard(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branc
 		return nil, nil
 	}
 	var files []deskkit.ChangedFile
-	cmp, err := fg.CompareRefs(fr, head, tip)
+	cmp, err := reads.compare(fg, fr, head, tip)
 	switch {
 	case err != nil && deskkit.DescendantDiffServed(fg):
 		// GitLab serves no CompareRefs (#6610): the branch lane is judged by the narrow,
@@ -364,7 +365,7 @@ func decisionGateBranchBoard(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branc
 			// That is a fact about the forge's paging, not about the board: read the board's
 			// own directories at both commits and diff them entry by entry instead (#5913).
 			// Only a read that is itself incomplete holds.
-			files, err = decisionGateBoardTreeDiff(fg, fr, head, tip)
+			files, err = decisionGateBoardTreeDiff(reads, fg, fr, head, tip)
 			if err != nil {
 				return nil, deskkit.Unverifiable(fmt.Sprintf("the forge's compare of the landing home's HEAD %s with %s (%s) on %s cannot be shown complete, and the board could not be read at both commits instead, so a board change on the branch cannot be ruled out (decision-gate hold, lifecycle-v1 §4.5)", head, branch, tip, fr.Slug()), err)
 			}
@@ -373,6 +374,13 @@ func decisionGateBranchBoard(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branc
 	isBoard := func(p string) bool {
 		return p != "" && p != targetRepoPath && decisionGateBoardRe.MatchString(p) && !decisionGateRegisterRe.MatchString(p)
 	}
+	var names []string
+	for _, f := range files {
+		if isBoard(f.Filename) && f.Status != "removed" {
+			names = append(names, f.Filename)
+		}
+	}
+	reads.fromHome(fg, fr, root, tip, names)
 	var edits []boardEdit
 	seen := map[string]bool{}
 	for _, f := range files {
@@ -390,7 +398,7 @@ func decisionGateBranchBoard(fg deskkit.Forge, fr deskkit.ForgeRepo, root, branc
 			edits = append(edits, boardEdit{Path: f.Filename, Delete: true})
 			continue
 		}
-		fc, rerr := fg.ReadFile(fr, deskkit.ReadFileInput{File: f.Filename, Ref: tip})
+		fc, rerr := reads.file(fg, fr, tip, f.Filename)
 		if rerr != nil {
 			return nil, deskkit.Unverifiable(fmt.Sprintf("cannot read %s at %s (%s) on %s, so the board the write lands on cannot be judged (decision-gate hold, lifecycle-v1 §4.5)", f.Filename, branch, tip, fr.Slug()), rerr)
 		}

@@ -14,10 +14,17 @@
 # Lowered to 243 (2026-12-21): the tree had already fallen to 244, and deskwt's role
 # identity keys now go through one writer.
 #
+# Lowered to 239 (2026-12-31): the tree had already fallen to 240, and deskwt now lists
+# refs and worktrees, and reads the repository's own settings, through one launcher each.
+# That count includes runGitStdin(, which the script has counted since the same day; the
+# tree it is measured against has no such site.
+#
+# Lowered to 238 (2027-01-01): deskwt's commit walks go through one launcher.
+#
 # Lower it, in the same change, whenever a change removes sites (the script prints a
 # NOTE). Never raise it to admit a new site: route the new git work through
 # internal/gitcore, or through internal/gitexec's audited allowlist, which the count
 # excludes. internal/gitexec/ratchet_test.go also re-measures the PR's base tree with
 # the head's script and fails if the head count exceeds the base count, so a raised
 # pin alone cannot let a site in.
-240
+238

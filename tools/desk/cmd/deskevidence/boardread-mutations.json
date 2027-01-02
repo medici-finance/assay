@@ -1,0 +1,53 @@
+{
+  "test": "go test ./cmd/deskevidence/ -count=1 -run 'TestBatchReadsTheBoardOnce|TestBatchSeesTheBranchMove|TestBoardRead'",
+  "control": {
+    "name": "CONTROL — an answer read at a commit is never found again (every entry reads the whole board twice)",
+    "file": "cmd/deskevidence/boardread.go",
+    "old": "\tif got, ok := in[key]; ok {\n\t\treturn got, nil\n\t}",
+    "new": "\tif got, ok := in[key]; false && ok {\n\t\treturn got, nil\n\t}"
+  },
+  "mutations": [
+    {
+      "name": "an answer asked for at a branch name is kept (the board of a branch that moved is answered from memory)",
+      "file": "cmd/deskevidence/boardread.go",
+      "old": "\tif !deskkit.IsFullSHA(key.commit) {\n\t\treturn ask()\n\t}\n\tif got, ok := in[key]; ok {",
+      "new": "\tif got, ok := in[key]; ok {"
+    },
+    {
+      "name": "a read that failed is kept as an empty answer",
+      "file": "cmd/deskevidence/boardread.go",
+      "old": "\tgot, err := ask()\n\tif err == nil {",
+      "new": "\tgot, err := ask()\n\tif true {"
+    },
+    {
+      "name": "bytes from the home are used without showing that they are the blob the forge listed",
+      "file": "cmd/deskevidence/boardread.go",
+      "old": "if f[1] == \"blob\" && hex.EncodeToString(sum[:]) == f[0] {",
+      "new": "if f[1] == \"blob\" && hex.EncodeToString(sum[:]) != \"\" {"
+    },
+    {
+      "name": "a link on the branch's board is taken from the home as a plain file",
+      "file": "cmd/deskevidence/boardread.go",
+      "old": "if e.Mode == \"100644\" || e.Mode == \"100755\" {",
+      "new": "if e.Mode != \"\" {"
+    },
+    {
+      "name": "the entries of a batch do not share their board reads",
+      "file": "cmd/deskevidence/batch.go",
+      "old": ", reads: ac.reads}",
+      "new": "}"
+    },
+    {
+      "name": "where the branch stood during preparation is remembered in the write window",
+      "file": "cmd/deskevidence/batch.go",
+      "old": "\tac.reads.tips = nil\n",
+      "new": ""
+    },
+    {
+      "name": "where the branch stood for an entry that was left out is remembered for those after it",
+      "file": "cmd/deskevidence/batch.go",
+      "old": "\t\t\tclear(ac.reads.tips)\n",
+      "new": ""
+    }
+  ]
+}

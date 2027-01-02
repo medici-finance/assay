@@ -1,0 +1,35 @@
+{
+  "test": "go test ./readercaps/tree/ -count=1 -timeout 300s -run '^TestMemo'",
+  "control": {
+    "name": "CONTROL: an answer is kept under no content (a changed header is taken for the old one)",
+    "file": "readercaps/tree/memo.go",
+    "old": "\th.Write(block)\n",
+    "new": "\t_ = block\n"
+  },
+  "mutations": [
+    {
+      "name": "an answer is kept for a record whose requirement this reader meets",
+      "file": "readercaps/tree/tree.go",
+      "old": "result.State == readercaps.Supported && !declared {",
+      "new": "result.State == readercaps.Supported && (declared || !declared) {"
+    },
+    {
+      "name": "an answer is kept for a record that could not be read",
+      "file": "readercaps/tree/tree.go",
+      "old": "result.State == readercaps.Supported && !declared {",
+      "new": "!declared {"
+    },
+    {
+      "name": "a line cut by the end of a read counts as whole",
+      "file": "readercaps/tree/memo.go",
+      "old": "if end < 0 && !atEnd {",
+      "new": "if false && end < 0 && !atEnd {"
+    },
+    {
+      "name": "the two facts share one key",
+      "file": "readercaps/tree/memo.go",
+      "old": "factStream = \"stream-frontmatter\\x00\"",
+      "new": "factStream = factLegacy"
+    }
+  ]
+}

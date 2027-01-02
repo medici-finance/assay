@@ -28,7 +28,13 @@ func finishedReview(t *testing.T) (string, reviewhome.Receipt, string) {
 // base's origin is not the PR's repository.
 func finishedReviewIn(t *testing.T, work, repo, key string) (reviewhome.Receipt, string) {
 	t.Helper()
-	target, _ := openPRWorktree(t, work, "review-attempt")
+	return finishedReviewAt(t, work, "review-attempt", repo, key)
+}
+
+// finishedReviewAt is finishedReviewIn for a checkout of the given name.
+func finishedReviewAt(t *testing.T, work, name, repo, key string) (reviewhome.Receipt, string) {
+	t.Helper()
+	target, _ := openPRWorktree(t, work, name)
 	head := mustGit(t, target, "rev-parse", "HEAD")
 	mustGit(t, target, "checkout", "--detach", head)
 	ref := key + "@20261121T090000Z.0123456789ab"
@@ -169,7 +175,7 @@ func TestSetAsideReviewConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restore, why := setAsideReviewConfig(work, r.Home, admin)
+	restore, why := setAsideReviewConfig(newSweepCtx(work), work, r.Home, admin)
 	if restore != nil || !strings.Contains(why, `per-worktree configuration sets "core.fsmonitor"`) {
 		t.Fatalf("held copy: restore=%v why=%q", restore != nil, why)
 	}
@@ -185,7 +191,7 @@ func TestSetAsideReviewConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restore, why = setAsideReviewConfig(work, r.Home, admin)
+	restore, why = setAsideReviewConfig(newSweepCtx(work), work, r.Home, admin)
 	if restore == nil || why != "" {
 		t.Fatalf("data-only copy: %q", why)
 	}
@@ -200,7 +206,7 @@ func TestSetAsideReviewConfig(t *testing.T) {
 	if err := os.Remove(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if restore, why = setAsideReviewConfig(work, r.Home, admin); restore == nil || why != "" {
+	if restore, why = setAsideReviewConfig(newSweepCtx(work), work, r.Home, admin); restore == nil || why != "" {
 		t.Fatalf("missing file: %q", why)
 	}
 	restore()
@@ -455,7 +461,7 @@ func TestReviewConfigHoldAcceptsOnlyTheProvisionedTransport(t *testing.T) {
 			t.Fatalf("fixture did not provision %s", k)
 		}
 	}
-	if why := reviewConfigHold(work, home, admin); why != "" {
+	if why := reviewConfigHold(newSweepCtx(work), work, home, admin); why != "" {
 		t.Fatalf("provisioned transport held: %s", why)
 	}
 	helperKey := "credential.https://github.com.helper"
@@ -484,7 +490,7 @@ func TestReviewConfigHoldAcceptsOnlyTheProvisionedTransport(t *testing.T) {
 			for _, args := range tc.tamper {
 				mustGit(t, home, append([]string{"config", "--worktree"}, args...)...)
 			}
-			why := reviewConfigHold(work, home, admin)
+			why := reviewConfigHold(newSweepCtx(work), work, home, admin)
 			if !strings.Contains(why, "per-worktree configuration sets "+strconv.Quote(tc.held)) {
 				t.Fatalf("want %s held, got %q", tc.held, why)
 			}
@@ -494,7 +500,7 @@ func TestReviewConfigHoldAcceptsOnlyTheProvisionedTransport(t *testing.T) {
 	if err := os.WriteFile(cfg, append(provisioned, []byte("[credential]\n\thelper\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if why := reviewConfigHold(work, home, admin); !strings.Contains(why, `"credential.helper"`) {
+	if why := reviewConfigHold(newSweepCtx(work), work, home, admin); !strings.Contains(why, `"credential.helper"`) {
 		t.Fatalf("valueless helper accepted: %q", why)
 	}
 	// A checkout base whose origin no longer matches what was provisioned holds.
@@ -502,7 +508,7 @@ func TestReviewConfigHoldAcceptsOnlyTheProvisionedTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustGit(t, work, "remote", "set-url", "origin", "https://github.com/example-org/other.git")
-	if why := reviewConfigHold(work, home, admin); !strings.Contains(why, "per-worktree configuration sets") {
+	if why := reviewConfigHold(newSweepCtx(work), work, home, admin); !strings.Contains(why, "per-worktree configuration sets") {
 		t.Fatalf("transport for another repository accepted: %q", why)
 	}
 }

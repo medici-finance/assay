@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-billy/v5/osfs"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
@@ -130,6 +131,10 @@ func NewObjectCache() ObjectCache { return cache.NewObjectLRUDefault() }
 // The cache is not synchronised by this package. A caller that shares one across
 // goroutines owns that question; the callers here are sequential.
 func OpenWith(dir string, objects ObjectCache) (*Repo, error) {
+	return openWith(dir, objects, nil)
+}
+
+func openWith(dir string, objects ObjectCache, memo *ConfigMemo) (*Repo, error) {
 	if objects == nil {
 		objects = NewObjectCache()
 	}
@@ -138,6 +143,7 @@ func OpenWith(dir string, objects ObjectCache) (*Repo, error) {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
 	}
 	st, alt := storageAt(gitDir, objects)
+	st = memo.over(st)
 	r, err := git.Open(st, osfs.New(worktreeDir))
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: open %s: %w", dir, err)
@@ -182,7 +188,7 @@ func storageAt(gitDir string, objects ObjectCache) (storage.Storer, alternates) 
 			cache:   objects,
 		}}
 	}
-	return extensionTolerantStorer{store}, alt
+	return extensionTolerantStorer{Storer: store}, alt
 }
 
 // commonDirOf reads gitDir's own "commondir" pointer file (present only for a linked
@@ -254,10 +260,12 @@ func readGitdirPointer(pointerFile, base string) (string, error) {
 // unfiltered and a genuinely unknown/unsupported one still refuses, as intended.
 type extensionTolerantStorer struct {
 	storage.Storer
+	memo *ConfigMemo      // nil: every read parses the file
+	disk billy.Filesystem // where the memo reads it
 }
 
 func (s extensionTolerantStorer) Config() (*config.Config, error) {
-	cfg, err := s.Storer.Config()
+	cfg, err := s.readConfig()
 	if err != nil || cfg == nil || cfg.Raw == nil || !cfg.Raw.HasSection("extensions") {
 		return cfg, err
 	}

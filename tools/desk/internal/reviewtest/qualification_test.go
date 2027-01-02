@@ -20,6 +20,7 @@ import (
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/perfrec"
+	"github.com/medici-finance/assay/tools/desk/internal/cachetest"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 	q "github.com/medici-finance/assay/tools/desk/internal/reviewtest"
 	"github.com/medici-finance/assay/tools/desk/internal/testbin"
@@ -37,7 +38,11 @@ var binaries struct {
 }
 
 func TestMain(m *testing.M) {
-	os.Exit(testbin.Run(func() int { return gitquiet.Run(m) }))
+	// Some tests run a desk tool that they build, which keeps answers in the cache directory.
+	restoreCache := cachetest.Isolate("")
+	code := testbin.Run(func() int { return gitquiet.Run(m) })
+	restoreCache()
+	os.Exit(code)
 }
 
 func moduleRoot(t *testing.T) string {

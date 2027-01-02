@@ -54,9 +54,9 @@ package main
 // right question but pays for it per branch: it computes patch-ids over the mainline
 // history SINCE THE FORK for every candidate, so a checkout carrying thousands of
 // never-merged branches re-diffs the same mainline thousands of times per sweep. This pass
-// computes the mainline's patch-id set ONCE per sweep (`git log -p --no-merges
-// refs/remotes/origin/main | git patch-id --stable`, lazily, only when a cherry candidate
-// exists) and then diffs only each candidate's OWN unique commits against it. The one
+// computes the patch-id of each commit ONCE (`git log -p --no-merges | git patch-id
+// --stable`), keeps it between sweeps, and compares the candidates' unique commits with the
+// mainline's in memory; branchproof.go has those reads and why a kept answer never deletes. The one
 // semantic difference from `git cherry` is deliberate and in the safe direction for the
 // stated invariant: the comparison set is the WHOLE mainline history rather than
 // since-the-fork, so a branch whose commit re-applies a change main landed before the fork
@@ -143,16 +143,17 @@ func (r branchGCResult) held() int {
 // localBranch is one refs/heads/ entry: full ref, short name, and the sha it pointed at
 // when enumerated (the sha every proof — and the compare-and-delete — is taken against).
 type localBranch struct {
-	ref  string
-	name string
-	sha  string
+	ref      string
+	name     string
+	sha      string
+	symbolic bool // the ref points at another ref, not at a commit
 }
 
 // listLocalBranches enumerates every local branch in ONE git call. A checkout that needs
 // this pass carries thousands of them; per-branch resolution would be a process per ref.
 // The enumerate runs through the package's single argv seam like every other git call.
 func listLocalBranches(dir string) ([]localBranch, error) {
-	out, err := runGit(dir, "for-each-ref", "--format=%(refname)%09%(objectname)", "refs/heads/")
+	out, err := forEachRef(dir, "%(refname)%09%(objectname)%09%(symref)", "refs/heads/")
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot enumerate local branches (git for-each-ref refs/heads/ failed)", err)
 	}
@@ -162,11 +163,13 @@ func listLocalBranches(dir string) ([]localBranch, error) {
 		if line == "" {
 			continue
 		}
-		ref, sha, _ := strings.Cut(line, "\t")
+		ref, rest, _ := strings.Cut(line, "\t")
+		sha, target, _ := strings.Cut(rest, "\t")
 		branches = append(branches, localBranch{
-			ref:  ref,
-			name: strings.TrimPrefix(ref, "refs/heads/"),
-			sha:  sha,
+			ref:      ref,
+			name:     strings.TrimPrefix(ref, "refs/heads/"),
+			sha:      sha,
+			symbolic: target != "",
 		})
 	}
 	return branches, nil
@@ -180,7 +183,7 @@ func listLocalBranches(dir string) ([]localBranch, error) {
 // Callers pass the candidate's ENUMERATED sha (not its live ref) so the answer refers to
 // the same immutable position the compare-and-delete will.
 func branchCommitsAhead(dir, rev string) (nonMerge []string, hasMerge bool, err error) {
-	out, err := runGit(dir, "rev-list", "--parents", mainlineRef+".."+rev)
+	out, err := revList(dir, "", "--parents", mainlineRef+".."+rev)
 	if err != nil {
 		return nil, false, deskkit.Unverifiable(
 			"cannot list "+rev+"'s commits ahead of "+mainlineRef, err)
@@ -224,8 +227,31 @@ func branchCommitsAhead(dir, rev string) (nonMerge []string, hasMerge bool, err 
 // branch being held. This was found by a test, not by reading git's source — do not
 // "simplify" the format away.
 func patchIDsForRange(dir, rangeSpec string) (map[string]struct{}, error) {
-	logCmd := execCommand("git", "log", "--no-merges", "-p", "--format=commit %H", rangeSpec)
+	byCommit, err := patchIDPipe(dir, "", rangeSpec)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]struct{}, len(byCommit))
+	for _, id := range byCommit {
+		ids[id] = struct{}{}
+	}
+	return ids, nil
+}
+
+// patchIDPipe is the pipeline itself: `git log <revs>` into `git patch-id --stable`, as commit
+// -> patch-id. stdin, when not empty, is git log's.
+//
+// --full-index: the patch-id of a change to a binary file includes its blob names, which git
+// otherwise shortens to a length that grows with the repository. A kept answer would then no
+// longer match the same change diffed later. --encoding: under i18n.logOutputEncoding=UTF-16 the
+// `commit` line would be one that patch-id cannot read, and no id would name its commit.
+func patchIDPipe(dir, stdin string, revs ...string) (map[string]string, error) {
+	logArgs := append([]string{"log", "--no-merges", "-p", "--full-index", "--encoding=UTF-8", "--format=commit %H"}, revs...)
+	logCmd := execCommand("git", logArgs...)
 	logCmd.Dir = dir
+	if stdin != "" {
+		logCmd.Stdin = strings.NewReader(stdin)
+	}
 	idCmd := execCommand("git", "patch-id", "--stable")
 	idCmd.Dir = dir
 
@@ -268,13 +294,13 @@ func patchIDsForRange(dir, rangeSpec string) (map[string]struct{}, error) {
 			strings.TrimSpace(idErrBuf.String()), idErr)
 	}
 
-	ids := make(map[string]struct{})
+	ids := make(map[string]string)
 	for _, line := range strings.Split(idOut.String(), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) == 0 {
+		if len(fields) != 2 { // "<patch-id> <commit>"
 			continue
 		}
-		ids[fields[0]] = struct{}{}
+		ids[fields[1]] = fields[0]
 	}
 	return ids, nil
 }
@@ -330,11 +356,32 @@ func gcLocalBranches(sc *sweepCtx, dir string, dryRun bool) branchGCResult {
 		return res
 	}
 
-	// The mainline patch-id set is built LAZILY, on the first cherry candidate: a sweep
+	var unmerged []string
+	for _, b := range branches {
+		if _, held := holders[b.ref]; held || b.name == "main" || b.name == "master" {
+			continue
+		}
+		if _, ok := sc.mainAncestors[b.sha]; !ok {
+			unmerged = append(unmerged, b.sha)
+		}
+	}
+	// Everything the cherry-clean proof reads, for all candidates at once (branchproof.go).
+	// The mainline patch-id set is still built LAZILY, on the first cherry candidate: a sweep
 	// whose branches are all ancestry-merged (the drained steady state) never pays for it.
-	var upstreamIDs map[string]struct{}
-	upstreamErr := error(nil)
-	upstreamTried := false
+	proofs := newCherryProofs(sc, dir, unmerged)
+	if !dryRun { // a dry run reads what was kept and writes nothing
+		defer proofs.save()
+	}
+	upstreamWarned := false
+
+	// proven is the branches one of the two proofs clears, in enumeration order; row is each
+	// one's place in the plan, filled in when its delete is decided.
+	type provenBranch struct {
+		localBranch
+		class string
+		row   int
+	}
+	var proven []provenBranch
 
 	for _, b := range branches {
 		if b.name == "main" || b.name == "master" {
@@ -349,139 +396,169 @@ func gcLocalBranches(sc *sweepCtx, dir string, dryRun bool) branchGCResult {
 				reason: "checked out in worktree " + wt})
 			continue
 		}
-
-		class := ""
-		if _, ok := sc.mainAncestors[b.sha]; ok {
-			class = "merged"
-		} else {
+		class := "merged"
+		if _, ok := sc.mainAncestors[b.sha]; !ok {
+			class = "cherry-clean"
 			// Cherry-clean proof: squash-merge-visible residue. The proof is pinned to the
 			// ENUMERATED sha, not the live ref: b.sha is the immutable position the
 			// compare-and-delete below will also name, so the proof and the delete can
 			// never refer to two different positions of a branch that moved mid-pass.
-			// Any merge commit ahead holds the branch outright — patch-ids cannot see
-			// what a merge introduced.
-			nonMerge, hasMerge, lerr := branchCommitsAhead(dir, b.sha)
-			if lerr != nil {
-				res.heldUnproven++
-				res.plan = append(res.plan, branchGCVerdict{name: b.name,
-					reason: "could-not-check: " + errText(lerr)})
-				continue
-			}
-			switch {
-			case hasMerge:
-				res.heldUnproven++
-				res.plan = append(res.plan, branchGCVerdict{name: b.name,
-					reason: "merge commit(s) ahead of the mainline — a patch-id proof cannot see " +
-						"merge-introduced content, so the branch is kept"})
-				continue
-			case len(nonMerge) == 0:
-				// Unreachable in principle (a branch with NOTHING ahead is an ancestor and
-				// took the merged arm); held rather than collected, because an empty proof
-				// set proving anything would be a bug, not a case.
-				res.heldUnproven++
-				res.plan = append(res.plan, branchGCVerdict{name: b.name,
-					reason: "could-not-check: no commits ahead of the mainline yet not an ancestor of it"})
-				continue
-			}
-			if !upstreamTried {
-				upstreamTried = true
-				upstreamIDs, upstreamErr = patchIDsForRange(dir, mainlineRef)
-				if upstreamErr != nil {
+			unique, why := cherryHold(proofs, dir, b.sha, func(err error) {
+				if !upstreamWarned {
+					upstreamWarned = true
 					res.warns = append(res.warns, "could-not-check: the mainline patch-id set could "+
-						"not be built, so no branch can be proven cherry-clean this sweep: "+errText(upstreamErr))
+						"not be built, so no branch can be proven cherry-clean this sweep: "+errText(err))
 				}
-			}
-			if upstreamErr != nil {
-				res.heldUnproven++
-				res.plan = append(res.plan, branchGCVerdict{name: b.name,
-					reason: "could-not-check: the mainline patch-id set is unavailable"})
-				continue
-			}
-			branchIDs, perr := patchIDsForRange(dir, mainlineRef+".."+b.sha)
-			if perr != nil {
-				res.heldUnproven++
-				res.plan = append(res.plan, branchGCVerdict{name: b.name,
-					reason: "could-not-check: " + errText(perr)})
-				continue
-			}
-			if len(branchIDs) != len(nonMerge) {
-				res.heldUnproven++
-				res.plan = append(res.plan, branchGCVerdict{name: b.name, reason: fmt.Sprintf(
-					"could-not-check: %d unique commit(s) ahead but only %d patch-id(s) computed — "+
-						"a commit whose patch-id cannot be computed cannot be proven redundant",
-					len(nonMerge), len(branchIDs))})
-				continue
-			}
-			clean := true
-			for id := range branchIDs {
-				if _, ok := upstreamIDs[id]; !ok {
-					clean = false
-					break
+			})
+			if why != "" {
+				if unique {
+					res.heldUnique++
+				} else {
+					res.heldUnproven++
 				}
-			}
-			if !clean {
-				res.heldUnique++
-				res.plan = append(res.plan, branchGCVerdict{name: b.name,
-					reason: "unique patch(es) the mainline does not have — kept, always"})
+				res.plan = append(res.plan, branchGCVerdict{name: b.name, reason: why})
 				continue
 			}
-			class = "cherry-clean"
 		}
+		proven = append(proven, provenBranch{localBranch: b, class: class, row: len(res.plan)})
+		res.plan = append(res.plan, branchGCVerdict{name: b.name})
+	}
 
-		// Proven redundant by `class`. --dry-run stops here exactly as the worktree arms
-		// do: record the verdict, delete nothing.
-		if dryRun {
-			switch class {
-			case "merged":
-				res.merged++
-			default:
-				res.cherry++
-			}
-			res.plan = append(res.plan, branchGCVerdict{name: b.name, collect: true, class: class,
-				reason: class + " [dry-run: not deleted]"})
-			continue
+	// A cherry-clean proof that rests on an answer kept from an earlier sweep is repeated from
+	// the commits themselves before anything is collected on it.
+	var tips []string
+	for _, b := range proven {
+		if b.class == "cherry-clean" {
+			tips = append(tips, b.sha)
 		}
-		// The checked-out guard's SECOND read, immediately before the delete. The snapshot
-		// above was taken before the classification of every earlier candidate — and the
-		// lazy whole-mainline patch-id pass — so a worktree created on this branch inside
-		// that window is invisible to it. Git's ref-update layer will NOT save us:
-		// `git update-ref -d` on a branch a linked worktree has checked out exits 0 and
-		// deletes the ref (the checked-out refusal belongs to `git branch -d`, which
-		// cannot take the cherry-clean class). This re-read is the guard; a read failure
-		// holds the branch (fail closed), and a branch now held is a skip, not an error.
+	}
+	unproven := proofs.reprove(tips)
+
+	hold := func(b provenBranch, reason string) { res.plan[b.row].reason = reason }
+	collect := func(b provenBranch, reason string) {
+		if b.class == "merged" {
+			res.merged++
+		} else {
+			res.cherry++
+		}
+		res.plan[b.row] = branchGCVerdict{name: b.name, collect: true, class: b.class, reason: reason}
+	}
+	// removeOne deletes one branch behind the checked-out guard's SECOND read, made immediately
+	// before the delete. The snapshot above was taken before every branch was classified — and
+	// before the lazy whole-mainline patch-id pass — so a worktree created on this branch inside
+	// that window is invisible to it. Git's ref-update layer will NOT save us:
+	// `git update-ref -d` on a branch a linked worktree has checked out exits 0 and
+	// deletes the ref (the checked-out refusal belongs to `git branch -d`, which
+	// cannot take the cherry-clean class). This re-read is the guard; a read failure
+	// holds the branch (fail closed), and a branch now held is a skip, not an error.
+	removeOne := func(b provenBranch) {
 		fresh, ferr := listBranchHolders(dir)
 		if ferr != nil {
 			res.heldUnproven++
-			res.warns = append(res.warns, "branch "+b.name+" was proven "+class+
+			res.warns = append(res.warns, "branch "+b.name+" was proven "+b.class+
 				" but the checked-out set could not be re-read before its delete (left in place): "+errText(ferr))
-			res.plan = append(res.plan, branchGCVerdict{name: b.name,
-				reason: "proven " + class + " but the pre-delete holder re-read failed: " + errText(ferr)})
-			continue
+			hold(b, "proven "+b.class+" but the pre-delete holder re-read failed: "+errText(ferr))
+			return
 		}
 		if wt, held := fresh[b.ref]; held {
 			res.checkedOut++
-			res.plan = append(res.plan, branchGCVerdict{name: b.name,
-				reason: "checked out in worktree " + wt + " (appeared during this sweep)"})
-			continue
+			hold(b, "checked out in worktree "+wt+" (appeared during this sweep)")
+			return
 		}
 		if derr := deleteProvenBranch(dir, b.ref, b.sha); derr != nil {
 			// A skip, never a sweep failure: the branch stays, the warning says why.
 			res.heldUnproven++
-			res.warns = append(res.warns, "branch "+b.name+" was proven "+class+
+			res.warns = append(res.warns, "branch "+b.name+" was proven "+b.class+
 				" but its ref could not be deleted (left in place): "+errText(derr))
-			res.plan = append(res.plan, branchGCVerdict{name: b.name,
-				reason: "proven " + class + " but the delete failed: " + errText(derr)})
+			hold(b, "proven "+b.class+" but the delete failed: "+errText(derr))
+			return
+		}
+		collect(b, b.class)
+		res.deleted = append(res.deleted, b.name)
+	}
+	// Branches go together where they can (branchdelete.go). Whatever keeps a batch from going
+	// whole, it then goes one branch at a time, so each is judged and worded on its own.
+	var batch []provenBranch
+	flush := func() {
+		refs := make([]localBranch, len(batch))
+		for i, b := range batch {
+			refs[i] = b.localBranch
+		}
+		together := deleteTogether(dir, refs)
+		for _, b := range batch {
+			if together {
+				collect(b, b.class)
+				res.deleted = append(res.deleted, b.name)
+			} else {
+				removeOne(b)
+			}
+		}
+		batch = nil
+	}
+	for _, b := range proven {
+		if why := unproven[b.sha]; why != "" && b.class == "cherry-clean" {
+			res.heldUnproven++
+			hold(b, "could-not-check: "+why)
 			continue
 		}
-		switch class {
-		case "merged":
-			res.merged++
-		default:
-			res.cherry++
+		// --dry-run stops here exactly as the worktree arms do: record the verdict,
+		// delete nothing.
+		if dryRun {
+			collect(b, b.class+" [dry-run: not deleted]")
+			continue
 		}
-		res.deleted = append(res.deleted, b.name)
-		res.plan = append(res.plan, branchGCVerdict{name: b.name, collect: true, class: class,
-			reason: class})
+		if b.symbolic {
+			// What a symbolic branch says depends on its target, which an earlier delete may just
+			// have taken: it is judged alone, after everything before it is gone.
+			flush()
+			removeOne(b)
+			continue
+		}
+		if batch = append(batch, b); len(batch) == branchDeleteBatch {
+			flush()
+		}
 	}
+	flush()
 	return res
+}
+
+// cherryHold is why an unmerged branch at tip is KEPT, or "" when it is cherry-clean. unique
+// says the reason is a patch the mainline lacks, as opposed to a proof that could not be made.
+func cherryHold(proofs *cherryProofs, dir, tip string, mainlineFailed func(error)) (unique bool, why string) {
+	// Any merge commit ahead holds the branch outright — patch-ids cannot see what a merge
+	// introduced.
+	nonMerge, hasMerge, lerr := proofs.commitsAhead(dir, tip)
+	switch {
+	case lerr != nil:
+		return false, "could-not-check: " + errText(lerr)
+	case hasMerge:
+		return false, "merge commit(s) ahead of the mainline — a patch-id proof cannot see " +
+			"merge-introduced content, so the branch is kept"
+	case len(nonMerge) == 0:
+		// Unreachable in principle (a branch with NOTHING ahead is an ancestor and took the
+		// merged arm); held rather than collected, because an empty proof set proving anything
+		// would be a bug, not a case.
+		return false, "could-not-check: no commits ahead of the mainline yet not an ancestor of it"
+	}
+	upstreamIDs, uerr := proofs.mainline(dir)
+	if uerr != nil {
+		mainlineFailed(uerr)
+		return false, "could-not-check: the mainline patch-id set is unavailable"
+	}
+	branchIDs, perr := proofs.branchIDs(dir, tip, nonMerge)
+	if perr != nil {
+		return false, "could-not-check: " + errText(perr)
+	}
+	if len(branchIDs) != len(nonMerge) {
+		return false, fmt.Sprintf(
+			"could-not-check: %d unique commit(s) ahead but only %d patch-id(s) computed — "+
+				"a commit whose patch-id cannot be computed cannot be proven redundant",
+			len(nonMerge), len(branchIDs))
+	}
+	for id := range branchIDs {
+		if _, ok := upstreamIDs[id]; !ok {
+			return true, "unique patch(es) the mainline does not have — kept, always"
+		}
+	}
+	return false, ""
 }

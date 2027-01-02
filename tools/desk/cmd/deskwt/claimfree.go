@@ -211,10 +211,12 @@ func runRecordInAdmin(admin string) (runRecord, error) {
 }
 
 // originSlug is this checkout's origin as owner/name, read once per sweep without starting git.
+// It stays the same for the whole sweep, like the listing read from that origin (sc.claims): a
+// listing must not answer for an origin that took its place meanwhile.
 func (sc *sweepCtx) originSlug(dir string) (string, error) {
 	if !sc.originRead {
 		sc.originRead = true
-		sc.originURL, sc.origin, sc.originErr = currentOrigin(dir)
+		sc.originURL, sc.origin, sc.originErr = readOrigin(dir)
 	}
 	return sc.origin, sc.originErr
 }

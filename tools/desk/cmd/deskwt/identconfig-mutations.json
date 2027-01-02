@@ -1,0 +1,47 @@
+{
+  "test": "go test ./cmd/deskwt/ -count=1 -timeout 300s -run '^(TestAddWritesTheIdentityInOneStep|TestGlobalWorktreeConfigTurnsNothingOn|TestWorktreeConfigIsReadAsGitReadsIt|TestIdentityIsReadBackByGit|TestIdentityFileIsGitsOwn)$'",
+  "control": {
+    "name": "CONTROL: a value is written without git's quoting",
+    "file": "cmd/deskwt/identconfig.go",
+    "old": "func configValue(v string) string {\n",
+    "new": "func configValue(v string) string {\n\tif v != \"\" {\n\t\treturn v\n\t}\n"
+  },
+  "mutations": [
+    {
+      "name": "the identity is set key by key again",
+      "file": "cmd/deskwt/roleinit.go",
+      "old": "if !shared && createWorktreeIdent",
+      "new": "if false && !shared && createWorktreeIdent"
+    },
+    {
+      "name": "a setting in the operator's global config counts as the repository's",
+      "file": "cmd/deskwt/identconfig.go",
+      "old": "\"config\", \"--local\", \"-z\"",
+      "new": "\"config\", \"-z\""
+    },
+    {
+      "name": "only the word true turns worktree config on",
+      "file": "cmd/deskwt/identconfig.go",
+      "old": "scoped = !given || gitTrue(value)",
+      "new": "scoped = given && value == \"true\""
+    },
+    {
+      "name": "a shared repository's file gets this process's permissions",
+      "file": "cmd/deskwt/roleinit.go",
+      "old": "if !shared && createWorktreeIdent",
+      "new": "if (shared || !shared) && createWorktreeIdent"
+    },
+    {
+      "name": "a config that is there is replaced",
+      "file": "cmd/deskwt/identconfig.go",
+      "old": "\tif _, err := os.Lstat(path); !os.IsNotExist(err) {",
+      "new": "\t_ = os.Remove(path)\n\tif _, err := os.Lstat(path); !os.IsNotExist(err) {"
+    },
+    {
+      "name": "a lock that another process holds is taken over",
+      "file": "cmd/deskwt/identconfig.go",
+      "old": "os.O_WRONLY|os.O_CREATE|os.O_EXCL",
+      "new": "os.O_WRONLY|os.O_CREATE|os.O_TRUNC"
+    }
+  ]
+}

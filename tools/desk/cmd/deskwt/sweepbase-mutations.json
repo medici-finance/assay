@@ -1,0 +1,47 @@
+{
+  "test": "go test ./cmd/deskwt/ -count=1 -run 'TestSweep|TestReviewRetirement(Sees|LastCheck)'",
+  "control": {
+    "name": "CONTROL — every checkout works the base's transport out again",
+    "file": "cmd/deskwt/sweepbase.go",
+    "old": "\tif a == nil {\n\t\twant, err",
+    "new": "\tif true {\n\t\twant, err"
+  },
+  "mutations": [
+    {
+      "name": "one base's answer serves every base",
+      "file": "cmd/deskwt/sweepbase.go",
+      "old": "\ta := sc.transports[dir]\n",
+      "new": "\tkey := dir\n\tfor key = range sc.transports {\n\t}\n\ta := sc.transports[key]\n"
+    },
+    {
+      "name": "an error is not kept: a base without a usable origin is asked again by every checkout",
+      "file": "cmd/deskwt/sweepbase.go",
+      "old": "\t\tif sc.transports == nil {",
+      "new": "\t\tif err != nil {\n\t\t\treturn want, err\n\t\t}\n\t\tif sc.transports == nil {"
+    },
+    {
+      "name": "a review checkout is removed on what the base's config said before the last check",
+      "file": "cmd/deskwt/reviewconfig.go",
+      "old": "\tsc.forgetTransports()",
+      "new": ""
+    },
+    {
+      "name": "the transport worked out before an ordinary removal's hook serves the rest of the sweep",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\tif ran {\n\t\t\tsc.forgetTransports()\n\t\t}\n",
+      "new": "\t\t_ = ran\n"
+    },
+    {
+      "name": "every worktree parses the shared config for itself",
+      "file": "cmd/deskwt/prune.go",
+      "old": "gitcore.OpenWithConfig(rt, sc.objects, &sc.config)",
+      "new": "gitcore.OpenWithConfig(rt, sc.objects, nil)"
+    },
+    {
+      "name": "the origin the claims were taken in is parsed again for every home",
+      "file": "cmd/deskwt/claimfree.go",
+      "old": "\tif !sc.originRead {",
+      "new": "\tif true {"
+    }
+  ]
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/acp"
+	"github.com/medici-finance/assay/tools/desk/internal/cachetest"
 	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
@@ -34,7 +35,11 @@ func TestMain(m *testing.M) {
 	// source rather than letting their configured example repos mint credentials.
 	// Pending-Evidence integration tests replace this with their typed forge.
 	issueSourceFn = func() deskkit.IssueStateSource { return pendingFixture{} }
-	os.Exit(gitquiet.Run(m))
+	// Some tests run a desk tool that they build, which keeps answers in the cache directory.
+	restoreCache := cachetest.Isolate("")
+	code := gitquiet.Run(m)
+	restoreCache()
+	os.Exit(code)
 }
 
 // runFakeACPAgent implements just enough of the ACP agent side to drive verifyloop's native

@@ -680,6 +680,8 @@ func singletonKey(guard *pathGuard, cwd string) string {
 //   - objects: ONE go-git object cache for the whole sweep. gitcore.Open builds a fresh
 //     one per call and prune called it 3-4 times per worktree, so one 5,779-commit history
 //     was inflated out of the pack ~700 times in a single sweep.
+//   - config: the shared config parsed once, not three times per worktree. It is still read
+//     every time, and parsed again when a byte of it has changed.
 //   - repos: one *gitcore.Repo per worktree, so each worktree is opened at most once.
 //   - mainAncestors: the commits reachable from refs/remotes/origin/main, walked ONCE.
 //     The per-candidate merge test is then a HEAD resolve plus a map lookup, replacing
@@ -691,6 +693,7 @@ func singletonKey(guard *pathGuard, cwd string) string {
 // sweepread.go extends that reuse to the reap arm and admin registration discovery.
 type sweepCtx struct {
 	objects    gitcore.ObjectCache
+	config     gitcore.ConfigMemo
 	repos      map[string]*gitcore.Repo
 	commonDir  string
 	historyDir string
@@ -706,6 +709,8 @@ type sweepCtx struct {
 	originURL  string
 	originErr  error
 	originRead bool
+
+	transports map[string]*transportAnswer // one per checkout base, read lazily (sweepbase.go)
 
 	// mainAncestors is nil when the set could not be built; ancestorErr then says why.
 	mainAncestors map[string]struct{}
@@ -785,7 +790,7 @@ func (sc *sweepCtx) open(rt string) (*gitcore.Repo, error) {
 	if r, ok := sc.repos[rt]; ok {
 		return r, nil
 	}
-	r, err := gitcore.OpenWith(rt, sc.objects)
+	r, err := gitcore.OpenWithConfig(rt, sc.objects, &sc.config)
 	if err != nil {
 		return nil, err
 	}
@@ -1383,10 +1388,14 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 
 		// before_remove — runs before each deletion. LOGGED failure class: a hook failure is
 		// reported but the removal PROCEEDS (a cleanup hook must never wedge the sweep).
-		if _, herr := deskkit.RunHook(deskkit.HookBeforeRemove, deskkit.HookEnv{
+		ran, herr := runLifecycleHook(deskkit.HookBeforeRemove, deskkit.HookEnv{
 			RunKey: filepath.Base(rt), Worktree: rt, Repo: repoOrEmpty(dir),
-		}); herr != nil {
+		})
+		if herr != nil {
 			res.warns = append(res.warns, "before_remove hook failed for "+rt+" (removal proceeds): "+herr.Error())
+		}
+		if ran {
+			sc.forgetTransports()
 		}
 
 		// Delete the tree only. The admin entry is dropped, and the deregistration

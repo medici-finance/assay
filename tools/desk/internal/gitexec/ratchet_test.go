@@ -266,6 +266,7 @@ func TestRatchetRedOnGrowth(t *testing.T) {
 		// callers of the two helpers behind it, are each one site.
 		"verifier seam exported": "package x\n\nimport \"example.invalid/deskkit\"\n\nfunc c(root string) { _, _ = deskkit.VerifierGitPath(root, \"x\") }\n",
 		"verifier seam":          "package deskkit\n\nfunc c(root string) { _, _ = verifierGit(root, \"rev-parse\", \"HEAD\") }\n",
+		"runner with a stdin":    "package main\n\nfunc c() { _, _, _ = runGitStdin(\".\", \"x\", \"rev-list\", \"--stdin\") }\n",
 		"verifier seam bytes":    "package deskkit\n\nfunc c(root string) { _, _ = verifierGitBytes(root, \"ls-files\") }\n",
 	} {
 		t.Run(name, func(t *testing.T) {

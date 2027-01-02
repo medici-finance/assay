@@ -3439,14 +3439,37 @@ inventory and lists every observable change.
      its content is provably on `refs/remotes/origin/main`: its tip is an ancestor of the
      mainline (a fresh, never-used handle is exactly this shape — tip == fork point), or
      every unique commit's **patch-id** is already in the mainline's history (the
-     squash-merge case; computed against a whole-history patch-id set built once per
-     sweep, not per branch, so thousands of residue branches cost one mainline diff pass).
+     squash-merge case). That history is the one git shows: a commit that a graft, a replace
+     ref or a shallow boundary takes out of it does not count as landed for this second
+     proof. A commit's patch-id is worked out once and kept in the user's
+     cache directory, so a sweep diffs only commits no earlier sweep saw, however many
+     branches there are. A kept patch-id can hold a branch but never deletes one: before a
+     branch goes on a kept answer, its commits and the mainline commits they match are
+     diffed again. Before any kept answer is used, git checks that no object of the mainline
+     or the branches is missing; if one is, the sweep asks as if nothing were kept and says
+     could-not-check where it cannot tell. That check does not read file contents, so a file
+     object that is present but damaged can go unnoticed when no proof of this sweep needs it.
+     What is kept is dropped when git's settings, its colours for a pager, the
+     gitattributes or `.gitmodules` change, and in any case after a week. Two changes are not
+     noticed, and can hold a landed branch until that week is over: another program behind the
+     same `textconv` setting, and a `.gitattributes` inside a submodule or a worktree under
+     `.claude/worktrees/`. Settings
+     that no diff depends on (`branch.`, `remote.`, `url.`, `http.`, `credential.`, `user.`,
+     `author.`, `committer.`, `assay.`) do not count. Nothing is kept with `diff.submodule`
+     set to other than `short`, nor while `attr.tree`, `GIT_ATTR_SOURCE`,
+     `GIT_REPLACE_REF_BASE`, `GIT_GRAFT_FILE` or `GIT_SHALLOW_FILE` is set: those name
+     something that can change under the same name. Nor is anything kept when
+     `core.attributesFile` has a form only git can resolve, such as the home of a named user (`~name`), or when
+     another repository (not a submodule, and not under `.claude/worktrees/`) is nested in the
+     checkout, because git reads its attributes too.
      Never collected: `main`/`master`, any branch checked out in any registered worktree,
      any branch with a merge commit ahead of the mainline (a patch-id proof cannot see
      merge-introduced content), any branch with unique patches, and any branch whose proof
      cannot be completed — an unreadable gate is not a passed one. The delete is a
      compare-and-delete against the proven sha (`git update-ref -d <ref> <sha>`), never a
-     force verb. Live sweeps print per-class counts only; `--dry-run` prints the
+     force verb. Several branches go in one ref transaction of the same form: git locks and
+     checks them first, then which branches are checked out is read, then they are deleted.
+     Live sweeps print per-class counts only; `--dry-run` prints the
      per-branch COLLECT plan and deletes nothing.
   6. **Step D (default ON — `--no-cache` skips it; `--cells-root` re-points it):** the
      **cell-cache pressure pass**. A cell's managed Go cache (see
@@ -3872,6 +3895,11 @@ sweep.
 `deskwt prune --dry-run` writes nothing, anywhere: it uses git's own `worktree prune
 --dry-run` for the bookkeeping count, reports the locks `--reclaim-stale-locks` would
 retire without unlocking any of them, deletes no worktree, and writes no singleton stamp.
+It reads the patch-ids that earlier sweeps kept and keeps none of its own, so a dry run on a
+machine where no live sweep has run yet works every one of them out again.
+Two things are written all the same, neither about the repository and both in the config home:
+the audit row below, and, on a run that prints the whole roster block, the digest in
+`config-echo.state` (see the config echo above), as every desk tool does.
 It still REPORTS everything a real sweep would do, and words it as a plan: the summary
 line leads with `deskwt prune --dry-run:` and reads "would remove 3 merged+clean
 worktrees", "locks-would-reclaim", "dead-session-would-reap",

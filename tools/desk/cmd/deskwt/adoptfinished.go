@@ -40,8 +40,8 @@ import (
 
 // worktreeConfigEnabled confirms Git has enabled per-worktree configuration for this checkout.
 func worktreeConfigEnabled(dir string) bool {
-	value, err := runGit(dir, "config", "--bool", "--get", "extensions.worktreeConfig")
-	return err == nil && value == "true"
+	scoped, _ := sharedSettings(dir)
+	return scoped
 }
 
 // adoptProof checks candidate against the clauses above. It returns the resolved home on

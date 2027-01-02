@@ -6,8 +6,9 @@
 #      — the actual process launches (the context form counted since brief 06, whose
 #      deleted preflight probe was one; the earlier pattern missed it), and
 #   2. per-tool seam call sites: runGit( / gitOut( / execCommand( / execGit( /
-#      verifierGit( / verifierGitBytes( / VerifierGitPath( — the named helpers behind
-#      which tools route their git argv. The last three are deskkit's verifier read
+#      verifierGit( / verifierGitBytes( / VerifierGitPath( / runGitStdin( — the named
+#      helpers behind which tools route their git argv; runGitStdin( is deskwt's runner
+#      for a git command with a stdin. The three before it are deskkit's verifier read
 #      seam (one exec.Command("git" inside verifierGitBytes, counted above) and its
 #      exported `--git-path` wrapper name; every caller is a reachable git spawn path,
 #      so a new caller, inside deskkit or through the exported name, grows the count
@@ -56,7 +57,7 @@ DIRECT=$(grep -rEn -e 'exec\.Command\("git"' -e 'exec\.CommandContext\([^,]+, *"
   | grep -v '^[^:]*_test\.go:' \
   | wc -l | tr -d ' ')
 
-SEAMS=$(grep -rEn '(runGit|gitOut|execCommand|execGit|verifierGit|verifierGitBytes|VerifierGitPath)\(' cmd internal \
+SEAMS=$(grep -rEn '(runGit|gitOut|execCommand|execGit|verifierGit|verifierGitBytes|VerifierGitPath|runGitStdin)\(' cmd internal \
   --include='*.go' \
   | grep -v '^internal/gitexec/' \
   | grep -v '^[^:]*_test\.go:' \

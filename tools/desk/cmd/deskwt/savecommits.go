@@ -21,13 +21,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
-
-	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // savedRefs holds one ref per saved commit, named after the commit.
@@ -248,12 +245,12 @@ func saveCommits(guard *pathGuard, dir string, ids []string, dryRun bool) (saved
 		return saved, failed
 	}
 	// One transaction, and only if it fails one for each.
-	if _, err := runGitStdin(dir, updates, "update-ref", "--stdin"); err != nil {
+	if _, _, err := runGitStdin(dir, asLines(updates), "update-ref", "--stdin"); err != nil {
 		all := saved
 		saved = nil
 		for i, head := range all {
 			if len(all) > 1 {
-				_, err = runGitStdin(dir, updates[i:i+1], "update-ref", "--stdin")
+				_, _, err = runGitStdin(dir, asLines(updates[i:i+1]), "update-ref", "--stdin")
 			}
 			if err != nil {
 				// Another prune may have written the same ref meanwhile.
@@ -281,7 +278,7 @@ func looseCommits(dir string, asks [][]string) (loose map[string]bool, errs []er
 		if len(commits) == 0 {
 			return nil
 		}
-		out, err := runGitStdin(dir, commits, "rev-list", "--ignore-missing", "--stdin",
+		out, err := revList(dir, asLines(commits), "--ignore-missing", "--stdin",
 			"--not", "--branches", "--tags", "--remotes", "--glob="+savedRefs+"*")
 		for sha := range strings.FieldsSeq(out) {
 			loose[sha] = true
@@ -315,15 +312,8 @@ func savedRefBlocked(guard *pathGuard, sha string) error {
 	return nil
 }
 
-// runGitStdin is runGit with lines on the child's standard input.
-func runGitStdin(dir string, lines []string, args ...string) (string, error) {
-	stdout, _, err := runGitCall(deskkit.ToolCall{Args: args, Dir: dir, Start: func(name string, args ...string) *exec.Cmd {
-		cmd := execCommand(name, args...)
-		cmd.Stdin = strings.NewReader(strings.Join(lines, "\n") + "\n")
-		return cmd
-	}})
-	return stdout, err
-}
+// asLines is the lines as a command reads them on its standard input.
+func asLines(lines []string) string { return strings.Join(lines, "\n") + "\n" }
 
 // savedCommitsLine tells the owner how many saved commits there are and what to do with them,
 // "" when there are none. now is how many of them this run saved, or would save in a dry run.

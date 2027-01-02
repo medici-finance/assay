@@ -196,7 +196,7 @@
     {
       "name": "branch board holds on a truncated compare instead of reading the board at both commits (a branch past the file cap with no board change never lands) \u2014 #5913",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "\t\t\tfiles, err = decisionGateBoardTreeDiff(fg, fr, head, tip)\n",
+      "old": "\t\t\tfiles, err = decisionGateBoardTreeDiff(reads, fg, fr, head, tip)\n",
       "new": "\t\t\tfiles, err = nil, deskkit.Unverifiable(\"held\", nil)\n"
     },
     {
@@ -232,8 +232,8 @@
     {
       "name": "board tree diff reads both listings at the tip (the home's board is never the baseline, so no change is seen) \u2014 #5913",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "was, err := decisionGateTreeFn(fg, fr, head, dir)",
-      "new": "was, err := decisionGateTreeFn(fg, fr, tip, dir)"
+      "old": "was, err := reads.tree(fg, fr, head, dir)",
+      "new": "was, err := reads.tree(fg, fr, tip, dir)"
     },
     {
       "name": "branch board lets a compare error through (an unreadable branch is read as an unchanged board)",
@@ -262,8 +262,8 @@
     {
       "name": "branch board lets an unreadable changed file through (a changed board file the judge never sees)",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "fc, rerr := fg.ReadFile(fr, deskkit.ReadFileInput{File: f.Filename, Ref: tip})\n\t\tif rerr != nil {",
-      "new": "fc, rerr := fg.ReadFile(fr, deskkit.ReadFileInput{File: f.Filename, Ref: tip})\n\t\tif false && rerr != nil {"
+      "old": "fc, rerr := reads.file(fg, fr, tip, f.Filename)\n\t\tif rerr != nil {",
+      "new": "fc, rerr := reads.file(fg, fr, tip, f.Filename)\n\t\tif false && rerr != nil {"
     },
     {
       "name": "branch board reads a removed file as present (a brief the branch deleted still stands for the judge)",
@@ -364,8 +364,8 @@
     {
       "name": "branch board compares and reads at the moving branch name, not the tip resolved once (a push between the compare and a read pairs one tip's listing with another's bytes)",
       "file": "cmd/deskevidence/decisiongate.go",
-      "old": "deskkit.ReadFileInput{File: f.Filename, Ref: tip}",
-      "new": "deskkit.ReadFileInput{File: f.Filename, Ref: branch}"
+      "old": "fc, rerr := reads.file(fg, fr, tip, f.Filename)",
+      "new": "fc, rerr := reads.file(fg, fr, branch, f.Filename)"
     },
     {
       "name": "branch board lets an unresolvable branch tip through (the compare runs against no fixed commit)",

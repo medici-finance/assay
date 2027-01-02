@@ -235,7 +235,7 @@ func TestReclaimClearsLockedEntriesOfPushedCommits(t *testing.T) {
 	plan := pruneOK(t, append(args, "--dry-run")...)
 	asks := 0
 	onGit(t, func(args []string) error {
-		if args[0] == "rev-list" && slices.Contains(args, "--stdin") {
+		if args[0] == "rev-list" && slices.Contains(args, "--ignore-missing") {
 			asks++
 		}
 		return nil
