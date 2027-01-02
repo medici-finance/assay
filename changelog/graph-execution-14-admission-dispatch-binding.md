@@ -1,0 +1,3 @@
+### Added
+- The desk tools can hold a dispatch to the admission policy, for a cohort that opts in. `deskdispatch` and the loop engine use one binding: it checks the work's instance, eligibility, evaluation context, principals and claim before the reservation, and again at launch, at each effect and when the result lands. Work that repeats is not started twice, and a result whose head has moved is kept for revalidation instead of landing. No command turns the binding on yet, so dispatch behaves as before.
+- `statusgen/domain` reads `evaluation-context-v1` documents again and says whether an earlier evaluation still applies.

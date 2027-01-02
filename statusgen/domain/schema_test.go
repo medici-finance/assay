@@ -14,7 +14,8 @@ import (
 // schemaKeys are the JSON Schema keywords that the published schema uses and that accepts knows. Any
 // other one fails the test, so the schema cannot ask for something nobody checks here.
 var schemaKeys = []string{"$schema", "$id", "title", "description", "$defs", "$ref", "type", "const", "enum", "minimum",
-	"required", "properties", "additionalProperties", "items", "pattern"}
+	"required", "properties", "additionalProperties", "items", "pattern",
+	"minItems", "maxItems"}
 
 func readSchema(t *testing.T, name string) map[string]any {
 	t.Helper()
@@ -59,7 +60,8 @@ func fits(root, n map[string]any, v any, at string) error {
 		def := root["$defs"].(map[string]any)[strings.TrimPrefix(ref, "#/$defs/")]
 		return fits(root, def.(map[string]any), v, at)
 	}
-	kind := map[reflect.Kind]string{reflect.Map: "object", reflect.Slice: "array", reflect.String: "string", reflect.Float64: "integer"}[reflect.ValueOf(v).Kind()]
+	kind := map[reflect.Kind]string{reflect.Map: "object", reflect.Slice: "array", reflect.String: "string", reflect.Float64: "integer",
+		reflect.Bool: "boolean"}[reflect.ValueOf(v).Kind()]
 	if want, ok := n["type"]; ok && want != kind {
 		return fmt.Errorf("%s: %s, want %v", at, kind, want)
 	}
@@ -79,6 +81,10 @@ func fits(root, n map[string]any, v any, at string) error {
 			return fmt.Errorf("%s: %q", at, v)
 		}
 	case []any:
+		low, _ := n["minItems"].(float64)
+		if high, ok := n["maxItems"].(float64); len(v) < int(low) || ok && len(v) > int(high) {
+			return fmt.Errorf("%s: %d items", at, len(v))
+		}
 		for _, x := range v {
 			if err := fits(root, n["items"].(map[string]any), x, at+"[]"); err != nil {
 				return err

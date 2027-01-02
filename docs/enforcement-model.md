@@ -337,9 +337,33 @@ The admission layer has four rules:
 - **There is no single score.** The result is a disposition plus reason codes. It stays
   separate from `AssayScore` and from control assurance (GEA-11).
 
-The layer is not yet active. Nothing on the dispatch path consults it. Binding it at the
-dispatch boundary is graph-execution/14, behind its own human gate. Until then it changes
-no behaviour, and the three layers above remain the whole of what is enforced.
+The dispatch path can now consult it, and does so for nobody yet. `deskdispatch` and the loop
+engine call one binding (`GraphBinding`, `tools/desk/internal/deskkit/graphadmission.go`,
+graph-execution/14), which applies only to a cohort that somebody has configured. No command
+configures one, and turning one on is a separate human decision. Until then it changes no
+behaviour, and the three layers above remain the whole of what is enforced.
+
+For a configured cohort the binding runs the same checks at four points:
+
+| Point | What is refused there |
+|---|---|
+| Admit, before a reservation | A stale claim, another backend, an ineligible or changed instance, an evaluation that is no longer current, an uncorroborated or dependent principal, a disposition below the permitted lane. |
+| Launch, before the run starts | The same, read again, and a second launch of one dispatch. |
+| Effect, where the provider acts | The same, and any caller without a launched dispatch at the authority, an effect the node does not declare, and every human operation. |
+| Accept, in the step that lands the result | The same, and a result for another head. The artifacts are kept and the work is queued to be judged again. |
+
+A check that cannot be made is a hold that names the check and the age of its source. A node
+whose output or effect target is a merge commit, a release or a deployment is asked for the human
+operation of that name, whatever its effect is called, so no lane admits it to an agent.
+
+What this does not cover:
+
+- **An act that does not come through it.** An agent that holds a forge credential and merges
+  directly is bounded by the scope of that credential, not by this layer.
+- **The provider's own act.** The effect check is only as strong as the provider that makes it.
+  The effect happens after the check and is not in one transaction with it.
+- **The sources.** The composition that supplies the facts and the authority is trusted. The
+  binding compares what they say; it does not authenticate them.
 
 ## What evidence provenance does and does not prove
 
@@ -365,9 +389,10 @@ principals. Its limits:
 - **No waiver.** An unsatisfied independent duty is not relaxed here. Any exception is a
   retained human decision recorded by its existing owner.
 
-The contract is a text. No code implements it: the reference decoder went with the package it lived in,
-and nothing had used it. What is enforced is what stands above it on this page: who committed a run, who
-delivered the work, and whether the roster knows them. The decision to require more is
+The contract is a text. No code decodes its documents: the reference decoder went with the package it
+lived in, and nothing had used it. The comparison of duties (`EvaluateDuty` in `statusgen/domain`) has one
+caller, the dispatch binding above, and no cohort is configured for it. What is enforced is what stands above
+it on this page: who committed a run, who delivered the work, and whether the roster knows them. The decision to require more is
 [DR-evidence-provenance](streams/decisions/DR-evidence-provenance.md).
 
 ## Effect recovery boundary

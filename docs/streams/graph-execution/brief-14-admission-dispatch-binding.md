@@ -25,6 +25,7 @@ risk:
   sensitive-data: no
 gate-why: Dispatch affects external writes; the owner confirms that the selected cohort cannot bypass admission or widen existing authority.
 decision-trigger: spec
+decision-issue: 10642
 issues: []
 schema: brief-v2
 authored: 2026-09-19 by Codex (author-brief)
@@ -133,7 +134,37 @@ single-point-of-failure: the new contract or policy alone cannot establish safe 
 
 ## Human decision
 
-Decision-trigger: spec. At implementation pickup, prepare concrete policy choices and negative-path evidence, then file a self-contained decision issue. No response permits no activation; schema/test work may proceed within the declared scope.
+Decision-trigger: spec. What is being decided is the policy a cohort starts with when the binding is first turned on. The code and its tests ship either way, and they are inert: no command constructs the binding. Nothing is activated by this decision, and naming a first cohort is a later one.
+
+Four values are open. Each has a value in the code that holds until somebody rules:
+
+- **The lane that may launch.** Only `bounded-agent-work`. A composition can widen it to `supervised-agent`; every other disposition is refused as a launch lane.
+- **A launch whose outcome is unknown.** It holds the work until the authority reconciles it. It is never retried by itself.
+- **A result whose head moved.** It is not accepted. Its artifacts are kept and the work is queued to be judged again, which costs a new attempt.
+- **Independence of principals.** A cohort must name a duty policy for each node's own duty. A node without one holds.
+
+Why it matters: these values decide what an agent may start and land with nobody watching, and how much work stops when a source is down. Stricter values stop more work; looser ones let more through on older facts.
+
+What was tried against them, each a named test that goes red when its check is taken out (`tools/desk/internal/deskkit/graphadmission-mutations.json`):
+
+| Attempt | Answer |
+|---|---|
+| Act at the provider with an invented, altered or unlaunched receipt | refused |
+| Launch from a claim that another owner has since taken | refused, on the desk path and the program path |
+| Land a result after the head moved | not landed; kept for revalidation |
+| Reuse an eligible answer after its time or access ran out, with the same sources | held, with the age of the source |
+| Count two keys of one principal as two people | held |
+| Merge under an effect called `dispatch` | refused at every lane as `human-floor:merge`, with a recorded decision too |
+
+Options:
+
+1. Adopt the four values above as the starting policy. A cohort may ask for the supervised lane when it is named. (Recommended.)
+2. A stricter start: as option 1, and `supervised-agent` cannot be configured at all until a bounded cohort has run and been reviewed.
+3. Rework: name the values to change, and they come back revised before any activation.
+
+Default if no answer: none — blocks until answered.
+
+Until it is answered no cohort may be configured. Schema and test work may proceed within the declared scope.
 
 ## Read first
 
