@@ -260,7 +260,7 @@ func TestScratchAskServersSaysWhom(t *testing.T) {
 
 	shut, err := os.Open(os.DevNull) // for reading only, so a print to it fails
 	must(t, err)
-	defer shut.Close()
+	defer func() { _ = shut.Close() }()
 	report := captureStdout(t, func() {
 		defer func(old *os.File) { os.Stderr = old }(os.Stderr)
 		os.Stderr = shut
