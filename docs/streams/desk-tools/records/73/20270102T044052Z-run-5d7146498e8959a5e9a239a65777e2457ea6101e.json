@@ -1,0 +1,60 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/73",
+  "at": "2027-01-02T04:40:52Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "d3e4686e0692748fd03c98b2f70333f8ae439783",
+  "basis": "recorded",
+  "run": {
+    "tree": "b26ccffb643ba0e55b8d1ff51e6c10116f9627e4",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "392c537586cb47de189003b925acdcd9ef233741",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:f16d2fe5396f9494f488e3396dbf44d580c7493836d1a0a874bf7ee3d3ff126e",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "2",
+        "hash": "bbaf5a469cedf2b01b4945daf6bca8c1c15f2d74",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:008e4f113ff14e2859e612137abe9072139c44f4ce313ffc7d36b651bc399e69",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "4",
+        "hash": "69d8b86ce9e362e23a456b46b47606a5c9ae4541",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:9ff29a233201a80993e2cf2a67e61fc469239c2f5ee539c32f962c3f7bfd8aca",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "F2",
+        "hash": "a6f3c0a8cf87f0c973c06adcf03c4b4bb2747f22",
+        "result": "pass",
+        "answer": {
+          "asked": "9f4b9ed652f2e3b6f9c18daa1089b47cddedd3e2",
+          "path": "tools/desk/cmd/cellctl/bundlerecord_test.go",
+          "lines": "230",
+          "reason": "Planted in a copy: bundlerecord.go 'case order \u003c 0' made 'order != 0'. Only TestStatusReportsBundle/ahead_of_the_pin failed, at bundlerecord_test.go:318: got 'stale launched=1.0.106 pin=v1.0.105 - relaunch: cellctl cycle example worker-desk', want 'ahead launched=1.0.106 pin=v1.0.105'; check command exit 1. Fault removed: PASS, exit 0."
+        }
+      }
+    ],
+    "started": "2027-01-02T04:38:48Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.113",
+    "model": "claude-opus-5-6",
+    "tier": "any",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/08",
+  "at": "2027-01-02T04:38:23Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "d3e4686e0692748fd03c98b2f70333f8ae439783",
+  "basis": "recorded",
+  "run": {
+    "tree": "b26ccffb643ba0e55b8d1ff51e6c10116f9627e4",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "74f96585886abaefb380688d4e9a637003e3ce50",
+        "result": "pass",
+        "answer": {
+          "asked": "92377857b03b8396d5f2d0ebdda44a70a6c0d67b",
+          "path": "docs/streams/desk-supervision/08-report.md",
+          "lines": "258-262",
+          "reason": "No new task: the five fixtures still each repair one small function and set STATUS.md, with no obstacle state. The target's second way is met: the report now says all five tasks have one shape, that none has a stale base, wrong correction, unclear brief, red CI check, review round or outside block, and that equal pass rates do not separate the kits. No adoption rests on it: --kit still defaults to worker (tools/desk/cmd/deskdispatch/cli.go:95) and no file in the repo adopts the objective kit."
+        }
+      }
+    ],
+    "started": "2027-01-02T04:38:23Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.113",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
