@@ -1272,11 +1272,11 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 		}
 		slots[i].res = res
 	}
-	kept := keptHistories(kind, o)
 	stops := map[string]*deskkit.LimitStop{} // by repository, as another one can have a credential of its own
 	for _, it := range o.items {
 		stops[repoKey(it.Repo)] = &deskkit.LimitStop{Any: kind == "change-commits"}
 	}
+	kept := keptHistories(kind, o, stops)
 	sem := make(chan struct{}, o.maxParallel)
 	var wg sync.WaitGroup
 	for _, batch := range itemBatches(kind, o) {
@@ -1329,7 +1329,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 
 // keptHistories asks, by repository, which of the label histories are still as they were read before.
 // Every other one is read by itself.
-func keptHistories(kind string, o readOpts) map[string]*deskkit.KeptLabels {
+func keptHistories(kind string, o readOpts, stops map[string]*deskkit.LimitStop) map[string]*deskkit.KeptLabels {
 	if kind != "label-events" || o.live {
 		return nil
 	}
@@ -1340,7 +1340,7 @@ func keptHistories(kind string, o readOpts) map[string]*deskkit.KeptLabels {
 	out := map[string]*deskkit.KeptLabels{}
 	for _, repo := range slices.Sorted(maps.Keys(numbers)) {
 		if f, fr, err := forgeForRun(repo, o); err == nil { // else each item says why
-			out[repo] = deskkit.KeptLabelHistories(f, fr, numbers[repo])
+			out[repo] = deskkit.KeptLabelHistories(deskkit.StopAtLimit(f, stops[repoKey(repo)]), fr, numbers[repo])
 		}
 	}
 	return out

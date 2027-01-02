@@ -391,7 +391,8 @@ func TestARunStopsAtTheLimitOfOneGroup(t *testing.T) {
 		refuse(w, http.StatusForbidden, "Forbidden")
 	}))
 	defer srv.Close()
-	for kind, flag := range map[string]string{"change-commits": "--change", "change-record": "--change", "label-events": "--issue", "change-files": "--change"} {
+	for read, flag := range map[string]string{"change-commits": "--change", "change-record": "--change", "label-events": "--issue", "label-events --live": "--issue", "change-files": "--change"} {
+		kind, live, _ := strings.Cut(read, " ")
 		sent = 0
 		forge, spelled := &deskkit.GitHubForge{Token: "t", BaseURL: srv.URL}, []string{ciRepo, strings.ToUpper(ciRepo)}
 		defer stubForges(t, map[string]deskkit.Forge{spelled[0]: forge, spelled[1]: forge}, nil)()
@@ -399,21 +400,21 @@ func TestARunStopsAtTheLimitOfOneGroup(t *testing.T) {
 		for n := 1; n <= 130; n++ {
 			args = append(args, flag, fmt.Sprintf("%s#%d", spelled[n%2], n)) // one repository, spelled in two ways
 		}
-		if kind == "label-events" {
-			args = append(args, "--live")
+		if live != "" { // without it the kept histories are asked about first
+			args = append(args, live)
 		}
 		var out, errs bytes.Buffer
 		code := run(args, &out, &errs)
 		var env ItemEnvelope
 		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
-			t.Fatal(kind, err, errs.String())
+			t.Fatal(read, err, errs.String())
 		}
 		if code != deskkit.ExitUnverifiable || sent != 1 || len(env.Partial) != 130 {
-			t.Errorf("%s: exit %d, %d requests, %d not read", kind, code, sent, len(env.Partial))
+			t.Errorf("%s: exit %d, %d requests, %d not read", read, code, sent, len(env.Partial))
 		}
 		for _, p := range env.Partial {
 			if !strings.Contains(p.Reason, deskkit.ForgeLimitSpentText) || p.Repo != spelled[p.Number%2] {
-				t.Errorf("%s: %s#%d: %s", kind, p.Repo, p.Number, p.Reason)
+				t.Errorf("%s: %s#%d: %s", read, p.Repo, p.Number, p.Reason)
 			}
 		}
 	}

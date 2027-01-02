@@ -312,6 +312,12 @@
       "file": "cmd/deskread/main.go",
       "old": "func repoKey(repo string) string { return strings.ToLower(repo) }",
       "new": "func repoKey(repo string) string { return repo }"
+    },
+    {
+      "name": "the question about kept histories knows of no limit",
+      "file": "cmd/deskread/main.go",
+      "old": "deskkit.KeptLabelHistories(deskkit.StopAtLimit(f, stops[repoKey(repo)]), fr,",
+      "new": "deskkit.KeptLabelHistories(f, fr,"
     }
   ]
 }
