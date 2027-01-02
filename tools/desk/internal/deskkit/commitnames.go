@@ -58,13 +58,14 @@ func (k commitKey) String() string {
 // commitAccounts gives the accounts of commits, by SHA. known are accounts by their number, in the form
 // of the forge's own reads. A commit whose accounts are not certain is left out; the error is a used-up
 // limit only.
-func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, known map[int64]Account) (map[string]CommitAccounts, error) {
+func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, known map[int64]Account) (out map[string]CommitAccounts, spent error) {
 	type open struct {
 		CommitAccounts
 		keys [2]commitKey // of the author and of the committer
 		sure bool         // both are persons that the query names
 	}
 	var all []open
+	named := map[commitKey]Account{}
 	for _, c := range commits {
 		a, addresses, ok := c.accounts()
 		if !ok {
@@ -74,20 +75,17 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, known 
 		for i, who := range []Account{a.Author, a.Committer} {
 			if o.keys[i] = (commitKey{id: who.ID}); who.ID == 0 {
 				o.keys[i] = commitKey{address: addresses[i], verified: *a.Verified}
+			} else if by, ok := known[who.ID]; ok && strings.EqualFold(strings.TrimSuffix(by.Login, "[bot]"), strings.TrimSuffix(who.Login, "[bot]")) {
+				named[o.keys[i]] = by // one app can open changes under another login than its commits have
 			}
 		}
 		o.sure = a.Author.ID != 0 && a.Committer.ID != 0 && !maybeApp(a.Author, addresses[0]) && !maybeApp(a.Committer, addresses[1])
 		all = append(all, o)
 	}
-	named := map[commitKey]Account{}
-	for id, who := range known {
-		named[commitKey{id: id}] = who
-	}
-	out := map[string]CommitAccounts{}
 	tried, doubt := map[commitKey]int{}, map[commitKey]bool{}
 	for _, o := range all {
 		for _, key := range o.keys {
-			if _, ok := named[key]; ok || o.sure || tried[key] >= commitTries {
+			if _, ok := named[key]; spent != nil || ok || o.sure || tried[key] >= commitTries {
 				continue
 			}
 			who, own := g.commitNamed(repo, key, o.SHA, key == o.keys[0])
@@ -95,7 +93,7 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, known 
 			case own == nil:
 				named[key] = who
 			case ForgeLimitSpent(own.Err):
-				return out, own.Err
+				spent = own.Err // what is known by now is given all the same
 			case own.Err != nil:
 				tried[key]++
 			default: // it settles the other side as well
@@ -109,6 +107,7 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, known 
 			}
 		}
 	}
+	out = map[string]CommitAccounts{}
 	for _, o := range all {
 		author, ok1 := named[o.keys[0]]
 		committer, ok2 := named[o.keys[1]]
@@ -123,7 +122,7 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, known 
 			out[sha] = o.CommitAccounts
 		}
 	}
-	return out, nil
+	return out, spent
 }
 
 // commitNames holds, for a minute, the accounts that were settled, so that the many groups of one run

@@ -2,8 +2,10 @@ package deskkit
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -30,10 +32,13 @@ type commitHost struct {
 	now     time.Time
 
 	most    int           // how many changes one answer holds; the others are left out without a word
+	slug    bool          // the query names an app without the "[bot]" of its login
+	drops   int           // the connection of a query for more commits ends without an answer; 0: none
 	gives   int           // the forge gives a query up that asks for more commits; 0: none
 	takes   time.Duration // that a query takes
 	fails   func(asked, slot int) bool
 	alone   func(sha string, own map[string]any) int // changes a commit's own read, or gives an error status
+	limit   [2]string                                // the header that says that a 403 is a limit; none: its words do
 	refuses bool                                     // the repository is not shown to this caller
 	queries []int                                    // how many commits each query asked for
 	reads   map[string]int                           // own reads by path
@@ -103,7 +108,10 @@ func (h *commitHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if list {
 		out := []any{}
-		for _, ch := range c.changes {
+		if len(c.changes) > 100 {
+			w.Header().Set("Link", `<https://example.test/2>; rel="next"`)
+		}
+		for _, ch := range c.changes[:min(100, len(c.changes))] {
 			out = append(out, map[string]any{"number": ch.Number, "merged_at": "2026-09-02T00:00:00Z", "merge_commit_sha": ch.MergeCommitSHA, "user": rest(ch.Author),
 				"base": map[string]any{"repo": map[string]any{"full_name": "o/r"}}})
 		}
@@ -115,7 +123,13 @@ func (h *commitHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"commit": map[string]any{"author": map[string]any{"date": "2026-09-01T00:00:00Z"}, "verification": map[string]any{"verified": c.verified, "reason": reason}}}
 	if h.alone != nil {
 		if code := h.alone(sha, own); code != 0 {
-			hubError(w, code, map[bool]string{true: "API rate limit exceeded"}[code == http.StatusForbidden])
+			why := ""
+			if code == http.StatusForbidden && h.limit[0] == "" {
+				why = "API rate limit exceeded"
+			} else if code == http.StatusForbidden {
+				w.Header().Set(h.limit[0], h.limit[1])
+			}
+			hubError(w, code, why)
 			return
 		}
 	}
@@ -139,9 +153,15 @@ func (h *commitHost) query(w http.ResponseWriter, r *http.Request) {
 		hubError(w, http.StatusBadGateway, "")
 		return
 	}
+	if h.drops > 0 && len(asked) > h.drops {
+		panic(http.ErrAbortHandler)
+	}
 	by := func(address string) any {
 		var user any
 		if a := h.who[address]; a.ID != 0 && address != byForge {
+			if h.slug {
+				a.Login = strings.TrimSuffix(a.Login, "[bot]")
+			}
 			user = map[string]any{"login": a.Login, "databaseId": a.ID, "__typename": "User"}
 		}
 		return map[string]any{"email": address, "user": user}
@@ -154,20 +174,19 @@ func (h *commitHost) query(w http.ResponseWriter, r *http.Request) {
 		}
 		if h.fails != nil && h.fails(len(asked), i) {
 			failed = append(failed, map[string]any{"message": "Something went wrong", "path": []any{"repository", slot, "signature"}})
-			continue
 		}
 		nodes := []any{}
-		for _, ch := range c.changes[:min(left, len(c.changes))] {
+		for _, ch := range c.changes[:min(left, 100, len(c.changes))] {
 			left--
 			nodes = append(nodes, map[string]any{"number": ch.Number, "merged": true, "mergeCommit": map[string]any{"oid": ch.MergeCommitSHA}, "baseRepository": map[string]any{"nameWithOwner": "o/r"},
 				"author": map[string]any{"login": strings.TrimSuffix(ch.Author.Login, "[bot]"), "databaseId": ch.Author.ID, "__typename": ch.Author.Type}})
 		}
 		var signature any
-		if c.verified {
+		if c.verified && (h.fails == nil || !h.fails(len(asked), i)) {
 			signature = map[string]any{"isValid": true, "state": "VALID"}
 		}
 		all[slot] = map[string]any{"oid": sha, "authoredDate": "2026-09-01T00:00:00Z", "signature": signature, "author": by(c.author), "committer": by(c.committer),
-			"associatedPullRequests": map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": nodes}}
+			"associatedPullRequests": map[string]any{"pageInfo": map[string]any{"hasNextPage": len(nodes) == 100 && len(c.changes) > 100}, "nodes": nodes}}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": all}, "errors": failed})
 }
@@ -238,10 +257,35 @@ func TestAnAppIsNoPersonInASharedAnswer(t *testing.T) {
 	if queries, reads := h.check(t, shas); queries != 1 || reads != 1 {
 		t.Errorf("%d queries and %d reads", queries, reads)
 	}
+	// Either the login or the address is enough to tell that it may be one.
+	h.another()
+	h.who["ci@example.test"] = Account{Login: "ci[bot]", ID: 7, Type: "Bot"}
+	if queries, reads := h.check(t, h.add(3, "ci@example.test", "ci@example.test", false)); queries != 1 || reads != 1 {
+		t.Errorf("%d queries and %d reads of an app under a plain address", queries, reads)
+	}
+	h.another()
+	h.slug = true
+	if queries, reads := h.check(t, shas); queries != 1 || reads != 1 {
+		t.Errorf("%d queries and %d reads of an app under a plain login", queries, reads)
+	}
+	h.slug = false
 	h.another()
 	shas = h.add(3, "1+worker[bot]@example.test", "1+worker[bot]@example.test", false)
 	if queries, reads := h.check(t, shas); queries != 1 || reads != 0 { // the opener of their changes says it
 		t.Errorf("%d queries and %d reads where a change names the app", queries, reads)
+	}
+}
+
+// The login of an app's commits can be another one than that under which it opens changes.
+func TestAnOpenerLendsItsNameOnlyToItsOwnLogin(t *testing.T) {
+	h := newCommitHost(t)
+	h.who["copilot@example.test"] = Account{Login: "Copilot", ID: 8, Type: "Bot"}
+	shas := h.add(5, "copilot@example.test", byForge, true)
+	for _, sha := range shas {
+		h.commits[sha].changes[0].Author = Account{Login: "copilot-agent[bot]", ID: 8, Type: "Bot"}
+	}
+	if queries, reads := h.check(t, shas); queries != 1 || reads != 1 {
+		t.Errorf("%d queries and %d reads", queries, reads)
 	}
 }
 
@@ -344,6 +388,39 @@ func TestChangesThatOneAnswerLeavesOutAreAskedForAgain(t *testing.T) {
 	}
 }
 
+// What the forge failed on, and what goes on after its page, counts towards what an answer holds.
+func TestEveryChangeOfAnAnswerCounts(t *testing.T) {
+	for name, broken := range map[string]bool{"of commits that it failed on": true, "of a list that goes on": false} {
+		t.Run(name, func(t *testing.T) {
+			h := newCommitHost(t)
+			h.add(100, "1+worker[bot]@example.test", byForge, true)
+			many, each := 3, 101
+			if broken {
+				many, each = 20, 10
+				h.fails = func(asked, slot int) bool { return asked == 100 && slot < 20 }
+			}
+			var shas []string
+			for i := range 100 {
+				sha := fmt.Sprintf("%040x", i+1)
+				c := h.commits[sha]
+				for len(c.changes) < each && i < many || len(c.changes) < 2 {
+					c.changes = append(c.changes, CommitChange{Number: 1000 + 200*i + len(c.changes), MergeCommitSHA: sha, Author: h.who["ada@example.test"]})
+				}
+				shas = append(shas, sha)
+			}
+			for i, got := range ReadCommits(h.GitHubForge, ForgeRepo{Owner: "o", Name: "r"}, shas, 4) {
+				if i < many && !broken {
+					if got.Err == nil {
+						t.Errorf("commit %d has more changes than one read gives, and is said to be read", i)
+					}
+				} else if want := h.truth(shas[i]); !reflect.DeepEqual(got, want) {
+					t.Errorf("commit %d: %d changes, %v, want %d", i, len(got.Changes), got.Err, len(want.Changes))
+				}
+			}
+		})
+	}
+}
+
 // The commits that a query failed on are asked for again together.
 func TestTheRestOfAQueryIsAskedForTogether(t *testing.T) {
 	h := newCommitHost(t)
@@ -362,19 +439,30 @@ func TestTheRestOfAQueryIsAskedForTogether(t *testing.T) {
 // A query asks for more only where the forge was quick, and not again for what it gave up.
 func TestTheSizeOfAQueryFollowsTheForge(t *testing.T) {
 	for name, c := range map[string]struct {
-		takes time.Duration
-		gives int
-		want  []int
+		takes        time.Duration
+		gives, drops int
+		each         int // changes of a commit
+		of           int // commits
+		want         []int
 	}{
-		"quick":          {time.Second, 0, []int{100, 200, 200}},
-		"slow":           {5 * time.Second, 0, []int{100, 100, 100, 100, 100}},
-		"no more at all": {time.Second, 100, []int{100, 200, 100, 100, 100, 100}},
-		"less":           {time.Second, 60, []int{100, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50}},
+		"quick":                 {time.Second, 0, 0, 1, 500, []int{100, 200, 200}},
+		"slow":                  {5 * time.Second, 0, 0, 1, 500, []int{100, 100, 100, 100, 100}},
+		"no more at all":        {time.Second, 100, 0, 1, 500, []int{100, 200, 100, 100, 100, 100}},
+		"less":                  {time.Second, 60, 0, 1, 500, []int{100, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50}},
+		"no more, and hangs up": {time.Second, 0, 100, 1, 500, []int{100, 200, 100, 100, 100, 100}},
+		"less, and hangs up":    {time.Second, 0, 60, 1, 500, []int{100, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50}},
+		"a part of 200":         {time.Second, 0, 100, 1, 250, []int{100, 150, 100, 50}},
+		"three changes each":    {time.Second, 0, 0, 3, 500, []int{100, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newCommitHost(t)
-			shas := h.add(500, "1+worker[bot]@example.test", byForge, true)
-			h.takes, h.gives = c.takes, c.gives
+			shas := h.add(c.of, "1+worker[bot]@example.test", byForge, true)
+			for _, sha := range shas {
+				for k := 1; k < c.each; k++ {
+					h.commits[sha].changes = append(h.commits[sha].changes, CommitChange{Number: 1000 * k, MergeCommitSHA: sha, Author: h.who["ada@example.test"]})
+				}
+			}
+			h.takes, h.gives, h.drops = c.takes, c.gives, c.drops
 			if _, reads := h.check(t, shas); !reflect.DeepEqual(h.queries, c.want) || reads != 1 {
 				t.Errorf("queries for %v commits and %d reads, want %v", h.queries, reads, c.want)
 			}
@@ -382,19 +470,64 @@ func TestTheSizeOfAQueryFollowsTheForge(t *testing.T) {
 	}
 }
 
-// Once the limit is used up nothing more is sent, and no commit is said to be read that was not.
-func TestALimitInTheReadOfAnAccountEndsTheRun(t *testing.T) {
+// A hundred changes for each commit: two commits fit, and that is remembered.
+func TestManyChangesTakeNoQueryForEachCommit(t *testing.T) {
 	h := newCommitHost(t)
-	shas := h.add(60, "2+checker[bot]@example.test", byForge, true)
-	shas = append(shas, h.add(40, "3+desk[bot]@example.test", byForge, true)...)
-	h.alone = func(string, map[string]any) int { return http.StatusForbidden }
-	for i, got := range ReadCommits(h.GitHubForge, ForgeRepo{Owner: "o", Name: "r"}, shas, 1) {
-		if !ForgeLimitSpent(got.Err) || got.SHA != "" {
-			t.Fatalf("commit %d: %+v", i, got)
+	shas := h.add(200, "1+worker[bot]@example.test", byForge, true)
+	for _, sha := range shas {
+		for k := 1; k < 100; k++ {
+			h.commits[sha].changes = append(h.commits[sha].changes, CommitChange{Number: 1000 * k, MergeCommitSHA: sha, Author: h.who["ada@example.test"]})
 		}
 	}
-	if len(h.reads) != 1 {
-		t.Errorf("read after the limit was used up: %v", maps.Clone(h.reads))
+	if queries, reads := h.check(t, shas); queries > 110 || reads != 1 {
+		t.Errorf("%d queries and %d reads", queries, reads)
+	}
+}
+
+// A forge that nobody reaches is not asked in halves.
+func TestAQueryThatWasNotSentIsNotHalved(t *testing.T) {
+	sent := 0
+	g := &GitHubForge{Token: "t", BaseURL: "http://forge.example.test", Client: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		sent++
+		return nil, &net.OpError{Op: "dial", Err: errors.New("no route")}
+	})}}
+	shas := make([]string, 100)
+	for i := range shas {
+		shas[i] = fmt.Sprintf("%040x", i+1)
+	}
+	if _, _, err := g.commitBatches(ForgeRepo{Owner: "o", Name: "r"}, shas); err != nil || sent != 1 {
+		t.Errorf("%d queries, %v", sent, err)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Once the limit is used up nothing more is sent, however the forge says so, and no commit is said to
+// be read that was not. Persons that the query named stay read.
+func TestALimitInTheReadOfAnAccountEndsTheRun(t *testing.T) {
+	for name, header := range map[string][2]string{"in words": {}, "by Retry-After": {"Retry-After", "60"}, "with nothing remaining": {"X-RateLimit-Remaining", "0"}} {
+		t.Run(name, func(t *testing.T) {
+			h := newCommitHost(t)
+			shas := h.add(60, "2+checker[bot]@example.test", byForge, true)
+			shas = append(shas, h.add(40, "3+desk[bot]@example.test", byForge, true)...)
+			ada := h.add(5, "ada@example.test", "ada@example.test", true)
+			h.alone = func(string, map[string]any) int { return http.StatusForbidden }
+			h.limit = header
+			for i, got := range ReadCommits(h.GitHubForge, ForgeRepo{Owner: "o", Name: "r"}, append(shas, ada...), 1) {
+				if i >= len(shas) {
+					if want := h.truth(ada[i-len(shas)]); !reflect.DeepEqual(got, want) {
+						t.Errorf("a person's commit: %+v", got)
+					}
+				} else if !ForgeLimitSpent(got.Err) || got.SHA != "" {
+					t.Fatalf("commit %d: %+v", i, got)
+				}
+			}
+			if len(h.reads) != 1 {
+				t.Errorf("read after the limit was used up: %v", maps.Clone(h.reads))
+			}
+		})
 	}
 }
 

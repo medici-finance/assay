@@ -296,7 +296,14 @@ var rateLimitText = lazyRegexp(`(?i:\brate limit|too many requests|abuse detecti
 
 // ForgeLimitSpent reports whether err says that the forge's rate limit is used up. It is wider than
 // IsForgeRateLimited, which decides whether a poller goes on: it reads the forge's message too.
+// A header of GitHub that says so counts as well.
 func ForgeLimitSpent(err error) bool {
+	var ae *ForgeAPIError
+	return errors.As(err, &ae) && ae.LimitHeader != "" || limitInWords(err)
+}
+
+// limitInWords is ForgeLimitSpent without the headers.
+func limitInWords(err error) bool {
 	var ae *ForgeAPIError
 	return IsForgeRateLimited(err) || errors.As(err, &ae) && rateLimitText.MatchString(ae.Message) || err != nil && rateLimitText.MatchString(err.Error())
 }
@@ -313,7 +320,7 @@ func GraphQLQuotaSpent(err error) bool {
 	}
 	var ae *ForgeAPIError
 	if errors.As(err, &ae) {
-		return ae.Path == "/graphql" && graphQLQuotaText.MatchString(ae.Message)
+		return ae.Path == "/graphql" && (ae.LimitHeader == headerRemaining || graphQLQuotaText.MatchString(ae.Message))
 	}
 	return graphQLQuotaText.MatchString(err.Error())
 }

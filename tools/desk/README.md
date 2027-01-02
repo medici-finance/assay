@@ -9358,10 +9358,14 @@ that decides by a label in a list what is dispatched or trusted must use it.
 ### Who made a commit: read together, never kept
 
 `deskread commit` asks GitHub for 100 commits in one query, and for 200 once a query of 100 was answered
-within four seconds. A query that GitHub does not finish is halved, and the run asks for no more than
-that from then on. What a query gives in part is asked for again in a smaller one. An answer with 250 or
-more pull requests is not believed and asked for again in halves, in case GitHub cuts that list short
-without saying so, as it does with label events.
+within four seconds. A query that GitHub does not finish, or whose connection ends without an answer, is
+halved (100 after one of more), and the run asks for no more than that from then on. What a query gives in
+part is asked for again in a smaller one. An answer with 250 or more pull requests, those of commits that
+GitHub failed on included, is not believed: GitHub may cut that list short without saying so, as it does
+with label events. It is asked for again in halves, and the run goes on with as many commits as fitted.
+
+When GitHub says that a limit is used up, nothing more is sent. The commits whose accounts are known by then
+are answered, and the others are named with the reason.
 
 No field of a commit is kept, because `statusgen` decides with each of them who made or approved something:
 
@@ -9370,7 +9374,7 @@ No field of a commit is kept, because `statusgen` decides with each of them who 
 | `sha`, `authoredAt` | no | the shared query; to keep them would save no request |
 | `verified`, `reason` | yes: a key is added or removed | the shared query of this run |
 | `author`, `committer`: which account | yes: an address moves to another account | the shared query of this run, by the account's number. Where it names none, the own read of one commit with that address |
-| `author`, `committer`: login and type | yes: a rename | who opened the pull requests in the same answer, or the own read of one commit of that account, because the query names an app as if it were a person. A person whom it names is taken as it says |
+| `author`, `committer`: login and type | yes: a rename | who opened the pull requests in the same answer under the same login, or the own read of one commit of that account, because the query names an app as if it were a person. An account with `[bot]` in neither its login nor its address is taken as the query says where it is author and committer, or both are such accounts; an app like that stays `User` |
 | `changes`, with merge commit and opener | yes | the shared query of this run |
 
 An own read counts for other commits only if it agrees with the shared answer: on the account's number or,

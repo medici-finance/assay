@@ -94,3 +94,33 @@ func TestListOpenIssues_CarriesUpdatedAt(t *testing.T) {
 		t.Fatalf("UpdatedAt not carried: %+v", got)
 	}
 }
+
+// A 403 or 429 can say only in a header that it is a limit. A read of many items stops at it; a poller
+// that decides as the scripts do does not see it, and only a 429 is a limit to it by itself.
+func TestALimitThatOnlyAHeaderNames(t *testing.T) {
+	for _, c := range []struct {
+		status        int
+		header, value string
+		spent, points bool // ForgeLimitSpent, and GraphQLQuotaSpent of a query
+	}{
+		{403, "Retry-After", "60", true, false},
+		{403, "X-RateLimit-Remaining", "0", true, true},
+		{403, "X-RateLimit-Remaining", "1", false, false},
+		{403, "X-Other", "0", false, false},
+		{404, "X-RateLimit-Remaining", "0", false, false},
+		{502, "Retry-After", "60", false, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set(c.header, c.value)
+			w.WriteHeader(c.status)
+			_, _ = w.Write([]byte(`{"message":"Forbidden"}`))
+		}))
+		g := &GitHubForge{Token: "stub", BaseURL: srv.URL}
+		rest, query := g.doJSON(http.MethodGet, "/repos/o/r/issues/1", nil, nil), g.doJSON(http.MethodPost, "/graphql", map[string]any{}, nil)
+		if ForgeLimitSpent(rest) != c.spent || ForgeLimitSpent(query) != c.spent || GraphQLQuotaSpent(rest) || GraphQLQuotaSpent(query) != c.points || IsForgeRateLimited(rest) {
+			t.Errorf("%d with %s %s: limit %t, points %t, for a poller %t", c.status, c.header, c.value, ForgeLimitSpent(rest), GraphQLQuotaSpent(query), IsForgeRateLimited(rest))
+		}
+		srv.Close()
+	}
+}

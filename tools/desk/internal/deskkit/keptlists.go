@@ -456,6 +456,9 @@ func readKept[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N]) (items []N, 
 		var stalled *pager.ExhaustedError
 		switch {
 		case ForgeLimitSpent(err):
+			if keptRefusal(err) {
+				dropKept(g, repo)
+			}
 			if !k.rest || !GraphQLQuotaSpent(err) {
 				r.err = err
 			}
@@ -483,10 +486,11 @@ func (k keptKind[N]) tries(walked bool) func(error) pager.Class {
 	return func(error) pager.Class { return pager.Stop }
 }
 
-// keptRefusal reports whether err says that this caller may not read the repository.
+// keptRefusal reports whether err says that this caller may not read the repository. A 403 that only a
+// header calls a limit can be one too, for the last request of the hour, so what is kept goes then.
 func keptRefusal(err error) bool {
 	var refused errKeptRefused
-	return errors.As(err, &refused) || (IsForgeNotFound(err) || IsForgeForbidden(err)) && !ForgeLimitSpent(err)
+	return errors.As(err, &refused) || (IsForgeNotFound(err) || IsForgeForbidden(err)) && !limitInWords(err)
 }
 
 // keptRepoPath is a repository, or one of its lists: a refusal of such a path is about the repository,

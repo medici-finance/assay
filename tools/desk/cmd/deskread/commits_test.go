@@ -282,7 +282,7 @@ func TestCommitsShareTheReadOfTheirAccounts(t *testing.T) {
 		graph, own int
 	}{
 		"too much at once": {func(n int, _ obj) bool { return n <= 50 }, 6, 0},
-		"no query at all":  {func(int, obj) bool { return false }, 7, 240},
+		"no query at all":  {func(int, obj) bool { return false }, 6, 240},
 		"an account it can't name": {func(_ int, slots obj) bool {
 			if c, _ := slots["a0"].(obj); c != nil && c["oid"] == fullSHA(0) {
 				c["committer"].(obj)["user"] = obj{"__typename": "User", "login": "ada", "databaseId": 1}
