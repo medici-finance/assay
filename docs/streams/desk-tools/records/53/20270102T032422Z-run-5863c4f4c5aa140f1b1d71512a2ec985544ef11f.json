@@ -1,0 +1,96 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/53",
+  "at": "2027-01-02T03:24:22Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3d86ad8f5664b69b26f1c046fc0a6f743df61efb",
+  "basis": "recorded",
+  "run": {
+    "tree": "a0587efaff9eab80d393a4ab70c08524a4f89352",
+    "main": "40852a4bd046a6f0efbed228183a26f106b09481",
+    "checks": [
+      {
+        "id": "5",
+        "hash": "81d0ab8bacdf4707b73d9cb6641ad6ba4e53de36",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:28df827efe6f40168503a8d7cd76cb8c61f7b1ebcde59979e016200d365e359a",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "7b",
+        "hash": "1fefa04798033e824c75b8977cf32d4666545195",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e716acc7d591d42e08e7aefa337e378d1f715cb0707133ff7eb9b653ffb6889d",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "8",
+        "hash": "93290fdc9af16f48805cc5fce44e61327030f596",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:407f818b49f771c0961914650c525c0a6d9f37e46f9e7d6babd82a7bddf018ba",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "10",
+        "hash": "9c2f0426fd79fd432084786ccb57caa1b410738e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1e423734c46dfee3dc0229c4b8c7f2ecbe7ccd46c7624c5ad8f994d61f650888",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "base": "fail"
+      },
+      {
+        "id": "12",
+        "hash": "43ae7283d83ab07e6363a411c18bffd71e184365",
+        "result": "unknown",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      },
+      {
+        "id": "13",
+        "hash": "ba1aa15a195db2f8e7bc58872f87a21b537a9459",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:115500b44e72976ed55bb393448778bafec0959fec330277aea3098648b9711c",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "13b",
+        "hash": "9f2fddda1a1116f694225f86137263193497c361",
+        "result": "pass",
+        "answer": {
+          "asked": "bf5a03a7f19a3d038f1bf01f6a7d69b1d45c3f36",
+          "path": "tools/release/images_contract.py",
+          "lines": "7-9",
+          "reason": "Exactly these five, none broken: images_contract.py and images.py keep the published image name, as do containers/, candidate.go and kubecompat (kubeRole maps the role to it); CHANGELOG.md readers (aggregate.py, release.yml) look up tags, not roles; QUALITY.md is only written by assay-qualgen.yml and holds historical paths; implementation-v1.yaml has the old name in comment line 5 only, its readers parse role: reviewer."
+        }
+      }
+    ],
+    "started": "2027-01-02T03:01:05Z",
+    "verdict": "unknown",
+    "base_commit": "4cb868b12420cb6d18dee2db664968848cb15439",
+    "blocker": {
+      "kind": "environment",
+      "ref": "12: timed out"
+    },
+    "tool": "statusgen v1.0.113",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
