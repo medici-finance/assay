@@ -28,6 +28,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/cachetest"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 )
 
@@ -67,6 +68,8 @@ func installFixtureRoster() (cleanup func(), err error) {
 	if err := os.WriteFile(filepath.Join(dir, "roster.env"), []byte(fixtureRoster), 0o600); err != nil {
 		return nil, err
 	}
+	// No test reaches the operator's cache directory either (see package cachetest).
+	restoreCache := cachetest.Isolate(home)
 	// Every platform's home variable, not only HOME: os.UserHomeDir reads %USERPROFILE% on
 	// Windows, so a HOME-only redirect there would leave the roster AND the state directory
 	// (the audit log) resolving to the operator's real home.
@@ -90,6 +93,7 @@ func installFixtureRoster() (cleanup func(), err error) {
 				_ = os.Unsetenv(k)
 			}
 		}
+		restoreCache()
 		os.RemoveAll(home)
 		ReloadConfig()
 	}, nil

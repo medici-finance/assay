@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
+	"github.com/medici-finance/assay/tools/desk/internal/cachetest"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/installtest"
@@ -39,9 +40,12 @@ func TestMain(m *testing.M) {
 	}
 	hideEnclosingCheckout()
 	cachequiet.Isolate()
+	// Some tests run a desk tool that they build, which keeps answers in the cache directory.
+	restoreCache := cachetest.Isolate("")
 	remove := installtest.Install()
 	code := gitquiet.Run(m)
 	remove()
+	restoreCache()
 	os.Exit(code)
 }
 

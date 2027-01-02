@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
+	"github.com/medici-finance/assay/tools/desk/internal/cachetest"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/testbin"
@@ -23,5 +24,9 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv(deskkit.EnvConfigEcho, "full"); err != nil {
 		panic(err)
 	}
-	os.Exit(testbin.Run(func() int { return gitquiet.Run(m) }))
+	// Some tests run a desk tool that they build, which keeps answers in the cache directory.
+	restoreCache := cachetest.Isolate("")
+	code := testbin.Run(func() int { return gitquiet.Run(m) })
+	restoreCache()
+	os.Exit(code)
 }

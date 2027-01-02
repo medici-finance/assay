@@ -36,6 +36,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/cachetest"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -93,6 +94,8 @@ func installFixtureRoster() (cleanup func(), err error) {
 	if err := os.WriteFile(filepath.Join(dir, "roster.env"), []byte(fixtureRoster), 0o600); err != nil {
 		return nil, err
 	}
+	// No test reaches the operator's cache directory either (see package cachetest).
+	restoreCache := cachetest.Isolate(home)
 	prev, had := os.LookupEnv("HOME")
 	if err := os.Setenv("HOME", home); err != nil {
 		return nil, err
@@ -104,6 +107,7 @@ func installFixtureRoster() (cleanup func(), err error) {
 		} else {
 			_ = os.Unsetenv("HOME")
 		}
+		restoreCache()
 		removeFixtureTree(home)
 		deskkit.ReloadConfig()
 	}, nil
