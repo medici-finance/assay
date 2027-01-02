@@ -11,7 +11,7 @@
       "name": "the repeated proof does not compare the two diffs",
       "file": "cmd/deskwt/branchproof.go",
       "old": " || live[witness] != live[c])",
-      "new": ")"
+      "new": " || live[witness] == \"\")"
     },
     {
       "name": "a merge ahead of the mainline is walked past instead of holding the branch",
