@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "harness-portability/14",
+  "at": "2026-12-31T22:47:59.26651Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "75f1b559017e975783087a8e29a4cec68756bc1f",
+    "new": "4b7d24aa159e43ac080d91a2ba633f5643fed578",
+    "why": "The check read today's date, so it went red once a review was more than 45 days old, although the five registrations that this brief delivers are in place. It now asks for the state on the delivery day, 2026-09-08. It still fails when a registration is missing, has a date that cannot be read, or was out of date on that day. Overdue reviews are reported by tools/freshness and tracked in issue 3836."
+  }
+}

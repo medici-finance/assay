@@ -1,0 +1,1 @@
+- Check 8 of harness-portability/14 no longer goes red by the calendar: it asks whether the five harness documents are registered in `freshness.yaml` and were fresh on the day the brief was delivered. Run without a date, `tools/freshness` still reports the documents whose review is overdue.
