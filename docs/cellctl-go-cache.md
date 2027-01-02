@@ -333,7 +333,12 @@ outside it is out of the sweep's sight; `cellctl cache <cell> clean` remains
 its instrument) and enforces each root's last recorded policy. It removes
 whole roots only under pressure with no live consumer record, trims the
 compiler cache as described above otherwise, and prints a count line only
-when it acts. A root whose owning directory the sweep itself removed
+when it acts. A cache whose last measurement is older than five minutes, but
+otherwise sound and inside the launch margins, is measured while the sweep goes
+through the worktrees; `deskwt prune --dry-run` does not measure it and says when
+it was measured last. Nothing cheaper than reading the cache shows that it has
+grown, because writes below `build/` and `mod/` leave no mark at the top, so no
+live sweep relies on an older number. A root whose owning directory the sweep itself removed
 is reaped as an orphan, gated on its lease set re-read under its own lock.
 
 The same lock serializes cleanup and consumer enrollment. Active records survive

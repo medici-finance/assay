@@ -15,7 +15,9 @@ import (
 // must never authorize admission or reclamation. For PagedWalkDir, which retains
 // nothing per entry, it is only the page size between cancellation checks.
 const MaintenanceEntries = 262144
-const maintenanceDepth = 64
+
+// MaintenanceDepth is how many directory levels a maintenance walk goes down.
+const MaintenanceDepth = 64
 
 // MaintenanceEntriesMax is the largest entry budget ASSAY_MAINTENANCE_ENTRY_LIMIT takes.
 const MaintenanceEntriesMax = 1048576
@@ -23,7 +25,7 @@ const MaintenanceEntriesMax = 1048576
 var ErrScanLimit = errors.New("maintenance inventory limit exceeded; accounting incomplete")
 
 // ErrScanDepth is the ErrScanLimit that a larger entry budget cannot mend.
-var ErrScanDepth = fmt.Errorf("%w: deeper than %d directory levels", ErrScanLimit, maintenanceDepth)
+var ErrScanDepth = fmt.Errorf("%w: deeper than %d directory levels", ErrScanLimit, MaintenanceDepth)
 
 // ReadDirBounded never asks the filesystem to materialize an entire directory.
 // It returns no partial listing on overflow, so callers cannot act on a prefix.
@@ -70,7 +72,7 @@ func walkDir(fsys fs.FS, name string, limit, page int, next func() error, fn fs.
 	remaining, seen := limit, 0
 	var visit func(string, fs.DirEntry, int) error
 	visit = func(name string, d fs.DirEntry, depth int) error {
-		if depth >= maintenanceDepth {
+		if depth >= MaintenanceDepth {
 			return ErrScanDepth
 		}
 		if remaining == 0 {

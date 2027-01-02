@@ -55,7 +55,8 @@ type Report struct {
 	// it did before the trim existed.
 	LowWater *LowWaterTrim `json:"low_water_trim,omitempty"`
 	// Admission says how Admit reached this verdict: "precheck" when the
-	// lock-free test cleared it, "locked: <why>" when the full check ran
+	// lock-free test cleared it, "precheck-stale" when it did on a measurement
+	// older than AdmitMaxAge (FromOld), "locked: <why>" when the full check ran
 	// because the test could not. Empty for every other caller.
 	Admission string `json:"admission,omitempty"`
 	// LaunchShortfall is present when this report's size or free space is
@@ -286,36 +287,13 @@ func (m *manager) measure() (Measurement, []string) {
 		failures = append(failures, epochErr.Error())
 	}
 	var total int64
-	seen := map[[2]uint64]bool{}
+	var files []sizedFile
 	for _, name := range []string{"build", "mod"} {
-		if _, err := m.r.Lstat(name); os.IsNotExist(err) {
-			continue
+		found, err := sizeTree(m.r, name, m.dev, m.inventoryLimit())
+		if err == nil {
+			files = append(files, found...)
+			total, err = sumSizes(files)
 		}
-		err := deskkit.BoundedWalkDir(m.r.FS(), name, m.inventoryLimit(), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			st, err := m.r.Lstat(path)
-			if err != nil {
-				return err
-			}
-			if err = checkEntry(st, m.dev); err != nil {
-				return err
-			}
-			dev, ino, err := identity(st)
-			if err != nil {
-				return err
-			}
-			key := [2]uint64{dev, ino}
-			if !seen[key] && st.Mode().IsRegular() {
-				total += st.Size()
-				if total < 0 {
-					return fmt.Errorf("cache size overflow")
-				}
-			}
-			seen[key] = true
-			return nil
-		})
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("measure %s: %v", name, err))
 		}
@@ -916,7 +894,9 @@ func (m *manager) removeTree(name string) error {
 func (m *manager) record(r Report) error {
 	// Reports are bounded to the most recent two passes: disk control must not
 	// introduce an unbounded measurement log. Rename makes each JSON complete.
-	// Each report is bounded in size too, to what its readers accept.
+	// Each report is bounded in size too, to what its readers accept. The one
+	// before is copied, not moved: a sweep reads report.json without the lock, and
+	// must not find it gone while another sweep records.
 	b, err := json.MarshalIndent(r.bounded(), "", "  ")
 	if err != nil {
 		return err
@@ -924,7 +904,12 @@ func (m *manager) record(r Report) error {
 	if size := len(b) + 1; size > reportLimit {
 		return fmt.Errorf("cache report is %d bytes, over the %d its readers accept; the previous report is kept", size, reportLimit)
 	}
-	if err = m.r.Rename("report.json", "previous.json"); err != nil && !os.IsNotExist(err) {
+	if prev, rerr := readMetaBounded(m.r, m.dev, "report.json", reportLimit); rerr == nil {
+		err = m.writeMeta("previous.json", prev)
+	} else {
+		err = m.r.Rename("report.json", "previous.json")
+	}
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return m.writeMeta("report.json", append(b, '\n'))
@@ -1315,7 +1300,7 @@ func Acquire(env []string) (*Lease, error) {
 		return nil, err
 	}
 	stale := ""
-	if admitted.Admission == "precheck-stale" {
+	if admitted.FromOld() {
 		stale = admitted.Reason
 	}
 	for _, name := range p.consumerDirs() {

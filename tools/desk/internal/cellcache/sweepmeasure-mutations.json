@@ -1,0 +1,227 @@
+{
+  "test": "go test ./internal/cellcache ./cmd/deskwt -run 'TestCacheSizeWalk|TestAdmitRecordedDryOld|TestAdmitRecordedOldNotOnly|TestAdmitRecordedFreeSpaceFell|TestAdmitRecordedReportNeverGone|TestPruneCache' -count=1 -timeout=300s",
+  "control": {
+    "name": "CONTROL: the walk finds no file",
+    "file": "internal/cellcache/sizewalk.go",
+    "old": "*files = append(*files, sizedFile{ino, st.Size()})",
+    "new": "_, _ = ino, files"
+  },
+  "mutations": [
+    {
+      "name": "an entry is not checked",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "if err = checkEntry(st, w.dev); err != nil {\n\t\treturn nil, err",
+      "new": "if err = checkEntry(st, w.dev); false {\n\t\treturn nil, err"
+    },
+    {
+      "name": "one entry past the limit is measured",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "w.entries.Add(1) > w.limit",
+      "new": "w.entries.Add(1) > w.limit+1"
+    },
+    {
+      "name": "one level past the depth limit is measured",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "if depth >= deskkit.MaintenanceDepth",
+      "new": "if depth > deskkit.MaintenanceDepth"
+    },
+    {
+      "name": "a replaced folder is read",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "err != nil || !os.SameFile(st, now)",
+      "new": "err != nil || os.SameFile(nil, now)"
+    },
+    {
+      "name": "a file seen twice counts twice",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "if i > 0 && files[i-1].ino == f.ino {",
+      "new": "if i > len(files) {"
+    },
+    {
+      "name": "a size past the largest number is returned",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "total += f.size; total < 0",
+      "new": "total += f.size; i < 0"
+    },
+    {
+      "name": "folders are read one after another",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "make(chan struct{}, max(sizeWalkers, 1))",
+      "new": "make(chan struct{}, 1)"
+    },
+    {
+      "name": "the error of a second goroutine is lost",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "w.done(own, err)",
+      "new": "_ = err\n\t\t\tw.done(own, nil)"
+    },
+    {
+      "name": "the files of a second goroutine are lost",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "w.done(own, err)",
+      "new": "w.done(nil, err)"
+    },
+    {
+      "name": "an error names no path",
+      "file": "internal/cellcache/sizewalk.go",
+      "old": "return &fs.PathError{Op: p.Op, Path: at, Err: p.Err}",
+      "new": "return err"
+    },
+    {
+      "name": "build/ is not told apart",
+      "file": "internal/cellcache/cache.go",
+      "old": "if name == \"build\" {\n\t\t\tv.buildBytes = total",
+      "new": "if name == \"mod\" {\n\t\t\tv.buildBytes = total"
+    },
+    {
+      "name": "a tree that failed counts as measured",
+      "file": "internal/cellcache/cache.go",
+      "old": "if err != nil {\n\t\t\tfailures = append(failures, fmt.Sprintf(\"measure %s: %v\", name, err))",
+      "new": "if err != nil && name == \"build\" {\n\t\t\tfailures = append(failures, fmt.Sprintf(\"measure %s: %v\", name, err))"
+    },
+    {
+      "name": "the old report is moved away before the new one is there",
+      "file": "internal/cellcache/cache.go",
+      "old": "reportLimit); rerr == nil {\n\t\terr = m.writeMeta",
+      "new": "reportLimit); rerr != nil {\n\t\terr = m.writeMeta"
+    },
+    {
+      "name": "a report that is being replaced is an error",
+      "file": "internal/cellcache/discovery.go",
+      "old": "for try := range 10 {",
+      "new": "for try := range 1 {"
+    },
+    {
+      "name": "a dry run measures a cache that is only old",
+      "file": "internal/cellcache/admit.go",
+      "old": "if dry {\n\t\tif r, old",
+      "new": "if false {\n\t\tif r, old"
+    },
+    {
+      "name": "a live sweep believes an old measurement",
+      "file": "internal/cellcache/admit.go",
+      "old": "if dry {\n\t\tif r, old",
+      "new": "if true {\n\t\tif r, old"
+    },
+    {
+      "name": "a fresh measurement is called old",
+      "file": "internal/cellcache/admit.go",
+      "old": "return r, why == \"\" && r.FromOld()",
+      "new": "return r, why == \"\""
+    },
+    {
+      "name": "a cache near its limits is called only old",
+      "file": "internal/cellcache/admit.go",
+      "old": "return r, why == \"\" && r.FromOld()",
+      "new": "return r, why != \"\" || r.FromOld()"
+    },
+    {
+      "name": "free space that fell is not noticed",
+      "file": "internal/cellcache/admit.go",
+      "old": "return err != nil || free < need",
+      "new": "return err != nil || false && free < need"
+    },
+    {
+      "name": "free space that cannot be read passes",
+      "file": "internal/cellcache/admit.go",
+      "old": "return err != nil || free < need",
+      "new": "return err == nil && free < need"
+    },
+    {
+      "name": "space that was short already counts as fallen",
+      "file": "internal/cellcache/admit.go",
+      "old": "was == nil || need < r.Policy.Floor || *was < need",
+      "new": "was == nil || need < r.Policy.Floor"
+    },
+    {
+      "name": "the floor that no disk can meet counts as fallen",
+      "file": "internal/cellcache/admit.go",
+      "old": "was == nil || need < r.Policy.Floor || *was < need",
+      "new": "was == nil || *was < need"
+    },
+    {
+      "name": "nothing is measured beside the worktrees",
+      "file": "cmd/deskwt/prune.go",
+      "old": "aheadOf = measureAhead(opts.cellsRoot,",
+      "new": "aheadOf = measureAhead(opts.cellsRoot+\"/none\","
+    },
+    {
+      "name": "a dry run measures early",
+      "file": "cmd/deskwt/prune.go",
+      "old": "!opts.noCache && !opts.dryRun && opts.cellsRoot",
+      "new": "!opts.noCache && opts.cellsRoot"
+    },
+    {
+      "name": "--no-cache measures early",
+      "file": "cmd/deskwt/prune.go",
+      "old": "!opts.noCache && !opts.dryRun && opts.cellsRoot",
+      "new": "!opts.dryRun && opts.cellsRoot"
+    },
+    {
+      "name": "the sweep does not wait for the early measurement",
+      "file": "cmd/deskwt/cacheahead.go",
+      "old": "<-done\n",
+      "new": "_ = done\n"
+    },
+    {
+      "name": "a cache near its limits is measured early",
+      "file": "cmd/deskwt/cacheahead.go",
+      "old": " || !cellcache.OnlyOld(root)",
+      "new": ""
+    },
+    {
+      "name": "a cache owned by a worktree is measured early",
+      "file": "cmd/deskwt/cacheahead.go",
+      "old": "p.Domain == cellcache.DomainFor(rt) || ",
+      "new": ""
+    },
+    {
+      "name": "a cache in a worktree is measured early",
+      "file": "cmd/deskwt/cacheahead.go",
+      "old": " || strings.HasPrefix(p.Root, rt+string(filepath.Separator))",
+      "new": " || strings.HasPrefix(\"\", rt+string(filepath.Separator))"
+    },
+    {
+      "name": "a worktree with a longer name owns the cache",
+      "file": "cmd/deskwt/cacheahead.go",
+      "old": "rt+string(filepath.Separator))",
+      "new": "rt)"
+    },
+    {
+      "name": "a linked cells root has no cells",
+      "file": "cmd/deskwt/cacheahead.go",
+      "old": "discoverCells(canonicalCellsRoot(cellsRoot)",
+      "new": "discoverCells((cellsRoot)"
+    },
+    {
+      "name": "the early answer is not used",
+      "file": "cmd/deskwt/cachepressure.go",
+      "old": "!measured || answer.err",
+      "new": "!measured || measured || answer.err"
+    },
+    {
+      "name": "an early answer that failed is final",
+      "file": "cmd/deskwt/cachepressure.go",
+      "old": "!measured || answer.err != nil ||",
+      "new": "!measured ||"
+    },
+    {
+      "name": "an early answer is used although the free space fell",
+      "file": "cmd/deskwt/cachepressure.go",
+      "old": " || answer.rep.FreeSpaceFell()",
+      "new": ""
+    },
+    {
+      "name": "what the early pass reclaimed is not counted",
+      "file": "cmd/deskwt/cachepressure.go",
+      "old": "earlier + rep.Reclaimed",
+      "new": "0*earlier + rep.Reclaimed"
+    },
+    {
+      "name": "a dry run does not say that the numbers are old",
+      "file": "cmd/deskwt/cachepressure.go",
+      "old": "if cerr == nil && rep.FromOld() {",
+      "new": "if false {"
+    }
+  ]
+}

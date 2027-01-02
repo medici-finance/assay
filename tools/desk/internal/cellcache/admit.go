@@ -19,6 +19,13 @@ import (
 // unstamped, future-dated or missing measurement is invalid, not stale: it is
 // never leaned on. Both refusals are marked stale so a cellctl launch may
 // re-measure once (#6593); enrollment alone never re-measures.
+//
+// Why minutes: the pre-check reads only the top of the cache, and writes deeper
+// down do not show there. A quarter of the budget is all it leaves for what was
+// written since. A cold build of this module writes 13 MB/s on four processors,
+// which fills a quarter of the default budget in under three minutes. So no age
+// proves that a cache in use is still inside its budget, and a longer one would
+// only hide more. Who has to know measures.
 const AdmitMaxAge = 5 * time.Minute
 
 // AdmitMtimeSlack is how far before the recorded measurement a top-level
@@ -94,6 +101,11 @@ func Admit(p Policy, dry bool) (Report, error) {
 // The pre-check's budget is the recorded policy's, the one the locked path
 // would enforce; a policy recorded between the two reads is picked up by the
 // next pass, within AdmitMaxAge.
+//
+// A dry run does not measure again only because the measurement is old (see
+// OnlyOld): it returns checked-clean with the recorded numbers, the time they
+// were taken and Report.FromOld, and its caller says so. Every other doubt is
+// measured in a dry run too.
 func AdmitRecorded(root string, dry bool) (Report, error) {
 	return admitRecorded(root, dry, admitEnv{
 		free: diskFree, now: time.Now,
@@ -101,7 +113,32 @@ func AdmitRecorded(root string, dry bool) (Report, error) {
 	})
 }
 
+// OnlyOld reports whether the age of its last measurement is all that keeps the
+// pre-check from clearing the marked cache at root: the recorded size and the
+// free space now are inside the margins, and the top of the cache is unchanged.
+// It takes no lock and walks nothing. It is no admission: the cache can have
+// grown since. It says that a fresh measurement is likely to find nothing, so a
+// sweep can take it while it does other work.
+func OnlyOld(root string) bool {
+	_, old := onlyOld(root, false, admitEnv{free: diskFree, now: time.Now})
+	return old
+}
+
+func onlyOld(root string, dry bool, env admitEnv) (Report, bool) {
+	p, err := LoadMarkedPolicy(root)
+	if err != nil || p == nil {
+		return Report{}, false
+	}
+	r, why, _ := precheck(*p, dry, env, 0)
+	return r, why == "" && r.FromOld()
+}
+
 func admitRecorded(root string, dry bool, env admitEnv) (Report, error) {
+	if dry {
+		if r, old := onlyOld(root, dry, env); old {
+			return r, nil
+		}
+	}
 	advisory, err := LoadMarkedPolicy(root)
 	if err != nil || advisory == nil {
 		if err == nil {
@@ -142,6 +179,26 @@ func cheapClean(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, 
 	}
 	r, why, _ := precheck(p, dry, env, bound)
 	return r, why
+}
+
+// admittedOld is Report.Admission of a report that leans on a measurement older
+// than AdmitMaxAge.
+const admittedOld = "precheck-stale"
+
+// FromOld reports whether this report's size is a recorded one older than
+// AdmitMaxAge. After.At is then when it was measured.
+func (r Report) FromOld() bool { return r.Admission == admittedOld }
+
+// FreeSpaceFell reports whether the cache's file system has too little free space
+// for a launch now, or cannot say, although r still found enough. A caller that
+// acts on r a while after it was taken asks this first.
+func (r Report) FreeSpaceFell() bool {
+	need := r.Policy.freeNeed()
+	if was := r.After.AvailableBytes; was == nil || need < r.Policy.Floor || *was < need {
+		return false
+	}
+	free, err := diskFree(r.Policy.Root)
+	return err != nil || free < need
 }
 
 // refusal classifies why the lock-free pre-check could not admit.
@@ -309,7 +366,7 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 	if age > AdmitMaxAge {
 		// The size is the recorded one, so the report keeps its time.
 		at = rep.After.At
-		admission = "precheck-stale"
+		admission = admittedOld
 		reason = fmt.Sprintf("recorded measurement is stale: %s old (fresh within %s); admitted on its recorded size, free space read now", age.Round(time.Second), AdmitMaxAge)
 	}
 	return Report{

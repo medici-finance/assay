@@ -23,11 +23,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // DomainFor is the trust-domain derivation Resolve binds a cell's cache root
@@ -153,7 +156,16 @@ func LoadMarkedPolicy(root string) (*Policy, error) {
 	}
 	domain := lines[1]
 
-	rb, err := readMetaBounded(r, dev, "report.json", reportLimit)
+	// Another sweep can put a new report in the place of this one at any moment,
+	// and a file that is being replaced has no link left and is refused. A moment
+	// later the new one is there. A report that is bad stays refused.
+	var rb []byte
+	for try := range 10 {
+		time.Sleep(time.Duration(try) * time.Millisecond)
+		if rb, err = readMetaBounded(r, dev, "report.json", reportLimit); err == nil || errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("marked cache root has no readable report of the policy it runs under: %v", err)
 	}

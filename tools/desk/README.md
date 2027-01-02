@@ -3465,6 +3465,14 @@ inventory and lists every observable change.
      gated on its lease set re-read under its own lock at act time. The pass is silent
      when every cache is within policy; the summary gains a cache segment only when it
      reclaimed, reaped, or found pressure it could not clear.
+     A cache measured in the last five minutes and well inside its limits (at most three
+     quarters of the budget, free space at least the floor and a quarter of the budget) is
+     not measured again; the free space is read now in any case. One that an older
+     measurement puts there is measured again beside the worktree steps, so the sweep waits
+     only as long as that outlasts them; `--dry-run` does not measure it and prints
+     `last measured 40m0s ago at …` instead. A cache that may be near a limit, whose record
+     cannot be used, or that lies in a registered worktree or belongs to one, is measured
+     after the worktree steps, and the sweep waits for it, in a dry run too.
 
 A removal finishes or leaves the worktree whole and registered, in `prune`, `remove`,
 `role-clean` and review retirement alike. Before anything is deleted, folders without write

@@ -106,8 +106,8 @@
     {
       "name": "the sweep never runs the cache pressure pass (the cadence this PR exists for is gone)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\tif !opts.noCache {\n\t\tcacheRes, cacheWarns := sweepCellCaches(opts.cellsRoot, opts.dryRun, removedPaths)",
-      "new": "\tif false && !opts.noCache {\n\t\tcacheRes, cacheWarns := sweepCellCaches(opts.cellsRoot, opts.dryRun, removedPaths)"
+      "old": "\tif !opts.noCache {\n\t\tcacheRes, cacheWarns := sweepCellCaches(opts.cellsRoot, opts.dryRun, removedPaths, aheadOf())",
+      "new": "\tif false && !opts.noCache {\n\t\tcacheRes, cacheWarns := sweepCellCaches(opts.cellsRoot, opts.dryRun, removedPaths, aheadOf())"
     },
     {
       "name": "the orphan reap keys on the cache root path instead of the trust domain (the match can never fire — an orphaned root is never reaped)",

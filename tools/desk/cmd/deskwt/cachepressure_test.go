@@ -515,7 +515,7 @@ func TestPruneCacheCleanTakesNoLock(t *testing.T) {
 	}
 	holdCellCacheLock(t, p)
 
-	res, warns := sweepCellCaches(cells, false, nil)
+	res, warns := sweepCellCaches(cells, false, nil, nil)
 	if len(warns) != 0 || res.checked != 1 || res.notable() {
 		t.Fatalf("a cheap-clean cache was not passed lock-free: res=%+v warns=%v", res, warns)
 	}
@@ -565,7 +565,7 @@ func TestPruneCacheThresholdLocks(t *testing.T) {
 			p := c.make(t, cells)
 			holdCellCacheLock(t, p)
 
-			res, warns := sweepCellCaches(cells, false, nil)
+			res, warns := sweepCellCaches(cells, false, nil, nil)
 			if res.checked != 1 || len(warns) != 1 || !strings.Contains(warns[0], "could-not-check") {
 				t.Fatalf("a cache the pre-check cannot prove was not routed to the locked check: res=%+v warns=%v", res, warns)
 			}

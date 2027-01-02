@@ -47,7 +47,12 @@ package main
 // the pass reclaimed, reaped, or found pressure it could not clear, and every
 // could-not-check is a warning line. --dry-run runs the pressure checks in
 // the package's own dry mode (no initialization, no report rewrite, no
-// removal) and prints the would-act rows.
+// removal) and prints the would-act rows. A cache whose last measurement is only
+// old is not measured again there: one row says when it was.
+//
+// In a live sweep such a cache is measured beside the worktree arms instead of
+// after them (cacheahead.go), so this pass seldom waits for a cache that is not
+// near its limits.
 
 import (
 	"fmt"
@@ -56,6 +61,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcache"
 )
@@ -119,7 +125,11 @@ func cellsRootForSweep(flagValue string) string {
 // sweep's worktree arms removed. reapedPaths are the RESOLVED paths the sweep
 // removed and deregistered this pass (both arms) — under --dry-run they are
 // the would-remove set, and the reap is planned, never executed.
-func sweepCellCaches(cellsRoot string, dryRun bool, reapedPaths []string) (cacheResult, []string) {
+//
+// ahead is what measureAhead found, and nil when it was not started. Its caller
+// has waited for it, so no measurement of this sweep is still reading a root that
+// is reaped here.
+func sweepCellCaches(cellsRoot string, dryRun bool, reapedPaths []string, ahead map[string]cacheAnswer) (cacheResult, []string) {
 	res := cacheResult{ran: true}
 	var warns []string
 	if cellsRoot == "" {
@@ -127,17 +137,7 @@ func sweepCellCaches(cellsRoot string, dryRun bool, reapedPaths []string) (cache
 		return res, warns
 	}
 
-	// Canonicalize the configured root before anything walks it: WalkDir does
-	// not follow a symlinked ROOT (the walk would visit the link alone and find
-	// no cells), and a relative root would leave candidates uncomparable with
-	// the absolute recorded policy roots. A root that does not exist keeps its
-	// absolute form; the missing-root case below handles it.
-	if abs, err := filepath.Abs(cellsRoot); err == nil {
-		cellsRoot = abs
-	}
-	if canon, err := filepath.EvalSymlinks(cellsRoot); err == nil {
-		cellsRoot = canon
-	}
+	cellsRoot = canonicalCellsRoot(cellsRoot)
 
 	// The orphan set, keyed by trust domain: the domain is a one-way hash of
 	// the canonical cell directory, so "this root belongs to that reaped
@@ -202,8 +202,21 @@ func sweepCellCaches(cellsRoot string, dryRun bool, reapedPaths []string) (cache
 		// re-reads the recorded policy under the root's lock and enforces
 		// THAT one: an advisory policy read here, before the lock, would be
 		// written back over a policy a launch recorded in between.
-		rep, cerr := cellcache.AdmitRecorded(p.Root, dryRun)
-		if cerr == nil {
+		//
+		// A root that was measured beside this sweep and found clean has its
+		// answer already. Any other answer is taken again now: a launch during the
+		// measurement voids it, and the worktrees removed since can have given the
+		// space back.
+		answer, measured := ahead[p.Root]
+		earlier := int64(0)
+		if !measured || answer.err != nil || answer.rep.FreeSpaceFell() {
+			earlier = answer.rep.Reclaimed
+			answer.rep, answer.err = cellcache.AdmitRecorded(p.Root, dryRun)
+		}
+		rep, cerr := answer.rep, answer.err
+		if cerr == nil && rep.FromOld() {
+			res.plan = append(res.plan, oldMeasurementRow(rep, time.Now()))
+		} else if cerr == nil {
 			// checked-clean: within policy. Silent.
 		} else if rep.Outcome == "storage-deferred" {
 			// Pressure the pass could not clear: a live consumer holds the
@@ -226,13 +239,34 @@ func sweepCellCaches(cellsRoot string, dryRun bool, reapedPaths []string) (cache
 			}
 			warns = append(warns, "could-not-check: cache root of cell "+cellNameOf(cellsRoot, cell)+": "+reason)
 		}
-		if rep.Reclaimed > 0 {
+		if bytes := earlier + rep.Reclaimed; bytes > 0 {
 			res.reclaimed++
-			res.reclaimedBytes += rep.Reclaimed
+			res.reclaimedBytes += bytes
 		}
 	}
 	sort.Strings(res.reaped)
 	return res, warns
+}
+
+// oldMeasurementRow is what a dry run says of a cache it did not measure again.
+func oldMeasurementRow(rep cellcache.Report, now time.Time) string {
+	return fmt.Sprintf("  cache root %s: last measured %s ago at %d of %d budget bytes, and not measured again in a dry run; a live sweep measures it. %d bytes are free now.",
+		rep.Policy.Root, now.Sub(rep.After.At).Round(time.Second), *rep.After.LogicalBytes, rep.Policy.Budget, *rep.After.AvailableBytes)
+}
+
+// canonicalCellsRoot resolves the configured root before anything walks it:
+// WalkDir does not follow a symlinked ROOT (the walk would visit the link alone
+// and find no cells), and a relative root would leave candidates uncomparable
+// with the absolute recorded policy roots. A root that does not exist keeps its
+// absolute form, which the caller handles.
+func canonicalCellsRoot(cellsRoot string) string {
+	if abs, err := filepath.Abs(cellsRoot); err == nil {
+		cellsRoot = abs
+	}
+	if canon, err := filepath.EvalSymlinks(cellsRoot); err == nil {
+		cellsRoot = canon
+	}
+	return cellsRoot
 }
 
 // discoverCells walks the cells root for cell directories — any directory,

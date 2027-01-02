@@ -1085,6 +1085,14 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 	}
 
+	// The cell caches that only have to be measured again are read beside the arms
+	// below (cacheahead.go). Nothing returns early from here on, so Step D always
+	// waits for them.
+	aheadOf := func() map[string]cacheAnswer { return nil }
+	if !opts.noCache && !opts.dryRun && opts.cellsRoot != "" {
+		aheadOf = measureAhead(opts.cellsRoot, slices.Clone(roots))
+	}
+
 	noBeacon := 0
 	for _, rt := range roots {
 		// Stale registrations — cleared AND held alike — are Step A1's, already reported
@@ -1485,7 +1493,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// discovery, the best possible outcome — and the orphan reap binds to THIS sweep's
 	// verified removals (removedPaths), never to a removal some earlier run made.
 	if !opts.noCache {
-		cacheRes, cacheWarns := sweepCellCaches(opts.cellsRoot, opts.dryRun, removedPaths)
+		cacheRes, cacheWarns := sweepCellCaches(opts.cellsRoot, opts.dryRun, removedPaths, aheadOf())
 		res.cache = cacheRes
 		res.warns = append(res.warns, cacheWarns...)
 	}

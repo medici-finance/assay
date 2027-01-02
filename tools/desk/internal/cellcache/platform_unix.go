@@ -55,13 +55,17 @@ func identity(st os.FileInfo) (device uint64, inode uint64, err error) {
 	}
 	return uint64(s.Dev), s.Ino, nil
 }
+
+// selfUID is asked once: checkEntry needs it for every entry of a cache.
+var selfUID = uint32(os.Getuid())
+
 func checkEntry(st os.FileInfo, dev uint64) error {
 	d, _, err := identity(st)
 	if err != nil {
 		return err
 	}
 	s := st.Sys().(*syscall.Stat_t)
-	if d != dev || s.Uid != uint32(os.Getuid()) || st.Mode()&os.ModeSymlink != 0 || (!st.IsDir() && !st.Mode().IsRegular()) || (!st.IsDir() && s.Nlink != 1) {
+	if d != dev || s.Uid != selfUID || st.Mode()&os.ModeSymlink != 0 || (!st.IsDir() && !st.Mode().IsRegular()) || (!st.IsDir() && s.Nlink != 1) {
 		return fmt.Errorf("foreign, linked or unsupported cache entry %q", st.Name())
 	}
 	if st.Mode().Perm()&0022 != 0 {
