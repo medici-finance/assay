@@ -73,12 +73,15 @@ func pinGo(set func(name, value string), names ...string) {
 // it.
 func goDefault(name string) string {
 	file := os.Getenv("GOENV")
-	if file == "" {
+	switch file {
+	case "off": // no file, also where there is one of that name
+		file = ""
+	case "":
 		if dir, err := os.UserConfigDir(); err == nil {
 			file = filepath.Join(dir, "go", "env")
 		}
 	}
-	if text, err := os.ReadFile(file); err == nil { // "off" is no file
+	if text, err := os.ReadFile(file); err == nil {
 		value := ""
 		for _, line := range strings.Split(string(text), "\n") {
 			if v, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), name+"="); ok {

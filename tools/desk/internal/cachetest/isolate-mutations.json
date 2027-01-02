@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cachetest/ -count=1 -timeout 120s -run '^(TestIsolate|TestIsolateStartsNothing|TestGoDefaultIsTheGoCommands|TestIsolationGuardControl)$'",
+  "test": "go test ./internal/cachetest/ -count=1 -timeout 120s -run '^(TestIsolate|TestIsolateStartsNothing|TestGoSettingsAreTheTestsOwn|TestGoDefaultIsTheGoCommands|TestIsolationGuardControl)$'",
   "control": {
     "name": "CONTROL: the variables of the cache directory are not set",
     "file": "internal/cachetest/isolate.go",
@@ -48,6 +48,18 @@
       "file": "internal/cachetest/isolate.go",
       "old": "\t\tif value != \"\" {\n\t\t\treturn value\n",
       "new": "\t\tif value != \"\" && name == \"\" {\n\t\t\treturn value\n"
+    },
+    {
+      "name": "a file named off is read where the go env file is switched off",
+      "file": "internal/cachetest/isolate.go",
+      "old": "\t\tfile = \"\"\n\tcase \"\":",
+      "new": "\tcase \"\":"
+    },
+    {
+      "name": "a test of go settings keeps the settings folder that it inherits (the check of the folder ends it before anything is touched)",
+      "file": "internal/cachetest/isolate_test.go",
+      "old": "\tt.Setenv(\"XDG_CONFIG_HOME\", \"\")\n\tt.Setenv(\"XDG_CACHE_HOME\", \"\")\n\tt.Setenv(\"AppData\", filepath.Join(own, \"AppData\"))\n",
+      "new": "\tt.Setenv(\"XDG_CACHE_HOME\", \"\")\n"
     }
   ]
 }
