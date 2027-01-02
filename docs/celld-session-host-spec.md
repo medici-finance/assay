@@ -605,3 +605,10 @@ R2/R3/R4 authority boundaries described here. S1–S6 still explore vendor/runti
 remote and cluster behavior under their existing authorization; agent-execution/06 only
 compares AX source fixtures offline. It is not an alternative S5/S6 trial. Reuse a qualified
 profile/receipt where applicable; schema support alone does not qualify a harness or host.
+
+## Local Codex follow-up — 1 January 2027
+
+The [interactive App Server proposal](codex-app-server-desks-spec.md) scopes
+local support for all five roles, including attach, approvals and coexistence
+with Fleet. It proposes an explicit alternative to the native Goal requirement
+in §5 for newly enrolled profiles. Existing launches and decisions remain in force.
