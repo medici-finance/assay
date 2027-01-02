@@ -1,6 +1,7 @@
 package deskkit
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -55,6 +56,7 @@ func (e errCut) Unwrap() error { return e.error }
 // Why a label history is not taken from a shared answer.
 const (
 	LabelsNotAnswered = "no shared answer held the issue"
+	labelsLong        = "the timeline is long, or its length is not certain"
 	labelsNoIssue     = "the labels of the issue were not read"
 	labelsUntold      = "the page could not tell (an edited label, an unknown account, or more than one page)"
 	labelsOther       = "the events do not lead to the labels that the issue has"
@@ -87,7 +89,7 @@ func labelDoubt(h *LabelHistory, carried []string) string {
 // proved is the history of labels if it leads to the labels that the issue carries, or else the reason.
 func (r ItemRead) proved(carried []string) (*LabelHistory, string) {
 	if r.marks == nil {
-		return nil, labelsUntold
+		return nil, cmp.Or(r.untold, LabelsNotAnswered)
 	}
 	if why := labelDoubt(r.marks, carried); why != "" {
 		return nil, why

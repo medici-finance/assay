@@ -13,9 +13,11 @@ import (
 )
 
 // IssueCommentBatchSize bounds lookahead, not a thread's history. Each thread
-// keeps its original first:100 selection and forgeMaxEventPages limit. Five
-// aliases keep a response to at most 500 selected comment nodes per page.
-const IssueCommentBatchSize = 5
+// keeps its original first:100 selection and forgeMaxEventPages limit. Fifty
+// aliases keep a response to at most 5,000 selected comment nodes per page, a
+// hundredth of the forge's node limit and one point of its hourly allowance.
+// ReadAheadIssueComments halves a batch that the forge does not finish.
+const IssueCommentBatchSize = 50
 
 type issueCommentGetter interface {
 	IssueContentEvents(ForgeRepo, int) (*TrustPayload, error)
@@ -182,13 +184,14 @@ func (g *GitHubForge) issueCommentEvents(repo ForgeRepo, numbers []int) (map[int
 
 // Decode the envelope incrementally and retain only one alias's wire page at a
 // time. There is no new aggregate byte limit that could reject a set of valid
-// legacy threads. At most five original bounded histories are retained; unknown
+// legacy threads. At most one batch of bounded histories is retained; unknown
 // fields are skipped without decoding the whole batch into a RawMessage.
 func readCommentBatch(body io.Reader, aliases map[string]int, repo ForgeRepo) (map[int]*issueCommentObservation, json.RawMessage, bool, error) {
 	dec := json.NewDecoder(body)
 	rows := map[int]*issueCommentObservation{}
 	var meta json.RawMessage
 	var businessErr error
+	var limit error // it goes before any other fault: the caller must not ask again
 	dataSeen, repoSeen, errorsSeen, hasErrors, pointShapeFailed := false, false, false, false, false
 	refuse := func(err error) {
 		if businessErr == nil {
@@ -272,28 +275,41 @@ func readCommentBatch(body io.Reader, aliases map[string]int, repo ForgeRepo) (m
 			}
 			for dec.More() {
 				hasErrors = true
-				if err := skipCommentValue(dec); err != nil {
+				var e struct{ Type, Message string }
+				var bad *json.UnmarshalTypeError
+				if err := dec.Decode(&e); err != nil && !errors.As(err, &bad) {
 					return err
 				}
+				limit = limitOf(limit, answerError{e.Type, e.Message})
 			}
 			_, err = dec.Token()
 			return err
+		case "message": // in place of data and errors, for some refusals
+			token, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			if text, ok := token.(string); ok {
+				limit = limitOf(limit, answerError{text: text})
+				return nil
+			}
+			return skipCommentOpened(dec, token)
 		default:
 			return skipCommentValue(dec)
 		}
 	})
 	err = shape(err, true)
 	if err != nil {
-		return nil, meta, true, err
+		return nil, meta, true, cmp.Or(limit, err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return nil, meta, true, fmt.Errorf("comment response did not end cleanly: %v", err)
+		return nil, meta, true, cmp.Or(limit, fmt.Errorf("comment response did not end cleanly: %v", err))
 	}
 	if !dataSeen || !repoSeen || hasErrors || len(rows) != len(aliases) {
 		refuse(fmt.Errorf("comment observation is incomplete or carries GraphQL errors"))
 	}
 	if businessErr != nil {
-		return nil, meta, pointShapeFailed, businessErr
+		return nil, meta, pointShapeFailed, cmp.Or(limit, businessErr)
 	}
 	return rows, meta, pointShapeFailed, nil
 }

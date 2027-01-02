@@ -1,0 +1,47 @@
+{
+  "test": "go test ./internal/deskkit ./cmd/issueboard -run '^(TestListOpenIssuesFollowsTheCursor|TestListOpenIssues_ShortPageWithNextLinkContinues|TestForgeGitlabListOpenIssuesPaginates|TestForgeGitlabListOpenIssuesCeilingRefuses|TestBoardKeepsAnIssueWhenAnotherClosesMidList)$' -count=1 -timeout 120s",
+  "control": {
+    "name": "CONTROL: a list without the issues that were read",
+    "file": "../../forgeread/adapters/openwalk.go",
+    "old": "\t\t\t\treturn rows, nil",
+    "new": "\t\t\t\treturn rows[:0], nil"
+  },
+  "mutations": [
+    {
+      "name": "walk by page number without an overlap",
+      "file": "../../forgeread/adapters/openwalk.go",
+      "old": "\t\tpage, size = pageFrom(max(end-back, 0), perPage)\n\t\tstart = (page - 1) * size",
+      "new": "\t\tpage, size, start = asked+1, perPage, 0"
+    },
+    {
+      "name": "take no cursor from the answer",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "Cursor: nextCursor(hdr)}",
+      "new": "Cursor: \"\"}"
+    },
+    {
+      "name": "send the page number in place of the cursor",
+      "file": "../../forgeread/adapters/github/github.go",
+      "old": "q.Set(\"after\", cursor)",
+      "new": "_ = cursor"
+    },
+    {
+      "name": "end at a short page that says there is more",
+      "file": "../../forgeread/adapters/github/github.go",
+      "old": "More: len(chunk) >= size || pg.More",
+      "new": "More: len(chunk) >= size"
+    },
+    {
+      "name": "end a GitLab list at its first page",
+      "file": "../../forgeread/adapters/gitlab/gitlab.go",
+      "old": "Rows: chunk, More: pg.More}",
+      "new": "Rows: chunk, More: false && pg.More}"
+    },
+    {
+      "name": "walk on past the ceiling",
+      "file": "../../forgeread/adapters/openwalk.go",
+      "old": "\t\tif end >= maxPages*perPage {",
+      "new": "\t\tif false {"
+    }
+  ]
+}

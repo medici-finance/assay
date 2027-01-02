@@ -52,39 +52,51 @@ type wireIssue struct {
 // OpenIssues walks the repository's open issues to exhaustion. The walk continues while EITHER the
 // page came back full OR the provider's own signal says there is more, and stops only when both
 // say there is not: inferring the end from a short page alone let a page shortened under load end
-// the walk early with no error. Pull requests (served by the same route) are dropped.
+// the walk early with no error. It follows the provider's cursor where one is given, and otherwise
+// asks for pages that overlap, so an issue closed during the walk hides no other (adapters.WalkOpen).
+// Pull requests (served by the same route) are dropped.
 func (a *Adapter) OpenIssues(ctx context.Context, repo string) ([]forgeread.Issue, error) {
-	out := []forgeread.Issue{}
-	for page := 1; page <= MaxPages; page++ {
-		q := url.Values{}
-		q.Set("state", "open")
-		q.Set("per_page", strconv.Itoa(PerPage))
-		q.Set("page", strconv.Itoa(page))
-		pg, err := a.access.GetPage(ctx, repo, "issues", q)
-		if err != nil {
-			return nil, err
-		}
-		var chunk []wireIssue
-		if err := json.Unmarshal(pg.Body, &chunk); err != nil {
-			return nil, fmt.Errorf("could-not-check: cannot parse the open-issue page %d of %s: %w", page, repo, err)
-		}
-		for _, is := range chunk {
-			if is.PullRequest != nil || (a.skip != nil && a.skip(is.Title, is.User.Login)) {
-				continue
+	rows, err := adapters.WalkOpen(repo, MaxPages, PerPage, func(is wireIssue) int { return is.Number },
+		func(page, size int, cursor string) (adapters.OpenPage[wireIssue], error) {
+			q := url.Values{}
+			q.Set("state", "open")
+			q.Set("per_page", strconv.Itoa(size))
+			q.Set("page", strconv.Itoa(page))
+			if cursor != "" {
+				q.Set("after", cursor)
 			}
-			labels := make([]string, 0, len(is.Labels))
-			for _, l := range is.Labels {
-				labels = append(labels, l.Name)
+			pg, err := a.access.GetPage(ctx, repo, "issues", q)
+			if err != nil {
+				return adapters.OpenPage[wireIssue]{}, err
 			}
-			out = append(out, forgeread.Issue{
-				Number: is.Number, Title: is.Title, State: "open",
-				AuthorLogin: is.User.Login, AuthorID: is.User.ID,
-				Labels: labels, CreatedAt: is.CreatedAt, UpdatedAt: is.UpdatedAt, URL: is.HTMLURL,
-			})
-		}
-		if len(chunk) < PerPage && !pg.More {
-			return out, nil
-		}
+			var chunk []wireIssue
+			if err := json.Unmarshal(pg.Body, &chunk); err != nil {
+				return adapters.OpenPage[wireIssue]{}, fmt.Errorf("could-not-check: cannot parse the open-issue page %d of %s: %w", page, repo, err)
+			}
+			return adapters.OpenPage[wireIssue]{Rows: chunk, More: len(chunk) >= size || pg.More, Cursor: pg.Cursor}, nil
+		})
+	if err != nil {
+		return nil, err
 	}
-	return nil, &adapters.TruncatedError{Repo: repo, Pages: MaxPages, PageSize: PerPage}
+	if len(rows) >= MaxPages*PerPage {
+		// A list that fills the ceiling to the last row is refused however it was walked: by cursor,
+		// its last page is full and does not say that it is the last.
+		return nil, &adapters.TruncatedError{Repo: repo, Pages: MaxPages, PageSize: PerPage}
+	}
+	out := []forgeread.Issue{}
+	for _, is := range rows {
+		if is.PullRequest != nil || (a.skip != nil && a.skip(is.Title, is.User.Login)) {
+			continue
+		}
+		labels := make([]string, 0, len(is.Labels))
+		for _, l := range is.Labels {
+			labels = append(labels, l.Name)
+		}
+		out = append(out, forgeread.Issue{
+			Number: is.Number, Title: is.Title, State: "open",
+			AuthorLogin: is.User.Login, AuthorID: is.User.ID,
+			Labels: labels, CreatedAt: is.CreatedAt, UpdatedAt: is.UpdatedAt, URL: is.HTMLURL,
+		})
+	}
+	return out, nil
 }

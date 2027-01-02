@@ -272,6 +272,12 @@ func TestTrustGateStopsAtTheLimit(t *testing.T) {
 		"a secondary limit, in an answer": {func(w http.ResponseWriter) {
 			_, _ = fmt.Fprintf(w, `{"data":null,"errors":[{"type":"RATE_LIMITED","message":%q}]}`, secondary)
 		}, 0, 1, false},
+		"the points and a secondary limit, in an answer": {func(w http.ResponseWriter) {
+			_, _ = fmt.Fprintf(w, `{"data":null,"errors":[{"type":"RATE_LIMITED","message":%q},{"message":%q}]}`, quota, secondary)
+		}, 0, 1, false},
+		"a secondary limit and the points, in an answer": {func(w http.ResponseWriter) {
+			_, _ = fmt.Fprintf(w, `{"data":null,"errors":[{"message":%q},{"type":"RATE_LIMITED","message":%q}]}`, secondary, quota)
+		}, 0, 1, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newTrustHub(t)

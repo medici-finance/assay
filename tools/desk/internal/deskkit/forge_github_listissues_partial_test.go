@@ -55,17 +55,18 @@ func TestListOpenIssues_TruncatedBodyIsAnError(t *testing.T) {
 
 // TestListOpenIssues_ShortPageWithNextLinkContinues: the forge's own `Link: rel="next"` is the
 // authoritative more-pages signal (the GitLab arm's NextPage twin). A page shorter than the
-// cap that still carries rel="next" is NOT the end of the walk.
+// cap that still carries rel="next" is NOT the end of the walk, which goes on where its rows ended.
 func TestListOpenIssues_ShortPageWithNextLinkContinues(t *testing.T) {
+	asked := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Query().Get("page") {
-		case "1":
+		switch asked++; {
+		case r.URL.Query().Get("page") != "1":
+			http.Error(w, "unexpected page", http.StatusBadRequest)
+		case asked == 1:
 			w.Header().Set("Link", `<`+"http://"+r.Host+r.URL.Path+`?state=open&per_page=100&page=2>; rel="next"`)
 			_, _ = w.Write([]byte("[" + issueJSON(1) + "]"))
-		case "2":
-			_, _ = w.Write([]byte("[" + issueJSON(2) + "]"))
 		default:
-			http.Error(w, "unexpected page", http.StatusBadRequest)
+			_, _ = w.Write([]byte("[" + issueJSON(1) + "," + issueJSON(2) + "]"))
 		}
 	}))
 	defer srv.Close()

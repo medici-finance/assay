@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -56,40 +57,46 @@ func stamp(t *time.Time) string {
 }
 
 // OpenIssues walks the project's open issues to exhaustion on the provider's own end-of-walk
-// signal (X-Next-Page), never on a short page. GitLab numbers issues and merge requests in separate
-// sequences served by separate routes, so nothing is filtered by kind. The author login stays the
-// bare username, the rendering the desk's trust-events reader also produces.
+// signal (X-Next-Page), never on a short page. It goes by page number and its pages overlap, so an issue
+// closed during the walk hides no other (adapters.WalkOpen): keyset pagination would need no overlap,
+// but a GitLab that does not have it for issues answers it with an error. GitLab
+// numbers issues and merge requests in separate sequences served by separate routes, so nothing is
+// filtered by kind. The author login stays the bare username, the rendering the desk's trust-events
+// reader also produces.
 func (a *Adapter) OpenIssues(ctx context.Context, repo string) ([]forgeread.Issue, error) {
-	out := []forgeread.Issue{}
-	for page := 1; page <= MaxPages; page++ {
-		q := url.Values{}
-		q.Set("state", "opened")
-		q.Set("per_page", strconv.Itoa(PerPage))
-		q.Set("page", strconv.Itoa(page))
-		pg, err := a.access.GetPage(ctx, repo, "issues", q)
-		if err != nil {
-			return nil, err
-		}
-		var chunk []*wireIssue
-		if err := json.Unmarshal(pg.Body, &chunk); err != nil {
-			return nil, fmt.Errorf("could-not-check: cannot parse the open-issue page %d of %s: %w", page, repo, err)
-		}
-		for _, is := range chunk {
-			if is == nil || (is.Author != nil && a.skip != nil && a.skip(is.Title, is.Author.Username)) {
-				continue
+	rows, err := adapters.WalkOpen(repo, MaxPages, PerPage, func(is *wireIssue) int { return int(is.IID) },
+		func(page, size int, _ string) (adapters.OpenPage[*wireIssue], error) {
+			q := url.Values{}
+			q.Set("state", "opened")
+			q.Set("per_page", strconv.Itoa(size))
+			q.Set("page", strconv.Itoa(page))
+			pg, err := a.access.GetPage(ctx, repo, "issues", q)
+			if err != nil {
+				return adapters.OpenPage[*wireIssue]{}, err
 			}
-			fi := forgeread.Issue{
-				Number: int(is.IID), Title: is.Title, State: "open",
-				Labels: append([]string(nil), is.Labels...), CreatedAt: stamp(is.CreatedAt), UpdatedAt: stamp(is.UpdatedAt), URL: is.WebURL,
+			var chunk []*wireIssue
+			if err := json.Unmarshal(pg.Body, &chunk); err != nil {
+				return adapters.OpenPage[*wireIssue]{}, fmt.Errorf("could-not-check: cannot parse the open-issue page %d of %s: %w", page, repo, err)
 			}
-			if is.Author != nil {
-				fi.AuthorLogin, fi.AuthorID = is.Author.Username, is.Author.ID
-			}
-			out = append(out, fi)
-		}
-		if !pg.More {
-			return out, nil
-		}
+			chunk = slices.DeleteFunc(chunk, func(is *wireIssue) bool { return is == nil })
+			return adapters.OpenPage[*wireIssue]{Rows: chunk, More: pg.More}, nil
+		})
+	if err != nil {
+		return nil, err
 	}
-	return nil, &adapters.TruncatedError{Repo: repo, Pages: MaxPages, PageSize: PerPage}
+	out := []forgeread.Issue{}
+	for _, is := range rows {
+		if is.Author != nil && a.skip != nil && a.skip(is.Title, is.Author.Username) {
+			continue
+		}
+		fi := forgeread.Issue{
+			Number: int(is.IID), Title: is.Title, State: "open",
+			Labels: append([]string(nil), is.Labels...), CreatedAt: stamp(is.CreatedAt), UpdatedAt: stamp(is.UpdatedAt), URL: is.WebURL,
+		}
+		if is.Author != nil {
+			fi.AuthorLogin, fi.AuthorID = is.Author.Username, is.Author.ID
+		}
+		out = append(out, fi)
+	}
+	return out, nil
 }

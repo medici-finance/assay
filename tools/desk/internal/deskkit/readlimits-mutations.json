@@ -1,0 +1,77 @@
+{
+  "test": "go test ./internal/deskkit ./cmd/deskread ./cmd/issueboard -run '^(TestForgeLimit|TestEveryErrorOfAnAnswerCounts|TestReadersKeepTheirWordsForALimit|TestALimitAtAnyReadOfABatchStopsTheOthers|TestManyItemsStopAtALimit|TestKeptLabelHistoriesSayThatTheLimitIsSpent|TestALimitStopsOnlyWhatItCovers|TestAWordToWaitStopsTheWholeRead|TestReadAheadStopsWhenTheForgeSaysToWait)$' -count=1 -timeout 120s",
+  "control": {
+    "name": "CONTROL: nothing is a limit",
+    "file": "internal/deskkit/forgelimit.go",
+    "old": "return hit, hit && (!allowanceText.MatchString(text) || waitText.MatchString(text))",
+    "new": "return false, false && hit"
+  },
+  "mutations": [
+    {
+      "name": "the first limit of an answer hides the word to wait",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "\t\tif wait {\n\t\t\treturn err\n\t\t}\n\t\tif hit && limit == nil {",
+      "new": "\t\t_ = wait\n\t\tif hit && limit == nil {"
+    },
+    {
+      "name": "a limit stays behind the other errors of its answer",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "raw = limitFirst(raw)",
+      "new": "_ = limitFirst"
+    },
+    {
+      "name": "no read hears of the limit that another met",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "\tlimits.note(one.Err)\n\treturn one",
+      "new": "\treturn one"
+    },
+    {
+      "name": "the allowance of REST stops queries",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "return cmp.Or(l.wait, l.queries) }",
+      "new": "return cmp.Or(l.wait, l.queries, l.rest) }"
+    },
+    {
+      "name": "the allowance of queries stops REST",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "return cmp.Or(l.wait, l.rest)",
+      "new": "return cmp.Or(l.wait, l.rest, l.queries)"
+    },
+    {
+      "name": "the allowance of REST does not stop REST",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "return cmp.Or(l.wait, l.rest)",
+      "new": "return l.wait"
+    },
+    {
+      "name": "the recheck of an edit time hears of no limit",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "g.ownRead(repo, edit, n, limits)",
+      "new": "g.ownRead(repo, edit, n, &readLimits{})"
+    },
+    {
+      "name": "a record by itself hears of no limit",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "one = g.ownRecord(repo, kind, n, limits)",
+      "new": "one = g.ownRecord(repo, kind, n, &readLimits{})"
+    },
+    {
+      "name": "commits are named after the word to wait",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "g.commitAccounts(repo, all, limits.stops(kind))",
+      "new": "g.commitAccounts(repo, all, nil)"
+    },
+    {
+      "name": "the next groups of many items are sent after a limit",
+      "file": "internal/deskkit/manyitems.go",
+      "old": "limit := limits.stopsQueries()",
+      "new": "limit := error(nil)"
+    },
+    {
+      "name": "deskread goes on after the word to wait",
+      "file": "cmd/deskread/main.go",
+      "old": "if deskkit.ForgeSaysWait(err) {",
+      "new": "if false && deskkit.ForgeSaysWait(err) {"
+    }
+  ]
+}

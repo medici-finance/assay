@@ -465,6 +465,91 @@ func TestSingleReadNamesTheLimit(t *testing.T) {
 	}
 }
 
+// A limit at an item's own read stops what it covers. The allowance of REST is not that of queries, so
+// the items of a query that is still to be sent are read. A word to wait is about everything.
+func TestALimitStopsOnlyWhatItCovers(t *testing.T) {
+	const (
+		used = "API rate limit exceeded for installation ID 1."
+		wait = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+	)
+	for name, tc := range map[string]struct {
+		kind    string
+		status  int
+		message string
+		read    int // of 40 items
+		queries int
+	}{
+		"used up":           {"issue", 403, used, 38, 3},
+		"used up, as a 429": {"issue", 429, used, 38, 3},
+		"to wait":           {"issue", 403, wait, 19, 2},
+		"429":               {"issue", 429, "slow down", 19, 2},
+		"record, used up":   {"issue-record", 403, used, 40, 3},
+		"record, to wait":   {"issue-record", 403, wait, 20, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newFakeHub(t)
+			nums := []int{}
+			for n := 1; n <= 40; n++ {
+				h.issues[n], nums = hubIssue(n, nil), append(nums, n)
+			}
+			for _, n := range []int{3, 25} { // the shared answer does not name who wrote it
+				h.issues[n]["author"] = nil
+			}
+			h.before = func(w http.ResponseWriter, _ string, _ obj) bool {
+				if _, graph := h.sent(); graph > 1 {
+					return false
+				}
+				refuse(w, http.StatusBadGateway, "")
+				return true
+			}
+			var single atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/graphql" {
+					h.serve(w, r)
+					return
+				}
+				single.Add(1)
+				refuse(w, tc.status, tc.message)
+			}))
+			defer srv.Close()
+			ciSetup(t, &recSrv{Server: srv})
+			items, partial := readCI(t, tc.kind, "--issue", nums...)
+			if _, graph := h.sent(); len(items) != tc.read || len(partial) != 40-tc.read || graph != tc.queries || single.Load() != 1 {
+				t.Errorf("%d read, %d not, %d queries, %d single reads; want %d read, %d queries and 1: %v",
+					len(items), len(partial), graph, single.Load(), tc.read, tc.queries, partial)
+			}
+			for n, why := range partial {
+				if !strings.Contains(why, deskkit.ForgeLimitSpentText) {
+					t.Errorf("#%d: %s", n, why)
+				}
+			}
+		})
+	}
+}
+
+// The word to wait stops the items that are still to be read, whether they share a query or not.
+// regression: class forge-limit-lost
+func TestAWordToWaitStopsTheWholeRead(t *testing.T) {
+	const wait = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+	for _, kind := range []string{"issue", "issue-record", "label-events"} {
+		var sent atomic.Int64
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sent.Add(1)
+			refuse(w, http.StatusForbidden, wait)
+		}))
+		t.Cleanup(srv.Close)
+		ciSetup(t, &recSrv{Server: srv})
+		args := []string{kind, "--ci-workflow-token", "--max-parallel", "1", "--live"}
+		for n := 1; n <= 250; n++ {
+			args = append(args, "--issue", fmt.Sprintf("%s#%d", ciRepo, n))
+		}
+		stdout, stderr, code := runCI(t, args...)
+		if code != deskkit.ExitUnverifiable || sent.Load() != 1 || strings.Count(stdout, deskkit.ForgeLimitSpentText) < 250 {
+			t.Errorf("%s: exit %d, %d requests, %d reasons; want 1 request and 250: %.300s", kind, code, sent.Load(), strings.Count(stdout, deskkit.ForgeLimitSpentText), stderr)
+		}
+	}
+}
+
 // A group never mixes repositories, and names every item once.
 func TestItemBatches(t *testing.T) {
 	o := readOpts{target: deskkit.TargetIssue}

@@ -132,15 +132,15 @@ func (g *GitHubForge) commitBatches(repo ForgeRepo, shas []string) (changes map[
 			break
 		}
 	}
-	by, spent = g.commitAccounts(repo, found)
+	by, spent = g.commitAccounts(repo, found, nil)
 	return changes, by, spent
 }
 
 // commitAccounts gives the accounts of commits, by SHA. The shared query names the account of a
 // person only, so where it names none, one commit is read by itself for all that have the same two
 // typed addresses: the forge links an account by the address alone. A commit whose accounts are not
-// certain is left out; the error is a used-up limit only.
-func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit) (map[string]CommitAccounts, error) {
+// certain is left out; the error is a used-up limit only. Where one was met before, spent, nothing is read.
+func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit, spent error) (map[string]CommitAccounts, error) {
 	out := map[string]CommitAccounts{}
 	same := map[string][]CommitAccounts{}
 	for _, c := range commits {
@@ -153,6 +153,9 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit) (map[s
 			key := fmt.Sprintf("%q %q %t", addresses[0], addresses[1], *a.Verified)
 			same[key] = append(same[key], a)
 		}
+	}
+	if spent != nil {
+		return out, spent
 	}
 	for _, key := range slices.Sorted(maps.Keys(same)) {
 		group := same[key]

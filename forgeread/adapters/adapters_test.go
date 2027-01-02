@@ -9,7 +9,6 @@ import (
 	"os"
 	"reflect"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/forgeread"
@@ -24,11 +23,13 @@ type observed struct {
 	Endless bool              `json:"endless"`
 }
 
-// fixtureAccess serves the shared fake-provider observations (testdata/parity) one page at a time
-// and records every request.
+// fixtureAccess serves the shared fake-provider observations (testdata/parity) and records every
+// request. The pages of a repository are one list, and its first answer is cut off where its first page
+// ends, with the word that more follows.
 type fixtureAccess struct {
 	repos    map[string]observed
 	requests []string
+	cut      map[string]bool
 }
 
 func (f *fixtureAccess) GetPage(_ context.Context, repo, rel string, q url.Values) (adapters.Page, error) {
@@ -41,13 +42,39 @@ func (f *fixtureAccess) GetPage(_ context.Context, repo, rel string, q url.Value
 		return adapters.Page{}, fmt.Errorf("provider answered HTTP %d", o.Status)
 	}
 	page, _ := strconv.Atoi(q.Get("page"))
+	per, _ := strconv.Atoi(q.Get("per_page"))
+	if page < 1 || per < 1 {
+		return adapters.Page{}, fmt.Errorf("unexpected page %d of %d", page, per)
+	}
 	if o.Endless {
-		return adapters.Page{Body: []byte("[]"), More: true}, nil
+		rows := []any{}
+		for n := (page - 1) * per; n < page*per; n++ {
+			rows = append(rows, map[string]int{"number": 1_000_000 - n, "iid": 1_000_000 - n})
+		}
+		body, err := json.Marshal(rows)
+		return adapters.Page{Body: body, More: true}, err
 	}
-	if page < 1 || page > len(o.Pages) {
-		return adapters.Page{}, fmt.Errorf("unexpected page %d", page)
+	var all []json.RawMessage
+	first := 0
+	for i, raw := range o.Pages {
+		var rows []json.RawMessage
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			return adapters.Page{}, err
+		}
+		if all = append(all, rows...); i == 0 {
+			first = len(all)
+		}
 	}
-	return adapters.Page{Body: o.Pages[page-1], More: page < len(o.Pages)}, nil
+	from, to := min((page-1)*per, len(all)), min(page*per, len(all))
+	if !f.cut[repo] {
+		to = min(to, first)
+	}
+	if f.cut == nil {
+		f.cut = map[string]bool{}
+	}
+	f.cut[repo] = true
+	body, err := json.Marshal(append([]json.RawMessage{}, all[from:to]...))
+	return adapters.Page{Body: body, More: to < len(all)}, err
 }
 
 func loadFixtures(t *testing.T) (map[string]map[string]observed, map[string]struct {
@@ -143,26 +170,21 @@ func strip(in []forgeread.Issue) []forgeread.Issue {
 	return out
 }
 
+// A full page with no word of more must not END the walk, and neither must a short page that has it (a
+// page shortened under load looks the same from the other side).
 // regression: #2395
 func TestGitHubWalkContinuesOnEitherSignal(t *testing.T) {
-	full := make([]string, 100)
-	for i := range full {
-		full[i] = fmt.Sprintf(`{"number":%d,"title":"t","user":{"login":"u","id":1}}`, i+1)
-	}
-	// Page 1 is FULL with no more-pages signal; page 2 is SHORT but carries the signal; page 3 ends.
-	acc := &sequenceAccess{pages: []adapters.Page{
-		{Body: []byte("[" + strings.Join(full, ",") + "]")},
-		{Body: []byte(`[{"number":200,"title":"t","user":{"login":"u","id":1}}]`), More: true},
-		{Body: []byte(`[{"number":201,"title":"t","user":{"login":"u","id":1}}]`)},
-	}}
-	// A full page with no signal must not END the walk (a page shortened under load looks the same
-	// from the other side); the third request proves both signals are honoured.
-	got, err := ghadapter.New(acc, nil).OpenIssues(context.Background(), "o/r")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 102 || acc.calls != 3 {
-		t.Fatalf("got %d issues in %d requests, want 102 in 3", len(got), acc.calls)
+	for name, l := range map[string]*movingList{
+		"a full page without the word": {open: newestFirst(102), silent: true},
+		"a short page with it":         {open: newestFirst(102), cutAt: 1},
+	} {
+		got, err := ghadapter.New(l, nil).OpenIssues(context.Background(), "o/r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if why := lost(got, newestFirst(102)); why != "" || l.asked > 3 {
+			t.Fatalf("%s: got %d issues in %d requests, want 102 in at most 3: %s", name, len(got), l.asked, why)
+		}
 	}
 }
 
@@ -171,13 +193,13 @@ type sequenceAccess struct {
 	calls int
 }
 
-func (s *sequenceAccess) GetPage(context.Context, string, string, url.Values) (adapters.Page, error) {
-	if s.calls >= len(s.pages) {
+func (s *sequenceAccess) GetPage(_ context.Context, _, _ string, q url.Values) (adapters.Page, error) {
+	page, err := strconv.Atoi(q.Get("page"))
+	if err != nil || page < 1 || page > len(s.pages) {
 		return adapters.Page{}, errors.New("walked past the end")
 	}
-	p := s.pages[s.calls]
 	s.calls++
-	return p, nil
+	return s.pages[page-1], nil
 }
 
 func TestSkipPolicyIsInjectedNotBuiltIn(t *testing.T) {

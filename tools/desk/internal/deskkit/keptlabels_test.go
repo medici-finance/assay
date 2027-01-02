@@ -324,8 +324,13 @@ func TestKeptLabelHistoriesAreOfOneCaller(t *testing.T) {
 // Where the first question meets a limit that is about every request, no issue is asked for by itself.
 func TestKeptLabelHistoriesSayThatTheLimitIsSpent(t *testing.T) {
 	h := newLabelHub(t, 20)
-	for text, spent := range map[string]bool{"You have exceeded a secondary rate limit": true, "API rate limit exceeded for installation ID 1": false, "something went wrong": false} {
-		h.answer = fmt.Sprintf(`{"data":null,"errors":[{"type":"RATE_LIMITED","message":%q}]}`, text)
+	const used, wait = `{"type":"RATE_LIMITED","message":"API rate limit exceeded for installation ID 1"}`, `{"message":"You have exceeded a secondary rate limit"}`
+	for text, spent := range map[string]bool{
+		wait: true, used: false, used + "," + wait: true, wait + "," + used: true,
+		`{"type":"RATE_LIMITED","message":"no more for now"}`:       true,
+		`{"type":"SERVICE_ERROR","message":"something went wrong"}`: false,
+	} {
+		h.answer = `{"data":null,"errors":[` + text + `]}`
 		k := KeptLabelHistories(h.forge(), keptRepoOR, []int{1, 2, 3})
 		if (k.Limit() != nil) != spent {
 			t.Errorf("%s: %v", text, k.Limit())

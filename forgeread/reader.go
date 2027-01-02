@@ -15,8 +15,8 @@
 // a class). A repository that was not looked at can never be mistaken for one that was looked at
 // and had nothing.
 //
-// TWO CONTRACTS, VERSIONED SEPARATELY. APIVersion is the Go surface (this package's exported
-// identifiers); EnvelopeSchema is the JSON wire shape. Either can move without the other.
+// TWO CONTRACTS, VERSIONED SEPARATELY. APIVersion is the Go surface (the exported
+// identifiers of this package and of adapters); EnvelopeSchema is the JSON wire shape. Either can move without the other.
 package forgeread
 
 import (
@@ -26,9 +26,10 @@ import (
 )
 
 const (
-	// APIVersion is the version of this package's Go contract. Additive changes bump the minor
-	// part; a removed or re-typed identifier bumps the major part.
-	APIVersion = "1.2.0"
+	// APIVersion is the version of the module's Go contract: the exported names of this package and
+	// of adapters with its provider packages (README, Versions), not of the others. Additive
+	// changes bump the minor part; a removed or re-typed identifier bumps the major part.
+	APIVersion = "1.3.0"
 
 	// EnvelopeSchema is the JSON wire contract of the issues envelope. A document declaring any
 	// other value is refused (ErrUnsupportedSchema), never best-effort parsed.

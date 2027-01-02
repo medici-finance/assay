@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints)$'",
+  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait|TestReadAheadHoldsAnIssueWithATooLongTimeline|TestReadAheadHoldsAnIssueWithoutATimelineLength|TestReadAheadTakesNoOtherFailureForALimit|TestReadAheadUsesOnlyAHistoryThatProvesItself|TestReadAheadCountsWhatItReadsByItself|TestReadAheadAsksAgainWhereLabelEventsWereCut|TestLabelDoubt|TestLabelsAlone|TestForgeLimit)$'",
   "control": {
     "name": "discard successful native observations",
     "file": "internal/deskkit/issuecomments.go",
@@ -81,9 +81,9 @@
     },
     {
       "name": "prefetch untrusted authors before blessing",
-      "file": "cmd/issueboard/board.go",
-      "old": "if !deskkit.TrustedAuthor(candidate.Author.Login) {",
-      "new": "if false {"
+      "file": "cmd/issueboard/readahead.go",
+      "old": "err != nil || !blessed {",
+      "new": "err != nil || false && !blessed {"
     },
     {
       "name": "skip original REST label-history reads",
@@ -108,6 +108,168 @@
       "file": "cmd/issueboard/projection_cost_test.go",
       "old": "repository[fmt.Sprintf(\"a%d\", slot)] = map[string]any{\"number\": n,",
       "new": "repository[\"issue\"] = map[string]any{\"number\": n,"
+    },
+    {
+      "name": "read every label history by itself",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "histories.numbers = append(histories.numbers, candidate.Number)",
+      "new": "_ = histories"
+    },
+    {
+      "name": "read every trust query by itself",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "trust.numbers = append(trust.numbers, candidate.Number)",
+      "new": "_ = trust"
+    },
+    {
+      "name": "take a label by its name of today",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "err1 != nil || err2 != nil || !changed.Before(at)",
+      "new": "err1 != nil || err2 != nil || false && !changed.Before(at)"
+    },
+    {
+      "name": "cut a label history off after its first page",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "\tif !more {\n\t\tif read, whole := k.read(repo, n, raw); whole {",
+      "new": "\tif !more || part == ItemLabelMarks {\n\t\tif read, whole := k.read(repo, n, raw); whole {"
+    },
+    {
+      "name": "give up a comment batch that the forge did not finish",
+      "file": "internal/deskkit/issuereadahead.go",
+      "old": "queue = append(queue, group[:len(group)/2], group[len(group)/2:])",
+      "new": "return out, len(out) > 0, nil"
+    },
+    {
+      "name": "ask for as much after a slow answer",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "a.size = max(a.size/2, minReadAhead)",
+      "new": "_ = minReadAhead"
+    },
+    {
+      "name": "go on asking a forge that answers nothing",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "!goOn {",
+      "new": "!goOn && false {"
+    },
+    {
+      "name": "go on with single reads when the forge says to wait",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "if a.wait != nil {",
+      "new": "if false && a.wait != nil {"
+    },
+    {
+      "name": "take a limit in an answer to a query for lost items",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "if e := (answerError{wire.Errors[0].Type, wire.Errors[0].Message}); e.limit() {",
+      "new": "if e := (answerError{wire.Errors[0].Type, wire.Errors[0].Message}); false && e.limit() {"
+    },
+    {
+      "name": "ask for half of the comments after a limit",
+      "file": "internal/deskkit/issuecomments.go",
+      "old": "return nil, meta, pointShapeFailed, cmp.Or(limit, businessErr)",
+      "new": "return nil, meta, pointShapeFailed, businessErr"
+    },
+    {
+      "name": "read the next issue by itself after a limit",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "if limit := limits.stops(part); limit != nil {",
+      "new": "if limit := limits.stops(part); false && limit != nil {"
+    },
+    {
+      "name": "ask for the next issues after a limit at an own read",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "if limit := limits.stopsQueries(); limit != nil {",
+      "new": "if limit := limits.stopsQueries(); false && limit != nil {"
+    },
+    {
+      "name": "stop at an allowance for queries that label histories do not need",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "return hit, hit && (!allowanceText.MatchString(text) || waitText.MatchString(text))",
+      "new": "return hit, hit"
+    },
+    {
+      "name": "take the digits of a request id for a limit",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "|| rateLimitText.MatchString(text)\n\tdefault:",
+      "new": "|| ae.RateLimited || rateLimitText.MatchString(text)\n\tdefault:"
+    },
+    {
+      "name": "take the name of a repository for a limit",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "(?i:\\brate limit|",
+      "new": "(?i:\\brate.?limit|"
+    },
+    {
+      "name": "stop queries at the allowance of the other reads",
+      "file": "internal/deskkit/forgelimit.go",
+      "old": "return wait || hit && (!errors.As(err, &ae) || ae.Path == \"/graphql\")",
+      "new": "_ = ae; return wait || hit"
+    },
+    {
+      "name": "take a length that is not said for a short one",
+      "file": "internal/deskkit/issuereadahead.go",
+      "old": "(r.timeline == nil || *r.timeline > labelTimelineCertain",
+      "new": "(r.timeline != nil && *r.timeline > labelTimelineCertain"
+    },
+    {
+      "name": "offer an issue whose own read is incomplete",
+      "file": "internal/deskkit/issuereadahead.go",
+      "old": "*r.timeline > labelTimelineCertain",
+      "new": "false"
+    },
+    {
+      "name": "take a history that leads to other labels",
+      "file": "internal/deskkit/labelscut.go",
+      "old": "if !maps.Equal(on, has) {",
+      "new": "if false && !maps.Equal(on, has) {"
+    },
+    {
+      "name": "take no events of an issue without labels",
+      "file": "internal/deskkit/labelscut.go",
+      "old": "if len(h.Events) == 0 {",
+      "new": "if false {"
+    },
+    {
+      "name": "hold no history against the labels of the listing",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "carried[candidate.Number] = append(carried[candidate.Number], l.Name)",
+      "new": "_ = l"
+    },
+    {
+      "name": "do not count what is not asked for",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "a.dropped(len(a.numbers))",
+      "new": "a.dropped(0)"
+    },
+    {
+      "name": "say nothing of the histories read by themselves",
+      "file": "cmd/issueboard/main.go",
+      "old": "n, alone := deskkit.LabelsAlone(); n > 0 {",
+      "new": "n, alone := deskkit.LabelsAlone(); n < 0 {"
+    },
+    {
+      "name": "believe a shared answer at the cap of label events",
+      "file": "internal/deskkit/labelscut.go",
+      "old": "return n >= eventsSafe",
+      "new": "return false"
+    },
+    {
+      "name": "believe a timeline that is shorter than its label events",
+      "file": "internal/deskkit/issuereadahead.go",
+      "old": " || *r.timeline < len(h.Events)",
+      "new": ""
+    },
+    {
+      "name": "do not count a history that waits for a trust read of its own",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "r.why[candidate.Number] = \"no shared answer said whether the issue is admitted\"",
+      "new": "_ = r.why"
+    },
+    {
+      "name": "count a planned history twice",
+      "file": "cmd/issueboard/board.go",
+      "old": "why := cmp.Or(r.why[num], r.whyAll); why != \"\"",
+      "new": "why := cmp.Or(r.why[num], r.whyAll, \"again\"); why != \"\""
     }
   ]
 }

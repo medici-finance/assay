@@ -1,0 +1,77 @@
+{
+  "test": "go test ./adapters -run '^(TestOpenWalk.*|TestGitHubWalkContinuesOnEitherSignal)$' -count=1 -timeout 120s",
+  "control": {
+    "name": "CONTROL: a list without the issues that were read",
+    "file": "adapters/openwalk.go",
+    "old": "\t\t\t\treturn rows, nil",
+    "new": "\t\t\t\treturn rows[:0], nil"
+  },
+  "mutations": [
+    {
+      "name": "walk by page number without an overlap",
+      "file": "adapters/openwalk.go",
+      "old": "\t\tpage, size = pageFrom(max(end-back, 0), perPage)\n\t\tstart = (page - 1) * size",
+      "new": "\t\tpage, size, start = asked+1, perPage, 0"
+    },
+    {
+      "name": "send the page number in place of the cursor",
+      "file": "adapters/github/github.go",
+      "old": "q.Set(\"after\", cursor)",
+      "new": "_ = cursor"
+    },
+    {
+      "name": "count a page that does not join on to the one before",
+      "file": "adapters/openwalk.go",
+      "old": "len(fresh) < len(pg.Rows) {",
+      "new": "true {"
+    },
+    {
+      "name": "ask no further back after a page that does not join on",
+      "file": "adapters/openwalk.go",
+      "old": "back *= openWalkStepBack",
+      "new": "_ = openWalkStepBack"
+    },
+    {
+      "name": "go on where no page joins on",
+      "file": "adapters/openwalk.go",
+      "old": "misses == openWalkMisses {",
+      "new": "false && misses == openWalkMisses {"
+    },
+    {
+      "name": "go on behind a page that was cut off",
+      "file": "adapters/openwalk.go",
+      "old": "end, back, cursor = start+len(pg.Rows), 1, pg.Cursor",
+      "new": "end, back, cursor = start+size, 1, pg.Cursor"
+    },
+    {
+      "name": "overlap by more than half a page",
+      "file": "adapters/openwalk.go",
+      "old": "end, back, cursor = start+len(pg.Rows), 1, pg.Cursor",
+      "new": "end, back, cursor = start+len(pg.Rows), 60, pg.Cursor"
+    },
+    {
+      "name": "take a list that ends past the ceiling",
+      "file": "adapters/openwalk.go",
+      "old": "if len(rows) > maxPages*perPage {",
+      "new": "if false {"
+    },
+    {
+      "name": "take a list of GitHub that fills the ceiling",
+      "file": "adapters/github/github.go",
+      "old": "if len(rows) >= MaxPages*PerPage {",
+      "new": "if false {"
+    },
+    {
+      "name": "end at a full page that says nothing of more",
+      "file": "adapters/github/github.go",
+      "old": "More: len(chunk) >= size || pg.More",
+      "new": "More: pg.More"
+    },
+    {
+      "name": "end at a short page that says there is more",
+      "file": "adapters/github/github.go",
+      "old": "More: len(chunk) >= size || pg.More",
+      "new": "More: len(chunk) >= size"
+    }
+  ]
+}

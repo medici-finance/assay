@@ -94,6 +94,9 @@ type ItemRead struct {
 
 	unnamed []gqlCommit   // of Commits, whose accounts are still to be found
 	marks   *LabelHistory // of ItemLabelMarks, and not in Labels before it is proved (labelscut.go)
+	// timeline is how many entries of all kinds an ItemLabelMarks says that there are; nil when not said.
+	timeline *int
+	untold   string // why there are no marks
 }
 
 // take puts the answer of one part into a record.
@@ -107,32 +110,32 @@ func (r *ItemRead) take(part ItemKind, p ItemRead) {
 	}
 	r.Issue, r.Comments, r.Trust = cmp.Or(r.Issue, p.Issue), append(r.Comments, p.Comments...), cmp.Or(r.Trust, p.Trust)
 	r.States, r.Change, r.Reviews = cmp.Or(r.States, p.States), cmp.Or(r.Change, p.Change), append(r.Reviews, p.Reviews...)
-	r.marks = cmp.Or(r.marks, p.marks)
+	r.marks, r.untold = cmp.Or(r.marks, p.marks), cmp.Or(r.untold, p.untold)
 }
 
-// spent is the error that says that the forge's limit is used up, or nil.
-func (r ItemRead) spent() error {
-	for _, err := range append(slices.Collect(maps.Values(r.Failed)), r.Err) {
-		if ForgeLimitSpent(err) {
-			return err
-		}
+// Limit is the limit of the forge that one of the reads of this item met, or nil.
+func (r ItemRead) Limit() error {
+	return limitOf(append(slices.Collect(maps.Values(r.Failed)), r.Err)...)
+}
+
+// noteNoLabels counts a record of which something was read, but by no shared answer.
+func (r ItemRead) noteNoLabels(kind ItemKind) {
+	if slices.Contains(kind.Parts(), ItemLabelMarks) && len(r.Failed) < len(kind.Parts())-1 {
+		NoteLabelsAlone(LabelsNotAnswered, 1)
 	}
-	return nil
 }
 
 // ReadItem reads one item by the operation of its kind, and a record by those of its parts.
 func ReadItem(f Forge, repo ForgeRepo, kind ItemKind, number int) (r ItemRead) {
 	if kind.record() {
 		for _, part := range kind.Parts() {
-			if err := r.spent(); err != nil {
+			if err := r.Limit(); err != nil {
 				r.take(part, ItemRead{Err: err})
 				continue
 			}
 			r.take(part, ReadItem(f, repo, part, number))
 		}
-		if slices.Contains(kind.Parts(), ItemLabelMarks) && len(r.Failed) < len(kind.Parts())-1 { // some other part was read
-			NoteLabelsAlone(LabelsNotAnswered, 1)
-		}
+		r.noteNoLabels(kind)
 		return r
 	}
 	switch kind {
@@ -276,6 +279,9 @@ func itemBatchQuery(kind ItemKind) string {
 	for _, part := range kind.Parts()[1:] {
 		k.selection += " " + itemBatchKinds[part].selection
 	}
+	if kind == ItemLabelMarks { // not in a record, whose reader does not ask how long the timeline is
+		k.selection += ` all:timelineItems(first:1){totalCount}`
+	}
 	var vars, fields strings.Builder
 	for i := range BatchSize(kind) {
 		fmt.Fprintf(&vars, ",$n%d:Int!,$use%d:Boolean!", i, i)
@@ -297,8 +303,8 @@ var rateLimitText = lazyRegexp(`(?i:\brate limit|too many requests|abuse detecti
 // ForgeLimitSpent reports whether err says that the forge's rate limit is used up. It is wider than
 // IsForgeRateLimited, which decides whether a poller goes on: it reads the forge's message too.
 func ForgeLimitSpent(err error) bool {
-	var ae *ForgeAPIError
-	return IsForgeRateLimited(err) || errors.As(err, &ae) && rateLimitText.MatchString(ae.Message) || err != nil && rateLimitText.MatchString(err.Error())
+	hit, _ := forgeLimit(err)
+	return hit
 }
 
 // graphQLQuotaText is how GitHub says that a quota for the hour is used up.
@@ -328,10 +334,32 @@ type errAlone struct{ error }
 
 func (e errAlone) Unwrap() error { return e.error }
 
-// readAlone is the own read of an item that a shared answer did not give whole.
-func (g *GitHubForge) readAlone(repo ForgeRepo, kind ItemKind, n int) ItemRead {
+// ownRead is the own read of an item that a shared answer did not give whole. Nothing is sent where one
+// of the limits covers it, and the limit that it meets is added to them.
+func (g *GitHubForge) ownRead(repo ForgeRepo, kind ItemKind, n int, limits *readLimits) ItemRead {
+	if limits.stops(kind) == nil {
+		forgeAlone.Add(1)
+	}
+	return g.ownPart(repo, kind, n, limits)
+}
+
+func (g *GitHubForge) ownPart(repo ForgeRepo, part ItemKind, n int, limits *readLimits) ItemRead {
+	if limit := limits.stops(part); limit != nil {
+		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, ForgeLimitSpentText), limit)}
+	}
+	one := ReadItem(g, repo, part, n)
+	limits.note(one.Err)
+	return one
+}
+
+// ownRecord is ownRead of every part of a record.
+func (g *GitHubForge) ownRecord(repo ForgeRepo, kind ItemKind, n int, limits *readLimits) (r ItemRead) {
 	forgeAlone.Add(1)
-	return ReadItem(g, repo, kind, n)
+	for _, part := range kind.Parts() {
+		r.take(part, g.ownPart(repo, part, n, limits))
+	}
+	r.noteNoLabels(kind)
+	return r
 }
 
 // itemBatch halves a request that the forge could not finish, down to single reads, so an item that
@@ -345,14 +373,20 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 	}
 	out := map[int]ItemRead{}
 	answered := false
+	limits := &readLimits{}
 	alone := func(numbers []int) {
 		for i, n := range numbers {
-			one := g.readAlone(repo, kind, n)
+			one := ItemRead{}
+			if kind.record() {
+				one = g.ownRecord(repo, kind, n, limits)
+			} else {
+				one = g.ownRead(repo, kind, n, limits)
+			}
 			out[n] = one
 			answered = answered || one.Err == nil && slices.ContainsFunc(kind.Parts(), func(p ItemKind) bool {
 				return p != ItemLabelMarks && one.Failed[p] == nil // the marks are never asked for alone
 			})
-			if err := one.spent(); err != nil {
+			if err := one.Limit(); err != nil {
 				maps.Copy(out, itemFailures(numbers[i+1:], Unverifiable("could-not-check: "+string(kind)+" of "+repo.Slug()+": "+ForgeLimitSpentText, err)))
 				return
 			} else if !answered && i == 2 {
@@ -362,18 +396,21 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 		}
 	}
 	for queue, sent := [][]int{numbers}, 1; len(queue) > 0; sent++ {
+		if limit := limits.stopsQueries(); limit != nil {
+			for _, rest := range queue {
+				maps.Copy(out, itemFailures(rest, Unverifiable("could-not-check: "+string(kind)+" of "+repo.Slug()+": "+ForgeLimitSpentText, limit)))
+			}
+			break
+		}
 		group := queue[0]
 		queue = queue[1:]
 		var got map[int]ItemRead
 		var err error
 		if len(group) == 1 && !kind.record() {
-			one := g.readAlone(repo, kind, group[0])
+			one := g.ownRead(repo, kind, group[0], limits)
 			got = map[int]ItemRead{group[0]: one}
-			answered = answered || one.Err == nil
-			if ForgeLimitSpent(one.Err) {
-				err = Unverifiable("could-not-check: "+string(kind)+" of "+repo.Slug()+": "+ForgeLimitSpentText, one.Err)
-			}
-		} else if got, err = g.itemGroup(repo, kind, group); err == nil {
+			answered = answered || one.Err == nil && kind != ItemLabelMarks // which no own read asks for
+		} else if got, err = g.itemGroup(repo, kind, group, limits); err == nil {
 			answered = true
 		}
 		maps.Copy(out, got)
@@ -397,17 +434,18 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 			for _, rest := range append(queue, group) {
 				maps.Copy(out, itemFailures(rest, err))
 			}
-			g.nameCommits(repo, kind, out)
+			limits.note(err)
+			g.nameCommits(repo, kind, out, limits)
 			return out
 		}
 	}
-	g.nameCommits(repo, kind, out)
+	g.nameCommits(repo, kind, out, limits)
 	return out
 }
 
 // nameCommits finds the accounts of the commits that a shared answer listed. A change with a commit
 // whose accounts were not found is read by itself.
-func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]ItemRead) {
+func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]ItemRead, limits *readLimits) {
 	var all []gqlCommit
 	for _, n := range slices.Sorted(maps.Keys(out)) {
 		all = append(all, out[n].unnamed...)
@@ -415,7 +453,8 @@ func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]Ite
 	if len(all) == 0 {
 		return
 	}
-	by, spent := g.commitAccounts(repo, all)
+	by, spent := g.commitAccounts(repo, all, limits.stops(kind))
+	limits.note(spent)
 	for n, read := range out {
 		if len(read.unnamed) == 0 {
 			continue
@@ -426,15 +465,10 @@ func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]Ite
 			whole = whole && ok
 			read.Commits.SHAs, read.Commits.Commits = append(read.Commits.SHAs, who.SHA), append(read.Commits.Commits, who)
 		}
-		switch {
-		case whole:
+		if whole {
 			read.unnamed = nil
-		case spent != nil:
-			read = ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", kind, repo.Slug(), n, ForgeLimitSpentText), spent)}
-		default:
-			if read = g.readAlone(repo, kind, n); spent == nil {
-				spent = read.spent()
-			}
+		} else {
+			read = g.ownRead(repo, kind, n, limits)
 		}
 		out[n] = read
 	}
@@ -443,7 +477,7 @@ func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]Ite
 // proveText reads the edit time of a record again when its text is not the one in the shared answer
 // raw. The edit time proves a text only when it is read with the text or after it, and a text that
 // was read alone may have been edited since the answer.
-func (g *GitHubForge) proveText(repo ForgeRepo, n int, raw json.RawMessage, read *ItemRead) {
+func (g *GitHubForge) proveText(repo ForgeRepo, n int, raw json.RawMessage, read *ItemRead, limits *readLimits) {
 	edit, text := ItemIssueEdit, ""
 	switch {
 	case read.Issue != nil:
@@ -457,17 +491,13 @@ func (g *GitHubForge) proveText(repo ForgeRepo, n int, raw json.RawMessage, read
 	if json.Unmarshal(raw, &in) == nil && in.Body != nil && *in.Body == text {
 		return
 	}
-	one := ItemRead{Err: read.spent()}
-	if one.Err == nil {
-		one = g.readAlone(repo, edit, n)
-	}
 	read.Trust = nil
 	delete(read.Failed, edit)
-	read.take(edit, one)
+	read.take(edit, g.ownRead(repo, edit, n, limits))
 }
 
 // itemGroup sends one query. An error is about all of the items.
-func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (map[int]ItemRead, error) {
+func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int, limits *readLimits) (map[int]ItemRead, error) {
 	fail := func(why string, cause error) error {
 		return Unverifiable(fmt.Sprintf("could-not-check: the %s read of %d items of %s: %s", kind, len(numbers), repo.Slug(), why), cause)
 	}
@@ -504,12 +534,12 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		}
 		return nil, errAlone{fail("the read failed", err)}
 	}
-	broken := map[int]map[string]string{} // of an item, the field that an error is about: "" for all
-	for _, e := range wire.Errors {
-		if rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
-			return nil, fail(spent+": "+e.Message, nil)
+	if len(wire.Errors) > 0 { // a limit stands first (limitFirst)
+		if e := (answerError{wire.Errors[0].Type, wire.Errors[0].Message}); e.limit() {
+			return nil, fail(spent, e)
 		}
 	}
+	broken := map[int]map[string]string{} // of an item, the field that an error is about: "" for all
 	for _, e := range wire.Errors {
 		if len(e.Path) == 1 && e.Path[0] == "repository" {
 			return nil, fail("the forge does not give the repository: "+e.Message, nil)
@@ -565,7 +595,7 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		}
 		read := ItemRead{}
 		for _, part := range kind.Parts() {
-			one := g.partOf(repo, part, n, raw, broken[n])
+			one := g.partOf(repo, part, n, raw, broken[n], limits)
 			if !kind.record() {
 				read = one
 			} else {
@@ -573,7 +603,7 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 			}
 		}
 		if kind.record() {
-			g.proveText(repo, n, raw, &read)
+			g.proveText(repo, n, raw, &read, limits)
 			if slices.Contains(kind.Parts(), ItemLabelMarks) {
 				why := labelsNoIssue
 				if read.Issue != nil {
@@ -589,8 +619,8 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 	return out, nil
 }
 
-// partOf reads one part of an item out of a shared answer, or alone where the answer cannot tell.
-func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawMessage, broken map[string]string) ItemRead {
+// partOf reads one part of an item out of a shared answer, or by ownRead where the answer cannot tell.
+func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawMessage, broken map[string]string, limits *readLimits) ItemRead {
 	k := itemBatchKinds[part]
 	lost := func(why string) ItemRead {
 		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, why), nil)}
@@ -599,7 +629,7 @@ func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawM
 		why, bad := broken[l]
 		switch {
 		case bad && part == ItemLabelMarks: // the label of an event may be gone, and only the own read says so
-			return ItemRead{}
+			return ItemRead{untold: labelsUntold}
 		case bad:
 			return lost(why)
 		}
@@ -614,9 +644,9 @@ func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawM
 		}
 	}
 	if part == ItemLabelMarks {
-		return ItemRead{}
+		return ItemRead{untold: labelsUntold}
 	}
-	return g.readAlone(repo, part, n)
+	return g.ownRead(repo, part, n, limits)
 }
 
 // cutShort says whether any list in an item goes on after its page. A list that is absent, or that
@@ -830,6 +860,7 @@ func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 				Label     *struct{ Name, UpdatedAt string }
 			}
 		}
+		All struct{ TotalCount *int }
 	}
 	if json.Unmarshal(raw, &w) != nil {
 		return ItemRead{}, false
@@ -847,7 +878,7 @@ func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 		}
 		out.Events = append(out.Events, LabelEvent{Name: e.Label.Name, AppliedBy: by.Login, AppliedByID: by.ID, CreatedAt: e.CreatedAt, Removed: e.Typename == "UnlabeledEvent"})
 	}
-	return ItemRead{marks: out}, true
+	return ItemRead{marks: out, timeline: w.All.TotalCount}, true
 }
 
 func itemReadCommits(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {

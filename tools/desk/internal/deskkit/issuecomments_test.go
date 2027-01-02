@@ -210,7 +210,11 @@ func TestCommentBatchScope(t *testing.T) {
 			t.Fatal("scope guard did not precede the request", out, err, wire.attempts)
 		}
 	}
-	for _, ns := range [][]int{{}, {0, 8}, {7, 7}, {7, 1 << 31}, {1, 2, 3, 4, 5, 6}} {
+	var tooMany []int
+	for n := 1; n <= IssueCommentBatchSize+1; n++ {
+		tooMany = append(tooMany, n)
+	}
+	for _, ns := range [][]int{{}, {0, 8}, {7, 7}, {7, 1 << 31}, tooMany} {
 		if out, err := ReadIssueCommentEvents(f, repo, ns); err == nil || out != nil || wire.attempts != 1 {
 			t.Fatal("identity/batch validation did not precede request", ns, out, err)
 		}

@@ -747,7 +747,7 @@ func keptPage[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], req pager.Re
 		if len(e.Path) > 0 {
 			field, _ = e.Path[0].(string)
 		}
-		if !strings.HasPrefix(field, "names") {
+		if !strings.HasPrefix(field, "names") || (answerError{e.Type, e.Message}).limit() {
 			err := Unverifiable(k.plain+" GraphQL error: "+e.Message, nil)
 			if e.Type == "NOT_FOUND" && field == "repository" && len(e.Path) == 1 {
 				return nil, errKeptRefused{err}

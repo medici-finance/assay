@@ -22,6 +22,10 @@ type Page struct {
 	Body []byte
 	// More is true when the provider says another page exists.
 	More bool
+	// Cursor is the provider's own mark for where the next page starts, when it names one
+	// (GitHub's `after` in the Link rel="next"). It is a value to send back on the same route,
+	// never an address to follow.
+	Cursor string
 }
 
 // Access is the already-admitted read access an adapter reads through. GetPage performs ONE GET

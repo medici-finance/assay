@@ -1270,6 +1270,16 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 		slots[i].res = res
 	}
 	kept := keptHistories(kind, o)
+	// Once the forge says to wait, no other read of that repository is sent.
+	var mu sync.Mutex
+	waits := map[string]error{}
+	told := func(repo string, err error) {
+		if deskkit.ForgeSaysWait(err) {
+			mu.Lock()
+			defer mu.Unlock()
+			waits[repo] = err
+		}
+	}
 	sem := make(chan struct{}, o.maxParallel)
 	var wg sync.WaitGroup
 	for _, batch := range itemBatches(kind, o) {
@@ -1278,10 +1288,20 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			mu.Lock()
+			wait := waits[o.items[batch[0]].Repo]
+			mu.Unlock()
+			if wait != nil {
+				for _, i := range batch {
+					put(i, nil, deskkit.Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", kind, o.items[i].Repo, o.items[i].Number, deskkit.ForgeLimitSpentText), wait))
+				}
+				return
+			}
 			shared, ok := sharedKinds[itemRoute{kind, o.target}]
 			if !ok {
 				i := batch[0]
 				res, err := readItem(kind, o.items[i], o, kept[o.items[i].Repo])
+				told(o.items[i].Repo, err)
 				put(i, res, err)
 				return
 			}
@@ -1298,7 +1318,9 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 			}
 			read := deskkit.ReadItems(f, fr, shared, nums)
 			for _, i := range batch {
-				res, err := renderItem(kind, o.items[i], read[o.items[i].Number])
+				one := read[o.items[i].Number]
+				told(o.items[i].Repo, one.Limit())
+				res, err := renderItem(kind, o.items[i], one)
 				put(i, res, err)
 			}
 		}()

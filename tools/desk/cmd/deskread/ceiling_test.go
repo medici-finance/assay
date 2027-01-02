@@ -96,7 +96,8 @@ func TestStatusgenRequestCeiling(t *testing.T) {
 	if !reflect.DeepEqual(kept, fresh) {
 		t.Error("what is kept reads as something else than the forge")
 	}
-	if first < 350 || whole < 350 || again > 35 || after > 35 {
+	// Six of them are the records of the 300 cards, 50 at a time.
+	if first < 350 || whole < 350 || again > 36 || after > 36 {
 		t.Errorf("first %d, again %d, after two updates %d, afresh %d requests", first, again, after, whole)
 	}
 }

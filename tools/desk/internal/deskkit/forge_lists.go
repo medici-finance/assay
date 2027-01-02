@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
@@ -57,6 +58,23 @@ func goesOn(h http.Header, n, per int) bool { return hasNextLink(h) || n >= per 
 
 // HasNextPage reports whether a forge's answer names another page, for a reader with its own client.
 func HasNextPage(h http.Header) bool { return hasNextLink(h) || h.Get("X-Next-Page") != "" }
+
+// nextCursor is the `after` value of a GitHub answer's `Link: rel="next"`, or "" where it names the
+// next page by number alone. Only the value is taken; the address in the header is never followed.
+func nextCursor(h http.Header) string {
+	for _, v := range h.Values("Link") {
+		for _, part := range strings.Split(v, ",") {
+			at, rel, _ := strings.Cut(strings.TrimSpace(part), ">")
+			if !strings.Contains(rel, `rel="next"`) && !strings.Contains(rel, "rel=next") {
+				continue
+			}
+			if u, err := url.Parse(strings.TrimPrefix(at, "<")); err == nil {
+				return u.Query().Get("after")
+			}
+		}
+	}
+	return ""
+}
 
 func entries(list json.RawMessage) int {
 	var each []json.RawMessage

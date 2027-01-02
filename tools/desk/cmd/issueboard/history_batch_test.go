@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +38,7 @@ type historyFixture struct {
 	plain      bool
 	duplicate  bool
 	paths      []string
+	alone      string // what the last run said of the label histories that it read one by one
 	resolve    func(string, ...deskkit.RequestObserver) (deskkit.Forge, deskkit.ForgeRepo, error)
 }
 
@@ -125,7 +129,7 @@ func (f *historyFixture) answer(r *http.Request) (*http.Response, error) {
 				repository["issue"] = f.issuePage(int(raw), cursor)
 			}
 		} else {
-			for slot := 0; slot < 20; slot++ {
+			for slot := 0; slot < deskkit.IssueCommentBatchSize; slot++ {
 				if in.Variables[fmt.Sprintf("use%d", slot)] != true {
 					continue
 				}
@@ -163,6 +167,10 @@ func (f *historyFixture) issuePage(n int, cursor string) any {
 	}}
 }
 
+// labelsAloneLine is what the board says of the label histories that it read one by one. Serial reads say
+// nothing. In every run the number is that of the issues whose history was read by itself.
+var labelsAloneLine = regexp.MustCompile(`(?m)^issueboard: (\d+) label histor(?:y|ies) .*\n`)
+
 func (f *historyFixture) run(serial bool, args ...string) (int, string) {
 	f.queries, f.lists, f.paths = 0, 0, nil
 	f.trustReads, f.events, f.histories = 0, nil, nil
@@ -179,7 +187,16 @@ func (f *historyFixture) run(serial bool, args ...string) (int, string) {
 	}
 	var out, errs bytes.Buffer
 	code := run(append([]string{"issues", "--root", f.root}, args...), &out, &errs)
-	return code, projectionStable(out.String() + errs.String())
+	said := errs.String()
+	f.alone = labelsAloneLine.FindString(said)
+	want := ""
+	if n := len(slices.Compact(slices.Sorted(slices.Values(f.histories)))); n > 0 && !serial && code == 0 {
+		want = strconv.Itoa(n)
+	}
+	if got := labelsAloneLine.ReplaceAllString(f.alone, "$1"); got != want {
+		f.t.Errorf("serial %v: %q label histories were read by themselves, and the run says %q", serial, want, f.alone)
+	}
+	return code, projectionStable(out.String() + strings.Replace(said, f.alone, "", 1))
 }
 
 // regression: #4622
@@ -193,11 +210,11 @@ func TestHistoryBatchFlow(t *testing.T) {
 			if before != 0 || after != 0 || got != want {
 				t.Fatalf("output/exit changed: %d/%d\n%s\n%s", before, after, want, got)
 			}
-			if serialQueries != 41 || f.queries != 9 {
-				t.Fatalf("required comment queries serial=%d native=%d; want 41/9", serialQueries, f.queries)
+			if serialQueries != 41 || f.queries != 1 {
+				t.Fatalf("required comment queries serial=%d native=%d; want 41/1", serialQueries, f.queries)
 			}
 			_, repeated := f.run(false)
-			if f.queries != 9 || repeated != got {
+			if f.queries != 1 || repeated != got {
 				t.Fatal("history reused across invocation", f.queries)
 			}
 		})
@@ -238,7 +255,7 @@ func TestHistorySecondCaller(t *testing.T) {
 	f := newHistoryFixture(t, 41, "addressed")
 	before, want := f.run(true, "--projection", "inbox", "--to", "worker")
 	after, got := f.run(false, "--projection", "inbox", "--to", "worker")
-	if before != 0 || after != 0 || got != want || f.queries != 9 {
+	if before != 0 || after != 0 || got != want || f.queries != 1 {
 		t.Fatalf("planted inbox caller retained per-issue reads: exit=%d/%d queries=%d", before, after, f.queries)
 	}
 }
@@ -249,7 +266,7 @@ func TestHistoryPages(t *testing.T) {
 	f.fault = "pagination"
 	before, want := f.run(true)
 	after, got := f.run(false)
-	if before != 0 || after != 0 || got != want || f.queries != 9 {
+	if before != 0 || after != 0 || got != want || f.queries != 2 {
 		t.Fatalf("per-thread cursor walk changed: exit=%d/%d queries=%d\n%s\n%s", before, after, f.queries, want, got)
 	}
 }
