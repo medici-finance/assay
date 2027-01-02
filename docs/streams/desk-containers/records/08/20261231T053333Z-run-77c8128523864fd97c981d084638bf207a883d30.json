@@ -1,0 +1,68 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-containers/08",
+  "at": "2026-12-31T05:33:33Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "2a715eee87b0074b5e7c1443d07d2593a25bef29",
+  "basis": "recorded",
+  "run": {
+    "tree": "a0ec41ff856d5e6f4c3ad9b7044a92bae3629758",
+    "checks": [
+      {
+        "id": "2",
+        "hash": "26ad67f7f5db67edcde30f77b9f4563c7bc8e352",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c3d2f14d764c4dd8fba5b83240b21a4a9b595e4bc1831ac7c5c0fa44d1eb7fab",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "96dd98f2cc02fbcb00d6e200890a068a90106f64",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5e74e0896fd3b4ae152caaaf06a7452de489a30fce4af472433f50b10ab0d848",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "c0e13813b1524944dbe836bc8c0b7b538b79d9f4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:577c3f1e99cfc5f52195ee72f74a581f0782d79c7a242a3eba74d0542b64a527",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "13",
+        "hash": "ac1fb9e00a989cfc71cf6e46a06689f51e64b91f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c4bae7fc43ded8d87158079434976a04f358263e98709d9d83470a5b024673cc",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "f4987b9988e8bf59c682025c2633575cf1dd452c",
+        "result": "fail",
+        "answer": {
+          "asked": "288e6117b3e70409cecd211464d1d27bf40ac463",
+          "path": "plugins/assay/references/tick-contract.md",
+          "lines": "66-78",
+          "reason": "Unchanged since the last answer. Durable wake, scheduled wake-up, cadence sleep and human prompt are in check 10. 'Never re-sweeps or refills' (line 72) and 'never claims idle or caught up' (lines 75-78) have no assertion: check 10 does not search for them, checks 9, 11 and 12 do not ask for them, check 2 compares only the wording of the copies, and the brief's two review-only entries (lines 526-527) are about a dropped check and an unpassed flag."
+        }
+      }
+    ],
+    "started": "2026-12-31T05:31:38Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
