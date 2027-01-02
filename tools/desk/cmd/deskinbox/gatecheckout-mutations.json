@@ -35,7 +35,7 @@
       "name": "only a ready card is looked at again (a local edit withdraws a request)",
       "file": "cmd/deskinbox/show_gate.go",
       "old": "\tif result.State == \"unknown\" && !keeps {",
-      "new": "\tif result.State != \"ready\" {"
+      "new": "\tif _ = keeps; result.State != \"ready\" {"
     },
     {
       "name": "what an edited checkout generated is kept when the card that ran the generator could not be judged",

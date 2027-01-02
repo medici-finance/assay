@@ -20,7 +20,7 @@ type gateRun struct {
 	repo  string
 	sha   string
 	state string                        // the path of the file
-	on    func(event string)            // called before each run of statusgen: "generate" or "preflight N"
+	on    func(event string)            // called before each run of statusgen, "generate" or "preflight N", and before "look N" at the checkout
 	exit  func(event string) readerExit // how a preflight ends whatever the files say; 0: as they say
 	looks int
 }
@@ -70,7 +70,13 @@ func newGateRun(t *testing.T, n int) *gateRun {
 	runner, look, dirty := runReaderFn, lookPathFn, readDirty
 	t.Cleanup(func() { runReaderFn, lookPathFn, readDirty = runner, look, dirty })
 	lookPathFn = func(string) (string, error) { return "/fixture/statusgen", nil }
-	readDirty = func(r *gitcore.Repo) (string, error) { g.looks++; return dirty(r) }
+	readDirty = func(r *gitcore.Repo) (string, error) {
+		g.looks++
+		if g.on != nil {
+			g.on(fmt.Sprint("look ", g.looks))
+		}
+		return dirty(r)
+	}
 	runReaderFn = func(_ string, args []string) ([]byte, []byte, error) {
 		event := "generate"
 		if args[0] == "verify-gate-close" {
@@ -126,7 +132,7 @@ func TestChangesWithdrawsNothingOverALocalEdit(t *testing.T) {
 	const held, same = "could not check", "as it was"
 	for name, c := range map[string]struct {
 		text, at     string // what the file says from this run of statusgen on
-		until        string // and the run before which it is as it was again
+		until        string // and the run or look before which it is as it was again
 		first        readerExit
 		alone        bool // also where each card is judged alone
 		card1, card2 string
@@ -148,6 +154,8 @@ func TestChangesWithdrawsNothingOverALocalEdit(t *testing.T) {
 		// What was generated from the edited files is not used once they are back.
 		"edited for the generator only where the first card could not be judged": {
 			text: "card 2 gone", at: "generate", until: "preflight 2", first: 2, card1: held, card2: held},
+		"edited for the generator and back before the next card": {
+			text: "card 2 gone", at: "generate", until: "look 3", card1: held, card2: same},
 	} {
 		for _, alone := range []bool{false, true} {
 			if alone && !c.alone {
@@ -166,6 +174,7 @@ func TestChangesWithdrawsNothingOverALocalEdit(t *testing.T) {
 					t.Fatal(code, out)
 				}
 				edited := false
+				g.looks = 0
 				g.on = func(event string) {
 					switch {
 					case event == c.at && !edited:
