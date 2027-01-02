@@ -159,9 +159,9 @@
     },
     {
       "name": "take a limit in an answer to a query for lost items",
-      "file": "internal/deskkit/itembatch.go",
-      "old": "if e := (answerError{e.Type, e.Message}); e.limit() {",
-      "new": "if e := (answerError{e.Type, e.Message}); false && e.limit() {"
+      "file": "internal/deskkit/forge_github.go",
+      "old": "lerr := graphQLLimit(raw); lerr != nil {",
+      "new": "lerr := graphQLLimit(raw); false && lerr != nil {"
     },
     {
       "name": "ask for half of the comments after a limit",
@@ -172,14 +172,14 @@
     {
       "name": "read the next issue by itself after a limit",
       "file": "internal/deskkit/itembatch.go",
-      "old": "); limit != nil {",
-      "new": "); false && limit != nil {"
+      "old": "if limit := limits.stops(part); limit != nil {",
+      "new": "if limit := limits.stops(part); false && limit != nil {"
     },
     {
       "name": "ask for the next issues after a limit at an own read",
       "file": "internal/deskkit/itembatch.go",
-      "old": "if limitsQueries(limit) {",
-      "new": "if false && limitsQueries(limit) {"
+      "old": "if limit := limits.stopsQueries(); limit != nil {",
+      "new": "if limit := limits.stopsQueries(); false && limit != nil {"
     },
     {
       "name": "stop at an allowance for queries that label histories do not need",
@@ -258,6 +258,18 @@
       "file": "internal/deskkit/issuereadahead.go",
       "old": " || *r.timeline < len(h.Events)",
       "new": ""
+    },
+    {
+      "name": "do not count a history that waits for a trust read of its own",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "r.why[candidate.Number] = \"no shared answer said whether the issue is admitted\"",
+      "new": "_ = r.why"
+    },
+    {
+      "name": "count a planned history twice",
+      "file": "cmd/issueboard/board.go",
+      "old": "why := cmp.Or(r.why[num], r.whyAll); why != \"\"",
+      "new": "why := cmp.Or(r.why[num], r.whyAll, \"again\"); why != \"\""
     }
   ]
 }

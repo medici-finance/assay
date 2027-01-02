@@ -10,7 +10,7 @@
     {
       "name": "a text that was read again keeps the edit time of the shared answer",
       "file": "internal/deskkit/itembatch.go",
-      "old": "\t\t\tg.proveText(repo, n, raw, &read)",
+      "old": "\t\t\tg.proveText(repo, n, raw, &read, limits)",
       "new": "\t\t\t_ = raw"
     },
     {
