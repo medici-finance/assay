@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL: discard a complete blocking snapshot",
     "file": "cmd/deskboard/stalled.go",
-    "old": "appReviews := toAppReviews(reviews)",
-    "new": "appReviews := toAppReviews(nil)"
+    "old": "r.reviews = toAppReviews(reviews)",
+    "new": "r.reviews = toAppReviews(nil)"
   },
   "mutations": [
     {
@@ -28,8 +28,8 @@
     {
       "name": "reduce reviews against a previous head",
       "file": "cmd/deskboard/stalled.go",
-      "old": "deskkit.ReduceAppVerdict(c.reviewerLogin, appReviews, p.HeadRefOid)",
-      "new": "deskkit.ReduceAppVerdict(c.reviewerLogin, appReviews, \"previous\")"
+      "old": "deskkit.ReduceAppVerdict(c.reviewerLogin, r.reviews, p.HeadRefOid)",
+      "new": "deskkit.ReduceAppVerdict(c.reviewerLogin, r.reviews, \"previous\")"
     }
   ]
 }

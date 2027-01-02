@@ -24,7 +24,9 @@ const ItemBatchSize = 100
 // with their label histories it asks for so few that the forge rarely cuts the answer (labelscut.go).
 func BatchSize(kind ItemKind) int {
 	switch kind {
-	case ItemChangeRecord, ItemIssueRecord, ItemChangeActivity:
+	case ItemChangeRecord, ItemIssueRecord:
+		return 50
+	case ItemChangeActivity: // up to a hundred comments of each
 		return 50
 	case ItemLabelMarks:
 		return 25
