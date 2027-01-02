@@ -110,6 +110,154 @@ class DeskManifestTest(unittest.TestCase):
         self.assertEqual(run.stdout.count(': OK'), len(SHIPPED))
 
 
+class DeskManifestModuleTest(unittest.TestCase):
+    """Pin the release workflow's argv, streams and process exit codes."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.root = stage(self.dir / 'stage dir', SHIPPED)
+
+    def invoke(self, *args, env=None):
+        run = subprocess.run(
+            [sys.executable, '-B', '-m', 'tools.release.desk_manifest', *args],
+            cwd=REPO, env=env, capture_output=True, text=True, timeout=60)
+        return run.returncode, run.stdout, run.stderr
+
+    def test_module_forwards_verb_help(self):
+        for verb in ('write', 'check'):
+            with self.subTest(verb=verb):
+                code, out, err = self.invoke(verb, '--help')
+                self.assertEqual((code, err), (0, ''))
+                self.assertIn(f'deskrelease manifest {verb} <dir>', out)
+
+    def test_directory_from_argv_only(self):
+        other = self.dir / 'other'
+        other.mkdir()
+        for value in (None, '', str(other)):
+            with self.subTest(env=value):
+                env = os.environ.copy()
+                for key in ('DESKRELEASE_MANIFEST_DIR', 'DESK_MANIFEST_DIR'):
+                    if value is None:
+                        env.pop(key, None)
+                    else:
+                        env[key] = value
+                self.assertEqual(self.invoke('write', self.root, env=env),
+                                 (0, f'desk_manifest: wrote {self.root / "MANIFEST.sha256"} (3 files)\n', ''))
+                self.assertEqual(self.invoke('check', self.root, env=env),
+                                 (0, f'desk_manifest: {self.root}: every file matches MANIFEST.sha256\n', ''))
+                for verb in ('write', 'check'):
+                    self.assertEqual(self.invoke(verb, env=env)[0], 2)
+                self.assertEqual(list(other.iterdir()), [])
+
+    def test_operand_count_usage(self):
+        for verb in ('write', 'check'):
+            for args in ((verb,), (verb, self.root, 'extra')):
+                with self.subTest(args=args):
+                    self.assertEqual(self.invoke(*args),
+                                     (2, '', 'usage: desk_manifest write|check <dir>\n'))
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX path resolution')
+    def test_directory_operand_and_diagnostics(self):
+        link = self.dir / 'current'
+        link.symlink_to(self.root)
+        operand = f'{self.dir}//./current'
+        self.assertEqual(self.invoke('write', operand),
+                         (0, f'desk_manifest: wrote {link}/MANIFEST.sha256 (3 files)\n', ''))
+        self.assertEqual(self.invoke('check', operand),
+                         (0, f'desk_manifest: {operand}: every file matches MANIFEST.sha256\n', ''))
+        (self.root / 'alias').symlink_to('deskboard')
+        for verb in ('write', 'check'):
+            self.assertEqual(self.invoke(verb, link), (2, '',
+                f'desk_manifest: could not {verb}: alias: symlink; the manifest covers regular files only\n'))
+
+        missing = self.dir / 'missing'
+        self.assertEqual(self.invoke('check', f'{self.dir}/./missing'), (2, '',
+            f'desk_manifest: could not check: {missing}/MANIFEST.sha256: No such file or directory\n'))
+        self.assertEqual(self.invoke('write', f'{self.dir}/./missing'), (2, '',
+            f'desk_manifest: could not write: {missing}: not a directory\n'))
+        missing.mkdir()
+        (missing / 'bad\\name').touch()
+        self.assertEqual(self.invoke('write', missing), (2, '',
+            "desk_manifest: could not write: 'bad\\\\name': a path the manifest format cannot carry\n"))
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX path resolution')
+    def test_parent_after_symlink(self):
+        # Both trees have identical names, so checking the wrong one could pass.
+        other = stage(self.dir / 'stage', SHIPPED)
+        actual = stage(self.dir / 'target' / 'stage', SHIPPED)
+        child = actual.parent / 'child'
+        child.mkdir()
+        link = self.dir / 'link'
+        link.symlink_to(child)
+        requested = link / '..' / 'stage'
+        self.assertEqual(self.invoke('write', other)[0], 0)
+        (actual / 'hooks/pre-push').write_bytes(b'new hook')
+        self.assertEqual(self.invoke('write', requested),
+                         (0, f'desk_manifest: wrote {requested / "MANIFEST.sha256"} (3 files)\n', ''))
+        self.assertEqual(self.invoke('check', actual)[0], 0)
+        self.assertEqual(self.invoke('check', other)[0], 0)
+        (actual / 'hooks/pre-push').write_bytes(b'changed')
+        self.assertEqual(self.invoke('check', requested),
+                         (1, '', 'desk_manifest: hooks/pre-push: sha256 does not match the manifest\n'))
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX file modes')
+    def test_write_respects_umask(self):
+        for mask, expected in ((0o022, 0o644), (0o077, 0o600)):
+            previous = os.umask(mask)
+            try:
+                self.assertEqual(self.invoke('write', self.root)[0], 0)
+            finally:
+                os.umask(previous)
+            self.assertEqual((self.root / 'MANIFEST.sha256').stat().st_mode & 0o777, expected)
+
+    def test_usage_before_write(self):
+        for args in ((), ('unknown', self.root), ('write', self.root, 'extra'),
+                     ('check', self.root, '--allow-unlisted')):
+            with self.subTest(args=args):
+                self.assertEqual(self.invoke(*args)[0], 2)
+                self.assertFalse((self.root / 'MANIFEST.sha256').exists())
+
+    def test_manifest_universal_newlines(self):
+        self.assertEqual(self.invoke('write', self.root)[0], 0)
+        manifest = self.root / 'MANIFEST.sha256'
+        lines = manifest.read_bytes().splitlines()
+        self.assertEqual(len(lines), len(SHIPPED))
+        for ending in (b'\n', b'\r\n', b'\r'):
+            with self.subTest(ending=ending):
+                manifest.write_bytes(ending.join(lines) + ending)
+                self.assertEqual(self.invoke('check', self.root)[0], 0)
+        manifest.write_bytes(b'\r'.join([lines[0], b'', *lines[1:]]))
+        self.assertEqual(self.invoke('check', self.root),
+                         (1, '', 'desk_manifest: line 2: not "<sha256>  <path>"\n'))
+
+    def test_all_discrepancies_reported(self):
+        self.assertEqual(self.invoke('write', self.root)[0], 0)
+        manifest = self.root / 'MANIFEST.sha256'
+        first = manifest.read_text().splitlines()[0]
+        with manifest.open('a') as handle:
+            handle.write(first + '\n# comment\n')
+        (self.root / 'deskboard').write_bytes(b'changed')
+        (self.root / 'deskdecision').unlink()
+        (self.root / 'statusgen').write_bytes(b'unlisted')
+        env = dict(os.environ, DESKRELEASE_MANIFEST_ALLOW_UNLISTED='1')
+        self.assertEqual(self.invoke('check', self.root, env=env), (1, '', (
+            'desk_manifest: deskboard: listed twice\n'
+            'desk_manifest: line 5: not "<sha256>  <path>"\n'
+            'desk_manifest: deskboard: sha256 does not match the manifest\n'
+            'desk_manifest: deskdecision: listed but not present\n'
+            'desk_manifest: statusgen: present but not listed\n')))
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'requires named pipes')
+    def test_non_regular_entry(self):
+        self.assertEqual(self.invoke('write', self.root)[0], 0)
+        os.mkfifo(self.root / 'pipe')
+        for verb in ('write', 'check'):
+            with self.subTest(verb=verb):
+                self.assertEqual(self.invoke(verb, self.root),
+                                 (2, '', f'desk_manifest: could not {verb}: pipe: not a regular file\n'))
+
+
 class MakeDeskManifestTest(unittest.TestCase):
     """The from-source install path: `make desk-manifest` writes the manifest
     INTO the install dir and removes the old source-tree copy, so replacing the

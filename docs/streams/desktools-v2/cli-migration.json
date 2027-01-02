@@ -3126,7 +3126,8 @@
       "complexity": "simple",
       "basis": "142 lines, 2 verbs, no flags (#6604)",
       "owner": "desktools-v2/82",
-      "state": "pending"
+      "state": "migrated",
+      "migrated_to": "tools/desk/cmd/deskrelease"
     },
     {
       "executable": "renew-fleet-gitlab-tokens.sh",

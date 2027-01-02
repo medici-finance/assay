@@ -116,7 +116,8 @@ Once that holds, `#1192` can close, citing the ruling.
 
 ## Desk-tools tarball manifest
 
-`desk_manifest.py` writes and checks the `MANIFEST.sha256` each
+`deskrelease manifest write <dir>` and `deskrelease manifest check <dir>`
+write and check the `MANIFEST.sha256` each
 `desk-tools-<platform>.tar.gz` carries at its root (#6604). It hashes the
 tarball's members only: every desk-tools binary and `hooks/pre-push`, written
 from the staged bytes the package step then tars. It is not a release manifest;
@@ -128,6 +129,14 @@ missing one, which `sha256sum -c` alone does not. The Makefile's
 has not been run on Windows, and no CI leg runs it, so treat that target as
 untested. Offline fixtures:
 `python3 -B -m unittest discover -s tools/release -p desk_manifest_test.py -v`.
+
+From the checkout root, the Python adapter builds the host command with Go
+and forwards the release workflow's arguments and exit status.
+
+```sh
+python3 -B -m tools.release.desk_manifest write "$stage"
+python3 -B -m tools.release.desk_manifest check "$stage"
+```
 
 The release workflow runs `write` and then `check` in the desk-tools package
 loop, after `hooks/pre-push` is staged and before `tar`, in both

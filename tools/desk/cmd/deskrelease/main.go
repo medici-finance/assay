@@ -49,7 +49,8 @@
 // does not match. deskrelease has no such variance — one fixed argv shape, no `-C`,
 // no cwd dependence, no local checkout at all.
 //
-// What it will do, and nothing else:
+// The local manifest verbs write and check a tarball directory without release credentials.
+// The only remote operation is:
 //
 //   - `cut <tag>` — create refs/tags/<tag> at the CURRENT remote origin/main HEAD.
 //
@@ -68,7 +69,7 @@
 //     identity mint, and any network call. Precisely: the non-acting requests (`version`,
 //     `--version`, `-v`, `help`, `-h`, `--help`, `help cut`, `cut -h` and `cut --help` with
 //     no other word, and a bare invocation) are answered by the command tree ahead of Guard()
-//     and print without consulting it. Every other path runs Guard() first: every path that
+//     and print without consulting it. Outside local manifest operations, Guard runs first on every path that
 //     could touch the remote, every cut refusal (a help word beside another word included),
 //     and every command line the tree cannot
 //     parse (an unknown verb or flag), so a disabled suite audits each of them as it did;
@@ -122,6 +123,7 @@ const helpLong = `deskrelease — cut a release tag as the desk App, via the Git
 
 usage:
   deskrelease cut <tag> [--dry-run]
+  deskrelease manifest write|check <dir>
   deskrelease version
 
 <tag> must match ^(assay|desk-tools|statusgen)/v[0-9]+\.[0-9]+\.[0-9]+$ — e.g. desk-tools/v0.1.3.
@@ -134,7 +136,7 @@ next patch version). Any extra operand or unknown flag is REFUSED, never ignored
 
 There is no delete, force, move, or override verb, and no git push is ever executed.
 
-exit codes: 0 ok/noop · 2 usage · 3 disabled · 4 rate-limited · 5 refused · 6 unverifiable`
+exit codes: 0 ok/noop · 1 manifest mismatch · 2 usage or manifest error · 3 disabled · 4 rate-limited · 5 refused · 6 unverifiable`
 
 // cutHelp is `deskrelease help cut`.
 const cutHelp = `deskrelease cut — create refs/tags/<tag> at the current remote origin/main HEAD, as the desk App.
@@ -201,7 +203,7 @@ func versionLine() string {
 	return fmt.Sprintf("deskrelease sourceSHA=%s builtAt=%s releaseTag=%s", s, b, deskkit.ReleaseTagOrDev())
 }
 
-// gate is what every path except help and version runs first, in the hand-rolled
+// gate runs before cut and root parse errors, in the hand-rolled
 // dispatcher's order: the process startup (roster class, config echo, activation check: 6),
 // the release home, the unpinned warning, then the kill switch (a disabled suite exits 3
 // after Guard audits result=disabled). 0 means go on.
@@ -221,8 +223,8 @@ func gate(errw io.Writer, pre func(io.Writer) bool) int {
 }
 
 // execute runs one invocation against a fresh command tree. pre is the process startup; it
-// runs (through gate) on a cut and on a command line the tree cannot parse, and never for
-// help, version or a bare invocation.
+// runs (through gate) on a cut and on root parse errors. Local manifest operations,
+// help, version and a bare invocation bypass startup.
 //
 // The tree declares NO setting of its own: no flag beyond help and version (the shared
 // adapter's optional --perf-* attribution flags are on every root; this tool does not record
@@ -232,7 +234,7 @@ func gate(errw io.Writer, pre func(io.Writer) bool) int {
 // or extra operand is refused with 5 and audited, never ignored) is not handed to a
 // general-purpose parser.
 //
-// A command line the tree cannot parse (an unknown verb or root flag, a stray word) is still a
+// A root parse error (an unknown verb or root flag, a stray word) is still a
 // usage error (2), but only after gate has run, as the hand-rolled dispatcher ran Guard before
 // its unknown-subcommand error: the parse error's message is held until gate passes, and a
 // gate refusal replaces it, so a disabled suite exits 3 and audits the attempt.
@@ -243,7 +245,18 @@ func execute(argv []string, out, errw io.Writer, pre func(io.Writer) bool) int {
 
 	var held bytes.Buffer
 	handled := false
-	build := func() *cobra.Command { return newTree(out, errw, pre, &handled) }
+	build := func() *cobra.Command {
+		root := newTree(out, errw, pre, &handled)
+		// Even invalid manifest requests are local. Resolve the command with
+		// Cobra so persistent flags and their values can precede the group.
+		for cmd, _, _ := root.Find(argv); cmd != nil; cmd = cmd.Parent() {
+			if cmd.Name() == "manifest" {
+				handled = true
+				break
+			}
+		}
+		return root
+	}
 	code := cli.Run(build, argv, cli.Options{
 		IO:              cli.IO{Out: out, Err: &held},
 		Version:         versionLine(),
@@ -306,6 +319,7 @@ func newTree(out, errw io.Writer, pre func(io.Writer) bool, handled *bool) *cobr
 		},
 	}
 	root.AddCommand(cut)
+	root.AddCommand(manifestCommand(out, errw))
 	// `deskrelease version` printed the build stamp before the migration; it still does.
 	root.AddCommand(&cobra.Command{Use: "version", Short: "print the version", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
