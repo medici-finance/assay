@@ -3,6 +3,8 @@
 package cellscratch
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,7 +100,7 @@ func TestScratchGitLookedAt(t *testing.T) {
 			forge.clone(d)
 			must(t, os.MkdirAll(filepath.Join(d, ".git/objects/12"), 0700))
 			must(t, os.WriteFile(filepath.Join(d, ".git/objects/12", strings.Repeat("3", 38)), []byte("x"), 0600))
-		}, "one of its objects could not be read"},
+		}, "git cat-file: a warning"},
 		{"file a later Git might add", put(".git/FUTURE_HEAD", zero+"\n"), "could not be judged: FUTURE_HEAD"},
 		{"lock of a killed Git", put(".git/index.lock", ""), "could not be judged: index.lock"},
 		{"lock file deskgit leaves", put(".git/"+FetchedFile+".lock", ""), ""},
@@ -591,5 +593,128 @@ func TestListServerPassword(t *testing.T) {
 		if strings.Contains(seen, "secret") || !strings.Contains(seen, "forge.example/r") {
 			t.Fatalf("%s: %s", address, seen)
 		}
+	}
+}
+
+// warningGit puts a stand-in first on PATH. It answers the two questions about a server
+// offline, hands everything else to the real Git, and writes on standard error, with exit 0,
+// for a call that holds the words warnAt. It returns whether the server was asked for its refs.
+func warningGit(t *testing.T, warnAt, refs string) (asked func() bool) {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	must(t, err)
+	dir := t.TempDir()
+	list, mark := filepath.Join(dir, "refs"), filepath.Join(dir, "asked")
+	must(t, os.WriteFile(list, []byte(refs), 0600))
+	must(t, os.WriteFile(filepath.Join(dir, "git"), []byte(`#!/bin/sh
+case " $* " in *" `+warnAt+` "*) echo "warning: PRIVATE words" >&2 ;; esac
+case " $* " in
+*" ls-remote --get-url "*) for last; do :; done; echo "$last" ;;
+*" ls-remote --quiet "*) : >'`+mark+`'; cat '`+list+`' ;;
+*) exec '`+real+`' "$@" ;;
+esac
+`), 0700))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() bool { return exists(t, mark) }
+}
+
+// A question to a server counts only if Git had nothing to say beside its answer, and only
+// if the person was told first. A warning at the lookup, or an announcement that fails, stops
+// before any contact.
+//
+// regression: #5353
+func TestScratchAskDoubt(t *testing.T) {
+	const never = "no such words"
+	for _, c := range []struct {
+		name, warnAt string
+		tellErr      error
+		asks         bool
+		kept         string // "" when the clone goes
+	}{
+		{"nothing to say", never, nil, true, ""},
+		{"warning at the lookup", "ls-remote --get-url", nil, false, "could not be told"},
+		{"warning at the listing", "ls-remote --quiet", nil, true, "warning"},
+		{"announcement fails", never, errors.New("broken pipe"), false, "could not be printed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			forge := newProofForge(t)
+			s := scratchStore(t)
+			quietSystem(s)
+			r := expiredDesk(t, s)
+			d := filepath.Join(r.Work(), "copy")
+			forge.git("", "clone", "-q", "--bare", forgeURL+"repo.git", d) // no record clears it
+			asked := warningGit(t, c.warnAt, forge.git("", "ls-remote", filepath.Join(forge.path, "repo.git"))+"\n")
+			told := 0
+			s.AskServers(func(string) error { told++; return c.tellErr })
+			row := rowOf(t, s, r, true)
+			if asked() != c.asks || (told > 0) != (c.asks || c.tellErr != nil) {
+				t.Errorf("asked=%v, told %d times", asked(), told)
+			}
+			if exists(t, d) != (c.kept != "") || !strings.Contains(strings.Join(row.Kept, "; "), c.kept) {
+				t.Errorf("there=%v, kept %q", exists(t, d), row.Kept)
+			}
+			if said := fmt.Sprint(row.Kept, s.servers.asked); strings.Contains(said, "PRIVATE") {
+				t.Errorf("Git's own words are in the report: %s", said)
+			}
+		})
+	}
+}
+
+// A local read that Git ends with a warning can have left something out, as `git status` does
+// with a directory it cannot open, so it clears nothing.
+//
+// regression: #5353
+func TestScratchLocalDoubt(t *testing.T) {
+	forge := newProofForge(t)
+	for warnAt, want := range map[string]string{
+		"no such words":                 "",
+		"status --porcelain=v1":         "git status: a warning: warning: PRIVATE words",
+		"for-each-ref":                  "git for-each-ref: a warning",
+		"rev-list --ignore-missing":     "git rev-list: a warning",
+		"config --null --show-origin":   "is not known to have come from a server",
+		"cat-file --batch-all-objects ": "git cat-file: a warning",
+	} {
+		t.Run(warnAt, func(t *testing.T) {
+			warningGit(t, strings.TrimSpace(warnAt), "")
+			if kept := judged(t, forge.clone); (kept == "") != (want == "") || !strings.Contains(kept, want) {
+				t.Errorf("kept %q, want %q", kept, want)
+			}
+		})
+	}
+}
+
+// A damaged object is noticed by its row too, should a Git list it without a warning.
+//
+// regression: #5353
+func TestScratchDamagedRow(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(dir, "git"), []byte("#!/bin/sh\necho '"+strings.Repeat("1", 40)+" missing'\n"), 0700))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, _, err := storedWork(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "could not be read") {
+		t.Fatal(err)
+	}
+}
+
+// The branch of HEAD counts as unborn only if Git says that it is not there, not if a read
+// of it ends with a warning.
+//
+// regression: #5353
+func TestScratchUnbornDoubt(t *testing.T) {
+	forge := newProofForge(t)
+	d := filepath.Join(t.TempDir(), "copy")
+	forge.git("", "init", "-q", "-b", "main", d)
+	tips := func() error {
+		_, _, err := repoTips(t.Context(), d, filepath.Join(d, ".git"), filepath.Join(d, ".git"), nil, false, nil)
+		return err
+	}
+	if err := tips(); err != nil {
+		t.Fatalf("a repository without a commit: %v", err)
+	}
+	must(t, os.WriteFile(filepath.Join(d, "notes"), []byte("mine"), 0600))
+	blob := forge.git(d, "hash-object", "-w", "notes") // a branch that names no commit
+	must(t, os.WriteFile(filepath.Join(d, ".git/refs/heads/main"), []byte(blob+"\n"), 0600))
+	warningGit(t, "show-ref --verify", "")
+	if err := tips(); err == nil || !strings.Contains(err.Error(), "rev-parse") {
+		t.Fatalf("a branch that is there and cannot be read: %v", err)
 	}
 }

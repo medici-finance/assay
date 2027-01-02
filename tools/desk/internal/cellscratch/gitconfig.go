@@ -112,6 +112,21 @@ func outsideGit(ctx context.Context, env []string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// errWarned: Git reported success and wrote on standard error too. What it warns of can have
+// changed its answer or left a part out, so the answer clears nothing.
+var errWarned = errors.New("it wrote a warning or a notice, not shown here, so its answer does not count")
+
+// quietly runs cmd and returns its output; an error if it wrote on standard error.
+func quietly(cmd *exec.Cmd) ([]byte, error) {
+	var out, words proofBuffer
+	cmd.Stdout, cmd.Stderr = &out, &words
+	err := cmd.Run()
+	if err == nil && words.Len() > 0 {
+		err = errWarned
+	}
+	return out.Bytes(), err
+}
+
 // userGitCmd is Git under the configuration it uses for this process, and no repository's.
 func userGitCmd(ctx context.Context, args ...string) *exec.Cmd {
 	return outsideGit(ctx, configEnv(os.Environ()), args...)
@@ -160,7 +175,7 @@ func readRedirects(ctx context.Context, env []string, file string, seen map[stri
 	if file != "" {
 		args = append(args, "--file", file)
 	}
-	out, err := outsideGit(ctx, env, args...).Output()
+	out, err := quietly(outsideGit(ctx, env, args...))
 	if err != nil {
 		return false, err
 	}

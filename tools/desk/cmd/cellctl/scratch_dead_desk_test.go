@@ -257,6 +257,18 @@ func TestScratchAskServersSaysWhom(t *testing.T) {
 	if !strings.Contains(said, "[scratch] asking \"https://forge.invalid/o/r\"\n") || strings.Contains(said, "secret") {
 		t.Fatalf("said %q", said)
 	}
+
+	shut, err := os.Open(os.DevNull) // for reading only, so a print to it fails
+	must(t, err)
+	defer shut.Close()
+	report := captureStdout(t, func() {
+		defer func(old *os.File) { os.Stderr = old }(os.Stderr)
+		os.Stderr = shut
+		inproc("scratch", "example", "sweep", "--ask-servers")
+	})
+	if !strings.Contains(report, "could not be printed, so it was not contacted") {
+		t.Fatalf("asked without saying so: %s", report)
+	}
 }
 
 // plantDeadDesk leaves a "running" task whose supervisor and child have both exited.

@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -426,7 +427,8 @@ func samePath(a, b string) bool {
 
 // proofGit runs one local Git read. Nothing in the repository or the caller's
 // environment can make it start another program, reach the network, prompt, take a lock
-// or read configuration from outside the repository; readConfig refuses the rest.
+// or read configuration from outside the repository; readConfig refuses the rest. A warning is
+// an error: Git passes over a directory it cannot open or a broken ref with one, and exit 0.
 func proofGit(ctx context.Context, top string, stdin []byte, args ...string) ([]byte, error) {
 	pinned := []string{"--no-pager", "--no-replace-objects"}
 	for _, kv := range []string{
@@ -435,6 +437,7 @@ func proofGit(ctx context.Context, top string, stdin []byte, args ...string) ([]
 		"core.checkStat=default", "core.trustctime=true", "core.alternateRefsCommand=",
 		"core.askPass=", "credential.helper=", "protocol.allow=never", "log.showSignature=false",
 		"gc.auto=0", "maintenance.auto=false", "color.ui=false",
+		"advice.graftFileDeprecated=false", // or GIT_GRAFT_FILE below makes each read warn
 	} {
 		pinned = append(pinned, "-c", kv)
 	}
@@ -446,13 +449,16 @@ func proofGit(ctx context.Context, top string, stdin []byte, args ...string) ([]
 	cmd.Stdin = bytes.NewReader(stdin)
 	var stdout, stderr proofBuffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	verb := args[slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })]
 	if err := cmd.Run(); err != nil {
-		verb := args[slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })]
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("git %s: %w", verb, ctx.Err())
 		}
 		first, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
 		return nil, fmt.Errorf("git %s: %w: %s", verb, err, first)
+	}
+	if first, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n"); stderr.Len() > 0 {
+		return nil, fmt.Errorf("git %s: a warning: %s", verb, first)
 	}
 	return stdout.Bytes(), nil
 }
@@ -697,8 +703,8 @@ func repoTips(ctx context.Context, top, gitDir, common string, admins []string, 
 		seen[strings.TrimSpace(string(head))] = true
 	} else if ref, refErr := proofGit(ctx, top, nil, "symbolic-ref", "--quiet", "HEAD"); refErr != nil {
 		return nil, nil, err
-	} else if _, refErr = proofGit(ctx, top, nil, "show-ref", "--verify", "--quiet", strings.TrimSpace(string(ref))); refErr == nil {
-		return nil, nil, err // the branch exists and cannot be read
+	} else if _, refErr = proofGit(ctx, top, nil, "show-ref", "--verify", "--quiet", strings.TrimSpace(string(ref))); !errors.As(refErr, new(*exec.ExitError)) {
+		return nil, nil, err // the branch exists and cannot be read, or that could not be told
 	} // else no commit yet on this branch
 	private := []string{gitDir}
 	if !linked {

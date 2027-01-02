@@ -22,7 +22,7 @@ var ServerAskLimit = 30 * time.Second
 // however many repositories name it.
 type serverAsker struct {
 	list    func(ctx context.Context, address string) ([]byte, error)
-	tell    func(address string) // called before the first contact
+	tell    func(address string) error // called before the first contact, which an error prevents
 	answers map[string]serverAnswer
 	asked   []AskedServer
 }
@@ -43,8 +43,8 @@ type AskedServer struct {
 // record clears which branches, tags and pull or merge request heads they have. It only
 // reads. What a server names now is saved, with its ancestors; nothing else changes: every
 // other rule and check still applies. tell is given each address right before it is first
-// contacted, so a person can still stop.
-func (s *Store) AskServers(tell func(address string)) {
+// contacted, so a person can still stop; if it fails, that address is not contacted.
+func (s *Store) AskServers(tell func(address string) error) {
 	s.servers = &serverAsker{list: listServer, tell: tell, answers: map[string]serverAnswer{}}
 }
 
@@ -64,12 +64,15 @@ func (a *serverAsker) has(ctx context.Context, address string) (map[string]bool,
 	at, err := ledTo(ctx, address)
 	if err == nil {
 		shown, to := shownAddress(address), shownAddress(at)
-		if to == shown {
-			a.tell(`"` + shown + `"`)
-		} else {
-			a.tell(`"` + shown + `", which your Git configuration sends to "` + to + `"`)
+		line := `"` + shown + `"`
+		if to != shown {
+			line += `, which your Git configuration sends to "` + to + `"`
 		}
-		out, err = a.list(ctx, address)
+		if a.tell(line) != nil {
+			err = errors.New("its address could not be printed, so it was not contacted")
+		} else {
+			out, err = a.list(ctx, address)
+		}
 	}
 	if ctx.Err() != nil {
 		err = fmt.Errorf("no answer within %s", ServerAskLimit)
@@ -137,8 +140,11 @@ func ledTo(ctx context.Context, address string) (string, error) {
 	if malformed(address) {
 		return "", errors.New("its address is malformed: an @ stands behind the first slash")
 	}
-	out, err := userGitCmd(ctx, "ls-remote", "--get-url", "--", withoutPassword(address)).Output()
+	out, err := quietly(userGitCmd(ctx, "ls-remote", "--get-url", "--", withoutPassword(address)))
 	at := strings.TrimSuffix(string(out), "\n")
+	if errors.Is(err, errWarned) {
+		return "", fmt.Errorf("where your Git configuration sends its address could not be told: %w", err)
+	}
 	if err != nil {
 		return "", errors.New("where your Git configuration sends its address could not be told")
 	}
@@ -170,21 +176,23 @@ func withoutPassword(address string) string {
 // user's own configuration stays in force, for access; only the protocols that reach a
 // server are allowed, so a rewrite to a local path or a remote helper fails. Nothing can
 // prompt. A password in the address is not passed on, and Git's own words are never
-// repeated: they can hold an address.
+// repeated: they can hold an address. They are not dropped either: an answer that comes with
+// any, a greeting of the server included, is an error.
 func listServer(ctx context.Context, address string) ([]byte, error) {
 	cmd := userGitCmd(ctx, "-c", "credential.interactive=false", "-c", "core.askPass=", "ls-remote", "--quiet", "--", withoutPassword(address))
 	cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL=https:http:ssh:git", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=",
 		"SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND="+userSSH(ctx)+" -o BatchMode=yes -o ConnectTimeout=10", "GIT_OPTIONAL_LOCKS=0")
-	var out, words proofBuffer
-	cmd.Stdout, cmd.Stderr = &out, &words
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return nil, fmt.Errorf("git ls-remote failed (exit %d): unreachable, or no access without a prompt", exit.ExitCode())
-		}
-		return nil, errors.New("git ls-remote could not be run")
+	out, err := quietly(cmd)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return out, nil
+	case errors.Is(err, errWarned):
+		return nil, fmt.Errorf("git ls-remote: %w", err)
+	case errors.As(err, &exit):
+		return nil, fmt.Errorf("git ls-remote failed (exit %d): unreachable, or no access without a prompt", exit.ExitCode())
 	}
-	return out.Bytes(), nil
+	return nil, errors.New("git ls-remote could not be run")
 }
 
 // userSSH is the ssh command of the user's own Git configuration, or plain ssh. Options

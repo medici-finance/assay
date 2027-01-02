@@ -537,8 +537,8 @@ has now (`git ls-remote`). Exactly those objects and their ancestors then count 
 other checks stay as they are: the 24 hours, the processes, uncommitted files, stashes. The
 row names what goes (`removes`) and what stays, and the report lists each server asked and
 its answer. Each address is printed on standard error right before its first contact, so you
-can still stop. If a rule in your own Git configuration sends the address elsewhere, the line
-names both; if it sends it to this machine or to no server, nothing is contacted and the clone
+can still stop; if it cannot be printed, that server is not contacted and its clones stay. If
+a rule in your own Git configuration sends the address elsewhere, the line names both; if it sends it to this machine or to no server, nothing is contacted and the clone
 is kept with that reason. This machine is `localhost`, every name that ends in `.localhost`, the
 loopback addresses, and its own host name and addresses. Nothing is looked up, so these ways
 here are not noticed: a name that the hosts file, DNS, your ssh configuration or
@@ -549,11 +549,27 @@ asked. If a server does not answer within 30 seconds, or not without a prompt, i
 kept with that reason. So are they when the answer names no ref at all, as a
 web page's does. The question uses your own Git configuration for access, its
 `core.sshCommand` included, never the clone's, and only https, http, ssh and git addresses; a password in an address is
-not used, and neither it nor Git's own message is shown. A commit that was replaced on the
+not used, and neither it nor Git's own message is shown (see below for an answer that comes
+with a message). A commit that was replaced on the
 server by a force push is not there any more, so its clone stays. A clone of a local checkout
 names no server to ask, so the flag cannot clear one that an earlier `cellctl`'s desk left.
 A host name with letters outside ASCII (`müller.example`) counts as this machine too, in every
 sweep, since some programs read such a name as a local address; its `xn--` form does not.
+
+**An answer that comes with a message does not count.** If Git succeeds and writes anything on
+standard error too, the clone is kept as not checked. A message while your configuration is read
+stops before any contact. The report does not repeat the message; run `git ls-remote <address>`
+yourself to see it. Some servers that work are therefore refused:
+
+- An ssh server that shows a banner, every time. `LogLevel ERROR` for that host in your ssh
+  configuration silences the banner.
+- An ssh server whose key is stored on first contact ("Permanently added …"), that once. The
+  next sweep finds the key and can ask.
+- An https address that the server redirects, every time. GitLab does this for an address
+  without `.git` at the end. `git remote set-url` in the clone can give the full one.
+
+The same holds for the local reads in every sweep: a clone is kept when Git warns while it reads
+it, as of a directory it cannot open. That row does show the first line of the warning.
 
 **The periodic sweep never uses the network**, and neither does any sweep without this flag.
 

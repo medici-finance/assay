@@ -691,7 +691,7 @@ func TestOnServerOwnNames(t *testing.T) {
 func askForge(t *testing.T, s *Store, f *proofForge) *[]string {
 	t.Helper()
 	var asked []string
-	s.AskServers(func(string) {})
+	s.AskServers(func(string) error { return nil })
 	s.servers.list = func(_ context.Context, address string) ([]byte, error) {
 		asked = append(asked, address)
 		repo, ok := strings.CutPrefix(address, forgeURL)
@@ -784,7 +784,7 @@ func TestScratchAskServers(t *testing.T) {
 // regression: #5353
 func TestScratchAskWebPage(t *testing.T) {
 	for _, page := range []string{"", "<html>please\tsign in</html>\n"} {
-		a := serverAsker{answers: map[string]serverAnswer{}, tell: func(string) {}, list: func(context.Context, string) ([]byte, error) { return []byte(page), nil }}
+		a := serverAsker{answers: map[string]serverAnswer{}, tell: func(string) error { return nil }, list: func(context.Context, string) ([]byte, error) { return []byte(page), nil }}
 		if _, err := a.has(t.Context(), forgeURL+"repo.git"); err == nil || len(a.asked) != 1 || a.asked[0].Error == "" {
 			t.Fatalf("%q passed for a server's answer: %v %+v", page, err, a.asked)
 		}
@@ -814,7 +814,7 @@ func TestScratchUserSSH(t *testing.T) {
 func TestScratchListServer(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "src")
 	sourceGit(t, t.TempDir(), "init", "-q", src)
-	a := serverAsker{list: listServer, tell: func(string) {}, answers: map[string]serverAnswer{}}
+	a := serverAsker{list: listServer, tell: func(string) error { return nil }, answers: map[string]serverAnswer{}}
 	for _, address := range []string{src, "file://" + src, "ext::sh -c true"} {
 		if _, err := a.has(t.Context(), address); err == nil {
 			t.Fatalf("%q was asked", address)
@@ -877,7 +877,7 @@ func TestScratchAskRedirected(t *testing.T) {
 	r := expiredDesk(t, s)
 	forge.git("", "clone", "-q", "--bare", forgeURL+"repo.git", filepath.Join(r.Work(), "copy")) // no record clears it
 	var told []string
-	s.AskServers(func(address string) { told = append(told, address) })
+	s.AskServers(func(address string) error { told = append(told, address); return nil })
 	row := rowOf(t, s, r, true)
 	if len(row.Kept) != 1 || !strings.Contains(row.Kept[0], "sends its address to this machine") || len(told) != 0 {
 		t.Fatalf("told %q, kept %q", told, row.Kept)
@@ -891,7 +891,7 @@ func TestScratchAskRedirected(t *testing.T) {
 	// Programs send every name below localhost here without a lookup.
 	_, port, _ := net.SplitHostPort(here.Addr().String())
 	rule("http://forge.localhost:" + port + "/")
-	s.AskServers(func(address string) { told = append(told, address) })
+	s.AskServers(func(address string) error { told = append(told, address); return nil })
 	if row = rowOf(t, s, r, true); len(row.Kept) != 1 || len(told) != 0 {
 		t.Fatalf("told %q, kept %q", told, row.Kept)
 	}
@@ -902,7 +902,7 @@ func TestScratchAskRedirected(t *testing.T) {
 		forgeURL + "repo.git":                   "to a malformed one",
 	} {
 		rule("https://bob:12/SECRET@mirror.example/")
-		a := serverAsker{answers: map[string]serverAnswer{}, tell: func(string) { t.Error("said that it asks") },
+		a := serverAsker{answers: map[string]serverAnswer{}, tell: func(string) error { t.Error("said that it asks"); return nil },
 			list: func(context.Context, string) ([]byte, error) { t.Error("asked"); return nil, nil }}
 		_, err := a.has(t.Context(), address)
 		if err == nil || !strings.Contains(err.Error(), why) || strings.Contains(fmt.Sprint(err, a.asked), "SECRET") {
@@ -911,7 +911,7 @@ func TestScratchAskRedirected(t *testing.T) {
 	}
 
 	rule("https://mirror.example/")
-	s.AskServers(func(address string) { told = append(told, address) })
+	s.AskServers(func(address string) error { told = append(told, address); return nil })
 	s.servers.list = func(context.Context, string) ([]byte, error) {
 		if want := []string{`"` + forgeURL + `repo.git", which your Git configuration sends to "https://mirror.example/repo.git"`}; !slices.Equal(told, want) {
 			t.Errorf("before the contact it said %q, want %q", told, want)

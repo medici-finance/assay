@@ -779,7 +779,7 @@
       "name": "ask a server in every sweep",
       "file": "internal/cellscratch/store.go",
       "old": "\ts.redirects = nil\n",
-      "new": "\ts.redirects = nil\n\ts.AskServers(func(string) {})\n"
+      "new": "\ts.redirects = nil\n\ts.AskServers(func(string) error { return errors.New(\"offline\") })\n"
     },
     {
       "name": "count any ref a server shows",
@@ -1306,8 +1306,8 @@
     {
       "name": "contact a server before saying so",
       "file": "internal/cellscratch/servers.go",
-      "old": "\t\tif to == shown {\n",
-      "new": "\t\t_, _ = a.list(ctx, address)\n\t\tif to == shown {\n"
+      "old": "\t\tif to != shown {\n",
+      "new": "\t\t_, _ = a.list(ctx, address)\n\t\tif to != shown {\n"
     },
     {
       "name": "take an unusual number for a server",
@@ -1374,6 +1374,48 @@
       "file": "internal/cellscratch/servers.go",
       "old": "if malformed(at) {",
       "new": "if false {"
+    },
+    {
+      "name": "take an address that Git warned about",
+      "file": "internal/cellscratch/servers.go",
+      "old": "quietly(userGitCmd(ctx, \"ls-remote\", \"--get-url\", \"--\", withoutPassword(address)))",
+      "new": "userGitCmd(ctx, \"ls-remote\", \"--get-url\", \"--\", withoutPassword(address)).Output()"
+    },
+    {
+      "name": "take a server's answer that came with a warning",
+      "file": "internal/cellscratch/servers.go",
+      "old": "\tcase err == nil:\n",
+      "new": "\tcase err == nil || errors.Is(err, errWarned):\n"
+    },
+    {
+      "name": "ask although the address could not be printed",
+      "file": "internal/cellscratch/servers.go",
+      "old": "if a.tell(line) != nil {",
+      "new": "if a.tell(line) != nil && false {"
+    },
+    {
+      "name": "take the user's configuration in spite of a warning",
+      "file": "internal/cellscratch/gitconfig.go",
+      "old": "quietly(outsideGit(ctx, env, args...))",
+      "new": "outsideGit(ctx, env, args...).Output()"
+    },
+    {
+      "name": "take a local answer that came with a warning",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "stderr.Len() > 0 {",
+      "new": "false && stderr.Len() > 0 {"
+    },
+    {
+      "name": "take a branch that cannot be read for an unborn one",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "!errors.As(refErr, new(*exec.ExitError)) {",
+      "new": "refErr == nil || false && !errors.As(refErr, new(*exec.ExitError)) {"
+    },
+    {
+      "name": "drop a failed announcement in the command",
+      "file": "cmd/cellctl/scratch.go",
+      "old": "asking %s\\n\", address)\n\t\t\t\treturn err\n",
+      "new": "asking %s\\n\", address)\n\t\t\t\t_ = err\n\t\t\t\treturn nil\n"
     }
   ]
 }
