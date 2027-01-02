@@ -34,7 +34,6 @@ consumers:
   - "docs/quality/QUALITY.md: follow-up desktools-v2/29 (legacy invocation forms kept; quoted help reconciled)"
   - "plugins/assay/commands/inbox.md: follow-up desktools-v2/29 (legacy invocation forms kept; quoted help reconciled)"
   - ".github/workflows/ci.yml: follow-up desktools-v2/29 (legacy invocation forms kept; quoted help reconciled)"
-  - "tools/ci-load/activation/ci.yml: follow-up desktools-v2/29 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/29 (owned rows flip to migrated)"
 files:
     - plugins/assay/scripts/assay-inbox.sh

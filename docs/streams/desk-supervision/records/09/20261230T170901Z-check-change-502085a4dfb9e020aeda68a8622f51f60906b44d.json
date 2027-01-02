@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/09",
+  "at": "2026-12-30T17:09:01.945078Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "29527c1e8eef4d37368abfe9168cdad8f39be089",
+    "new": "4b53965e73cdfe80e3d79a7c787674c418a66d46",
+    "why": "The check waited for the same commit that should never exist. It now counts the checks of a documentation-only pull request opened after ci.yml was limited to pushes on main."
+  }
+}

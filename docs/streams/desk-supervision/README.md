@@ -174,8 +174,10 @@ other — 09 touches no engine code and no desk verb, only which CI workflows a 
 shape asks a question of — so it is wave 0 with no `depends:` and no `unblocks:`.
 
 **Briefs 10 → 11 → 12 are a second, self-contained chain — the workflow-landing lane.** They
-fix the reason 09 cannot reach `verified` today: 09's workflow edits are delivered as a staged
-copy a human must hand-land, and #1185 is that hand-copy still not landed. The chain wires the
+fix a problem that 09 ran into: its workflow edits were delivered as staged copies for a person
+to land, nobody landed them, and the live files moved on. Three of the five copies
+were wrong by then and are gone (#10207). Do not follow the older request to copy all five
+(#1185). No check of 09 waits for a copy now. The chain wires the
 **workflow App** (the single `workflows: write` identity) to author a workflow-only PR, so a
 workflow change lands on its own reviewable PR instead of a staged copy that stalls and drifts.
 All three cite [`DR-workflow-app-landing`](../decisions/DR-workflow-app-landing.md) and are

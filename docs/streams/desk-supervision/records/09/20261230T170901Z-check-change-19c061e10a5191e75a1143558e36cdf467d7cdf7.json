@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/09",
+  "at": "2026-12-30T17:09:01.942068Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "34d68956319b71afc4260172aa0ef71402431054",
+    "new": "b65b9ed1d4e1dc2f1886a7cd281e1e5227b9a1d0",
+    "why": "The check forbade a ci run on a pull request that changes only documentation. ci reports the required check build-test, so that run must exist. The check now demands it, still forbids a second run for the push, and no longer waits for a person to land the staged plugin-drift.yml."
+  }
+}

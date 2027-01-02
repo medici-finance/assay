@@ -45,7 +45,6 @@ consumers:
   - ".github/workflows/ci.yml: follow-up desktools-v2/41 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/quality/QUALITY.md: follow-up desktools-v2/41 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/research/jcode-desk-harness-capabilities.md: follow-up desktools-v2/41 (legacy invocation forms kept; quoted help reconciled)"
-  - "tools/ci-load/activation/ci.yml: follow-up desktools-v2/41 (legacy invocation forms kept; quoted help reconciled)"
   - "plugins/assay/skills/pr-review-desk/SKILL.md: follow-up desktools-v2/41 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/41 (owned rows flip to migrated)"
 files:

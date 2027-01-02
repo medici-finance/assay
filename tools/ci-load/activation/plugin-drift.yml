@@ -36,6 +36,11 @@ name: plugin-drift
 #   skips only when EVERY changed path matches, so a mixed pull request still
 #   runs in full.
 #
+#   THE FILTER HOLDS ONLY WHILE NO JOB HERE IS A REQUIRED CHECK. A filtered
+#   workflow reports nothing at all, so a required job behind it would leave a
+#   docs-only pull request unmergeable. Make `paired-versions` required and this
+#   `paths-ignore` has to go in the same change.
+#
 # THREE-STATE
 #   The checker is fail-closed: a disagreement and a could-not-check both exit
 #   non-zero and are reported as themselves. There is no skip-the-network mode,

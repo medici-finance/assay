@@ -33,7 +33,6 @@ consumers:
   - "tools/plugindrift: follow-up desktools-v2/50 (command tree, declared configuration, contract tests)"
   - "docs/quality/QUALITY.md: follow-up desktools-v2/50 (legacy invocation forms kept; quoted help reconciled)"
   - ".github/workflows/ci.yml: follow-up desktools-v2/50 (legacy invocation forms kept; quoted help reconciled)"
-  - "tools/ci-load/activation/ci.yml: follow-up desktools-v2/50 (legacy invocation forms kept; quoted help reconciled)"
   - "scripts/build-windows.ps1: follow-up desktools-v2/50 (legacy invocation forms kept; quoted help reconciled)"
   - "Makefile: follow-up desktools-v2/50 (legacy invocation forms kept; quoted help reconciled)"
   - ".claude/guardrails/GUARDRAILS.md: follow-up desktools-v2/50 (legacy invocation forms kept; quoted help reconciled)"

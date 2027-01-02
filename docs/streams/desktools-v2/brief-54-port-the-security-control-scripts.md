@@ -41,7 +41,6 @@ consumers:
   - ".github/workflows/forge-surface-control.yml: follow-up desktools-v2/54 (legacy invocation forms kept; quoted help reconciled)"
   - ".github/workflows/evidence-automerge.yml: follow-up desktools-v2/54 (legacy invocation forms kept; quoted help reconciled)"
   - "ci/staged-workflows/evidence-automerge.yml: follow-up desktools-v2/54 (legacy invocation forms kept; quoted help reconciled)"
-  - "tools/ci-load/activation/evidence-automerge.yml: follow-up desktools-v2/54 (legacy invocation forms kept; quoted help reconciled)"
   - ".github/workflows/docker-publish.yml: follow-up desktools-v2/54 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/iso9001-mapping.md: follow-up desktools-v2/54 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/docker.md: follow-up desktools-v2/54 (legacy invocation forms kept; quoted help reconciled)"

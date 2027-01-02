@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/09",
+  "at": "2026-12-30T17:09:01.942078Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3c",
+    "old": "",
+    "new": "c2ceb4d9917bb4eeb97200c4804758ba9d2d92e8",
+    "why": "New check. It plants the mistake that the staged ci.yml made, a required check behind a filter, and expects check 3 to name it."
+  }
+}
