@@ -166,14 +166,8 @@
     {
       "name": "the first limit of an answer hides the word to wait",
       "file": "internal/deskkit/changeactivity.go",
-      "old": "\t\tcase wait:\n\t\t\treturn 0\n",
-      "new": "\t\tcase wait:\n\t\t\treturn 1\n"
-    },
-    {
-      "name": "a limit does not go before other errors",
-      "file": "internal/deskkit/changeactivity.go",
-      "old": "\t\tcase hit:\n\t\t\treturn 1\n\t\t}\n\t\treturn 2",
-      "new": "\t\tcase hit:\n\t\t\treturn 1\n\t\t}\n\t\treturn 0"
+      "old": "; wait {\n\t\t\treturn 0\n\t\t}\n\t\treturn 1",
+      "new": "; wait {\n\t\t\treturn 1\n\t\t}\n\t\treturn 1"
     },
     {
       "name": "the word to wait counts as an allowance where both stand",

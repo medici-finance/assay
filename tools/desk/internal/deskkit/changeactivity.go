@@ -101,10 +101,10 @@ func LimitIn(err error) (hit, wait bool) {
 	return true, !graphQLQuotaText.MatchString(words) || waitForAllText.MatchString(words)
 }
 
-// limitsFirst are the errors of a GraphQL answer, the forge's limits before all others and its word to
-// wait with everything before an allowance that is used up. An answer can say both, in any order, and
-// who reads the first limit alone must not take it for the allowance, which leaves REST reads to go on.
-type limitsFirst []answerProblem
+// waitFirst are the errors of a GraphQL answer, the forge's word to wait with everything before all
+// others. An answer can name an allowance that is used up too, in any order, and who reads the first
+// limit alone must not take it for the allowance, which leaves REST reads to go on.
+type waitFirst []answerProblem
 
 type answerProblem struct {
 	Type    string `json:"type"`
@@ -112,19 +112,16 @@ type answerProblem struct {
 	Path    []any  `json:"path"`
 }
 
-func (l *limitsFirst) UnmarshalJSON(raw []byte) error {
+func (l *waitFirst) UnmarshalJSON(raw []byte) error {
 	var errs []answerProblem
 	if err := json.Unmarshal(raw, &errs); err != nil {
 		return err
 	}
 	rank := func(e answerProblem) int {
-		switch hit, wait := LimitIn(errors.New(strings.TrimSpace(e.Type + " " + e.Message))); {
-		case wait:
+		if _, wait := LimitIn(errors.New(strings.TrimSpace(e.Type + " " + e.Message))); wait {
 			return 0
-		case hit:
-			return 1
 		}
-		return 2
+		return 1
 	}
 	slices.SortStableFunc(errs, func(a, b answerProblem) int { return rank(a) - rank(b) })
 	*l = errs
@@ -261,7 +258,7 @@ func (g *GitHubForge) compareHeadsGroup(repo ForgeRepo, base string, heads []Bra
 				}
 			} `json:"repository"`
 		} `json:"data"`
-		Errors limitsFirst `json:"errors"`
+		Errors waitFirst `json:"errors"`
 	}
 	if err := g.doJSON(http.MethodPost, "/graphql", map[string]any{"query": compareHeadsQuery, "variables": vars}, &wire); err != nil {
 		if !ForgeLimitSpent(err) && (ghReadClass(err) == pager.Transient || IsForgeBodyOverCap(err)) {

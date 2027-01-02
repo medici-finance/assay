@@ -507,7 +507,7 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		Data struct {
 			Repository map[string]json.RawMessage `json:"repository"`
 		} `json:"data"`
-		Errors limitsFirst `json:"errors"`
+		Errors waitFirst `json:"errors"`
 	}
 	if err := g.doJSON(http.MethodPost, "/graphql", map[string]any{"query": itemBatchQuery(kind), "variables": vars}, &wire); err != nil {
 		switch {
