@@ -157,11 +157,11 @@ func (c commitCase) graph(sha string) obj {
 	if err := json.Unmarshal([]byte("{"+c.commit+"}"), &own); err != nil {
 		panic(err)
 	}
-	by := func(a obj) obj { // the query names persons only, and an address stands for one account
+	by := func(a obj) obj { // the query names an app like a person, and web-flow not at all; an address stands for one account
 		out := obj{"email": "nobody@example.test", "user": nil}
 		if a != nil {
 			out["email"] = fmt.Sprint(a["login"], "@example.test")
-			if a["type"] == "User" {
+			if a["login"] != "web-flow" && a["id"] != nil {
 				out["user"] = obj{"__typename": "User", "login": a["login"], "databaseId": a["id"]}
 			}
 		}
@@ -274,27 +274,27 @@ func TestCommitsShareTheReadOfTheirAccounts(t *testing.T) {
 		return got, h.sent, len(partial)
 	}
 	want, sent, lost := read(func(*commitForge) {})
-	if lost != 0 || sent["graph"] != 3 || sent["rest"] != 4 {
+	if lost != 0 || sent["graph"] != 2 || sent["rest"] != 3 {
 		t.Errorf("%d lost, sent %v", lost, sent)
 	}
 	for name, c := range map[string]struct {
 		after      func(n int, slots obj) bool // false: the query fails
 		graph, own int
 	}{
-		"too much at once": {func(n int, _ obj) bool { return n <= 50 }, 7, 0},
+		"too much at once": {func(n int, _ obj) bool { return n <= 50 }, 6, 0},
 		"no query at all":  {func(int, obj) bool { return false }, 7, 240},
 		"an account it can't name": {func(_ int, slots obj) bool {
 			if c, _ := slots["a0"].(obj); c != nil && c["oid"] == fullSHA(0) {
 				c["committer"].(obj)["user"] = obj{"__typename": "User", "login": "ada", "databaseId": 1}
 			}
 			return true
-		}, 3, 1},
+		}, 2, 1},
 		"a word it can't have": {func(_ int, slots obj) bool {
 			if c, _ := slots["a0"].(obj); c != nil && c["oid"] == fullSHA(0) {
 				c["signature"] = obj{"isValid": true, "state": "UNKNOWN_KEY"}
 			}
 			return true
-		}, 3, 1},
+		}, 2, 1},
 		"another account than its own read": {func(_ int, slots obj) bool {
 			for _, c := range slots {
 				if c, _ := c.(obj); c != nil {
@@ -302,7 +302,7 @@ func TestCommitsShareTheReadOfTheirAccounts(t *testing.T) {
 				}
 			}
 			return true
-		}, 3, 240},
+		}, 2, 240},
 		"another signature than its own read": {func(_ int, slots obj) bool {
 			for _, c := range slots {
 				if c, _ := c.(obj); c != nil {
@@ -310,7 +310,7 @@ func TestCommitsShareTheReadOfTheirAccounts(t *testing.T) {
 				}
 			}
 			return true
-		}, 3, 240},
+		}, 2, 240},
 	} {
 		got, sent, lost := read(func(h *commitForge) { h.after = c.after })
 		if !maps.Equal(got, want) || lost != 0 || sent["graph"] != c.graph || sent["rest"] < c.own || sent["rest"] > 2*c.own+12 {

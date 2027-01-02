@@ -415,7 +415,7 @@ func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]Ite
 	if len(all) == 0 {
 		return
 	}
-	by, spent := g.commitAccounts(repo, all)
+	by, spent := g.commitAccounts(repo, all, nil)
 	for n, read := range out {
 		if len(read.unnamed) == 0 {
 			continue

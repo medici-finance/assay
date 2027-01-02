@@ -9355,6 +9355,29 @@ the list is walked whole, so for up to 12 hours. For the readers that decide som
 `deskread --live` reads every list and history from the forge and leaves what is kept alone. A caller
 that decides by a label in a list what is dispatched or trusted must use it.
 
+### Who made a commit: read together, never kept
+
+`deskread commit` asks GitHub for 100 commits in one query, and for 200 once a query of 100 was answered
+within four seconds. A query that GitHub does not finish is halved, and the run asks for no more than
+that from then on. What a query gives in part is asked for again in a smaller one. An answer with 250 or
+more pull requests is not believed and asked for again in halves, in case GitHub cuts that list short
+without saying so, as it does with label events.
+
+No field of a commit is kept, because `statusgen` decides with each of them who made or approved something:
+
+| Field | Can it change? | Where the answer comes from |
+|---|---|---|
+| `sha`, `authoredAt` | no | the shared query; to keep them would save no request |
+| `verified`, `reason` | yes: a key is added or removed | the shared query of this run |
+| `author`, `committer`: which account | yes: an address moves to another account | the shared query of this run, by the account's number. Where it names none, the own read of one commit with that address |
+| `author`, `committer`: login and type | yes: a rename | who opened the pull requests in the same answer, or the own read of one commit of that account, because the query names an app as if it were a person. A person whom it names is taken as it says |
+| `changes`, with merge commit and opener | yes | the shared query of this run |
+
+An own read counts for other commits only if it agrees with the shared answer: on the account's number or,
+where the query named none, on the verdict about the signature. If it does not agree, each of those
+commits is read by itself. Within one process an account stays settled for a minute, per token and
+repository. GitLab commits are read one by one, as before.
+
 ## Handoff coverage
 
 Every point where one desk role hands work to another is a place two racers can both act. The

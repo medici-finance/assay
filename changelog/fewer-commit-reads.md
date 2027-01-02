@@ -1,0 +1,4 @@
+### Fixed
+- `deskread commit`, and with it `statusgen --next-up --forge`, no longer reads each commit by itself that an app made and GitHub committed. A set of 992 commits took 282 requests each time, 266 of them for such commits; replayed on a stand-in for GitHub it takes 9, a set of 446 takes 6 instead of 9, and every answer is the same as the commit's own read. A repeat costs the same as a first read: nothing about a commit is kept on disk, because `statusgen` decides with every field who made or approved something.
+- `deskread commit` and `change-commits` give an app's account as an app (`"type": "Bot"`) also where the commit was read together with others. GitHub's shared answer names it in another form than the commit's own read.
+- `deskread commit` asks again, in a smaller query, for what GitHub answered only in part, and does not believe an answer with 250 or more pull requests, which GitHub may have cut short without saying so.

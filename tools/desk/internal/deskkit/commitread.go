@@ -1,7 +1,6 @@
 package deskkit
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,8 +14,19 @@ import (
 	"github.com/medici-finance/assay/forgeread/adapters/pager"
 )
 
-// commitBatchSize is how many commits one query asks for.
-const commitBatchSize = 100
+const (
+	// commitBatchSize is how many commits the first query of a read asks for, commitBatchMost how
+	// many one may ask for when those before it were answered within commitBatchQuick (the forge gives
+	// a query up after about ten seconds), and commitBatchLeast is not halved any more.
+	commitBatchSize  = 100
+	commitBatchMost  = 200
+	commitBatchLeast = 25
+	commitBatchQuick = 4 * time.Second
+	// changesSafe is how many changes one answer may not reach. GitHub cuts other lists of a shared
+	// answer at 310 entries in all, without a word (labelscut.go). Whether it does so here is not
+	// known, and a commit whose changes were cut looks like one that was made on main itself.
+	changesSafe = 250
+)
 
 // CommitAccounts is who the forge says made a commit. Author and Committer are the accounts that
 // the forge links to the typed addresses; anybody can type an address, so they prove something
@@ -107,115 +117,53 @@ func (g *GitHubForge) readCommits(repo ForgeRepo, shas []string, parallel int) [
 
 // commitBatches asks for commits in shared queries. What it does not give whole is left out, so its
 // own read asks again; the error is a used-up limit only. A query that the forge does not finish is
-// halved, and after one group without any answer the rest is not tried.
+// halved, and after one group without any answer the rest is not tried. The next group is twice as
+// large where the forge was quick with the last one, and never again as large as one that it gave up.
 func (g *GitHubForge) commitBatches(repo ForgeRepo, shas []string) (changes map[string][]CommitChange, by map[string]CommitAccounts, spent error) {
 	changes = map[string][]CommitChange{}
 	var found []gqlCommit
-	for group := range slices.Chunk(shas, commitBatchSize) {
+	openers := map[int64]Account{}
+	size, most := commitBatchSize, commitBatchMost
+	for rest := shas; len(rest) > 0; {
+		group := rest[:min(size, len(rest))]
+		rest = rest[len(group):]
 		answered := false
 		for queue := [][]string{group}; len(queue) > 0; {
 			next := queue[0]
 			queue = queue[1:]
-			got, err := g.commitBatch(repo, next, changes)
+			began := g.clock()
+			got, err := g.commitBatch(repo, next)
 			var again errAsk
 			switch {
 			case ForgeLimitSpent(err):
 				return changes, nil, err
-			case err == nil:
-				answered = true
-				found = append(found, got...)
-			case errors.As(err, &again) && len(next) > commitBatchSize/4:
+			case err == nil && got.nodes >= changesSafe && len(next) > 1:
 				queue = append(queue, next[:len(next)/2], next[len(next)/2:])
+			case err == nil && len(got.broken) == len(next) && len(next) > commitBatchLeast:
+				queue = append(queue, next[:len(next)/2], next[len(next)/2:])
+			case err == nil:
+				answered = answered || len(got.broken) < len(next)
+				found = append(found, got.commits...)
+				maps.Copy(changes, got.changes)
+				maps.Copy(openers, got.openers)
+				if len(got.broken) > 0 && len(got.broken) < len(next) {
+					queue = append(queue, got.broken)
+				}
+				if len(next) == size && g.clock().Sub(began) < commitBatchQuick {
+					size = min(2*size, most)
+				}
+			case errors.As(err, &again) && len(next) > commitBatchLeast:
+				queue = append(queue, next[:len(next)/2], next[len(next)/2:])
+				most = min(most, max(len(next)/2, commitBatchLeast))
+				size = min(size, most)
 			}
 		}
 		if !answered {
 			break
 		}
 	}
-	by, spent = g.commitAccounts(repo, found)
+	by, spent = g.commitAccounts(repo, found, openers)
 	return changes, by, spent
-}
-
-// commitAccounts gives the accounts of commits, by SHA. The shared query names the account of a
-// person only, so where it names none, one commit is read by itself for all that have the same two
-// typed addresses: the forge links an account by the address alone. A commit whose accounts are not
-// certain is left out; the error is a used-up limit only.
-func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit) (map[string]CommitAccounts, error) {
-	out := map[string]CommitAccounts{}
-	same := map[string][]CommitAccounts{}
-	for _, c := range commits {
-		a, addresses, ok := c.accounts()
-		switch {
-		case !ok:
-		case a.Author.ID != 0 && a.Committer.ID != 0:
-			out[strings.ToLower(a.SHA)] = a
-		default:
-			key := fmt.Sprintf("%q %q %t", addresses[0], addresses[1], *a.Verified)
-			same[key] = append(same[key], a)
-		}
-	}
-	for _, key := range slices.Sorted(maps.Keys(same)) {
-		group := same[key]
-		one := g.commitOfAddresses(repo, key, group[0].SHA)
-		if ForgeLimitSpent(one.Err) {
-			return out, one.Err
-		}
-		for _, a := range group {
-			if one.Err != nil || *one.Verified != *a.Verified || a.Author.ID != 0 && a.Author != one.Author || a.Committer.ID != 0 && a.Committer != one.Committer {
-				continue
-			}
-			a.Author, a.Committer = one.Author, one.Committer
-			out[strings.ToLower(a.SHA)] = a
-		}
-	}
-	return out, nil
-}
-
-// commitNames holds, for a minute, the one commit that was read for all with the same two addresses,
-// so that the many groups of one run do not each read it again.
-var commitNames = struct {
-	sync.Mutex
-	of map[string]*commitNamed
-}{of: map[string]*commitNamed{}}
-
-// commitNamed is locked while it is read: the groups that wait for it need the same answer. Those
-// that need another one do not wait.
-type commitNamed struct {
-	sync.Mutex
-	CommitRead
-	at time.Time // zero: it is not known
-}
-
-const commitNamesFor = time.Minute
-
-func (g *GitHubForge) commitOfAddresses(repo ForgeRepo, key, sha string) CommitRead {
-	key = fmt.Sprintf("%s %s %x %s", g.baseURL(), strings.ToLower(repo.Slug()), sha256.Sum256([]byte(g.Token)), key)
-	commitNames.Lock()
-	maps.DeleteFunc(commitNames.of, func(_ string, n *commitNamed) bool {
-		if !n.TryLock() {
-			return false
-		}
-		defer n.Unlock()
-		return time.Since(n.at) >= commitNamesFor
-	})
-	known := commitNames.of[key]
-	if known == nil {
-		known = &commitNamed{}
-		commitNames.of[key] = known
-	}
-	commitNames.Unlock()
-	known.Lock()
-	defer known.Unlock()
-	if time.Since(known.at) < commitNamesFor {
-		return known.CommitRead
-	}
-	forgeAlone.Add(1)
-	at := time.Now()
-	one := g.readCommit(repo, sha, nil, true)
-	if one.Err == nil {
-		known.CommitRead, known.at = one, at
-	}
-	return one
 }
 
 // readEachCommit runs read for each of shas and asks no more once the forge's limit is spent.
@@ -398,12 +346,24 @@ func (c gqlCommit) accounts() (a CommitAccounts, addresses [2]string, ok bool) {
 	return a, addresses, true
 }
 
-// commitBatch asks one query for many commits. It puts the changes of those whose answer is whole
-// into into and gives what it says of their makers.
-func (g *GitHubForge) commitBatch(repo ForgeRepo, shas []string, into map[string][]CommitChange) (found []gqlCommit, err error) {
+// commitAnswer is what one shared query gave.
+type commitAnswer struct {
+	commits []gqlCommit
+	changes map[string][]CommitChange // of the commits whose list is whole
+	openers map[int64]Account         // who opened those changes, as the forge's own reads name them
+	nodes   int                       // the changes in the answer, those of other repositories too
+	broken  []string                  // the commits that the forge failed on, and not the query
+}
+
+// commitSlots are the numbers of commits that a query has places for, so that there are few queries.
+var commitSlots = []int{10, 50, commitBatchSize, commitBatchMost}
+
+// commitBatch asks one query for many commits.
+func (g *GitHubForge) commitBatch(repo ForgeRepo, shas []string) (*commitAnswer, error) {
 	var vars, fields strings.Builder
 	in := map[string]any{"owner": repo.Owner, "name": repo.Name}
-	for i := range commitBatchSize {
+	slots := commitSlots[slices.IndexFunc(commitSlots, func(n int) bool { return n >= len(shas) })]
+	for i := range slots {
 		sha := strings.Repeat("0", 40)
 		if i < len(shas) {
 			sha = shas[i]
@@ -435,6 +395,7 @@ func (g *GitHubForge) commitBatch(repo ForgeRepo, shas []string, into map[string
 			return nil, Unverifiable(ForgeLimitSpentText+": "+StripControl(e.Message), nil)
 		}
 	}
+	out := &commitAnswer{changes: map[string][]CommitChange{}, openers: map[int64]Account{}}
 	broken := map[string]bool{}
 	for _, e := range wire.Errors {
 		if len(e.Path) < 2 {
@@ -450,19 +411,29 @@ func (g *GitHubForge) commitBatch(repo ForgeRepo, shas []string, into map[string
 	for i, sha := range shas {
 		slot := fmt.Sprintf("a%d", i)
 		raw := wire.Data.Repository[slot]
-		var c gqlCommit
-		if broken[slot] || len(raw) == 0 || json.Unmarshal(raw, &c) != nil || !strings.EqualFold(c.Oid, sha) {
+		if broken[slot] {
+			out.broken = append(out.broken, sha)
 			continue
 		}
-		found = append(found, c)
-		if list, whole := commitChangesOf(raw, sha, home); whole {
-			into[sha] = list
+		var c gqlCommit
+		if len(raw) == 0 || json.Unmarshal(raw, &c) != nil || !strings.EqualFold(c.Oid, sha) {
+			continue
+		}
+		out.commits = append(out.commits, c)
+		list, n, whole := commitChangesOf(raw, sha, home)
+		out.nodes += n
+		if whole {
+			out.changes[sha] = list
+			for _, ch := range list {
+				out.openers[ch.Author.ID] = ch.Author
+			}
 		}
 	}
-	return found, nil
+	return out, nil
 }
 
-func commitChangesOf(raw json.RawMessage, sha, home string) ([]CommitChange, bool) {
+// commitChangesOf reads the changes of one commit: how many the answer holds, and whether the list is whole.
+func commitChangesOf(raw json.RawMessage, sha, home string) (out []CommitChange, n int, whole bool) {
 	var w struct {
 		Oid                    string
 		AssociatedPullRequests *struct {
@@ -477,29 +448,33 @@ func commitChangesOf(raw json.RawMessage, sha, home string) ([]CommitChange, boo
 		}
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &w) != nil || !strings.EqualFold(w.Oid, sha) {
-		return nil, false
+		return nil, 0, false
 	}
 	list := w.AssociatedPullRequests
 	if list == nil || list.Nodes == nil || list.PageInfo.HasNextPage == nil || *list.PageInfo.HasNextPage {
-		return nil, false
-	}
-	out := []CommitChange{}
-	for _, n := range list.Nodes {
-		if n == nil || n.Number <= 0 || n.Merged == nil || n.BaseRepository == nil || n.BaseRepository.NameWithOwner == "" {
-			return nil, false
+		if list != nil {
+			n = len(list.Nodes)
 		}
-		if !strings.EqualFold(n.BaseRepository.NameWithOwner, home) {
+		return nil, n, false
+	}
+	n = len(list.Nodes)
+	out = []CommitChange{}
+	for _, p := range list.Nodes {
+		if p == nil || p.Number <= 0 || p.Merged == nil || p.BaseRepository == nil || p.BaseRepository.NameWithOwner == "" {
+			return nil, n, false
+		}
+		if !strings.EqualFold(p.BaseRepository.NameWithOwner, home) {
 			continue
 		}
-		by, ok := n.Author.account()
-		if !ok || *n.Merged && (n.MergeCommit == nil || !fullSHARe.MatchString(n.MergeCommit.Oid)) {
-			return nil, false
+		by, ok := p.Author.account()
+		if !ok || *p.Merged && (p.MergeCommit == nil || !fullSHARe.MatchString(p.MergeCommit.Oid)) {
+			return nil, n, false
 		}
-		c := CommitChange{Number: n.Number, Author: by}
-		if *n.Merged {
-			c.MergeCommitSHA = n.MergeCommit.Oid
+		c := CommitChange{Number: p.Number, Author: by}
+		if *p.Merged {
+			c.MergeCommitSHA = p.MergeCommit.Oid
 		}
 		out = append(out, c)
 	}
-	return out, true
+	return out, n, true
 }
