@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -81,9 +80,10 @@ func generateCards(bin, root string) ([]byte, error) {
 
 // inspectGate judges one card by the files of the checkout at root. They can change at any moment, so
 // every answer that rests on them is given only when a look at the checkout, made after they were
-// read, still finds it unmodified at head: a card that is called ready, and no less one that is
-// called stale or sent back to be prepared, because that withdraws a request a human already has.
-// An unknown card is held as it was, and needs no such look.
+// read, finds it unmodified at head: a card that is called ready, and no less one that is called
+// stale or sent back to be prepared. An unknown card is held as it was, and needs no such look. The
+// look cannot tell that a file was edited and put back before it, so a stale or prepare answer says
+// what it rests on, and confirmWithdrawals reads that again before a request is taken back.
 func inspectGate(a inboxAction, root, repo, head, body string, packet acceptancePacket, reads *issueReads) inboxAction {
 	reader, err := gitcore.Open(root)
 	if err != nil {
@@ -96,9 +96,13 @@ func inspectGate(a inboxAction, root, repo, head, body string, packet acceptance
 	if result.State == "unknown" && !keeps {
 		return result
 	}
-	if why := gateCheckout(reader, repo, head, packet.Source, readDirty); why != "" {
+	look := func() string { return gateCheckout(reader, repo, head, packet.Source, readDirty) }
+	if why := look(); why != "" {
 		reads.forget(root, head)
 		return a.next("unknown", "reader", why)
+	}
+	if result.rests != nil {
+		result.rests.look = look
 	}
 	return result
 }
@@ -121,6 +125,8 @@ func judgeCard(a inboxAction, reader *gitcore.Repo, root, repo, head, body strin
 	if err != nil || json.Unmarshal(out, &candidates) != nil || candidates == nil {
 		return a.next("unknown", "verifier", "Could not regenerate the current verification cards."), keeps
 	}
+	onCards := a // for an answer that takes the card back on what the generator wrote
+	onCards.rests = &gateReading{bin: bin, root: root, head: head, cards: out}
 	for _, c := range candidates {
 		if c.Card.Local == packet.Local && c.Card.Repository != repo {
 			return a.next("unknown", "verifier", "The local verifier configuration identifies a different repository."), keeps
@@ -132,21 +138,20 @@ func judgeCard(a inboxAction, reader *gitcore.Repo, root, repo, head, body strin
 		// after substituting that full object ID tolerates unrelated commits
 		// while detecting changed evidence, brief version, identity or options.
 		if c.Card.Source != head || packet.Run != c.Card.Run || strings.ReplaceAll(body, packet.Source, head) != strings.TrimSpace(c.Body) {
-			return a.next("stale", "verifier", "Re-verify at "+shortRev(head)+" and refresh the card; it records "+shortRev(packet.Source)+"."), keeps
+			return onCards.next("stale", "verifier", "Re-verify at "+shortRev(head)+" and refresh the card; it records "+shortRev(packet.Source)+"."), keeps
 		}
 		if ok, e := reader.IsAncestor(packet.Source, head); e != nil || !ok {
-			return a.next("stale", "verifier", "The card's source revision is outside the current default-branch history."), keeps
+			return onCards.next("stale", "verifier", "The card's source revision is outside the current default-branch history."), keeps
 		}
 		// Older emitters may omit the tracked close workflow or proof link.
 		// Neither situation yields a runnable human action.
 		if wf, e := reader.FileAt(head, ".github/workflows/verify-gate-close.yml"); e != nil || strings.TrimSpace(wf) == "" || c.Card.SourceURL == "" {
 			return a.next("unknown", "verifier", "Could not verify the close workflow and its landed evidence link."), keeps
 		}
-		_, diag, e := runReaderFn(bin, []string{"verify-gate-close", "--root", root, "--ref", c.Card.Local, "--dry-run"})
-		if e != nil {
+		if diag, e := closePreflight(bin, root, c.Card.Local); e != nil {
 			reason := runeTrunc(cleanText(firstDiagnosticLine(diag)), 350)
-			var exit interface{ ExitCode() int }
-			if errors.As(e, &exit) && exit.ExitCode() == 1 {
+			if refused(e) {
+				a.rests = &gateReading{bin: bin, root: root, head: head, card: c.Card.Local}
 				return a.next("prepare", "verifier", "Resolve the close preflight: "+reason), keeps
 			}
 			return a.next("unknown", "verifier", "Could not run the close preflight: "+reason), keeps
@@ -155,7 +160,7 @@ func judgeCard(a inboxAction, reader *gitcore.Repo, root, repo, head, body strin
 		a.Verify = "The desk reads the close workflow result and confirms the brief is done with the human review stamp on the default branch."
 		return a.next("ready", "human", "Review the evidence and, if accepted, close "+a.URL+" using your authorized human account."), keeps
 	}
-	return a.next("prepare", "verifier", "Verifier owes current eligible evidence and a matching sign-off card."), keeps
+	return onCards.next("prepare", "verifier", "Verifier owes current eligible evidence and a matching sign-off card."), keeps
 }
 
 // gateCheckout names the checkout this reader resolved (DESK_ROOTS, or the

@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 180s -run '^(TestGateLooksAtACheckout|TestGateReadsIgnoredFoldersAsGit|TestChangesWithdrawsNothingOverALocalEdit|TestChangesLooksOncePerAnswer)$'",
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 180s -run '^(TestGateLooksAtACheckout|TestGateReadsIgnoredFoldersAsGit|TestChangesHoldsACardOverALocalEdit|TestChangesTakesBackOnTwoReadings)$'",
   "control": {
     "name": "CONTROL no checkout is ever clean",
     "file": "cmd/deskinbox/gatecheckout.go",
@@ -16,8 +16,8 @@
     {
       "name": "an answer is given on the kept look (a checkout that changed meanwhile passes)",
       "file": "cmd/deskinbox/show_gate.go",
-      "old": "packet.Source, readDirty); why",
-      "new": "packet.Source, firstLook(root, head)); why"
+      "old": "packet.Source, readDirty) }",
+      "new": "packet.Source, firstLook(root, head)) }"
     },
     {
       "name": "a look that failed is kept",
@@ -32,7 +32,7 @@
       "new": "\treturn func() {}"
     },
     {
-      "name": "only a ready card is looked at again (a local edit withdraws a request)",
+      "name": "only a ready card is looked at again (an edit that a look would find takes a request back)",
       "file": "cmd/deskinbox/show_gate.go",
       "old": "\tif result.State == \"unknown\" && !keeps {",
       "new": "\tif _ = keeps; result.State != \"ready\" {"
@@ -72,6 +72,78 @@
       "file": "cmd/deskinbox/gatecheckout.go",
       "old": "(*gitcore.Repo).QuickDirtyPorcelain",
       "new": "(*gitcore.Repo).DirtyTrackedPorcelain"
+    },
+    {
+      "name": "a request is taken back on one reading",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\t\tif second.agrees(j.rests) {",
+      "new": "\t\tif true || second.agrees(j.rests) {"
+    },
+    {
+      "name": "other generator output confirms the first as well",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "cards != nil && bytes.Equal(cards, r.cards)",
+      "new": "cards != nil"
+    },
+    {
+      "name": "a generator that fails the second time confirms the first",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "return cards != nil && bytes.Equal(cards, r.cards)",
+      "new": "return cards == nil || bytes.Equal(cards, r.cards)"
+    },
+    {
+      "name": "a refusal by the preflight is not asked for again",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\t\treturn refused(err)",
+      "new": "\t\treturn refused(err) || true"
+    },
+    {
+      "name": "a preflight that could not tell the second time confirms the refusal",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\t\treturn refused(err)",
+      "new": "\t\treturn err != nil"
+    },
+    {
+      "name": "the generator runs again for every card that it left out",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\tif !read {",
+      "new": "\tif !read || true {"
+    },
+    {
+      "name": "no look follows the second reading",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "if why := second.look(j.rests); why != \"\" {",
+      "new": "if why := second.look(j.rests); false && why != \"\" {"
+    },
+    {
+      "name": "the look after the second reading is made for every card",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": "\tif !looked {",
+      "new": "\tif !looked || true {"
+    },
+    {
+      "name": "cards that nobody was shown are read twice too",
+      "file": "cmd/deskinbox/gateconfirm.go",
+      "old": " || j.rests == nil || !delivered(j.row) {",
+      "new": " || j.rests == nil {"
+    },
+    {
+      "name": "an offer that was not acknowledged counts as not shown",
+      "file": "cmd/deskinbox/changes_state.go",
+      "old": "\treturn delivered || offered",
+      "new": "\treturn delivered || offered && false"
+    },
+    {
+      "name": "a stale card says nothing of what it rests on",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "return onCards.next(\"stale\", \"verifier\", \"Re-verify at",
+      "new": "return a.next(\"stale\", \"verifier\", \"Re-verify at"
+    },
+    {
+      "name": "a card that the generator left out says nothing of what it rests on",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "return onCards.next(\"prepare\",",
+      "new": "return a.next(\"prepare\","
     }
   ]
 }
