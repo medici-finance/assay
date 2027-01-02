@@ -1,0 +1,79 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/18",
+  "at": "2027-01-02T02:38:54Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "21f892fadc715bc92cb304d49d710c2e9d86dba1",
+  "basis": "recorded",
+  "run": {
+    "tree": "45923e4a004940ebc302939c213a46b12b365289",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "27aea837bf85bb253ea884a374198fd85dda9ae6",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:02d872ac422c82809b16d14b50c33bd4828e2922f252abc9a12975ac67661b11",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "2",
+        "hash": "51cb1a480b4ffc56c7ab2e9775234086d1225d1b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7fd7910454da6247b9018ed4a7ad5ab0a838590ed4ef3eae3e7e3c1d72a3c5c8",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "3",
+        "hash": "94ca0a61ad435677decd6ea68e80cb2401bcdbe7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:511f0b61fa6eb7bdf5fe24e1e82c67244da36ad7530b2af6ff4f099d9877969c",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "4",
+        "hash": "d45c4e8cf6f8fa3ae26710332321d295b4264c33",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:370bc60ff4acd7dea07b209a762a50a3f660415a91ea13dcabc76c03e48b3908",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:b80b726e41b8f9f2f4cb73a3ebf17cad79733826dac1841b95f5fc1c4114d00e"
+      },
+      {
+        "id": "Q1",
+        "hash": "b616b64fe351bf99f3676f699f462cea8cae1e1c",
+        "result": "pass",
+        "answer": {
+          "asked": "faff2a040bf5d480dc8f36c3921f98a2135ed6fd",
+          "path": "tools/desk/cmd/fanoutloop/admissionpreview.go",
+          "lines": "18-81",
+          "reason": "Yes. renderPlan prints f.admissionPreview() at fanoutloop/main.go:234; line 66 here calls deskkit.EvaluateAdmission, the evaluator deskdispatch enforces, for a fresh item and a repair. It prints 'admission preview (repair-admission-v1, gate on|off...): N waiting, first repair \u003cbrief\u003e', then 'fresh: ADMIT|HOLD: \u003creason\u003e' and 'rework: ...'. main() wires the live claim count. TestPlanNamesWaitingRepair and TestPlanPreviewVerdicts fail without the call."
+        }
+      },
+      {
+        "id": "Q2",
+        "hash": "b60b328c4596602213d7e4c66d64207ee472d697",
+        "result": "pass",
+        "answer": {
+          "asked": "b7861b41afe4ede33c59e62edbb5570c5edbabbd",
+          "path": "tools/desk/internal/deskkit/repairlog.go",
+          "lines": "23-108",
+          "reason": "Yes, exit 6. Bad JSON, no brief, no id, no schema, unknown state or kind, bad lease_ts, unopenable log: TestAdmissionUnreadRepair. Later schema: TestRepairLogUnreadableRow. Malformed DESK_ROOTS, absent root: TestRepairRootsUnread. Claim count unread: TestRepairAdmissionUnknownAndExternalWait; one unreadable claim ref makes the list exit 7: TestListPartialBlindExits7. A missing log owes nothing: TestRepairLogMissing."
+        }
+      }
+    ],
+    "started": "2027-01-02T02:35:35Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.113",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
