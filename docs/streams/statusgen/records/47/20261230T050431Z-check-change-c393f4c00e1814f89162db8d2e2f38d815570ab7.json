@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/47",
+  "at": "2026-12-30T05:04:31.505477Z",
+  "by": {
+    "login": "assay-issue-loop-app[bot]",
+    "uid": 306484374,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "af877ae9b11f5b111d6591c5b28694e022ceca43",
+    "new": "7e5824e8d15e57ffda718bacfa1663bd3ffe67ca",
+    "why": "The board job no longer credits a delivery without a trailer; the check now proves that the change gate judges every path left."
+  }
+}
