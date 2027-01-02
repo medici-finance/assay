@@ -27,7 +27,7 @@ import (
 
 const (
 	// APIVersion is the version of the module's Go contract: the exported names of this package and
-	// of adapters with its provider packages (README, Versions). mirror is not part of it. Additive
+	// of adapters with its provider packages (README, Versions), not of the others. Additive
 	// changes bump the minor part; a removed or re-typed identifier bumps the major part.
 	APIVersion = "1.3.0"
 

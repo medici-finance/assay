@@ -43,7 +43,7 @@ refused (`ErrUnsupportedSchema`), not best-effort read.
 ## Versions
 
 `APIVersion` versions the Go surface: the exported names of the root package and of `adapters` with
-its provider packages, not those of `mirror/`. `EnvelopeSchema` versions the JSON envelope. They move
+its provider packages, not those of the other packages. `EnvelopeSchema` versions the JSON envelope. They move
 independently. The module has no dependencies, and the repository root has no `go.work`; a
 consumer inside the repository links it by `require` plus a relative `replace`.
 
