@@ -85,6 +85,9 @@ type issueReader struct {
 	trust     map[int]*deskkit.TrustPayload // read ahead, as are the two below (readahead.go)
 	events    *readAhead[deskkit.TrustPayload]
 	histories *readAhead[deskkit.LabelHistory]
+	// why an issue's label history was not planned, so that it is read by itself: by issue, or for all.
+	why    map[int]string
+	whyAll string
 }
 
 func newIssueReader(repo string, observers ...deskkit.RequestObserver) (*issueReader, error) {

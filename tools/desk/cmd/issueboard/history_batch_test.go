@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -165,8 +167,9 @@ func (f *historyFixture) issuePage(n int, cursor string) any {
 	}}
 }
 
-// labelsAloneLine is what the board says of the histories that it read one by one. Serial reads say nothing.
-var labelsAloneLine = regexp.MustCompile(`(?m)^issueboard: \d+ label histor(?:y|ies) .*\n`)
+// labelsAloneLine is what the board says of the label histories that it read one by one. Serial reads say
+// nothing. In every run the number is that of the issues whose history was read by itself.
+var labelsAloneLine = regexp.MustCompile(`(?m)^issueboard: (\d+) label histor(?:y|ies) .*\n`)
 
 func (f *historyFixture) run(serial bool, args ...string) (int, string) {
 	f.queries, f.lists, f.paths = 0, 0, nil
@@ -186,6 +189,13 @@ func (f *historyFixture) run(serial bool, args ...string) (int, string) {
 	code := run(append([]string{"issues", "--root", f.root}, args...), &out, &errs)
 	said := errs.String()
 	f.alone = labelsAloneLine.FindString(said)
+	want := ""
+	if n := len(slices.Compact(slices.Sorted(slices.Values(f.histories)))); n > 0 && !serial && code == 0 {
+		want = strconv.Itoa(n)
+	}
+	if got := labelsAloneLine.ReplaceAllString(f.alone, "$1"); got != want {
+		f.t.Errorf("serial %v: %q label histories were read by themselves, and the run says %q", serial, want, f.alone)
+	}
 	return code, projectionStable(out.String() + strings.Replace(said, f.alone, "", 1))
 }
 

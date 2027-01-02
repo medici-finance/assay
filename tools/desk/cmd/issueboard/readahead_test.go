@@ -153,6 +153,7 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 	switch at := snapshotTimeline.FindStringSubmatch(r.URL.Path); {
 	case r.Method == "GET" && at != nil:
 		n, _ := strconv.Atoi(at[1])
+		s.f.histories = append(s.f.histories, n)
 		if status, _ := count("timeline", []int{n}); status != 0 {
 			return reply(status, header, map[string]string{"message": cmp.Or(s.message, "no answer")})
 		}
@@ -468,10 +469,11 @@ func TestReadAheadErrorIsAboutItsOwnIssue(t *testing.T) {
 	for _, c := range []struct {
 		kind, alone, says string
 		number            int
+		why               string // the one label history that is read by itself, and "" for none
 	}{
-		{"labels", "timeline", "cannot read the label history for example-org/tracker#100", 100},
-		{"trust", "trust alone", "cannot read events for example-org/tracker#82", 82},
-		{"comments", "comments alone", "cannot read events for example-org/tracker#85", 85},
+		{"labels", "timeline", "cannot read the label history for example-org/tracker#100", 100, deskkit.LabelsNotAnswered},
+		{"trust", "trust alone", "cannot read events for example-org/tracker#82", 82, "no shared answer said whether the issue is admitted"},
+		{"comments", "comments alone", "cannot read events for example-org/tracker#85", 85, ""},
 	} {
 		t.Run(c.kind, func(t *testing.T) {
 			s := newSnapshotForge(t, 240)
@@ -487,6 +489,9 @@ func TestReadAheadErrorIsAboutItsOwnIssue(t *testing.T) {
 				return 0, nil
 			}
 			code, got, _ := s.board(false)
+			if why := c.why; s.f.alone != "" && why == "" || why != "" && s.f.alone != "issueboard: 1 label history was not taken from a shared answer: 1: "+why+" (each was read by itself)\n" {
+				t.Errorf("the run said %q, want %q", s.f.alone, why)
+			}
 			// Issue 82 is a blessed one: its label history was not planned, so it costs a single read as well.
 			if code != 0 || got != want || s.asked[c.alone] < 1 || s.asked[c.alone] > 2 || c.alone != "timeline" && s.asked["timeline"] > 1 {
 				t.Fatalf("exit %d, asked %v; the board changed at %s", code, s.asked, firstDifference(want, got))
@@ -538,6 +543,9 @@ func TestReadAheadStopsWhenTheForgeSaysToWait(t *testing.T) {
 	inErrors := func(kind, text string) any {
 		return map[string]any{"errors": []any{map[string]string{"type": kind, "message": text}}}
 	}
+	both := func(first, then string) any {
+		return map[string]any{"data": map[string]any{"repository": nil}, "errors": []any{map[string]string{"message": first}, map[string]string{"message": then}}}
+	}
 	refusals := map[string]struct {
 		status  int
 		message string
@@ -551,6 +559,9 @@ func TestReadAheadStopsWhenTheForgeSaysToWait(t *testing.T) {
 		"200 with a message":     {status: 200, body: map[string]string{"message": wait}},
 		"403, used up":           {status: 403, message: used, usedUp: true},
 		"200, used up":           {status: 200, body: inErrors("RATE_LIMITED", used), usedUp: true},
+		// One answer can say both. Then the word to wait counts, in whichever order they stand.
+		"200, used up and then to wait": {status: 200, body: both(used, wait)},
+		"200, to wait and then used up": {status: 200, body: both(wait, used)},
 	}
 	s := newSnapshotForge(t, 640)
 	for n, is := range s.issues {

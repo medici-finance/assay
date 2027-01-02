@@ -77,7 +77,7 @@ func TestReadAheadUsesOnlyAHistoryThatProvesItself(t *testing.T) {
 	}
 }
 
-// Every history that is read by itself is counted, also those that were never asked for together.
+// Every label history that is read by itself is counted, also those that were never asked for together.
 // regression: class issueboard-read-ahead
 func TestReadAheadCountsWhatItReadsByItself(t *testing.T) {
 	s := newSnapshotForge(t, 240)

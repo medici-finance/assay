@@ -138,6 +138,7 @@ func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRo
 		return deskkit.ReadAheadIssueComments(r.forge, r.repo, ns)
 	})
 	carried := map[int][]string{} // the labels that the listing gives, which a history must lead to
+	r.why = map[int]string{}
 	histories := newReadAhead(deskkit.BatchSize(deskkit.ItemLabelMarks), func(ns []int) (map[int]*deskkit.LabelHistory, bool, error) {
 		return deskkit.ReadAheadIssueLabels(full, r.repo, ns, carried)
 	})
@@ -150,6 +151,7 @@ func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRo
 	var chosen []ghIssue
 	for _, candidate := range issues {
 		if seen[candidate.Number] {
+			r.whyAll = "the list names an issue twice, so nothing was asked for together"
 			return nil
 		}
 		seen[candidate.Number] = true
@@ -169,6 +171,7 @@ func (r *issueReader) planReads(issues []ghIssue, byKey map[string]placeholderRo
 				return r.eventsUnread(candidate.Number, err)
 			}
 			if payload == nil {
+				r.why[candidate.Number] = "no shared answer said whether the issue is admitted"
 				continue
 			}
 			r.trust[candidate.Number] = payload

@@ -7,6 +7,7 @@ package main
 // invocation, mirroring tools/desk/cmd/deskboard/board.go + deskboard_test.go.
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -345,6 +346,9 @@ func labelHistoryHold(h *deskkit.LabelHistory) (held, unverifiable bool, reason 
 func (r *issueReader) fetchLabelHistory(num int) (*deskkit.LabelHistory, error) {
 	h, herr := r.histories.take(num)
 	if h == nil && herr == nil {
+		if why := cmp.Or(r.why[num], r.whyAll); why != "" { // the read-ahead counts the others
+			deskkit.NoteLabelsAlone(why, 1)
+		}
 		h, herr = r.forge.IssueLabelHistory(r.repo, num)
 	}
 	if herr != nil {
