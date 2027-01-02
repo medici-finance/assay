@@ -77,6 +77,7 @@ var ownerReaders = map[string]string{
 	"cmd/deskinstall/root_unix.go":           "compares the lock file's owner with the caller's effective uid",
 	"cmd/deskkube/owner_unix.go":             "compares the kubeconfig and config owners with the caller's own uid",
 	"cmd/deskverdict/signopen_unix.go":       "compares the owner with the caller's own uid",
+	"cmd/deskwt/removetree_unix.go":          "compares a folder's owner with the caller's effective uid",
 	"cmd/scanloop/scanowner_unix.go":         "compares the owner with the caller's own uid",
 }
 

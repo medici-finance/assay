@@ -20,6 +20,7 @@ package main
 // idleness: an unreadable HEAD, root or admin registry HOLDS the tree.
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,22 +72,31 @@ func (g *pathGuard) worktreeAdminDirs() (map[string]string, error) {
 			continue
 		}
 		admin := filepath.Join(adminRoot, e.Name())
-		gd, rerr := os.ReadFile(filepath.Join(admin, "gitdir"))
-		if rerr != nil {
+		path, perr := entryPath(admin)
+		if perr != nil {
 			continue
 		}
-		dotGit := strings.TrimSpace(string(gd))
-		if dotGit == "" {
-			continue
-		}
-		if !filepath.IsAbs(dotGit) {
-			// worktree.useRelativePaths records the path relative to the admin entry,
-			// not to the sweep's working directory.
-			dotGit = filepath.Join(admin, dotGit)
-		}
-		out[resolvePath(filepath.Dir(dotGit))] = admin
+		out[path] = admin
 	}
 	return out, nil
+}
+
+// entryPath is the resolved worktree root that the admin entry names.
+func entryPath(admin string) (string, error) {
+	gd, err := os.ReadFile(filepath.Join(admin, "gitdir"))
+	if err != nil {
+		return "", err
+	}
+	dotGit := strings.TrimSpace(string(gd))
+	if dotGit == "" {
+		return "", errors.New("its gitdir file is empty")
+	}
+	if !filepath.IsAbs(dotGit) {
+		// worktree.useRelativePaths records the path relative to the admin entry,
+		// not to the sweep's working directory.
+		dotGit = filepath.Join(admin, dotGit)
+	}
+	return resolvePath(filepath.Dir(dotGit)), nil
 }
 
 // lastActivity is the newest activity mtime for the worktree rooted at rt whose admin

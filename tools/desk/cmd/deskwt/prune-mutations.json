@@ -64,8 +64,8 @@
     {
       "name": "the ancestor walk goes back inside the candidate loop (the whole fix, undone: one walk per candidate again)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of\n\t// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass for the same\n\t// reason the enumeration is: Step A1's content gate answers \"is this husk's detached\n\t// HEAD on the mainline\" from this set.\n\tsc := newSweepCtx(dir)",
-      "new": "\t// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of\n\t// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass for the same\n\t// reason the enumeration is: Step A1's content gate answers \"is this husk's detached\n\t// HEAD on the mainline\" from this set.\n\tsc := newSweepCtx(dir)\n\tfor range roots {\n\t\tsc.mainAncestors = nil\n\t\tsc = newSweepCtx(dir)\n\t}"
+      "old": "\t// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of\n\t// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass.\n\tsc := newSweepCtx(dir)",
+      "new": "\t// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of\n\t// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass.\n\tsc := newSweepCtx(dir)\n\tfor range roots {\n\t\tsc.mainAncestors = nil\n\t\tsc = newSweepCtx(dir)\n\t}"
     },
     {
       "name": "the dead-session arm stops holding a LIVE session's worktree (the lock's whole purpose is gone and a working agent's tree is deleted under it)",
@@ -94,8 +94,8 @@
     {
       "name": "the reap arm's --dry-run arm reaps for real (an inspection run deletes what it was asked to describe)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\t\t\tif opts.dryRun {\n\t\t\t\t\tres.reaped++\n\t\t\t\t\tres.plan = append(res.plan, v)\n\t\t\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\t\t\tcontinue\n\t\t\t\t}",
-      "new": "\t\t\t\tif false {\n\t\t\t\t\tres.reaped++\n\t\t\t\t\tres.plan = append(res.plan, v)\n\t\t\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\t\t\tcontinue\n\t\t\t\t}"
+      "old": "\t\t\t\tif opts.dryRun {\n\t\t\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\t\t\tv.reap",
+      "new": "\t\t\t\tif false {\n\t\t\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\t\t\tv.reap"
     },
     {
       "name": "the identity refusals stop binding the reap arm (the shared checkout / the current worktree become reap candidates)",
@@ -160,8 +160,8 @@
     {
       "name": "the stale-registration pass clears for real under --dry-run (a report deregisters what it was asked to describe)",
       "file": "cmd/deskwt/stalereg.go",
-      "old": "\tif dryRun {\n\t\treturn toClear, held, nil, nil\n\t}",
-      "new": "\tif false {\n\t\treturn toClear, held, nil, nil\n\t}"
+      "old": "\tif dryRun {\n\t\treturn toClear, held, nil, others, nil\n\t}",
+      "new": "\tif false {\n\t\treturn toClear, held, nil, others, nil\n\t}"
     },
     {
       "name": "the stale-registration pass drops its scope gate (an out-of-prefix registration is deregistered by a sweep that has no business touching it)",
@@ -170,10 +170,10 @@
       "new": "\t\tif rt == guard.sharedCheckout || rt == cwd {\n\t\t\tcontinue\n\t\t}"
     },
     {
-      "name": "the stale-registration pass's content gate inverts (a husk whose detached HEAD is NOT on the mainline is cleared — possibly-unpushed commits stranded)",
+      "name": "the stale-registration pass's content gate is dropped (a plain sweep promises to clear a husk whose branch is gone)",
       "file": "cmd/deskwt/stalereg.go",
-      "old": "\t\tif _, ok := sc.mainAncestors[head]; !ok {\n\t\t\treturn \"detached HEAD \" + head[:12] + \" is not reachable from refs/remotes/origin/main — clearing the registration would strand possibly-unpushed commits\"\n\t\t}",
-      "new": "\t\tif _, ok := sc.mainAncestors[head]; ok {\n\t\t\treturn \"detached HEAD \" + head[:12] + \" is not reachable from refs/remotes/origin/main — clearing the registration would strand possibly-unpushed commits\"\n\t\t}"
+      "old": "\t\t\tv.holdReason = staleRegContentHold(guard.sharedCheckout, admin)\n",
+      "new": "\t\t\t_ = staleRegContentHold(guard.sharedCheckout, admin)\n"
     },
     {
       "name": "the lock-reclaim pass unlocks a content-held husk (the post-reclaim bookkeeping prune drops the registration the content gate held)",
@@ -328,20 +328,20 @@
     {
       "name": "the admin registry is keyed on the raw gitdir path, so a worktree recorded through a symlink has no admin entry",
       "file": "cmd/deskwt/activity.go",
-      "old": "out[resolvePath(filepath.Dir(dotGit))] = admin",
-      "new": "out[filepath.Dir(dotGit)] = admin"
+      "old": "return resolvePath(filepath.Dir(dotGit)), nil",
+      "new": "return filepath.Dir(dotGit), nil"
     },
     {
       "name": "a relative gitdir (worktree.useRelativePaths) is resolved against the sweep's working directory, so every such worktree has no admin entry and is held forever",
       "file": "cmd/deskwt/activity.go",
-      "old": "\t\t\tdotGit = filepath.Join(admin, dotGit)\n",
+      "old": "\t\tdotGit = filepath.Join(admin, dotGit)\n",
       "new": ""
     },
     {
       "name": "a plain --dry-run removes a merged+clean worktree for real (the ordinary arm loses its dry-run stop, #8628)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif opts.dryRun {\n\t\t\tres.removed++\n\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\tcontinue\n\t\t}",
-      "new": "\t\tif false {\n\t\t\tres.removed++\n\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\tcontinue\n\t\t}"
+      "old": "\t\tif opts.dryRun {\n\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\tres.skips",
+      "new": "\t\tif false {\n\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\tres.skips"
     },
     {
       "name": "prune stops asking about loose files again just before the delete (a file written during the sweep is lost)",
